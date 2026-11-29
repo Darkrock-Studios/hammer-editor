@@ -27,7 +27,7 @@ import kotlin.uuid.Uuid
 /**
  * Submitting a private share's password redirects back to the story. When the pen name or the
  * story's name has letters outside ASCII, the Location header must carry them percent-encoded as
- * UTF-8; sent raw, "ë" went out as the Latin-1 byte 0xEB and the browser landed on a 404.
+ * UTF-8.
  */
 class PublicStoryPasswordRedirectTest : EndToEndTest() {
 
