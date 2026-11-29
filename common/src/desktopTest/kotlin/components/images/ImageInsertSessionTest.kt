@@ -87,6 +87,39 @@ class ImageInsertSessionTest {
 	}
 
 	@Test
+	fun `a new pick does not move a restored image still being looked up`() = runTest {
+		val stateKeeper = StateKeeperDispatcher()
+		session(stateKeeper).start(caret)
+		requests.deliver(target, cat.id)
+		val restored = session(StateKeeperDispatcher(stateKeeper.save()))
+
+		restored.start(TextCaret(line = 9, char = 9))
+		imagesLoaded.complete(Unit)
+
+		assertEquals(PendingImageInsert(cat, caret), pending)
+	}
+
+	@Test
+	fun `a new pick is ignored until the waiting image is cleared`() = runTest {
+		imagesLoaded.complete(Unit)
+		val requested = mutableListOf<ImagePickTarget>()
+		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { requests.requests.collect { requested += it } }
+		val stateKeeper = StateKeeperDispatcher()
+		val session = session(stateKeeper)
+		session.start(caret)
+		requests.deliver(target, cat.id)
+
+		session.start(TextCaret(line = 9, char = 9))
+		assertEquals(1, requested.size)
+		session(StateKeeperDispatcher(stateKeeper.save()))
+		assertEquals(PendingImageInsert(cat, caret), pending)
+
+		session.clear()
+		session.start(caret)
+		assertEquals(2, requested.size)
+	}
+
+	@Test
 	fun `an image cleared while it is looked up does not come back`() = runTest {
 		val session = session(StateKeeperDispatcher())
 		session.start(caret)

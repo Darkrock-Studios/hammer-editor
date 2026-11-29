@@ -73,6 +73,21 @@ class InsertImageBlockTest {
 	}
 
 	@Test
+	fun `an image whose caret is now inside an emoji leaves the emoji whole`() = runTest {
+		val editor = newEditor()
+		editor.importMarkdown("\uD83D\uDE00 after")
+
+		insertPendingImage(
+			editor.editorState,
+			provider,
+			PendingImageInsert(ImageDef(id = 3, name = "Cat", fileExtension = "png"), TextCaret(line = 0, char = 1)),
+		)
+
+		val lines = editor.exportAsMarkdown().lines().filter { it.isNotBlank() }.map { it.trimEnd() }
+		assertEquals(listOf("![image](hammer://image/3)", "\uD83D\uDE00 after"), lines)
+	}
+
+	@Test
 	fun `a saved image reads back as an image block`() = runTest {
 		val editor = newEditor()
 		insertImageBlock(editor.editorState, provider, imageId = 3)

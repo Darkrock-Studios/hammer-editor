@@ -177,9 +177,9 @@ class ImageInsertSession(
 		pick.restore(target, ::offer, answered = pendingId != null)
 	}
 
-	/** Opens the gallery for an image to insert at [caret]; ignored while a pick is in progress. */
+	/** Opens the gallery for an image to insert at [caret]; ignored while picking, or while a picked image waits. */
 	fun start(caret: TextCaret) {
-		if (pick.inProgress) return
+		if (pick.inProgress || pendingId != null) return
 		this.caret = caret
 		pick.start(target, ::offer)
 	}

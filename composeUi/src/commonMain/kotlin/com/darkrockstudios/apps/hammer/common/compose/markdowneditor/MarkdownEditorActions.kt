@@ -49,16 +49,21 @@ internal fun insertPendingImage(state: TextEditorState, provider: ImageProvider,
 
 private fun moveCaretTo(state: TextEditorState, caret: TextCaret) {
 	val lastLine = state.textLines.lastIndex
-	// A sync can shorten the text before it is reloaded. The editor would clamp to the last line's start.
+	// A sync can change the text before it is reloaded. The editor only clamps the line and the char,
+	// which can give the last line's start, or the middle of a surrogate pair.
 	val position = if (caret.line > lastLine) {
 		CharLineOffset(lastLine, state.textLines[lastLine].length)
 	} else {
-		CharLineOffset(caret.line, caret.char)
+		CharLineOffset(caret.line, state.textLines[caret.line].text.beforeSplitPair(caret.char))
 	}
 	if (position == state.cursorPosition) return
 	state.selector.clearSelection()
 	state.cursor.updatePosition(position)
 }
+
+/** [index], or the start of the surrogate pair it would split. */
+private fun String.beforeSplitPair(index: Int): Int =
+	if (index in 1..lastIndex && this[index - 1].isHighSurrogate() && this[index].isLowSurrogate()) index - 1 else index
 
 /**
  * Inserts image [imageId] as a block on its own line at the caret and leaves the caret on the line
