@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.components.images
 
+import com.arkivanov.decompose.value.MutableValue
+import com.arkivanov.decompose.value.Value
 import com.arkivanov.essenty.statekeeper.StateKeeper
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
@@ -103,11 +105,10 @@ class ImagePickSession(
 
 	/**
 	 * Call once while the component is created: registers the pick with the state keeper and, when
-	 * one was in progress before process death, hands its result for [target] to [onPicked]. Pass
-	 * [answered] when that result had already arrived, as the gallery will not send it again.
+	 * one was in progress before process death, hands its result for [target] to [onPicked].
 	 */
-	fun restore(target: ImagePickTarget, onPicked: suspend (imageId: Int) -> Unit, answered: Boolean = false) {
-		val pending = stateKeeper.consume(key, Boolean.serializer()) == true && !answered
+	fun restore(target: ImagePickTarget, onPicked: suspend (imageId: Int) -> Unit) {
+		val pending = stateKeeper.consume(key, Boolean.serializer()) == true
 		stateKeeper.register(key, Boolean.serializer()) { inProgress }
 		if (pending) await(onPicked) { requests.value.awaitResult(target) }
 	}
@@ -136,80 +137,48 @@ class ImagePickSession(
 	}
 }
 
-/** Where the caret is in an editor's text: a [line] and a [char] offset in it, both from zero. */
-@Serializable
-data class TextCaret(val line: Int, val char: Int)
+/** Picks images to insert in one screen's text. A picked image waits in [state] until its editor inserts it. */
+interface ImageInsert {
+	val state: Value<State>
 
-/**
- * A picked [image] for an editor to insert at [caret], where it was when the pick started, as the
- * editor may have been rebuilt since. A null [caret] leaves the editor's own where it is.
- */
-data class PendingImageInsert(val image: ImageDef, val caret: TextCaret?)
+	/** Opens the gallery; ignored while a pick is in progress. */
+	fun pick()
 
-/**
- * Picks images for [target] to embed in one screen's text, at most one at a time. A picked image
- * waits for the screen's editor to insert it: [onPendingChange] runs on the main dispatcher with the
- * image, then with null once it is cleared. The pick, its caret and the waiting image are kept
- * across process death. Use one per component, as its [stateKeeper] keys are fixed.
- */
+	/** Call once the waiting image is inserted. */
+	fun clearPending()
+
+	data class State(val pendingImageId: Int? = null)
+}
+
+/** An [ImageInsert] whose pick and waiting image outlive its UI and process death. Create one, with its component. */
 class ImageInsertSession(
 	private val target: ImagePickTarget,
 	requests: Lazy<ImagePickRequests>,
-	private val imagesService: Lazy<ImagesService>,
-	private val stateKeeper: StateKeeper,
-	private val scope: CoroutineScope,
+	stateKeeper: StateKeeper,
+	scope: CoroutineScope,
 	private val mainDispatcher: CoroutineContext,
-	private val onPendingChange: (PendingImageInsert?) -> Unit,
-) {
-	private val pick = ImagePickSession(requests, stateKeeper, PICK_KEY, scope, mainDispatcher)
+) : ImageInsert {
+	private val session = ImagePickSession(requests, stateKeeper, "image_insert_pick", scope, mainDispatcher)
+	private val _state = MutableValue(ImageInsert.State(stateKeeper.consume(PENDING_KEY, Int.serializer())))
+	override val state: Value<ImageInsert.State> = _state
 
-	// Set before the image is looked up, so a pick whose lookup process death cuts short is kept.
-	private var pendingId: Int? = null
-	private var caret: TextCaret? = null
-
-	/** Call once while the component is created. */
-	fun restore() {
-		val saved = stateKeeper.consume(INSERT_KEY, SavedInsert.serializer())
-		pendingId = saved?.pendingId
-		caret = saved?.caret
-		stateKeeper.register(INSERT_KEY, SavedInsert.serializer()) { SavedInsert(pendingId, caret) }
-		pendingId?.let { id -> scope.launch { resolve(id) } }
-		pick.restore(target, ::offer, answered = pendingId != null)
+	init {
+		stateKeeper.register(PENDING_KEY, Int.serializer()) { _state.value.pendingImageId }
+		session.restore(target, ::offer)
 	}
 
-	/** Opens the gallery for an image to insert at [caret]; ignored while picking, or while a picked image waits. */
-	fun start(caret: TextCaret) {
-		if (pick.inProgress || pendingId != null) return
-		this.caret = caret
-		pick.start(target, ::offer)
+	override fun pick() = session.start(target, ::offer)
+
+	override fun clearPending() {
+		_state.value = ImageInsert.State()
 	}
 
-	/** Drops the waiting image, once it is inserted or no longer wanted. Call on the main dispatcher. */
-	fun clear() {
-		pendingId = null
-		caret = null
-		onPendingChange(null)
+	private suspend fun offer(imageId: Int) = withContext(mainDispatcher) {
+		_state.value = ImageInsert.State(imageId)
 	}
-
-	private suspend fun offer(imageId: Int) {
-		withContext(mainDispatcher) { pendingId = imageId }
-		resolve(imageId)
-	}
-
-	private suspend fun resolve(imageId: Int) {
-		val image = findPickedImage(imageId, imagesService.value)
-		withContext(mainDispatcher) {
-			if (pendingId != imageId) return@withContext
-			if (image == null) clear() else onPendingChange(PendingImageInsert(image, caret))
-		}
-	}
-
-	@Serializable
-	private data class SavedInsert(val pendingId: Int?, val caret: TextCaret?)
 
 	private companion object {
-		const val PICK_KEY = "image_insert_pick"
-		const val INSERT_KEY = "image_insert_state"
+		const val PENDING_KEY = "image_insert_pending"
 	}
 }
 

@@ -13,7 +13,6 @@ import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.timeline.ViewTimeLineEvent
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
@@ -24,6 +23,7 @@ import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.SubjectSummary
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_HEIGHT_DP
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_WIDTH_DP
@@ -254,7 +254,6 @@ private class PreviewViewTimeLineEvent(initial: ViewTimeLineEvent.State) : ViewT
 	override fun confirmClose() {}
 	override fun cancelClose() {}
 	override fun closeEvent() {}
-	override fun pickImageForInsert(caret: TextCaret) {}
-	override fun consumePendingImageInsert() {}
+	override val imageInsert = FakeImageInsert()
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 }

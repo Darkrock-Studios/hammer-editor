@@ -3,8 +3,7 @@ package com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneedito
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.data.PlatformRichText
@@ -63,11 +62,7 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 	/** Adds a flagged word to the project's spell-check dictionary. */
 	fun addWordToDictionary(word: String)
 
-	/** Opens the gallery to pick an image to embed; the pick lands at [caret] in [State.pendingImageInsert]. */
-	fun pickImageForInsert(caret: TextCaret)
-
-	/** Call once the editor has inserted [State.pendingImageInsert]. */
-	fun consumePendingImageInsert()
+	val imageInsert: ImageInsert
 
 	data class State(
 		val sceneItem: SceneItem,
@@ -91,10 +86,5 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 		/** Whether [language] has been read, so text diagnostics wait for it rather than guess. */
 		val languageLoaded: Boolean = false,
 		val spellCheckingEnabled: Boolean = true,
-		/**
-		 * The image picked for embedding in the scene, waiting for the editor to insert it at the
-		 * caret. Held here so it outlives the editor UI while the gallery covers it.
-		 */
-		val pendingImageInsert: PendingImageInsert? = null,
 	)
 }

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.onRoot
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.notes.ViewNote
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
@@ -16,6 +15,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownEditField
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
 import org.junit.Rule
@@ -120,8 +120,7 @@ class MarkdownEditFieldSpellCheckTest {
 		override fun cancelDiscard() {}
 		override fun confirmClose() {}
 		override fun cancelClose() {}
-		override fun pickImageForInsert(caret: TextCaret) {}
-		override fun consumePendingImageInsert() {}
+		override val imageInsert = FakeImageInsert()
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 	}
 

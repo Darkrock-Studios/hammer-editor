@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,14 +24,14 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownEditField
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
 import com.darkrockstudios.texteditor.richstyle.ImageProvider
+import kotlin.test.assertNull
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -51,23 +53,24 @@ class MarkdownEditFieldImageLoadTest {
 	}
 
 	private val provider = LateImageProvider()
-	private val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
-	private var pending by mutableStateOf<PendingImageInsert?>(null)
+	private val imageInsert = FakeImageInsert(pickedImageId = 3)
+	private var uiGeneration by mutableIntStateOf(0)
+	private var markdown = ""
 
 	private fun mount() {
 		compose.setContent {
 			KoinApplicationPreview {
 				CompositionLocalProvider(LocalImageProvider provides provider) {
 					Box(Modifier.size(width = 800.dp, height = 300.dp)) {
-						MarkdownEditField(
-							initialMarkdown = "Below",
-							onMarkdownChanged = {},
-							enableSpellChecking = false,
-							testTag = EDITOR_TAG,
-							onPickImage = { caret -> pending = PendingImageInsert(cat, caret) },
-							pendingImage = pending,
-							onPendingImageInserted = { pending = null },
-						)
+						key(uiGeneration) {
+							MarkdownEditField(
+								initialMarkdown = "Below",
+								onMarkdownChanged = { markdown = it },
+								enableSpellChecking = false,
+								testTag = EDITOR_TAG,
+								imageInsert = imageInsert,
+							)
+						}
 					}
 				}
 			}
@@ -106,6 +109,20 @@ class MarkdownEditFieldImageLoadTest {
 		assertTrue(redPixels() > 0, "the image is drawn")
 		// Scrolled to the end, the last line shows at the bottom, below the image.
 		assertEquals(0, redPixels(rows = BOTTOM_ROWS))
+	}
+
+	@Test
+	fun `an image picked as the field is rebuilt is inserted once and saved`() {
+		mount()
+
+		compose.runOnIdle {
+			uiGeneration++
+			imageInsert.pick()
+		}
+		compose.waitForIdle()
+
+		assertEquals(1, markdown.split("hammer://image/3").size - 1, markdown)
+		assertNull(imageInsert.state.value.pendingImageId)
 	}
 
 	private fun tallRedBitmap(): ImageBitmap {

@@ -3,9 +3,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,28 +19,21 @@ import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.timeline.ViewTimeLineEvent
-import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
-import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.timeline.EventBodyMinHeight
 import com.darkrockstudios.apps.hammer.common.timeline.TIME_LINE_REFERENCES_TAG
 import com.darkrockstudios.apps.hammer.common.timeline.TIME_LINE_VIEW_BODY_TAG
 import com.darkrockstudios.apps.hammer.common.timeline.ViewTimeLineEventUi
-import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
-import com.darkrockstudios.texteditor.richstyle.ImageProvider
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val WINDOW_TAG = "test-window"
 
@@ -53,16 +43,11 @@ class ViewTimeLineEventEditUiTest : BaseTest() {
 
 	private class FakeView(initial: ViewTimeLineEvent.State) : ViewTimeLineEvent {
 		override val eventId: Int = initial.event?.id ?: 0
-		private val _state = MutableValue(initial)
-		override val state: Value<ViewTimeLineEvent.State> = _state
+		override val state: Value<ViewTimeLineEvent.State> = MutableValue(initial)
 		override val dateText: Value<String> = MutableValue("")
 		override val contentText: Value<String> = MutableValue("")
 
-		var content = ""
-		override fun onEventTextChanged(text: String) {
-			content = text
-		}
-
+		override fun onEventTextChanged(text: String) {}
 		override fun onDateTextChanged(text: String) {}
 		override fun onTagsChanged(newTags: Set<String>) {}
 		override fun onTitleChanged(text: String) {}
@@ -95,16 +80,8 @@ class ViewTimeLineEventEditUiTest : BaseTest() {
 		override fun confirmClose() {}
 		override fun cancelClose() {}
 		override fun closeEvent() {}
-		override fun pickImageForInsert(caret: TextCaret) {}
-		override fun consumePendingImageInsert() {
-			_state.value = _state.value.copy(pendingImageInsert = null)
-		}
-
+		override val imageInsert = FakeImageInsert()
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
-	}
-
-	private val imageProvider = object : ImageProvider {
-		override fun resolve(source: String): State<ImageBlockResource> = mutableStateOf(ImageBlockResource.Loading)
 	}
 
 	private fun editingDatedEvent() = FakeView(
@@ -122,18 +99,16 @@ class ViewTimeLineEventEditUiTest : BaseTest() {
 	private fun show(component: ViewTimeLineEvent, size: DpSize) {
 		compose.setContent {
 			KoinApplicationPreview {
-				CompositionLocalProvider(LocalImageProvider provides imageProvider) {
-					Box(modifier = Modifier.requiredSize(size).testTag(WINDOW_TAG)) {
-						SharedTransitionLayout {
-							AnimatedVisibility(visible = true) {
-								ViewTimeLineEventUi(
-									component = component,
-									scope = scope,
-									rootSnackbar = rememberRootSnackbarHostState(),
-									sharedTransitionScope = this@SharedTransitionLayout,
-									animatedVisibilityScope = this@AnimatedVisibility,
-								)
-							}
+				Box(modifier = Modifier.requiredSize(size).testTag(WINDOW_TAG)) {
+					SharedTransitionLayout {
+						AnimatedVisibility(visible = true) {
+							ViewTimeLineEventUi(
+								component = component,
+								scope = scope,
+								rootSnackbar = rememberRootSnackbarHostState(),
+								sharedTransitionScope = this@SharedTransitionLayout,
+								animatedVisibilityScope = this@AnimatedVisibility,
+							)
 						}
 					}
 				}
@@ -142,23 +117,6 @@ class ViewTimeLineEventEditUiTest : BaseTest() {
 	}
 
 	private fun bounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-
-	@Test
-	fun `An image picked before the screen is shown is inserted into the draft`() {
-		val component = FakeView(
-			ViewTimeLineEvent.State(
-				event = TimeLineEvent(id = 3, order = 0, title = "The trial"),
-				isEditing = true,
-				pendingImageInsert = PendingImageInsert(ImageDef(id = 5, name = "Cat", fileExtension = "png"), TextCaret(0, 0)),
-			)
-		)
-
-		show(component, DpSize(360.dp, 640.dp))
-		compose.waitForIdle()
-
-		assertTrue(component.content.contains(ImageReferenceSyntax.reference(5)), component.content)
-		assertNull(component.state.value.pendingImageInsert)
-	}
 
 	@Test
 	fun `Editing on a phone keeps the body's height and scrolls the fields above it`() {

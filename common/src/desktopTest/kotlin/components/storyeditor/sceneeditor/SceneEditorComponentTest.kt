@@ -5,10 +5,6 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
 import com.darkrockstudios.apps.hammer.common.components.actions.ChordKey
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.KeyChord
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.SceneEditorComponent
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.increaseEditorTextSize
 import com.darkrockstudios.apps.hammer.common.data.*
@@ -18,8 +14,6 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.Encycl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.SpellCheckerSettings
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.references.AutoConfirmReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.ScrubInvalidReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
@@ -31,8 +25,6 @@ import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryUseCas
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import com.darkrockstudios.libs.platformspellchecker.PlatformSpellChecker
 import io.mockk.*
-import io.mockk.coEvery
-import kotlin.test.assertNull
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +43,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
-import utils.TestComponentContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 // Most tests drive lifecycle by calling onCreate()/onStart()/onStop() directly rather than
@@ -74,10 +65,6 @@ class SceneEditorComponentTest : ComponentTest() {
 	private val bufferCallback = slot<suspend (SceneBuffer) -> Unit>()
 	private val sceneTreeCallback = slot<(SceneSummary) -> Unit>()
 	private val settingsAction = slot<(GlobalSettings) -> GlobalSettings>()
-
-	private val pickRequests = ImagePickRequests()
-	private val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
-	private val caret = TextCaret(line = 2, char = 5)
 
 	private var globalSettings = settings()
 
@@ -132,8 +119,6 @@ class SceneEditorComponentTest : ComponentTest() {
 			single<GlobalSettingsStore> { settingsStore }
 			single<ProjectSpellCheckService> { spellCheck }
 			single { projectDictionary }
-			single { pickRequests }
-			single<ImagesService> { mockk(relaxed = true) { coEvery { findImage(cat.id) } returns cat } }
 			single { sceneEditor } bind SceneEditorService::class
 			single { draftsRepository } bind SceneDraftRepository::class
 			single { autoConfirm } bind AutoConfirmReferencesUseCase::class
@@ -149,8 +134,8 @@ class SceneEditorComponentTest : ComponentTest() {
 		draftsShownFor = null
 	}
 
-	private fun newComponent(ctx: TestComponentContext = context) = SceneEditorComponent(
-		componentContext = ctx,
+	private fun newComponent() = SceneEditorComponent(
+		componentContext = context,
 		originalSceneItem = sceneItem,
 		actions = registry,
 		closeSceneEditor = { closeCount++ },
@@ -710,58 +695,5 @@ class SceneEditorComponentTest : ComponentTest() {
 		assertEquals(HammerActions.StoryToggleSceneInfo.id, actionIds["scene-editor-toggle-metadata"])
 		assertEquals(HammerActions.StoryFocusMode.id, actionIds["scene-editor-focus-mode"])
 		assertEquals(HammerActions.StoryReadingMode.id, actionIds["scene-editor-read"])
-	}
-
-	// --- inserting images ----------------------------------------------------
-
-	@Test
-	fun `a picked image waits in the state until it is inserted`() = runTest(mainTestDispatcher) {
-		val comp = newComponent()
-		context.resume()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-
-		pickRequests.deliver(ImagePickTarget.EditorInsert(sceneItem.id), cat.id)
-		advanceUntilIdle()
-		assertEquals(PendingImageInsert(cat, caret), comp.state.value.pendingImageInsert)
-
-		comp.consumePendingImageInsert()
-		assertNull(comp.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `an image pick survives process death`() = runTest(mainTestDispatcher) {
-		val comp = newComponent()
-		context.resume()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-
-		val restoredContext = context.saveAndRecreate()
-		context.destroy()
-		val restored = newComponent(restoredContext)
-		restoredContext.resume()
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EditorInsert(sceneItem.id), cat.id)
-		advanceUntilIdle()
-
-		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `a picked image not yet inserted survives process death`() = runTest(mainTestDispatcher) {
-		val comp = newComponent()
-		context.resume()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EditorInsert(sceneItem.id), cat.id)
-		advanceUntilIdle()
-
-		val restoredContext = context.saveAndRecreate()
-		context.destroy()
-		val restored = newComponent(restoredContext)
-		restoredContext.resume()
-		advanceUntilIdle()
-
-		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
 	}
 }

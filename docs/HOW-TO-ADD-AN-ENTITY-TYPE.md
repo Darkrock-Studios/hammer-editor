@@ -414,9 +414,8 @@ Project-wide modals:
   `deliver`s exactly one result, null when cancelled. The `@Serializable` target
   (`ImagePickTarget`) says which screen asked.
 - The asking component holds the pending result in its state and saves it and an in-progress flag
-  with `stateKeeper`, so after process death it waits again with `awaitResult`. For an image
-  embedded in text, `ImageInsertSession` does this. Don't wait for a result in a composition's
-  scope: rotating an Android device cancels it.
+  with `stateKeeper`, so after process death it waits again with `awaitResult`
+  (`ImagePickSession`, and `ImageInsertSession` for an image in text).
 
 ### 6.2 Compose UI (`composeUi/.../`)
 

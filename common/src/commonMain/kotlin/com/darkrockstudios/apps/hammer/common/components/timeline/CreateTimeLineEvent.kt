@@ -5,8 +5,7 @@ import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogRef
@@ -52,11 +51,7 @@ interface CreateTimeLineEvent : TagSuggesting {
 	fun cancelDiscard()
 	fun onContentChanged(newText: String)
 
-	/** Opens the gallery to pick an image to embed in the text; the pick lands at [caret] in [State.pendingImageInsert]. */
-	fun pickImageForInsert(caret: TextCaret)
-
-	/** Call once the editor has inserted [State.pendingImageInsert]. */
-	fun consumePendingImageInsert()
+	val imageInsert: ImageInsert
 
 	data class State(
 		val projectDef: ProjectDef,
@@ -79,8 +74,6 @@ interface CreateTimeLineEvent : TagSuggesting {
 		val lanes: List<String> = emptyList(),
 		val confirmDiscard: Boolean = false,
 		val spellCheckAllowed: Boolean = true,
-		/** The picked image, until the editor inserts it. */
-		val pendingImageInsert: PendingImageInsert? = null,
 	) {
 		val isDated: Boolean get() = mode == TimelineMode.DATED
 

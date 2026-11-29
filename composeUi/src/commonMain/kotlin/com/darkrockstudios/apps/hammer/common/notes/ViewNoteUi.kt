@@ -1,7 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.notes
 
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.compose.stampDate
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -133,9 +132,7 @@ fun ViewNoteUi(
 						onNoteTextChanged = { component.onContentChanged(it) },
 						suggestTags = component::suggestTags,
 						enableSpellChecking = state.spellCheckAllowed,
-						onPickImage = component::pickImageForInsert,
-						pendingImage = state.pendingImageInsert,
-						onPendingImageInserted = component::consumePendingImageInsert,
+						imageInsert = component.imageInsert,
 						modifier = Modifier.weight(1f),
 					)
 
@@ -363,9 +360,7 @@ internal fun NoteEditBody(
 	onNoteTextChanged: (String) -> Unit,
 	suggestTags: (prefix: String) -> List<String>,
 	enableSpellChecking: Boolean,
-	onPickImage: ((caret: TextCaret) -> Unit)?,
-	pendingImage: PendingImageInsert?,
-	onPendingImageInserted: () -> Unit,
+	imageInsert: ImageInsert,
 	modifier: Modifier = Modifier,
 	editorTestTag: String? = null,
 ) {
@@ -374,9 +369,7 @@ internal fun NoteEditBody(
 			initialMarkdown = noteText,
 			onMarkdownChanged = onNoteTextChanged,
 			enableSpellChecking = enableSpellChecking,
-			onPickImage = onPickImage,
-			pendingImage = pendingImage,
-			onPendingImageInserted = onPendingImageInserted,
+			imageInsert = imageInsert,
 			contentPadding = PaddingValues(Ui.Padding.XL),
 			testTag = editorTestTag,
 			modifier = Modifier

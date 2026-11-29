@@ -15,9 +15,7 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
-import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanelComponent
@@ -62,15 +60,7 @@ class SceneEditorComponent(
 
 	private val spellCheckService: ProjectSpellCheckService by projectInject()
 	private val projectDictionary: ProjectDictionaryUseCase by projectInject()
-	private val imageInsert = ImageInsertSession(
-		target = ImagePickTarget.EditorInsert(originalSceneItem.id),
-		requests = projectInject(),
-		imagesService = projectInject(),
-		stateKeeper = stateKeeper,
-		scope = scope,
-		mainDispatcher = dispatcherMain,
-		onPendingChange = { pending -> _state.update { it.copy(pendingImageInsert = pending) } },
-	)
+	override val imageInsert = imageInsertSession(ImagePickTarget.EditorInsert(originalSceneItem.id))
 
 	private val _state = MutableValue(
 		SceneEditor.State(
@@ -115,7 +105,6 @@ class SceneEditorComponent(
 
 		loadSceneContent()
 		subscribeToBufferUpdates()
-		imageInsert.restore()
 		watchSettings()
 		sceneEditor.subscribeToSceneUpdates(scope, ::onSceneTreeUpdate)
 
@@ -549,10 +538,6 @@ class SceneEditorComponent(
 	override fun addWordToDictionary(word: String) {
 		scope.launch { projectDictionary.addWord(word) }
 	}
-
-	override fun pickImageForInsert(caret: TextCaret) = imageInsert.start(caret)
-
-	override fun consumePendingImageInsert() = imageInsert.clear()
 
 	override fun decreaseTextSize() {
 		scope.launch {

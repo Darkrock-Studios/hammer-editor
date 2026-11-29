@@ -8,11 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.notes.ViewNote
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
 import com.darkrockstudios.apps.hammer.common.notes.ViewNoteUi
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_HEIGHT_DP
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_WIDTH_DP
@@ -101,7 +101,6 @@ private fun previewViewNote(): ViewNote = object : ViewNote {
 	override fun cancelDiscard() {}
 	override fun confirmClose() {}
 	override fun cancelClose() {}
-	override fun pickImageForInsert(caret: TextCaret) {}
-	override fun consumePendingImageInsert() {}
+	override val imageInsert = FakeImageInsert()
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 }

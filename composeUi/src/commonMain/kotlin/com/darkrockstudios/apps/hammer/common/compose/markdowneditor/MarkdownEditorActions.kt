@@ -1,7 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import com.arkivanov.decompose.extensions.compose.subscribeAsState
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.TextEditorRange
@@ -39,31 +43,22 @@ internal fun insertHorizontalRule(state: TextEditorState) {
 	)
 }
 
-internal fun TextEditorState.textCaret() = TextCaret(cursorPosition.line, cursorPosition.char)
-
-/** Inserts [pending] where its caret was, even when the editor has been rebuilt since. */
-internal fun insertPendingImage(state: TextEditorState, provider: ImageProvider, pending: PendingImageInsert) {
-	pending.caret?.let { moveCaretTo(state, it) }
-	insertImageBlock(state, provider, pending.image.id)
-}
-
-private fun moveCaretTo(state: TextEditorState, caret: TextCaret) {
-	val lastLine = state.textLines.lastIndex
-	// A sync can change the text before it is reloaded. The editor only clamps the line and the char,
-	// which can give the last line's start, or the middle of a surrogate pair.
-	val position = if (caret.line > lastLine) {
-		CharLineOffset(lastLine, state.textLines[lastLine].length)
-	} else {
-		CharLineOffset(caret.line, state.textLines[caret.line].text.beforeSplitPair(caret.char))
+/**
+ * Inserts the image waiting in [imageInsert] at the caret once the text is loaded ([ready]). Call it
+ * after the effect that collects edits: [TextEditorState.editOperations] has no replay, so an
+ * earlier insert would never reach the draft.
+ */
+@Composable
+internal fun InsertPendingImageEffect(state: TextEditorState, imageInsert: ImageInsert, ready: Boolean = true) {
+	val imageProvider = LocalImageProvider.current
+	val insertState by imageInsert.state.subscribeAsState()
+	val imageId = insertState.pendingImageId
+	LaunchedEffect(imageId, imageProvider, ready) {
+		if (imageId == null || imageProvider == null || !ready) return@LaunchedEffect
+		insertImageBlock(state, imageProvider, imageId)
+		imageInsert.clearPending()
 	}
-	if (position == state.cursorPosition) return
-	state.selector.clearSelection()
-	state.cursor.updatePosition(position)
 }
-
-/** [index], or the start of the surrogate pair it would split. */
-private fun String.beforeSplitPair(index: Int): Int =
-	if (index in 1..lastIndex && this[index - 1].isHighSurrogate() && this[index].isLowSurrogate()) index - 1 else index
 
 /**
  * Inserts image [imageId] as a block on its own line at the caret and leaves the caret on the line

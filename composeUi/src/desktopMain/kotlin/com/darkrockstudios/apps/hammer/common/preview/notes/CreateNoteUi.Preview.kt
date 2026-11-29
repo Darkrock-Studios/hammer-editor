@@ -11,12 +11,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.notes.CreateNote
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NoteError
 import com.darkrockstudios.apps.hammer.common.notes.CreateNoteUi
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.globalSettingsPreview
 
@@ -70,8 +70,7 @@ private val component = object : CreateNote {
 	override fun closeCreate() {}
 	override fun confirmDiscard() {}
 	override fun cancelDiscard() {}
-	override fun pickImageForInsert(caret: TextCaret) {}
-	override fun consumePendingImageInsert() {}
+	override val imageInsert = FakeImageInsert()
 	override fun onTextChanged(newText: String) {}
 	override fun clearText() {}
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()

@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -13,9 +14,6 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
-import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.InvalidNote
@@ -42,15 +40,7 @@ class CreateNoteComponent(
 	override val noteText: Value<String> = _noteText
 
 	private val notesRepository: NotesRepository by projectInject()
-	private val imageInsert = ImageInsertSession(
-		target = ImagePickTarget.NewNoteImage,
-		requests = projectInject(),
-		imagesService = projectInject(),
-		stateKeeper = stateKeeper,
-		scope = scope,
-		mainDispatcher = dispatcherMain,
-		onPendingChange = { pending -> _state.getAndUpdate { it.copy(pendingImageInsert = pending) } },
-	)
+	override val imageInsert = imageInsertSession(ImagePickTarget.NewNoteImage)
 
 	private val backButtonHandler = BackCallback(isEnabled = false) {
 		confirmDiscard()
@@ -70,7 +60,6 @@ class CreateNoteComponent(
 	override fun onCreate() {
 		super.onCreate()
 		backHandler.register(backButtonHandler)
-		imageInsert.restore()
 
 		// Enable back handler only when there's content that would be lost
 		noteText.subscribe(lifecycle) {
@@ -81,10 +70,6 @@ class CreateNoteComponent(
 			_state.getAndUpdate { it.copy(spellCheckAllowed = allowed) }
 		}
 	}
-
-	override fun pickImageForInsert(caret: TextCaret) = imageInsert.start(caret)
-
-	override fun consumePendingImageInsert() = imageInsert.clear()
 
 	override fun onTextChanged(newText: String) {
 		_noteText.update { newText }

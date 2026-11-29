@@ -1,8 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
 import com.arkivanov.decompose.value.Value
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
@@ -22,8 +21,6 @@ interface ViewNote : TagSuggesting {
 		val isEditing: Boolean = false,
 		val menuItems: Set<MenuItemDescriptor> = emptySet(),
 		val spellCheckAllowed: Boolean = true,
-		/** The picked image, until the editor inserts it. */
-		val pendingImageInsert: PendingImageInsert? = null,
 	)
 
 	fun discardEdit()
@@ -43,9 +40,5 @@ interface ViewNote : TagSuggesting {
 	fun confirmClose()
 	fun cancelClose()
 
-	/** Opens the gallery to pick an image to embed in the text; the pick lands at [caret] in [State.pendingImageInsert]. */
-	fun pickImageForInsert(caret: TextCaret)
-
-	/** Call once the editor has inserted [State.pendingImageInsert]. */
-	fun consumePendingImageInsert()
+	val imageInsert: ImageInsert
 }

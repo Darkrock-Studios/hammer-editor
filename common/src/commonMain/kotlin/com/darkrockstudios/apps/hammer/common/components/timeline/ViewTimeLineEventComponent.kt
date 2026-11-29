@@ -17,9 +17,7 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
-import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
@@ -65,16 +63,8 @@ class ViewTimeLineEventComponent(
 	private val entityCatalog: EntityCatalog by projectInject()
 	private val sceneRepository: SceneRepository by projectInject()
 	private val encyclopediaRepository: EncyclopediaRepository by projectInject()
+	override val imageInsert = imageInsertSession(ImagePickTarget.EventImage(eventId))
 	private val imagesService: ImagesService by projectInject()
-	private val imageInsert = ImageInsertSession(
-		target = ImagePickTarget.EventImage(eventId),
-		requests = projectInject(),
-		imagesService = projectInject(),
-		stateKeeper = stateKeeper,
-		scope = scope,
-		mainDispatcher = dispatcherMain,
-		onPendingChange = { pending -> _state.getAndUpdate { it.copy(pendingImageInsert = pending) } },
-	)
 	private val strRes: StrRes by inject()
 
 	// A restored in-progress edit, only present after process death while editing.
@@ -142,7 +132,6 @@ class ViewTimeLineEventComponent(
 			backButtonHandler.isEnabled = it.isEditing
 		}
 
-		imageInsert.restore()
 		watchTimeLine()
 		watchSubject()
 
@@ -515,8 +504,6 @@ class ViewTimeLineEventComponent(
 	}
 
 	override fun beginEdit() {
-		// A pick can finish after its edit has ended.
-		imageInsert.clear()
 		_state.getAndUpdate { it.copy(isEditing = true) }
 	}
 
@@ -552,10 +539,6 @@ class ViewTimeLineEventComponent(
 	override fun cancelClose() {
 		_state.getAndUpdate { it.copy(confirmClose = false) }
 	}
-
-	override fun pickImageForInsert(caret: TextCaret) = imageInsert.start(caret)
-
-	override fun consumePendingImageInsert() = imageInsert.clear()
 
 	override fun closeEvent() {
 		if (state.value.isEditing) discardEdit()

@@ -11,8 +11,6 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
 import com.darkrockstudios.apps.hammer.common.components.actions.ChordKey
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.KeyChord
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
 import com.darkrockstudios.apps.hammer.common.components.timeline.ViewTimeLineEvent
 import com.darkrockstudios.apps.hammer.common.components.timeline.ViewTimeLineEventComponent
 import com.darkrockstudios.apps.hammer.common.data.InsertPosition
@@ -33,22 +31,19 @@ import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineRe
 import com.darkrockstudios.apps.hammer.common.data.tree.NodeCoordinates
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import io.mockk.every
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import utils.TestComponentContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class ViewTimeLineEventComponentTest : TimelineComponentTestBase() {
 
 	private val shownScenes = mutableListOf<SceneItem>()
@@ -1204,117 +1199,5 @@ class ViewTimeLineEventComponentTest : TimelineComponentTestBase() {
 		context.stop()
 
 		assertFalse(registry.isLive(HammerActions.ItemClose.id))
-	}
-
-	// --- inserting images ----------------------------------------------------
-
-	@Test
-	fun `a picked image waits in the state until it is inserted`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		comp.beginEdit()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), 3)
-		advanceUntilIdle()
-		assertEquals(PendingImageInsert(cat, caret), comp.state.value.pendingImageInsert)
-
-		comp.consumePendingImageInsert()
-		assertNull(comp.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `a second request while picking opens no second pick`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		val requested = mutableListOf<ImagePickTarget>()
-		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { pickRequests.requests.collect { requested += it } }
-		comp.beginEdit()
-
-		comp.pickImageForInsert(caret)
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-
-		assertEquals(listOf<ImagePickTarget>(ImagePickTarget.EventImage(event.id)), requested)
-	}
-
-	@Test
-	fun `an image can be picked again after a cancelled pick`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		comp.beginEdit()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), null)
-		advanceUntilIdle()
-		assertNull(comp.state.value.pendingImageInsert)
-
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), 3)
-		advanceUntilIdle()
-
-		assertEquals(PendingImageInsert(cat, caret), comp.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `an image pick survives process death`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		comp.beginEdit()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-
-		val restoredContext = context.saveAndRecreate()
-		context.destroy()
-		val restored = newComponent(event.id, restoredContext)
-		restoredContext.resume()
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), 3)
-		advanceUntilIdle()
-
-		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `a picked image not yet inserted survives process death`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		comp.beginEdit()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), 3)
-		advanceUntilIdle()
-
-		val restoredContext = context.saveAndRecreate()
-		context.destroy()
-		val restored = newComponent(event.id, restoredContext)
-		restoredContext.resume()
-		advanceUntilIdle()
-
-		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
-	}
-
-	@Test
-	fun `an image picked after the edit ended is not left for the next edit`() = runTest(mainTestDispatcher) {
-		givenProject()
-		val event = timelineService.createEvent(TimelineEventDraft(title = "Storm")).event()
-		val comp = opened(event.id)
-		comp.beginEdit()
-		comp.pickImageForInsert(caret)
-		advanceUntilIdle()
-		comp.discardEdit()
-		pickRequests.deliver(ImagePickTarget.EventImage(event.id), 3)
-		advanceUntilIdle()
-
-		comp.beginEdit()
-
-		assertNull(comp.state.value.pendingImageInsert)
 	}
 }
