@@ -3,13 +3,14 @@ package com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneedito
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.data.PlatformRichText
 import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.HammerComponent
 import com.darkrockstudios.libs.platformspellchecker.PlatformSpellChecker
 
@@ -62,8 +63,8 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 	/** Adds a flagged word to the project's spell-check dictionary. */
 	fun addWordToDictionary(word: String)
 
-	/** Opens the gallery to pick an image to embed; the pick lands in [State.pendingImageInsert]. */
-	fun pickImageForInsert()
+	/** Opens the gallery to pick an image to embed; the pick lands at [caret] in [State.pendingImageInsert]. */
+	fun pickImageForInsert(caret: TextCaret)
 
 	/** Call once the editor has inserted [State.pendingImageInsert]. */
 	fun consumePendingImageInsert()
@@ -94,6 +95,6 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 		 * The image picked for embedding in the scene, waiting for the editor to insert it at the
 		 * caret. Held here so it outlives the editor UI while the gallery covers it.
 		 */
-		val pendingImageInsert: ImageDef? = null,
+		val pendingImageInsert: PendingImageInsert? = null,
 	)
 }

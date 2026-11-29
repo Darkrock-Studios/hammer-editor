@@ -1,7 +1,11 @@
 import androidx.compose.ui.graphics.ImageBitmap
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownConfiguration
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.insertImageBlock
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.insertPendingImage
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.reconcileImageBlocks
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.TextEditorRange
 import com.darkrockstudios.texteditor.markdown.MarkdownExtension
@@ -12,12 +16,12 @@ import com.darkrockstudios.texteditor.richstyle.InMemoryImageProvider
 import com.darkrockstudios.texteditor.state.TextEditorState
 import com.darkrockstudios.texteditor.state.isTableCell
 import io.mockk.mockk
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
 
 class InsertImageBlockTest {
 
@@ -51,6 +55,21 @@ class InsertImageBlockTest {
 
 		val lines = editor.exportAsMarkdown().lines().filter { it.isNotBlank() }.map { it.trimEnd() }
 		assertEquals(listOf("Before", "![image](hammer://image/3)", "after"), lines)
+	}
+
+	@Test
+	fun `an image whose caret is past the end of shortened text goes at the end`() = runTest {
+		val editor = newEditor()
+		editor.importMarkdown("Only line")
+
+		insertPendingImage(
+			editor.editorState,
+			provider,
+			PendingImageInsert(ImageDef(id = 3, name = "Cat", fileExtension = "png"), TextCaret(line = 6, char = 0)),
+		)
+
+		val lines = editor.exportAsMarkdown().lines().filter { it.isNotBlank() }.map { it.trimEnd() }
+		assertEquals(listOf("Only line", "![image](hammer://image/3)"), lines)
 	}
 
 	@Test

@@ -3,7 +3,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownEditField
@@ -49,6 +52,7 @@ class MarkdownEditFieldImageLoadTest {
 
 	private val provider = LateImageProvider()
 	private val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
+	private var pending by mutableStateOf<PendingImageInsert?>(null)
 
 	private fun mount() {
 		compose.setContent {
@@ -60,7 +64,9 @@ class MarkdownEditFieldImageLoadTest {
 							onMarkdownChanged = {},
 							enableSpellChecking = false,
 							testTag = EDITOR_TAG,
-							imagePicker = { cat },
+							onPickImage = { caret -> pending = PendingImageInsert(cat, caret) },
+							pendingImage = pending,
+							onPendingImageInserted = { pending = null },
 						)
 					}
 				}

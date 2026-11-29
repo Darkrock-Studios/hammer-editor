@@ -1,6 +1,5 @@
 package com.darkrockstudios.apps.hammer.common.preview.notes
 
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +11,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.notes.CreateNote
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
@@ -70,7 +70,8 @@ private val component = object : CreateNote {
 	override fun closeCreate() {}
 	override fun confirmDiscard() {}
 	override fun cancelDiscard() {}
-	override suspend fun pickImageForText(): ImageDef? = null
+	override fun pickImageForInsert(caret: TextCaret) {}
+	override fun consumePendingImageInsert() {}
 	override fun onTextChanged(newText: String) {}
 	override fun clearText() {}
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()

@@ -55,7 +55,6 @@ import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.RootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
-import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.insertImageBlock
 import com.darkrockstudios.apps.hammer.common.compose.plugin.rememberPluginTextDiagnostics
 import com.darkrockstudios.apps.hammer.common.compose.rememberDefaultDispatcher
 import com.darkrockstudios.apps.hammer.common.compose.Toaster
@@ -66,6 +65,8 @@ import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdResizeHandl
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdResizeHandleState
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownFormatBar
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.markdownFormatShortcuts
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.insertPendingImage
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.textCaret
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.saveShortcutModifier
 import com.darkrockstudios.apps.hammer.common.compose.textSizeShortcutModifier
@@ -117,7 +118,11 @@ fun SceneEditorUi(
 		spellCheckMode = SpellCheckMode.Word,
 	)
 	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
-	val onInsertImage: (() -> Unit)? = if (imageProvider != null) component::pickImageForInsert else null
+	val onInsertImage: (() -> Unit)? = if (imageProvider != null) {
+		{ component.pickImageForInsert(textEditorState.textState.textCaret()) }
+	} else {
+		null
+	}
 
 	val findState = rememberFindState(textEditorState.textState)
 	val textDiagnostics = rememberPluginTextDiagnostics(textEditorState.textState, state.sceneItem.projectDef.name, state.language, state.languageLoaded)
@@ -158,10 +163,10 @@ fun SceneEditorUi(
 
 	// The picked image waits in the component until the text it goes into is loaded.
 	LaunchedEffect(state.pendingImageInsert, hasReceivedInitialBuffer, imageProvider) {
-		val image = state.pendingImageInsert ?: return@LaunchedEffect
+		val pending = state.pendingImageInsert ?: return@LaunchedEffect
 		val provider = imageProvider ?: return@LaunchedEffect
 		if (!hasReceivedInitialBuffer) return@LaunchedEffect
-		insertImageBlock(textEditorState.textState, provider, image.id)
+		insertPendingImage(textEditorState.textState, provider, pending)
 		component.consumePendingImageInsert()
 	}
 

@@ -8,6 +8,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.notes.CreateNote
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
@@ -31,14 +33,19 @@ class CreateNoteUiImageTest {
 	val compose = createComposeRule()
 
 	private class FakeCreateNote : CreateNote {
-		override val state: Value<CreateNote.State> = MutableValue(CreateNote.State())
+		private val _state = MutableValue(CreateNote.State())
+		override val state: Value<CreateNote.State> = _state
 		private val _noteText = MutableValue("")
 		override val noteText: Value<String> = _noteText
 
 		var picks = 0
-		override suspend fun pickImageForText(): ImageDef {
+		override fun pickImageForInsert(caret: TextCaret) {
 			picks++
-			return ImageDef(id = 3, name = "Cat", fileExtension = "png")
+			_state.value = _state.value.copy(pendingImageInsert = PendingImageInsert(ImageDef(id = 3, name = "Cat", fileExtension = "png"), caret))
+		}
+
+		override fun consumePendingImageInsert() {
+			_state.value = _state.value.copy(pendingImageInsert = null)
 		}
 
 		override fun onTextChanged(newText: String) {

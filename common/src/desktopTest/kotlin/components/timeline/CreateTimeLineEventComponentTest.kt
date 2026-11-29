@@ -8,11 +8,17 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineLimits
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
 import com.darkrockstudios.apps.hammer.common.components.timeline.CreateTimeLineEventComponent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineDefResult
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineEventDraft
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.timelineId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -22,6 +28,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CreateTimeLineEventComponentTest : TimelineComponentTestBase() {
 
 	private var closed = 0
@@ -34,6 +41,13 @@ class CreateTimeLineEventComponentTest : TimelineComponentTestBase() {
 			onClose = { closed++ },
 			actions = ActionRegistry(),
 		)
+
+	private fun TestScope.opened(): CreateTimeLineEventComponent {
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		return component
+	}
 
 	@Test
 	fun `creating an event stores every field of the draft`() = runTest(mainTestDispatcher) {
@@ -322,4 +336,89 @@ class CreateTimeLineEventComponentTest : TimelineComponentTestBase() {
 		}
 
 	// endregion
+
+	// --- inserting images ----------------------------------------------------
+
+	@Test
+	fun `a picked image waits in the state until it is inserted`() = runTest(mainTestDispatcher) {
+		givenProject()
+		val comp = opened()
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+
+		pickRequests.deliver(ImagePickTarget.NewEventImage, 3)
+		advanceUntilIdle()
+		assertEquals(PendingImageInsert(cat, caret), comp.state.value.pendingImageInsert)
+
+		comp.consumePendingImageInsert()
+		assertNull(comp.state.value.pendingImageInsert)
+	}
+
+	@Test
+	fun `a second request while picking opens no second pick`() = runTest(mainTestDispatcher) {
+		givenProject()
+		val comp = opened()
+		val requested = mutableListOf<ImagePickTarget>()
+		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { pickRequests.requests.collect { requested += it } }
+
+		comp.pickImageForInsert(caret)
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+
+		assertEquals(listOf<ImagePickTarget>(ImagePickTarget.NewEventImage), requested)
+	}
+
+	@Test
+	fun `an image can be picked again after a cancelled pick`() = runTest(mainTestDispatcher) {
+		givenProject()
+		val comp = opened()
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.NewEventImage, null)
+		advanceUntilIdle()
+		assertNull(comp.state.value.pendingImageInsert)
+
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.NewEventImage, 3)
+		advanceUntilIdle()
+
+		assertEquals(PendingImageInsert(cat, caret), comp.state.value.pendingImageInsert)
+	}
+
+	@Test
+	fun `an image pick survives process death`() = runTest(mainTestDispatcher) {
+		givenProject()
+		val comp = opened()
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+
+		val restoredContext = context.saveAndRecreate()
+		context.destroy()
+		val restored = newComponent(restoredContext)
+		restoredContext.resume()
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.NewEventImage, 3)
+		advanceUntilIdle()
+
+		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
+	}
+
+	@Test
+	fun `a picked image not yet inserted survives process death`() = runTest(mainTestDispatcher) {
+		givenProject()
+		val comp = opened()
+		comp.pickImageForInsert(caret)
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.NewEventImage, 3)
+		advanceUntilIdle()
+
+		val restoredContext = context.saveAndRecreate()
+		context.destroy()
+		val restored = newComponent(restoredContext)
+		restoredContext.resume()
+		advanceUntilIdle()
+
+		assertEquals(PendingImageInsert(cat, caret), restored.state.value.pendingImageInsert)
+	}
 }

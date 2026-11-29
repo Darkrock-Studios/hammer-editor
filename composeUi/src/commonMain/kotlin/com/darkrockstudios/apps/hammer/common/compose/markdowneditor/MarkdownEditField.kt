@@ -8,12 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
@@ -22,13 +25,12 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMar
 import com.darkrockstudios.apps.hammer.common.compose.markdown.updateRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.rememberKoinInject
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.spellcheck.SpellCheckRepository
 import com.darkrockstudios.apps.hammer.common.utils.toEditorSpellChecker
 import com.darkrockstudios.texteditor.EditorLineLimits
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckingTextEditor
 import com.darkrockstudios.texteditor.spellcheck.rememberSpellCheckState
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.onSubscription
 
 /**
  * Drop-in markdown body editor with spell-check + format bar.
@@ -57,14 +59,19 @@ fun MarkdownEditField(
 	lineLimits: EditorLineLimits = EditorLineLimits.Fill,
 	testTag: String? = null,
 	/**
-	 * Picks an image to embed at the caret, null when the pick is cancelled. Adds the format bar's
-	 * insert image button and its shortcut; only offered inside a project, where images resolve.
+	 * Opens the gallery to pick an image to embed at the caret. Adds the format bar's insert image button and its
+	 * shortcut; only offered inside a project, where images resolve.
 	 */
-	imagePicker: (suspend () -> ImageDef?)? = null,
+	onPickImage: ((caret: TextCaret) -> Unit)? = null,
+	/**
+	 * A picked image to insert. Held by the caller, so a pick outlives this field;
+	 * [onPendingImageInserted] must clear it.
+	 */
+	pendingImage: PendingImageInsert? = null,
+	onPendingImageInserted: () -> Unit = {},
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val imageProvider = LocalImageProvider.current
-	val scope = rememberCoroutineScope()
 
 	val spellCheckRepository = rememberKoinInject<SpellCheckRepository>()
 	val platformSpellChecker by spellCheckRepository.dictionaryFlow.collectAsState(initial = null)
@@ -81,24 +88,30 @@ fun MarkdownEditField(
 	)
 	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
 
-	val onInsertImage: (() -> Unit)? = if (imagePicker != null && imageProvider != null) {
-		{
-			scope.launch {
-				val image = imagePicker() ?: return@launch
-				insertImageBlock(textEditorState.textState, imageProvider, image.id)
-			}
-		}
+	val onInsertImage: (() -> Unit)? = if (onPickImage != null && imageProvider != null) {
+		{ onPickImage(textEditorState.textState.textCaret()) }
 	} else {
 		null
 	}
 
+	// True once the text is loaded and edits reach onMarkdownChanged; editOperations has no replay.
+	var reportsEdits by remember(markdownExtension) { mutableStateOf(false) }
+
 	LaunchedEffect(markdownExtension) {
 		markdownExtension.importMarkdown(initialMarkdown)
 		if (enabled) {
-			textEditorState.textState.editOperations.collect {
-				onMarkdownChanged(markdownExtension.exportAsMarkdown())
-			}
+			textEditorState.textState.editOperations
+				.onSubscription { reportsEdits = true }
+				.collect {
+					onMarkdownChanged(markdownExtension.exportAsMarkdown())
+				}
 		}
+	}
+
+	LaunchedEffect(pendingImage, reportsEdits, imageProvider) {
+		if (pendingImage == null || imageProvider == null || !reportsEdits) return@LaunchedEffect
+		insertPendingImage(textEditorState.textState, imageProvider, pendingImage)
+		onPendingImageInserted()
 	}
 
 	LaunchedEffect(richTextStyles) {

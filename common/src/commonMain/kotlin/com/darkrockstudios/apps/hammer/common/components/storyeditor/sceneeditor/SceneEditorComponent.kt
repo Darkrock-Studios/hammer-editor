@@ -15,9 +15,9 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickSession
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.findPickedImage
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanelComponent
@@ -28,7 +28,6 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings.Companion.DEFAULT_EDITOR_WIDTH
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings.Companion.DEFAULT_FONT_SIZE
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.references.AutoConfirmReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
@@ -38,7 +37,6 @@ import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.serializer
 import org.koin.core.component.inject
 import kotlin.time.Clock
 
@@ -64,13 +62,14 @@ class SceneEditorComponent(
 
 	private val spellCheckService: ProjectSpellCheckService by projectInject()
 	private val projectDictionary: ProjectDictionaryUseCase by projectInject()
-	private val imagesService: ImagesService by projectInject()
-	private val imagePick = ImagePickSession(
+	private val imageInsert = ImageInsertSession(
+		target = ImagePickTarget.EditorInsert(originalSceneItem.id),
 		requests = projectInject(),
+		imagesService = projectInject(),
 		stateKeeper = stateKeeper,
-		key = IMAGE_PICK_KEY,
 		scope = scope,
 		mainDispatcher = dispatcherMain,
+		onPendingChange = { pending -> _state.update { it.copy(pendingImageInsert = pending) } },
 	)
 
 	private val _state = MutableValue(
@@ -116,7 +115,7 @@ class SceneEditorComponent(
 
 		loadSceneContent()
 		subscribeToBufferUpdates()
-		restoreImagePick()
+		imageInsert.restore()
 		watchSettings()
 		sceneEditor.subscribeToSceneUpdates(scope, ::onSceneTreeUpdate)
 
@@ -551,32 +550,9 @@ class SceneEditorComponent(
 		scope.launch { projectDictionary.addWord(word) }
 	}
 
-	private fun imagePickTarget() = ImagePickTarget.EditorInsert(sceneDef.id)
+	override fun pickImageForInsert(caret: TextCaret) = imageInsert.start(caret)
 
-	private fun restoreImagePick() {
-		val pendingImageId = stateKeeper.consume(PENDING_IMAGE_KEY, Int.serializer())
-		stateKeeper.register(PENDING_IMAGE_KEY, Int.serializer()) { state.value.pendingImageInsert?.id }
-		pendingImageId?.let { id ->
-			scope.launch {
-				val image = findPickedImage(id, imagesService)
-				withContext(dispatcherMain) { _state.update { it.copy(pendingImageInsert = image) } }
-			}
-		}
-		imagePick.restore(imagePickTarget(), ::offerImageForInsert)
-	}
-
-	override fun pickImageForInsert() {
-		imagePick.start(imagePickTarget(), ::offerImageForInsert)
-	}
-
-	private suspend fun offerImageForInsert(imageId: Int) {
-		val image = findPickedImage(imageId, imagesService) ?: return
-		withContext(dispatcherMain) { _state.update { it.copy(pendingImageInsert = image) } }
-	}
-
-	override fun consumePendingImageInsert() {
-		_state.update { it.copy(pendingImageInsert = null) }
-	}
+	override fun consumePendingImageInsert() = imageInsert.clear()
 
 	override fun decreaseTextSize() {
 		scope.launch {
@@ -610,7 +586,5 @@ class SceneEditorComponent(
 
 	companion object {
 		const val VIEW_DRAFTS_MENU_ITEM_ID = "scene-editor-view-drafts"
-		private const val IMAGE_PICK_KEY = "scene_editor_image_pick"
-		private const val PENDING_IMAGE_KEY = "scene_editor_pending_image"
 	}
 }

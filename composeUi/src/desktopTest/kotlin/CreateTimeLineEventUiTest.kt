@@ -1,6 +1,8 @@
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
@@ -126,9 +128,13 @@ class CreateTimeLineEventUiTest : BaseTest() {
 		}
 
 		var picks = 0
-		override suspend fun pickImageForText(): ImageDef {
+		override fun pickImageForInsert(caret: TextCaret) {
 			picks++
-			return ImageDef(id = 3, name = "Cat", fileExtension = "png")
+			_state.value = _state.value.copy(pendingImageInsert = PendingImageInsert(ImageDef(id = 3, name = "Cat", fileExtension = "png"), caret))
+		}
+
+		override fun consumePendingImageInsert() {
+			_state.value = _state.value.copy(pendingImageInsert = null)
 		}
 
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()

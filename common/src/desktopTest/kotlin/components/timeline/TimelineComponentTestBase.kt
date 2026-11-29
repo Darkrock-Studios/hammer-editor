@@ -2,6 +2,7 @@ package components.timeline
 
 import PROJECT_1_NAME
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
@@ -12,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.EntityCatalog
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
@@ -71,7 +73,12 @@ abstract class TimelineComponentTestBase : ComponentTest() {
 	/** The platform settings the timeline selection is remembered in; kept across components in a test. */
 	protected val platformSettings = PropertiesSettings(java.util.Properties())
 	protected val selectionSetting = TimelineSelectionSetting(platformSettings)
-	protected val imagesService: ImagesService = mockk(relaxed = true)
+	protected val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
+	protected val caret = TextCaret(line = 2, char = 5)
+	protected val imagesService: ImagesService = mockk(relaxed = true) {
+		coEvery { findImage(cat.id) } returns cat
+	}
+	protected val pickRequests = ImagePickRequests()
 
 	private val syncJournal: SyncJournal = mockk()
 	private val idAllocator: IdAllocator = mockk()
@@ -112,7 +119,7 @@ abstract class TimelineComponentTestBase : ComponentTest() {
 			single { encyclopediaRepository }
 			single<EntityCatalog> { catalog }
 			single<ImagesService> { imagesService }
-			single<ImagePickRequests> { mockk(relaxed = true) }
+			single { pickRequests }
 			single<StrRes> { KeyStrRes() }
 			single { selectionSetting }
 		})

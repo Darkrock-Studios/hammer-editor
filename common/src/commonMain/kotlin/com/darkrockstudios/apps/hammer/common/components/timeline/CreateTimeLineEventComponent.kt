@@ -1,10 +1,5 @@
 package com.darkrockstudios.apps.hammer.common.components.timeline
 
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
-import com.darkrockstudios.apps.hammer.common.components.images.pickImage
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
-import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -21,6 +16,9 @@ import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
 import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
@@ -51,8 +49,15 @@ class CreateTimeLineEventComponent(
 	private val timelineService: TimelineService by projectInject()
 	private val timeLineRepository: TimeLineRepository by projectInject()
 	private val entityCatalog: EntityCatalog by projectInject()
-	private val imagePickRequests: ImagePickRequests by projectInject()
-	private val imagesService: ImagesService by projectInject()
+	private val imageInsert = ImageInsertSession(
+		target = ImagePickTarget.NewEventImage,
+		requests = projectInject(),
+		imagesService = projectInject(),
+		stateKeeper = stateKeeper,
+		scope = scope,
+		mainDispatcher = dispatcherMain,
+		onPendingChange = { pending -> _state.getAndUpdate { it.copy(pendingImageInsert = pending) } },
+	)
 
 	private val restored: PlacementDraft? = stateKeeper.consume(DRAFT_KEY, PlacementDraft.serializer())
 
@@ -105,6 +110,7 @@ class CreateTimeLineEventComponent(
 	override fun onCreate() {
 		super.onCreate()
 		backHandler.register(backButtonHandler)
+		imageInsert.restore()
 
 		contentText.subscribe(lifecycle) { updateBackHandler() }
 		state.subscribe(lifecycle) { updateBackHandler() }
@@ -172,9 +178,9 @@ class CreateTimeLineEventComponent(
 		}
 	}
 
-	// A new item has no id yet, so its pick has a target of its own.
-	override suspend fun pickImageForText(): ImageDef? =
-		imagePickRequests.pickImage(ImagePickTarget.NewEventImage, imagesService)
+	override fun pickImageForInsert(caret: TextCaret) = imageInsert.start(caret)
+
+	override fun consumePendingImageInsert() = imageInsert.clear()
 
 	override fun onContentChanged(newText: String) {
 		_contentText.update { newText }

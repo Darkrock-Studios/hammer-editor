@@ -6,9 +6,10 @@ import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagSuggesting
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.SubjectSummary
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
@@ -84,6 +85,8 @@ interface ViewTimeLineEvent : TagSuggesting {
 		val confirmDiscard: Boolean = false,
 		val isEditing: Boolean = false,
 		val spellCheckAllowed: Boolean = true,
+		/** The picked image, until the editor inserts it. */
+		val pendingImageInsert: PendingImageInsert? = null,
 		val kind: TimelineKind = TimelineKind.EVENT,
 		/** The subject's name for a placement, else the event's own title or first line. */
 		val displayTitle: String = "",
@@ -132,6 +135,9 @@ interface ViewTimeLineEvent : TagSuggesting {
 	fun cancelClose()
 	fun closeEvent()
 
-	/** Opens the gallery to pick an image to embed in the text; null when the pick was cancelled. */
-	suspend fun pickImageForText(): ImageDef?
+	/** Opens the gallery to pick an image to embed in the text; the pick lands at [caret] in [State.pendingImageInsert]. */
+	fun pickImageForInsert(caret: TextCaret)
+
+	/** Call once the editor has inserted [State.pendingImageInsert]. */
+	fun consumePendingImageInsert()
 }

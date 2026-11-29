@@ -1,6 +1,5 @@
 package com.darkrockstudios.apps.hammer.common.preview.timeline
 
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +17,7 @@ import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.timeline.CreateTimeLineEvent
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
@@ -200,6 +200,7 @@ private class PreviewCreateTimeLineEvent(initial: CreateTimeLineEvent.State) : C
 	override fun confirmDiscard() {}
 	override fun cancelDiscard() {}
 	override fun onContentChanged(newText: String) {}
-	override suspend fun pickImageForText(): ImageDef? = null
+	override fun pickImageForInsert(caret: TextCaret) {}
+	override fun consumePendingImageInsert() {}
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 }

@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.TextEditorRange
@@ -35,6 +37,27 @@ internal fun insertHorizontalRule(state: TextEditorState) {
 		end = CharLineOffset(hrLine, HR_PLACEHOLDER.length),
 		style = HorizontalRuleSpanStyle,
 	)
+}
+
+internal fun TextEditorState.textCaret() = TextCaret(cursorPosition.line, cursorPosition.char)
+
+/** Inserts [pending] where its caret was, even when the editor has been rebuilt since. */
+internal fun insertPendingImage(state: TextEditorState, provider: ImageProvider, pending: PendingImageInsert) {
+	pending.caret?.let { moveCaretTo(state, it) }
+	insertImageBlock(state, provider, pending.image.id)
+}
+
+private fun moveCaretTo(state: TextEditorState, caret: TextCaret) {
+	val lastLine = state.textLines.lastIndex
+	// A sync can shorten the text before it is reloaded. The editor would clamp to the last line's start.
+	val position = if (caret.line > lastLine) {
+		CharLineOffset(lastLine, state.textLines[lastLine].length)
+	} else {
+		CharLineOffset(caret.line, caret.char)
+	}
+	if (position == state.cursorPosition) return
+	state.selector.clearSelection()
+	state.cursor.updatePosition(position)
 }
 
 /**

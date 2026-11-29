@@ -5,6 +5,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.common.components.ToastMessage
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.SceneEditor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.components.timeline.TimelinePlacementLink
@@ -96,7 +97,7 @@ internal fun fakeSceneEditor(
 	override fun removeEditorMenu() {}
 	override fun loadSceneContent() {}
 	override fun addWordToDictionary(word: String) {}
-	override fun pickImageForInsert() {}
+	override fun pickImageForInsert(caret: TextCaret) {}
 	override fun consumePendingImageInsert() {}
 	override suspend fun storeSceneContent() = true
 	override fun onContentChanged(content: PlatformRichText) {}

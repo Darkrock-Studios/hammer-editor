@@ -1,7 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.notes
 
+import com.darkrockstudios.apps.hammer.common.components.images.PendingImageInsert
+import com.darkrockstudios.apps.hammer.common.components.images.TextCaret
 import com.darkrockstudios.apps.hammer.common.compose.stampDate
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -132,7 +133,9 @@ fun ViewNoteUi(
 						onNoteTextChanged = { component.onContentChanged(it) },
 						suggestTags = component::suggestTags,
 						enableSpellChecking = state.spellCheckAllowed,
-						imagePicker = component::pickImageForText,
+						onPickImage = component::pickImageForInsert,
+						pendingImage = state.pendingImageInsert,
+						onPendingImageInserted = component::consumePendingImageInsert,
 						modifier = Modifier.weight(1f),
 					)
 
@@ -360,7 +363,9 @@ internal fun NoteEditBody(
 	onNoteTextChanged: (String) -> Unit,
 	suggestTags: (prefix: String) -> List<String>,
 	enableSpellChecking: Boolean,
-	imagePicker: (suspend () -> ImageDef?)?,
+	onPickImage: ((caret: TextCaret) -> Unit)?,
+	pendingImage: PendingImageInsert?,
+	onPendingImageInserted: () -> Unit,
 	modifier: Modifier = Modifier,
 	editorTestTag: String? = null,
 ) {
@@ -369,7 +374,9 @@ internal fun NoteEditBody(
 			initialMarkdown = noteText,
 			onMarkdownChanged = onNoteTextChanged,
 			enableSpellChecking = enableSpellChecking,
-			imagePicker = imagePicker,
+			onPickImage = onPickImage,
+			pendingImage = pendingImage,
+			onPendingImageInserted = onPendingImageInserted,
 			contentPadding = PaddingValues(Ui.Padding.XL),
 			testTag = editorTestTag,
 			modifier = Modifier
