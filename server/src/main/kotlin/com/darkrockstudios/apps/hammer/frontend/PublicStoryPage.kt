@@ -62,7 +62,7 @@ fun Route.publicStoryPage(
 		get {
 			// A private share opens with the shares this browser has unlocked. An old link may still
 			// carry the share password (?p=): it unlocks once, then the reader goes to the clean URL.
-			val password = call.request.queryParameters["p"]
+			val password = call.request.queryParameters["p"]?.takeIf { it.isNotBlank() }
 			val pageParam = call.request.queryParameters["page"]
 			val page = pageParam?.toIntOrNull() ?: 1
 
@@ -108,6 +108,13 @@ fun Route.publicStoryPage(
 							call.rememberUnlockedShare(accessId, password, resolved.accessExpiresAt, clock.now())
 						}
 						call.respondRedirect(storyLocation(penNameForUrl, projectNameForUrl, requestedPage(pageParam)))
+						return@get
+					}
+
+					// Shares of one story have the same URL, so a reader with one open asks for the
+					// form to enter another's password.
+					if (!resolved.isPublic && call.request.queryParameters[UNLOCK_PARAM] != null) {
+						call.respondPasswordForm(penNameForUrl, projectNameForUrl, error = false, page = null)
 						return@get
 					}
 
@@ -164,6 +171,8 @@ fun Route.publicStoryPage(
 					)
 					if (resolved.isPublic) {
 						model["kudosFragmentUrl"] = "$storyUrl/kudos"
+					} else {
+						model["passwordFormUrl"] = "$storyUrl?$UNLOCK_PARAM=1"
 					}
 
 					// Prose pages set up their reading controls from the head, before the prose paints.
@@ -411,6 +420,9 @@ fun Route.publicStoryPage(
 		}
 	}
 }
+
+/** Asks for a private story's password form even when this browser has unlocked a share of it. */
+private const val UNLOCK_PARAM = "unlock"
 
 /**
  * A story's address for a Location or HX-Redirect header, at [page] if one was asked for. Path

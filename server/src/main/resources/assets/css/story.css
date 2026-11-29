@@ -1004,6 +1004,18 @@
 	color: var(--accent);
 }
 
+.public-story-unlock {
+	margin: 0.5rem 0 1rem;
+	font-family: 'Kingthings Typewriter', monospace;
+	font-size: 0.875rem;
+	text-align: center;
+}
+
+.public-story-unlock a {
+	color: var(--accent);
+	text-decoration: underline;
+}
+
 .public-story-footer {
 	margin-top: 3rem;
 	padding-top: 1.5rem;

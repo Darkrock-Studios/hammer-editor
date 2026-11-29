@@ -103,6 +103,10 @@ class PublicStoryShareCookieTest : EndToEndTest() {
 
 	private fun String.isPasswordForm() = contains("password-form")
 
+	/** Where the story page's link to the password form points, or null without one. */
+	private fun passwordLink(body: String): String? =
+		Regex("""href="([^"]*\?unlock[^"]*)"""").find(body.replace("&#61;", "="))?.groupValues?.get(1)
+
 	@Test
 	fun `the password form unlocks the share and sends the reader to the clean URL`(): Unit = runBlocking {
 		doStartServer()
@@ -271,6 +275,59 @@ class PublicStoryShareCookieTest : EndToEndTest() {
 		assertTrue(betaBody.contains("test content 2") && !betaBody.contains("test content 1"), betaBody)
 
 		assertNotEquals(alpha.headers[HttpHeaders.ETag], beta.headers[HttpHeaders.ETag], "each share has its own validator")
+	}
+
+	@Test
+	fun `a reader with one share open can enter another share's password`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantShare("alpha", sceneIds = listOf(1))
+		grantShare("beta", sceneIds = listOf(2))
+		val browser = browser()
+		browser.submitPassword("alpha")
+
+		val link = assertNotNull(passwordLink(browser.get(url(storyPath)).bodyAsText()), "the story links to the form")
+		assertTrue(browser.get(url(link)).bodyAsText().isPasswordForm(), "the link shows the form")
+		assertTrue(
+			browser.get(url(storyPath)).bodyAsText().contains("test content 1"),
+			"opening the form leaves the first share unlocked",
+		)
+
+		browser.submitPassword("beta")
+		val body = browser.get(url(storyPath)).bodyAsText()
+		assertTrue(body.contains("test content 2") && !body.contains("test content 1"), body)
+	}
+
+	@Test
+	fun `a public story never asks for a password`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		database().serverDatabase.projectAccessQueries.insertAccessReturningId(
+			project_id = projectRowId(),
+			access_password = null,
+			expires_at = null,
+		).executeAsOne()
+		grantShare("secret")
+
+		assertNull(passwordLink(client().get(url(storyPath)).bodyAsText()))
+		assertFalse(client().get(url("$storyPath?unlock=1")).bodyAsText().isPasswordForm())
+	}
+
+	@Test
+	fun `a blank password in the link leaves an unlocked share open`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantShare("secret")
+
+		for (blank in listOf("", "%20")) {
+			val browser = browser()
+			browser.submitPassword("secret")
+
+			browser.get(url("$storyPath?p=$blank"))
+
+			val body = browser.get(url(storyPath)).bodyAsText()
+			assertTrue(body.contains("test content 1"), "?p=$blank must leave the share unlocked")
+		}
 	}
 
 	@Test
