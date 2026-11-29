@@ -26,6 +26,11 @@
 				</span>
 				</div>
 			{{/hasContent}}
+			{{#passwordFormUrl}}
+				<p class="public-story-unlock">
+					<a href="{{passwordFormUrl}}">{{msg.public_story_password_different}}</a>
+				</p>
+			{{/passwordFormUrl}}
 		</div>
 
 		{{#isCoverPage}}
