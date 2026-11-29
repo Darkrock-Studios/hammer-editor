@@ -11,7 +11,10 @@ data class StoryLookup(
 	val account: Account,
 	val projectName: String,
 	val result: PublicProjectResult,
-	/** The incoming, already URL-safe route segments, for self-referential links. */
+	/**
+	 * The incoming route segments, for self-referential links. Both are percent-decoded, so encode
+	 * them before using them in a header such as Location.
+	 */
 	val penNameSegment: String,
 	val projectSegment: String,
 )
