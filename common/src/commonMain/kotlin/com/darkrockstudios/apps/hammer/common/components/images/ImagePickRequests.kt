@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.components.images
 
+import com.arkivanov.decompose.value.MutableValue
+import com.arkivanov.decompose.value.Value
 import com.arkivanov.essenty.statekeeper.StateKeeper
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
@@ -135,10 +137,49 @@ class ImagePickSession(
 	}
 }
 
-/** Opens the gallery for [target] and returns the picked image, or null when the pick was cancelled. */
-suspend fun ImagePickRequests.pickImage(target: ImagePickTarget, imagesService: ImagesService): ImageDef? {
-	val imageId = pick(target) ?: return null
-	return findPickedImage(imageId, imagesService)
+/** Picks images to insert in one screen's text. A picked image waits in [state] until its editor inserts it. */
+interface ImageInsert {
+	val state: Value<State>
+
+	/** Opens the gallery; ignored while a pick is in progress. */
+	fun pick()
+
+	/** Call once the waiting image is inserted. */
+	fun clearPending()
+
+	data class State(val pendingImageId: Int? = null)
+}
+
+/** An [ImageInsert] whose pick and waiting image outlive its UI and process death. Create one, with its component. */
+class ImageInsertSession(
+	private val target: ImagePickTarget,
+	requests: Lazy<ImagePickRequests>,
+	stateKeeper: StateKeeper,
+	scope: CoroutineScope,
+	private val mainDispatcher: CoroutineContext,
+) : ImageInsert {
+	private val session = ImagePickSession(requests, stateKeeper, "image_insert_pick", scope, mainDispatcher)
+	private val _state = MutableValue(ImageInsert.State(stateKeeper.consume(PENDING_KEY, Int.serializer())))
+	override val state: Value<ImageInsert.State> = _state
+
+	init {
+		stateKeeper.register(PENDING_KEY, Int.serializer()) { _state.value.pendingImageId }
+		session.restore(target, ::offer)
+	}
+
+	override fun pick() = session.start(target, ::offer)
+
+	override fun clearPending() {
+		_state.value = ImageInsert.State()
+	}
+
+	private suspend fun offer(imageId: Int) = withContext(mainDispatcher) {
+		_state.value = ImageInsert.State(imageId)
+	}
+
+	private companion object {
+		const val PENDING_KEY = "image_insert_pending"
+	}
 }
 
 /** The picked image [imageId], or null when it is gone. */

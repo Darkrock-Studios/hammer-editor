@@ -3,8 +3,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
 import com.darkrockstudios.texteditor.richstyle.ImageProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -125,11 +125,7 @@ class CreateTimeLineEventUiTest : BaseTest() {
 			content = newText
 		}
 
-		var picks = 0
-		override suspend fun pickImageForText(): ImageDef {
-			picks++
-			return ImageDef(id = 3, name = "Cat", fileExtension = "png")
-		}
+		override val imageInsert = FakeImageInsert(pickedImageId = 3)
 
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 	}
@@ -167,7 +163,6 @@ class CreateTimeLineEventUiTest : BaseTest() {
 		compose.onNodeWithTag(MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG, useUnmergedTree = true).performScrollTo().performClick()
 		compose.waitForIdle()
 
-		assertEquals(1, component.picks)
 		assertTrue(component.content.contains(ImageReferenceSyntax.reference(3)), component.content)
 	}
 

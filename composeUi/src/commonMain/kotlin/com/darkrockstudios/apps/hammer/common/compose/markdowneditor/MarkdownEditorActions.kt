@@ -1,5 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import com.arkivanov.decompose.extensions.compose.subscribeAsState
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.TextEditorRange
@@ -35,6 +41,23 @@ internal fun insertHorizontalRule(state: TextEditorState) {
 		end = CharLineOffset(hrLine, HR_PLACEHOLDER.length),
 		style = HorizontalRuleSpanStyle,
 	)
+}
+
+/**
+ * Inserts the image waiting in [imageInsert] at the caret once the text is loaded ([ready]). Call it
+ * after the effect that collects edits: [TextEditorState.editOperations] has no replay, so an
+ * earlier insert would never reach the draft.
+ */
+@Composable
+internal fun InsertPendingImageEffect(state: TextEditorState, imageInsert: ImageInsert, ready: Boolean = true) {
+	val imageProvider = LocalImageProvider.current
+	val insertState by imageInsert.state.subscribeAsState()
+	val imageId = insertState.pendingImageId
+	LaunchedEffect(imageId, imageProvider, ready) {
+		if (imageId == null || imageProvider == null || !ready) return@LaunchedEffect
+		insertImageBlock(state, imageProvider, imageId)
+		imageInsert.clearPending()
+	}
 }
 
 /**

@@ -17,6 +17,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_HEIGHT_DP
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_WIDTH_DP
@@ -96,8 +97,7 @@ internal fun fakeSceneEditor(
 	override fun removeEditorMenu() {}
 	override fun loadSceneContent() {}
 	override fun addWordToDictionary(word: String) {}
-	override fun pickImageForInsert() {}
-	override fun consumePendingImageInsert() {}
+	override val imageInsert = FakeImageInsert()
 	override suspend fun storeSceneContent() = true
 	override fun onContentChanged(content: PlatformRichText) {}
 	override fun beginSceneNameEdit() {}

@@ -1,10 +1,13 @@
 package components.images
 
+import com.arkivanov.essenty.statekeeper.StateKeeperDispatcher
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsertSession
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -69,5 +72,34 @@ class ImagePickRequestsTest {
 		assertEquals(8, restored.await())
 		assertTrue(requested.isEmpty())
 		listener.cancel()
+	}
+
+	private fun TestScope.imageInsert(bus: ImagePickRequests, stateKeeper: StateKeeperDispatcher = StateKeeperDispatcher()) =
+		ImageInsertSession(entry, lazyOf(bus), stateKeeper, backgroundScope, UnconfinedTestDispatcher(testScheduler))
+
+	@Test
+	fun `an image insert keeps its pick, then its image, across process death`() = runTest(UnconfinedTestDispatcher()) {
+		val bus = ImagePickRequests()
+		val picking = StateKeeperDispatcher()
+		imageInsert(bus, picking).pick()
+
+		val waiting = StateKeeperDispatcher(picking.save())
+		imageInsert(bus, waiting)
+		bus.deliver(entry, 12)
+
+		assertEquals(12, imageInsert(bus, StateKeeperDispatcher(waiting.save())).state.value.pendingImageId)
+	}
+
+	@Test
+	fun `an image insert asks for the gallery once while picking`() = runTest(UnconfinedTestDispatcher()) {
+		val bus = ImagePickRequests()
+		val requested = mutableListOf<ImagePickTarget>()
+		backgroundScope.launch { bus.requests.collect { requested += it } }
+		val insert = imageInsert(bus)
+
+		insert.pick()
+		insert.pick()
+
+		assertEquals(listOf<ImagePickTarget>(entry), requested)
 	}
 }

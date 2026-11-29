@@ -18,10 +18,10 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.components.timeline.ViewTimeLineEvent
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.SubjectSummary
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.timeline.MOVE_TO_TIMELINE_CONFIRM_TAG
 import com.darkrockstudios.apps.hammer.common.timeline.TIME_LINE_VIEW_ALSO_ON_TAG
@@ -93,7 +93,7 @@ class ViewTimeLineEventMoveUiTest : BaseTest() {
 		override fun confirmClose() {}
 		override fun cancelClose() {}
 		override fun closeEvent() {}
-		override suspend fun pickImageForText(): ImageDef? = null
+		override val imageInsert = FakeImageInsert()
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 	}
 

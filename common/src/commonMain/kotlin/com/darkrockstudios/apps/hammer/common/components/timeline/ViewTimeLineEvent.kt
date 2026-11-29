@@ -6,9 +6,9 @@ import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagSuggesting
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.SubjectSummary
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
@@ -132,6 +132,5 @@ interface ViewTimeLineEvent : TagSuggesting {
 	fun cancelClose()
 	fun closeEvent()
 
-	/** Opens the gallery to pick an image to embed in the text; null when the pick was cancelled. */
-	suspend fun pickImageForText(): ImageDef?
+	val imageInsert: ImageInsert
 }

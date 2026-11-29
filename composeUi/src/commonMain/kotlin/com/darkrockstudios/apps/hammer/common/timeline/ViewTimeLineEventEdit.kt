@@ -151,7 +151,7 @@ internal fun EditBody(
 					initialMarkdown = eventText,
 					onMarkdownChanged = component::onEventTextChanged,
 					enableSpellChecking = state.spellCheckAllowed,
-					imagePicker = component::pickImageForText,
+					imageInsert = component.imageInsert,
 					contentPadding = PaddingValues(Ui.Padding.XL),
 					modifier = Modifier
 						.fillMaxWidth()
