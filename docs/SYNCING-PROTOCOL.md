@@ -1081,6 +1081,14 @@ flowchart TD
     W --> I[FinalizeSync]
 ```
 
+`IdConflictResolution` re-IDs each id in `newIds` at or below the server's `lastId`, unless the server's copy is this device's own upload from a sync that then failed. Uploads don't raise `lastId`, and only a successful sync clears `newIds`, so the id alone can't tell. The client calls `download_entity` with the id's `syncedHashes` hash or, if there is none (the upload's response may have been lost), the local Entity's hash:
+
+- `304`: the Entity keeps its id and stays in `newIds`, so this sync uploads any later edits.
+- A different copy or `404`: the Entity is re-IDed. A different copy might be a newer version of the upload or another device's Entity uploaded over it, so both are kept, even if that leaves a duplicate.
+- Any other error: the sync fails. Every id is checked before the first re-ID, so nothing has moved.
+
+An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
+
 `IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
 
 A project the server does not hold under its ID, whether it never synced or the server lost it, is

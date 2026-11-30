@@ -6,6 +6,9 @@ import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
+import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
+import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -16,6 +19,7 @@ class IdConflictResolutionOperation(
 	private val idAllocator: IdAllocator,
 	private val entitySynchronizers: EntitySynchronizers,
 	private val syncJournal: SyncJournal,
+	private val serverProjectApi: ServerProjectApi,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -87,6 +91,11 @@ class IdConflictResolutionOperation(
 		val lastClientIdWithoutNew = calculateLastClientIdWithoutNewIds(clientSyncData)
 		return if (serverSyncData.lastId > lastClientIdWithoutNew) {
 			if (clientSyncData.newIds.isNotEmpty()) {
+				// Checked before any re-ID, so a failed check leaves every entity where it was.
+				val clashingIds = clientSyncData.newIds.filter { id ->
+					id <= serverSyncData.lastId && !serverHasOurCopy(id, clientSyncData, serverSyncData)
+				}.toSet()
+
 				// New IDs must be assigned above both the server's last ID and any
 				// ID already present locally. If the server ever reports a lastId
 				// lower than a local entity's ID (e.g. server-side data loss),
@@ -112,7 +121,7 @@ class IdConflictResolutionOperation(
 
 				for ((ii, id) in clientSyncData.newIds.withIndex()) {
 					yield()
-					if (id <= serverSyncData.lastId) {
+					if (id in clashingIds) {
 						onLog(
 							syncLogI(
 								"ID $id already exists on server, re-assigning",
@@ -171,6 +180,28 @@ class IdConflictResolutionOperation(
 		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
 		syncJournal.recordReId(oldId, newId)
 		change
+	}
+
+	/**
+	 * Whether the server's copy of new entity [id] is this device's, uploaded by a sync that then
+	 * failed. A copy that has changed since could be another device's entity, so it doesn't count.
+	 * Throws if the server can't be asked. Only for ids up to the server's last id: another device
+	 * could still upload its own entity over a later one.
+	 */
+	private suspend fun serverHasOurCopy(
+		id: Int,
+		clientSyncData: ProjectSynchronizationData,
+		serverSyncData: ProjectSynchronizationBegan,
+	): Boolean {
+		if (id in serverSyncData.deletedIds) return false
+		// Without a recorded hash, the upload's response may have been lost.
+		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id) ?: return false
+		val error = serverProjectApi.downloadEntity(projectDef.id, id, hash, serverSyncData.syncId).exceptionOrNull()
+		return when (error) {
+			is EntityNotModifiedException -> true
+			null, is EntityNotFoundException -> false
+			else -> throw error
+		}
 	}
 
 	private suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {

@@ -50,6 +50,7 @@ one of these:
 - `ConflictPickClientTest`, `ConflictPickServerTest` — the conflict sub-case (both sides touch one entity)
 - `ImageReIdRewritesReferencesTest`: a re-IDed image takes the references to it along; deleting a used image removes it from the text on every device
 - `InterruptedReIdTest`: a scene re-IDed by a cancelled sync isn't overwritten when another device takes its new id
+- `RetryAfterFailedUploadTest`: a retry doesn't duplicate what the failed sync uploaded, and keeps both items if another device replaced one
 - `EntryImageUpgradeTest`: a migrated entry image uploads without conflict, with or without another device repairing the entry's server hash first
 - `ProjectCoverSyncTest`: a cover follows its image to another device and is cleared when the image is deleted
 - `SyncFuzzTest` — single-entity edit/rename fuzz (legacy; `MixedSyncFuzzTest` is the broader net)

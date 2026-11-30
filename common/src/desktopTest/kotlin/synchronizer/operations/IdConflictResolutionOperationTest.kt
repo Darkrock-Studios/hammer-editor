@@ -13,6 +13,8 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.IdConflictResolutionOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
@@ -41,6 +43,9 @@ class IdConflictResolutionOperationTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var idAllocator: IdAllocator
 
+	@MockK
+	private lateinit var serverProjectApi: ServerProjectApi
+
 	private lateinit var strRes: TestStrRes
 
 	@BeforeEach
@@ -50,6 +55,10 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		strRes = TestStrRes()
 		mockSynchronizers = MockSynchronizers(false)
+		mockSynchronizers.synchronizers.forEach { coEvery { it.getEntityHash(any()) } returns "local-hash" }
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } answers {
+			Result.failure(EntityNotFoundException(secondArg()))
+		}
 	}
 
 	private fun configureKoin(projectDef: ProjectDef) {
@@ -80,6 +89,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			idAllocator = idAllocator,
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			syncJournal = createJournal(),
+			serverProjectApi = serverProjectApi,
 		)
 	}
 
