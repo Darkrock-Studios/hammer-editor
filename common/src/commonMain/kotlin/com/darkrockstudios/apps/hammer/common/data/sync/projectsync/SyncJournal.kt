@@ -83,6 +83,8 @@ class SyncJournal(
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
 		val syncData = loadOrCreate(atLeastLastId = claimedId - 1)
+		// An id can be claimed again if the app stopped before its entity was saved.
+		if (claimedId in syncData.newIds) return
 		saveInvalidatingProjectHash(syncData.copy(newIds = syncData.newIds + claimedId))
 	}
 

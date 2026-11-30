@@ -1,8 +1,7 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
-import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
-import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
+import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -32,14 +31,7 @@ class InterruptedReIdTest : RoundTripTestBase() {
 
 		seedServerEntity(
 			assertNotNull(serverNumericProjectIdFor(project)),
-			ApiProjectEntity.SceneEntity(
-				id = newId,
-				sceneType = ApiSceneType.Scene,
-				order = 2,
-				name = "Theirs",
-				path = listOf(0),
-				content = "Theirs",
-			),
+			E2eTestData.createTestScene(newId).copy(name = "Theirs", content = "Theirs"),
 		)
 		takeIdsOnServer(project, newId)
 		assertTrue(client.syncNoConflict(), "the next sync")

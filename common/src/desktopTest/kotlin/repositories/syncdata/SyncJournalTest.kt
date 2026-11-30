@@ -540,7 +540,7 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
-	fun `Record new ID`() = runTest {
+	fun `Record new ID, once each`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		every { globalSettingsStore.isServerSynchronized() } returns true
@@ -551,6 +551,7 @@ class SyncJournalTest : BaseTest() {
 
 		repo.recordNewId(newId1)
 		repo.recordNewId(newId2)
+		repo.recordNewId(newId1)
 
 		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(

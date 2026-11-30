@@ -17,6 +17,7 @@ import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okio.fakefilesystem.FakeFileSystem
@@ -403,6 +404,54 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			setOf(EntityOriginalState(12, null), EntityOriginalState(5, "synced-5")),
 			journal?.dirty?.toSet(),
 		)
+	}
+
+	@Test
+	fun `Cancelling stops before the next re-ID and reports the ones already made`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val told = mutableListOf<EntityIdChange>()
+		loadKoinModules(module { single<EntityIdChangeListener> { EntityIdChangeListener { _, changes -> told += changes } } })
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(or(11, 12)) } returns true
+		lateinit var sync: Job
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(any(), any()) } coAnswers {
+			sync.cancel()
+			emptySet()
+		}
+		val clientData = ProjectSynchronizationData(
+			lastId = 12,
+			newIds = listOf(11, 12),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+
+		sync = launch { runResolution(op, clientData, serverLastId = 12) }
+		sync.join()
+
+		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.reIdEntity(12, any()) }
+		assertEquals(listOf(EntityIdChange(EntityType.Scene, 11, 13)), told)
+	}
+
+	@Test
+	fun `A new ID already recorded with no entity is used only once`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(11) } returns true
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(11, 12) } returns emptySet()
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(11, 12),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(12), data.newClientIds)
 	}
 
 	@Test

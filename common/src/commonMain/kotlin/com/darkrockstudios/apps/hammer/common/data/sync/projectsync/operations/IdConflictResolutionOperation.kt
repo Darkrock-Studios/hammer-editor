@@ -28,12 +28,19 @@ class IdConflictResolutionOperation(
 		state as CollateIdsState
 
 		// Resolve ID conflicts
-		val resolvedClientSyncData = handleIdConflicts(
-			state.clientSyncData,
-			state.serverSyncData,
-			state.collatedIds.rewrittenIds,
-			onLog,
-		)
+		val changes = mutableListOf<EntityIdChange>()
+		val resolvedClientSyncData = try {
+			handleIdConflicts(
+				state.clientSyncData,
+				state.serverSyncData,
+				state.collatedIds.rewrittenIds,
+				changes,
+				onLog,
+			)
+		} finally {
+			// Even if it stopped early: the journal has these new ids, so a retry won't report them.
+			withContext(NonCancellable) { entitySynchronizers.notifyEntityIdsChanged(changes) }
+		}
 		val currentMaxId: Int = idAllocator.let {
 			it.findNextId()
 			it.peekLastId()
@@ -68,11 +75,12 @@ class IdConflictResolutionOperation(
 		}
 	}
 
-	/** Ids of entities whose content a re-ID rewrote are added to [rewrittenIds]. */
+	/** Adds each re-ID to [changes] as it is made, and the ids of entities they rewrote to [rewrittenIds]. */
 	private suspend fun handleIdConflicts(
 		clientSyncData: ProjectSynchronizationData,
 		serverSyncData: ProjectSynchronizationBegan,
 		rewrittenIds: MutableSet<Int>,
+		changes: MutableList<EntityIdChange>,
 		onLog: OnSyncLog
 	): ProjectSynchronizationData {
 
@@ -100,11 +108,10 @@ class IdConflictResolutionOperation(
 				val updatedNewIds = clientSyncData.newIds.toMutableList()
 				val updatedDirty = clientSyncData.dirty.toMutableList()
 
-				val localDeletedIds = clientSyncData.deletedIds.toMutableSet()
-				val changes = mutableListOf<EntityIdChange>()
 				val reassigned = mutableMapOf<Int, Int>()
 
 				for ((ii, id) in clientSyncData.newIds.withIndex()) {
+					yield()
 					if (id <= serverSyncData.lastId) {
 						onLog(
 							syncLogI(
@@ -125,12 +132,6 @@ class IdConflictResolutionOperation(
 							updatedDirty[dirtyIndex] =
 								clientSyncData.dirty[dirtyIndex].copy(id = newId)
 						}
-
-						// If this is a locally deleted ID, update it
-						if (localDeletedIds.contains(id)) {
-							localDeletedIds.remove(id)
-							localDeletedIds.add(newId)
-						}
 					}
 				}
 
@@ -143,16 +144,13 @@ class IdConflictResolutionOperation(
 				}
 				rewrittenIds += referrers
 
-				entitySynchronizers.notifyEntityIdsChanged(changes)
-
 				// Tell ID Repository to re-find the max ID
 				idAllocator.findNextId()
 
 				clientSyncData.copy(
-					newIds = updatedNewIds,
+					newIds = updatedNewIds.distinct(),
 					lastId = updatedNewIds.max(),
 					dirty = updatedDirty,
-					deletedIds = localDeletedIds
 				)
 			} else {
 				clientSyncData
@@ -163,10 +161,9 @@ class IdConflictResolutionOperation(
 	}
 
 	/**
-	 * Keeps the journal in step with the files, as [FinalizeSyncOperation] only saves the new ids if
-	 * the whole sync succeeds. [newId] is recorded before the entity moves to it: if it weren't
-	 * recorded as new, another device's entity with that id would be downloaded over it. An id left
-	 * recorded with no entity is harmless.
+	 * Keeps the journal in step with the files, even if the sync never reaches [FinalizeSyncOperation].
+	 * [newId] is recorded before the entity moves to it: otherwise another device's entity with that
+	 * id could be downloaded over it. An id left recorded with no entity is harmless.
 	 */
 	private suspend fun reIdAndRecord(oldId: Int, newId: Int): EntityIdChange? = withContext(NonCancellable) {
 		syncJournal.recordNewId(newId)
