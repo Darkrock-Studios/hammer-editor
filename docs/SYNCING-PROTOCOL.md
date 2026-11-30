@@ -878,6 +878,8 @@ Markdown in scenes, drafts, notes and timeline events embeds an image as a line 
 
 During `IdConflictResolution`, `IdConflictResolutionOperation` collects these from each `EntityIdChange.rewrittenReferrers` and resolves them through the final old-to-new id map, since a referrer may itself be re-IDed later in the loop. Each one not already dirty joins the dirty list with its synced baseline (`syncedHashes[id]`), and all of them go into `CollatedIds.rewrittenIds`. `EntityTransferOperation` visits `rewrittenIds` as well as the server's `idSequence`, because a referrer the server already holds unchanged is not in the sequence. Otherwise the sync would finish, clear the dirty list, and the next sync would download the server's copy over the rewrite. The cross-type renumbering that runs when a project opens (`DuplicateIdService`) marks the returned referrers dirty the same way.
 
+The operation also updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
+
 `ImageReferenceRewriter` covers every holder of a reference:
 
 | Holder | Rewritten | Reported for sync |

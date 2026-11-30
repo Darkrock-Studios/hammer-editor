@@ -6,6 +6,8 @@ import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.math.max
 
@@ -13,6 +15,7 @@ class IdConflictResolutionOperation(
 	projectDef: ProjectDef,
 	private val idAllocator: IdAllocator,
 	private val entitySynchronizers: EntitySynchronizers,
+	private val syncJournal: SyncJournal,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -112,7 +115,7 @@ class IdConflictResolutionOperation(
 						val newId = ++serverLastId
 
 						// Re-ID this currently local only Entity
-						entitySynchronizers.reIdEntry(id, newId)?.let(changes::add)
+						reIdAndRecord(id, newId)?.let(changes::add)
 						updatedNewIds[ii] = newId
 						reassigned[id] = newId
 
@@ -157,6 +160,20 @@ class IdConflictResolutionOperation(
 		} else {
 			clientSyncData
 		}
+	}
+
+	/**
+	 * Keeps the journal in step with the files, as [FinalizeSyncOperation] only saves the new ids if
+	 * the whole sync succeeds. [newId] is recorded before the entity moves to it: if it weren't
+	 * recorded as new, another device's entity with that id would be downloaded over it. An id left
+	 * recorded with no entity is harmless.
+	 */
+	private suspend fun reIdAndRecord(oldId: Int, newId: Int): EntityIdChange? = withContext(NonCancellable) {
+		syncJournal.recordNewId(newId)
+		val change = entitySynchronizers.reIdEntry(oldId, newId)
+		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
+		syncJournal.recordReId(oldId, newId)
+		change
 	}
 
 	private suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {

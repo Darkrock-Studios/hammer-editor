@@ -560,6 +560,30 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
+	fun `Record re-ID moves the new entity and its dirty record to the new ID`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(
+			ProjectSynchronizationData(
+				lastId = 27,
+				newIds = listOf(26, 27),
+				lastSync = Instant.DISTANT_PAST,
+				dirty = listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(26, null)),
+				deletedIds = emptySet(),
+			)
+		)
+
+		repo.recordNewId(28)
+		repo.recordReId(26, 28)
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(listOf(27, 28), loadedData.newIds)
+		assertEquals(listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(28, null)), loadedData.dirty)
+	}
+
+	@Test
 	fun `Record deleted ID`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)

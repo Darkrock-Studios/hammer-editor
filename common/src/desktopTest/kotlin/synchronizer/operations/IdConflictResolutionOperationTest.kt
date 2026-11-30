@@ -61,6 +61,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			projectDef = projectDef,
 			idAllocator = idAllocator,
 			entitySynchronizers = EntitySynchronizers(projectDef),
+			syncJournal = mockk(relaxed = true),
 		)
 	}
 
