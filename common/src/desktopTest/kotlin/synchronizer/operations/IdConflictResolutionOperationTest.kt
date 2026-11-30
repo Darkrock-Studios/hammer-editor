@@ -14,6 +14,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.I
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
+import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
 import io.mockk.*
@@ -306,6 +307,33 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		val result = op.execute(state, { _, _ -> }, {}, {}, {})
 		assertTrue(isSuccess(result))
 		return assertIs<IdConflictResolutionState>(result.data)
+	}
+
+	@Test
+	fun `Only new ids whose server copy isn't ours are re-IDed`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(any()) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) } returns emptySet()
+		coEvery { serverProjectApi.downloadEntity(any(), 10, "uploaded-10", "sync-id") } returns
+			Result.failure(EntityNotModifiedException(10))
+
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(10, 11),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = listOf(EntityOriginalState(10, null), EntityOriginalState(11, null)),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(10 to "uploaded-10"),
+		)
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(10, 12), data.newClientIds)
+		assertEquals(listOf(10, 12), data.clientSyncData.dirty.map { it.id })
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) }
 	}
 
 	@Test
