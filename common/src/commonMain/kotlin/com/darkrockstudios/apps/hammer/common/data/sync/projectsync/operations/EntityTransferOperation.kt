@@ -82,15 +82,12 @@ class EntityTransferOperation(
 				onLog
 			)
 		} else {
-			// Settling a conflict writes the chosen version here, which may be the server's text.
 			fullEntityTransfer(
 				transferState,
 				onProgress,
 				onLog,
-			) { entity ->
-				if (entity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
-				onConflict(entity)
-			}
+				onConflict
+			)
 		}
 
 		onProgress(
@@ -290,6 +287,8 @@ class EntityTransferOperation(
 				return CResult.success()
 			}
 
+			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
+			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
 			val success = when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
@@ -338,7 +337,6 @@ class EntityTransferOperation(
 				// Lock the downloaded entity's hash in as the conflict baseline: it's exactly
 				// what the server holds, so a later local edit won't forge a phantom conflict.
 				syncJournal.recordSyncedHash(id, serverEntity.hash())
-				if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
 				healServerIfEnriched(id, serverEntity, syncId, onLog)
 				onLog(
 					syncLogI(
@@ -431,6 +429,10 @@ class EntityTransferOperation(
 			entitySynchronizers[type].uploadEntity(
 				id, syncId, originalHash, onConflict, onLog,
 				onSynced = { syncedId, hash -> syncJournal.recordSyncedHash(syncedId, hash) },
+				// The chosen version may be the server's, so the caches no longer match.
+				beforeStoringResolved = { resolved: ApiProjectEntity ->
+					if (resolved.countsInStatistics()) syncStatisticsRefresher.contentChanged()
+				},
 			)
 		} else {
 			onLog(
@@ -477,6 +479,9 @@ class EntityTransferOperation(
 	)
 }
 
-/** Scenes and encyclopedia entries feed the project's statistics and its reference index. */
+/** Scenes, encyclopedia entries, notes and timeline events feed the project's statistics. */
 private fun ApiProjectEntity.countsInStatistics(): Boolean =
-	this is ApiProjectEntity.SceneEntity || this is ApiProjectEntity.EncyclopediaEntryEntity
+	this is ApiProjectEntity.SceneEntity ||
+		this is ApiProjectEntity.EncyclopediaEntryEntity ||
+		this is ApiProjectEntity.NoteEntity ||
+		this is ApiProjectEntity.TimelineEventEntity

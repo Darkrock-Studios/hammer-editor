@@ -89,8 +89,9 @@ class ClientNoteSynchronizer(
 		return emptySet()
 	}
 
+	// Loaded before returning: the sync recounts the statistics next, and they count this list.
 	override suspend fun finalizeSync() {
-		notesRepository.loadNotes()
+		notesRepository.loadNotesImperative()
 	}
 
 	override fun getEntityType() = EntityType.Note

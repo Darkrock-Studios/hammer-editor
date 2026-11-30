@@ -125,7 +125,7 @@ class FinalizeSyncOperation(
 			}
 		}
 
-		// Recount once if the sync changed content or activity, so the project list is current.
+		// Recount once if the sync changed anything the statistics count, so the project list is current.
 		syncStatisticsRefresher.refreshIfStale()
 
 		onProgress(1f, null)

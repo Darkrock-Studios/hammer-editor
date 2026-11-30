@@ -162,8 +162,8 @@ class IdConflictResolutionOperation(
 
 	private suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
 		val synchronizer = entitySynchronizers.findById(id) ?: return
-		synchronizer.deleteEntityLocal(id, onLog)
-		// The counts and appearances included what was just removed.
+		// Marked first, so the mark is saved even if the sync stops before the entity is deleted.
 		syncStatisticsRefresher.contentChanged()
+		synchronizer.deleteEntityLocal(id, onLog)
 	}
 }

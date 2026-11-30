@@ -11,6 +11,9 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import kotlin.test.assertFailsWith
+import okio.IOException
+import kotlinx.coroutines.CancellationException
 
 class SyncStatisticsRefresherTest {
 
@@ -34,6 +37,45 @@ class SyncStatisticsRefresherTest {
 		coVerify(exactly = 1) { statisticsRepository.markDirtyNow() }
 		coVerify(exactly = 1) { referenceIndexRepository.markDirtyNow() }
 		coVerify(exactly = 0) { statisticsRepository.markDirty() }
+	}
+
+	@Test
+	fun `a cache that can't be marked doesn't fail the sync, and both are still rebuilt`() = runTest {
+		coEvery { referenceIndexRepository.markDirtyNow() } throws IOException("disk full")
+		coEvery { statisticsRepository.markDirtyNow() } throws IOException("disk full")
+
+		refresher.contentChanged()
+		refresher.refreshIfStale()
+
+		coVerify(exactly = 1) { projectStatisticsUseCase.recalculate() }
+	}
+
+	@Test
+	fun `cancelling while a cache is being marked cancels the sync`() = runTest {
+		coEvery { referenceIndexRepository.markDirtyNow() } throws CancellationException("Sync cancelled")
+
+		assertFailsWith<CancellationException> { refresher.contentChanged() }
+	}
+
+	@Test
+	fun `a changed goal marks the statistics and has them rebuilt`() = runTest {
+		refresher.goalChanged()
+		refresher.refreshIfStale()
+
+		coVerify(exactly = 1) { statisticsRepository.markDirtyNow() }
+		coVerify(exactly = 0) { referenceIndexRepository.markDirtyNow() }
+		coVerify(exactly = 1) { projectStatisticsUseCase.recalculate() }
+	}
+
+	@Test
+	fun `statistics saved as stale by an earlier sync are recounted`() = runTest {
+		coEvery { statisticsRepository.loadStatistics() } returns mockk(relaxed = true) {
+			every { isDirty } returns true
+		}
+
+		refresher.refreshIfStale()
+
+		coVerify(exactly = 1) { projectStatisticsUseCase.load() }
 	}
 
 	@Test
