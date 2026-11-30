@@ -140,8 +140,8 @@ class ProjectSynchronizationComponent(
 				onLog = ::updateSyncLog,
 				onConflict = ::onConflict,
 				onComplete = ::onSyncComplete,
-				onUnauthorized = ::onUnauthorized,
 				onWaiting = ::onWaitingElsewhere,
+				onUnauthorized = ::onUnauthorized
 			)
 
 			_state.getAndUpdate {

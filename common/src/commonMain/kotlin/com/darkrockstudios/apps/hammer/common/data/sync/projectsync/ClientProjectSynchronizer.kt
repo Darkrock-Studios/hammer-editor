@@ -98,7 +98,7 @@ class ClientProjectSynchronizer(
 
 		try {
 			val initialState = InitialSyncOperationState(onlyNew = onlyNew)
-			val result = execute(initialState, onProgress, onLog, onConflict, onComplete, onUnauthorized, onWaiting)
+			val result = execute(initialState, onProgress, onLog, onConflict, onComplete, onWaiting, onUnauthorized)
 
 			syncCompleteEvent.trySend(isSuccess(result))
 
@@ -131,13 +131,13 @@ class ClientProjectSynchronizer(
 	 * note) doesn't wait; what it would have sent goes up with the next sync.
 	 */
 	suspend fun execute(
-		initialState: SyncOperationState,
+		initialState: InitialSyncOperationState,
 		onProgress: suspend (Float, SyncLogMessage?) -> Unit,
 		onLog: OnSyncLog,
 		onConflict: EntityConflictHandler<ApiProjectEntity>,
 		onComplete: suspend (success: Boolean) -> Unit,
-		onUnauthorized: suspend () -> Unit = {},
 		onWaiting: suspend (waiting: Boolean) -> Unit = {},
+		onUnauthorized: suspend () -> Unit = {}
 	): CResult<SyncOperationState> {
 		if (!projectsRepository.isSyncEnabled(projectDef)) {
 			val reason = if (projectsRepository.getOwner(projectDef) != null) {
@@ -149,9 +149,9 @@ class ClientProjectSynchronizer(
 			onComplete(false)
 			return CResult.failure(ProjectSyncDisabledException(projectDef.name))
 		}
-		val onlyNew = (initialState as? InitialSyncOperationState)?.onlyNew == true
-		val waits = if (onlyNew) emptyList() else PROJECT_SYNC_BUSY_WAITS
+		val waits = if (initialState.onlyNew) emptyList() else PROJECT_SYNC_BUSY_WAITS
 		var attempt = 0
+		var waiting = false
 		try {
 			while (true) {
 				val result = syncGate.withSync(projectDef) {
@@ -166,15 +166,16 @@ class ClientProjectSynchronizer(
 					onComplete(false)
 					return result
 				}
-				if (attempt == 0) {
+				if (!waiting) {
 					onLog(syncLogI(strRes.get(Res.string.sync_log_project_sync_busy_waiting, projectDef.name), projectDef))
+					waiting = true
 					onWaiting(true)
 				}
 				delay(maxOf(wait, busy.retryAfter ?: Duration.ZERO))
 				attempt++
 			}
 		} finally {
-			if (attempt > 0) withContext(NonCancellable) { onWaiting(false) }
+			if (waiting) withContext(NonCancellable) { onWaiting(false) }
 		}
 	}
 

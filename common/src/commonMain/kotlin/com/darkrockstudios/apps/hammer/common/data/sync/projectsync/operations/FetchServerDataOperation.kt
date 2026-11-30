@@ -75,10 +75,9 @@ class FetchServerDataOperation(
 			if (failure is HttpFailureException && failure.error.errorCode == ApiErrorCode.PROJECT_SYNC_IN_PROGRESS) {
 				// Another device or co-author holds the project. Not waited on here: the synchronizer
 				// lets go of the project, waits, and starts the sync again with fresh local data.
-				CResult.failure(ProjectSyncBusyException(projectDef.name, failure.retryAfter))
-			} else {
-				CResult.failure(failure ?: IllegalStateException("No exception"))
+				return CResult.failure(ProjectSyncBusyException(projectDef.name, failure.retryAfter))
 			}
+			CResult.failure(result.exceptionOrNull() ?: IllegalStateException("No exception"))
 		}
 	}
 

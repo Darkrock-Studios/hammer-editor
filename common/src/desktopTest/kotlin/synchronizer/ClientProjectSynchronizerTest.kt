@@ -1,5 +1,6 @@
 package synchronizer
 
+import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -397,6 +398,51 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertFalse(success)
 		coVerify(exactly = 1) { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) }
 		assertEquals(0L, testScheduler.currentTime)
+	}
+
+	@Test
+	fun `Cancelling the sync while it waits still ends the wait`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns busy()
+		val waiting = mutableListOf<Boolean>()
+
+		val sync = launch {
+			syncer.sync(
+				onProgress = { _, _ -> },
+				onLog = {},
+				onConflict = mockk(relaxed = true),
+				onComplete = {},
+				onUnauthorized = {},
+				onWaiting = { waiting += it },
+			)
+		}
+		advanceTimeBy(1_000)
+		runCurrent()
+		sync.cancel()
+		sync.join()
+
+		assertEquals(listOf(true, false), waiting)
+	}
+
+	@Test
+	fun `A sync run without the optional callbacks still waits and finishes`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+
+		val result = syncer.execute(
+			initialState = InitialSyncOperationState(onlyNew = false),
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+		)
+
+		assertTrue(isSuccess(result))
+		assertEquals(5_000L, testScheduler.currentTime)
 	}
 
 	@Test

@@ -137,6 +137,22 @@ class ApiFailureBodyTest : BaseTest() {
 	}
 
 	@Test
+	fun `a Retry-After given as a date or a negative number carries none`() = runTest {
+		for (value in listOf("Wed, 21 Oct 2026 07:28:00 GMT", "-5")) {
+			val api = createApi(
+				status = HttpStatusCode.Conflict,
+				body = BUSY_BODY,
+				contentType = "application/json",
+				retryAfter = value,
+			)
+
+			val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+
+			assertNull(assertIs<HttpFailureException>(failure).retryAfter, "Retry-After: $value")
+		}
+	}
+
+	@Test
 	fun `a failure without Retry-After carries none`() = runTest {
 		val api = createApi(status = HttpStatusCode.Conflict, body = BUSY_BODY, contentType = "application/json")
 
