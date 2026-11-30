@@ -17,14 +17,10 @@ import com.darkrockstudios.apps.hammer.sync_log_account_project_create_server_fa
 import com.darkrockstudios.apps.hammer.sync_log_account_project_create_server_success
 import com.darkrockstudios.apps.hammer.sync_log_account_project_deleted_elsewhere
 import com.darkrockstudios.apps.hammer.sync_log_account_project_needs_account_sync
-import com.darkrockstudios.apps.hammer.sync_log_project_sync_busy_gave_up
-import com.darkrockstudios.apps.hammer.sync_log_project_sync_busy_waiting
 import com.darkrockstudios.apps.hammer.sync_log_server_data_loaded
 import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 class FetchServerDataOperation(
 	projectDef: ProjectDef,
@@ -46,7 +42,7 @@ class FetchServerDataOperation(
 
 		state as FetchLocalDataState
 
-		var result = beginSyncWhenFree(state, onLog)
+		var result = beginSync(state)
 
 		// 410: the server has no record of this id (it lost the project, or never had it). Create it
 		// under the local id and try once more.
@@ -59,7 +55,7 @@ class FetchServerDataOperation(
 			syncJournal.clearSyncBaseline()
 			projectDataRepository.clearSyncBaseline()
 			state.clientSyncData = syncJournal.loadSyncData()
-			result = beginSyncWhenFree(state, onLog)
+			result = beginSync(state)
 		}
 
 		return if (result.isSuccess) {
@@ -76,36 +72,14 @@ class FetchServerDataOperation(
 			CResult.success(fetchServerDataStateState)
 		} else {
 			val failure = result.exceptionOrNull()
-			if (failure.isProjectSyncBusy()) {
-				// Still busy after waiting: fail this sync only. Nothing local is lost; the
-				// changes stay unsynced and go up on the next sync.
-				onLog(syncLogW(strRes.get(Res.string.sync_log_project_sync_busy_gave_up, projectDef.name), projectDef))
-				CResult.failure(ProjectSyncBusyException(projectDef.name))
+			if (failure is HttpFailureException && failure.error.errorCode == ApiErrorCode.PROJECT_SYNC_IN_PROGRESS) {
+				// Another device or co-author holds the project. Not waited on here: the synchronizer
+				// lets go of the project, waits, and starts the sync again with fresh local data.
+				CResult.failure(ProjectSyncBusyException(projectDef.name, failure.retryAfter))
 			} else {
 				CResult.failure(failure ?: IllegalStateException("No exception"))
 			}
 		}
-	}
-
-	/**
-	 * Begins the sync, waiting while the server says the project is busy: another device or a
-	 * co-author is syncing it, as when two copies of a book are closed at the same moment. Tries
-	 * again after each of [PROJECT_SYNC_BUSY_WAITS], then returns the last answer.
-	 */
-	private suspend fun beginSyncWhenFree(
-		state: FetchLocalDataState,
-		onLog: OnSyncLog,
-	): Result<ProjectSynchronizationBegan> {
-		var result = beginSync(state)
-		for ((attempt, wait) in PROJECT_SYNC_BUSY_WAITS.withIndex()) {
-			if (!result.exceptionOrNull().isProjectSyncBusy()) break
-			if (attempt == 0) {
-				onLog(syncLogI(strRes.get(Res.string.sync_log_project_sync_busy_waiting, projectDef.name), projectDef))
-			}
-			delay(wait)
-			result = beginSync(state)
-		}
-		return result
 	}
 
 	private suspend fun beginSync(state: FetchLocalDataState): Result<ProjectSynchronizationBegan> =
@@ -174,16 +148,12 @@ internal suspend fun logCreateOutcome(
 	}
 }
 
-/** The waits between attempts to begin a sync while the project is busy: about a minute in all. */
-internal val PROJECT_SYNC_BUSY_WAITS: List<Duration> =
-	listOf(3.seconds, 5.seconds, 10.seconds, 15.seconds, 15.seconds, 15.seconds)
-
-private fun Throwable?.isProjectSyncBusy(): Boolean =
-	this is HttpFailureException && error.errorCode == ApiErrorCode.PROJECT_SYNC_IN_PROGRESS
-
-/** The project was still being synced elsewhere after waiting; the local changes go up next time. */
-class ProjectSyncBusyException(projectName: String) :
-	SyncOperationException("Project is still being synced by another device or co-author: $projectName")
+/**
+ * The server is syncing the project for another device or co-author. [retryAfter] is the least the
+ * server asked us to wait, when it said. The local changes stay unsynced and go up on a later sync.
+ */
+class ProjectSyncBusyException(projectName: String, val retryAfter: Duration? = null) :
+	SyncOperationException("Project is being synced by another device or co-author: $projectName")
 
 class ProjectDeletedElsewhereException(projectName: String) :
 	SyncOperationException("Project was deleted on another device: $projectName")

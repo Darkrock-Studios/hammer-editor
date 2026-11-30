@@ -143,7 +143,7 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 	/** Stub [synchronizer]'s sync() to run [body] against the component's callbacks and return its result. */
 	private fun stubSync(body: suspend (SyncCallbacks) -> Boolean) {
 		coEvery {
-			synchronizer.sync(any(), any(), any(), any(), any(), any())
+			synchronizer.sync(any(), any(), any(), any(), any(), any(), any())
 		} coAnswers {
 			body(
 				SyncCallbacks(

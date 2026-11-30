@@ -178,6 +178,7 @@
 	<string name="sync_conflict_image_unreadable">This image could not be displayed</string>
 
 	<string name="sync_status_in_progress">Syncing…</string>
+	<string name="sync_status_waiting_elsewhere">Waiting for another device or co-author to finish syncing…</string>
 	<string name="sync_status_failed">Sync Failed</string>
 	<string name="sync_status_success">Sync Complete</string>
 

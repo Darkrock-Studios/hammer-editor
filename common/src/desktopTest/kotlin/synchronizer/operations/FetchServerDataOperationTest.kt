@@ -58,6 +58,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
 
 class FetchServerDataOperationTest : BaseTest() {
 
@@ -460,47 +462,28 @@ class FetchServerDataOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `A busy project is waited on, then synced once it is free`() = runTest {
+	fun `A busy project fails at once as busy, carrying the server's Retry-After`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		val logs = mutableListOf<SyncLogMessage>()
 
 		stubSettings()
-		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returnsMany
-			listOf(Result.failure(busy()), Result.failure(busy()), Result.success(beganResponse))
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns
+			Result.failure(busy(retryAfter = 7.seconds))
 
-		val result = execute(op) { logs.add(it) }
-
-		assertTrue(isSuccess(result))
-		coVerify(exactly = 3) { serverProjectApi.beginProjectSync(1L, projId, entityState, false) }
-		// Waited 3 s, then 5 s, and said so once.
-		assertEquals(8_000L, testScheduler.currentTime)
-		assertEquals(1, logs.count { it.level == SyncLogLevel.INFO }, "one line while waiting")
-		assertTrue(logs.none { it.level == SyncLogLevel.WARN || it.level == SyncLogLevel.ERROR })
-	}
-
-	@Test
-	fun `A project still busy after about a minute fails as busy, keeping the local changes`() = runTest {
-		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		val logs = mutableListOf<SyncLogMessage>()
-
-		stubSettings()
-		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.failure(busy())
-
-		val result = execute(op) { logs.add(it) }
+		val result = execute(op)
 
 		assertFalse(isSuccess(result))
-		assertIs<ProjectSyncBusyException>(result.exception)
-		coVerify(exactly = 7) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
-		assertEquals(63_000L, testScheduler.currentTime)
-		assertEquals(1, logs.count { it.level == SyncLogLevel.INFO }, "one line while waiting")
-		assertEquals(1, logs.count { it.level == SyncLogLevel.WARN }, "one line on giving up")
+		val busy = assertIs<ProjectSyncBusyException>(result.exception)
+		assertEquals(7.seconds, busy.retryAfter)
+		// The wait belongs to the synchronizer, outside the sync gate, with fresh local data after it.
+		coVerify(exactly = 1) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
+		assertEquals(0L, testScheduler.currentTime)
 		// Busy proves nothing about the server copy: the baseline and the project stay as they are.
 		coVerify(exactly = 0) { projectDataRepository.clearSyncBaseline() }
 		coVerify(exactly = 0) { projectCreateResolver.createInOwnSession(any()) }
 	}
 
 	@Test
-	fun `A conflict that is not busy is not waited on`() = runTest {
+	fun `A conflict that is not busy is not reported as busy`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 
 		stubSettings()
@@ -510,8 +493,8 @@ class FetchServerDataOperationTest : BaseTest() {
 		val result = execute(op)
 
 		assertFalse(isSuccess(result))
+		assertFalse(result.exception is ProjectSyncBusyException)
 		coVerify(exactly = 1) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
-		assertEquals(0L, testScheduler.currentTime)
 	}
 
 	private fun accountSyncDatasource() = AccountSyncDatasource(
@@ -534,7 +517,11 @@ class FetchServerDataOperationTest : BaseTest() {
 		error = HttpResponseError(error = "Conflict", displayMessage = "nope", errorCode = errorCode),
 	)
 
-	private fun busy() = conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS)
+	private fun busy(retryAfter: Duration? = null) = HttpFailureException(
+		statusCode = HttpStatusCode.Conflict,
+		error = HttpResponseError(error = "Busy", displayMessage = "busy", errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS),
+		retryAfter = retryAfter,
+	)
 
 	private fun gone() = HttpFailureException(
 		statusCode = HttpStatusCode.Gone,

@@ -249,6 +249,7 @@ private fun OverallProgressStrip(state: ProjectSynchronization.State) {
 private fun BoxScope.StatusBody(state: ProjectSynchronization.State) {
 	val (status, label) = when {
 		state.failed -> HdStatus.Failed to Res.string.sync_status_failed.get()
+		state.isSyncing && state.waitingElsewhere -> HdStatus.Syncing to Res.string.sync_status_waiting_elsewhere.get()
 		state.isSyncing -> HdStatus.Syncing to Res.string.sync_status_in_progress.get()
 		else -> HdStatus.Complete to Res.string.sync_status_success.get()
 	}

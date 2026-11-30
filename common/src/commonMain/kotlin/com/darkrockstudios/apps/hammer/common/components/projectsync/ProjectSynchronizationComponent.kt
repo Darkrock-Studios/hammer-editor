@@ -112,6 +112,12 @@ class ProjectSynchronizationComponent(
 		}
 	}
 
+	private suspend fun onWaitingElsewhere(waiting: Boolean) {
+		withContext(mainDispatcher) {
+			_state.getAndUpdate { it.copy(waitingElsewhere = waiting) }
+		}
+	}
+
 	private suspend fun updateSync(isSyncing: Boolean, progress: Float, log: SyncLogMessage? = null) {
 		updateSyncLog(log)
 
@@ -134,7 +140,8 @@ class ProjectSynchronizationComponent(
 				onLog = ::updateSyncLog,
 				onConflict = ::onConflict,
 				onComplete = ::onSyncComplete,
-				onUnauthorized = ::onUnauthorized
+				onUnauthorized = ::onUnauthorized,
+				onWaiting = ::onWaitingElsewhere,
 			)
 
 			_state.getAndUpdate {
