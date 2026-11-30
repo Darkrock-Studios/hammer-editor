@@ -1081,6 +1081,8 @@ flowchart TD
     W --> I[FinalizeSync]
 ```
 
+`IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
+
 A project the server does not hold under its ID, whether it never synced or the server lost it, is
 created from inside `FetchServerData`: `begin_sync` answers `410` and the client creates the
 project and retries once (see [Unknown project](#unknown-project-410-gone)). Account sync has

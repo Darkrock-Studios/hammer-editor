@@ -30,6 +30,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchr
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,7 +56,9 @@ import org.koin.test.get
 import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -351,6 +354,26 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		val ok = sync(resolveConflict = { entity -> conflicted = true; entity })
 		assertFalse(conflicted, "single-client resync raised a phantom conflict")
 		return ok
+	}
+
+	/** Runs a sync that is cancelled at the first log message for which [condition] holds. */
+	protected suspend fun HeadlessClient.syncCancelledWhen(condition: suspend () -> Boolean) {
+		var cancelled = false
+		assertFailsWith<CancellationException> {
+			sync(onLog = {
+				// Once only: the sync also logs while it cleans up.
+				if (!cancelled && condition()) {
+					cancelled = true
+					throw CancellationException("Sync cancelled")
+				}
+			})
+		}
+	}
+
+	/** Has the server use every id up to [lastId], as another device would. */
+	protected fun takeIdsOnServer(projectName: String, lastId: Int) {
+		val projectId = assertNotNull(serverNumericProjectIdFor(projectName))
+		database().execute("UPDATE project SET last_id = $lastId WHERE id = $projectId;")
 	}
 
 	/**
