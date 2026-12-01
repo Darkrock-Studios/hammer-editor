@@ -271,6 +271,7 @@ class SceneRepository(
 			node.value = node.value.copy(
 				id = newId
 			)
+			reloadScenes()
 		}
 	}
 

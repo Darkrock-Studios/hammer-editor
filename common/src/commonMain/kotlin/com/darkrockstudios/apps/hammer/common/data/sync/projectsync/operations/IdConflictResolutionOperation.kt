@@ -129,6 +129,10 @@ class IdConflictResolutionOperation(
 
 				val reassigned = mutableMapOf<Int, Int>()
 
+				// The cached statistics and reference index hold ids. Marked before any re-ID, so a sync
+				// cancelled partway can't leave them looking current.
+				syncStatisticsRefresher.contentChanged()
+
 				for ((ii, id) in clientSyncData.newIds.withIndex()) {
 					yield()
 					if (id in clashingIds) {

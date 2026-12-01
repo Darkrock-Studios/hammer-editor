@@ -296,6 +296,8 @@ class EncyclopediaRepositoryTest : BaseTest() {
 		val newDef = entry2().copy(id = 3).toDef(projDef)
 		val newPath = datasource.getEntryPath(newDef).toOkioPath()
 		assertTrue(fileSystem.exists(newPath))
+		val listed = repo.entryListFlow.replayCache.single().map { it.id }
+		assertTrue(3 in listed && 2 !in listed)
 	}
 
 	@Test
