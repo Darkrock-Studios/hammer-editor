@@ -15,7 +15,6 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineRuleProblem
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronization
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronizationComponent
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
-import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
@@ -31,7 +30,6 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDataso
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
@@ -370,52 +368,6 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		assertIs<ProjectSynchronization.EntityConflict.TimelineEventConflict>(conflict)
 		assertEquals("local event", conflict.clientEntity.content)
 		assertEquals("1067", conflict.clientEntity.label)
-	}
-
-	@Test
-	fun `Scene conflict builds local entity from scene content and metadata`() = runTest(mainTestDispatcher) {
-		val serverScene = ApiProjectEntity.SceneEntity(
-			id = 7,
-			sceneType = ApiSceneType.Scene,
-			order = 0,
-			name = "Server Scene",
-			path = listOf(0),
-			content = "server words",
-		)
-		val localScene = SceneItem(
-			projectDef = projectDef,
-			type = SceneItem.Type.Scene,
-			id = 7,
-			name = "Local Scene",
-			order = 4,
-		)
-		every { sceneEditor.getSceneItemFromIdIncludingArchived(7) } returns localScene
-		coEvery { sceneEditor.loadSceneMetadata(7) } returns SceneMetadata(
-			outline = "the outline",
-			notes = "the notes",
-		)
-		every { sceneEditor.getPathSegments(localScene) } returns listOf(0, 2)
-		every { sceneEditor.loadSceneMarkdownRaw(localScene) } returns "local words"
-
-		stubSync { callbacks ->
-			callbacks.onConflict(serverScene)
-			awaitCancellation()
-		}
-
-		val comp = newComponent()
-		context.resume()
-		comp.syncProject { }
-		advanceUntilIdle()
-
-		val conflict = comp.state.value.entityConflict
-		assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(conflict)
-		val client = conflict.clientEntity
-		assertEquals("Local Scene", client.name)
-		assertEquals("local words", client.content)
-		assertEquals("the outline", client.outline)
-		assertEquals("the notes", client.notes)
-		assertEquals(listOf(0, 2), client.path)
-		assertEquals(4, client.order)
 	}
 
 	@Test

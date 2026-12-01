@@ -1,0 +1,198 @@
+package integration
+
+import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
+import com.darkrockstudios.apps.hammer.base.http.SaveEntityResponse
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
+import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronization
+import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronizationComponent
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityConflictHandler
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.koin.dsl.module
+import utils.TestComponentContext
+import utils.TestStrRes
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.time.Instant
+
+/** A scene conflict raised by the real scene synchronizer, shown and resolved through the sync component. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SceneConflictIntegrationTest : BaseIntegrationTest() {
+
+	private val sceneId = 3
+	private val localMetadata = SceneMetadata(
+		outline = "the outline",
+		notes = "the notes",
+		confirmedReferences = setOf(21, 22),
+		dismissedReferences = setOf(23),
+		tags = setOf("tea-party", "hatter"),
+		created = Instant.fromEpochSeconds(1_700_000_000),
+		lastEdited = Instant.fromEpochSeconds(1_700_500_000),
+	)
+	private val serverScene = ApiProjectEntity.SceneEntity(
+		id = sceneId,
+		sceneType = ApiSceneType.Scene,
+		order = 0,
+		name = "Server Scene",
+		path = listOf(0, 2),
+		content = "server words",
+	)
+
+	private lateinit var context: TestComponentContext
+	private lateinit var serverProjectApi: ServerProjectApi
+	private lateinit var sceneSynchronizer: ClientSceneSynchronizer
+	private lateinit var projectSynchronizer: ClientProjectSynchronizer
+
+	@AfterEach
+	override fun tearDown() {
+		try {
+			if (::context.isInitialized) context.destroyAll()
+		} finally {
+			super.tearDown()
+		}
+	}
+
+	private suspend fun setUpProject() {
+		configureProject(PROJECT_2_NAME)
+		sceneEditorRepository.initializeSceneEditor()
+		sceneEditorService.storeMetadata(localMetadata, sceneId)
+
+		serverProjectApi = mockk()
+		sceneSynchronizer = ClientSceneSynchronizer(
+			projectDef = projectDef,
+			sceneEditorRepository = sceneEditorRepository,
+			sceneEditorService = sceneEditorService,
+			draftRepository = mockk(relaxed = true),
+			serverProjectApi = serverProjectApi,
+			timelineReferenceRemapper = TimelineReferenceRemapper(mockk(relaxed = true)),
+			strRes = TestStrRes(),
+		)
+		projectSynchronizer = mockk()
+		every { projectSynchronizer.resolveConflict(any()) } answers {
+			sceneSynchronizer.conflictResolution.trySend(firstArg())
+			Unit
+		}
+
+		val globalSettingsStore: GlobalSettingsStore = mockk()
+		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
+		setupKoin(module {
+			single { globalSettingsStore }
+			scope<ProjectDefScope> {
+				scoped<SceneEditorService> { sceneEditorService }
+				scoped { sceneSynchronizer }
+				scoped { projectSynchronizer }
+				scoped { ProjectDataConflictBroker(projectDef) }
+			}
+		})
+		context = TestComponentContext.create()
+	}
+
+	/** Stubs sync to upload the scene through [sceneSynchronizer], which the server answers with a conflict. */
+	private fun stubSyncUploadingTheScene(uploaded: MutableList<ApiProjectEntity> = mutableListOf()) {
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), any(), any(), false)
+		} returns Result.failure(EntityConflictException.SceneConflictException(serverScene))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), any(), any(), true)
+		} answers {
+			uploaded += secondArg<ApiProjectEntity>()
+			Result.success(SaveEntityResponse(saved = true))
+		}
+		coEvery {
+			projectSynchronizer.sync(any(), any(), any(), any(), any(), any(), any())
+		} coAnswers {
+			val onConflict: EntityConflictHandler<ApiProjectEntity> = arg(2)
+			sceneSynchronizer.uploadEntity(
+				id = sceneId,
+				syncId = "sync",
+				originalHash = "last-synced",
+				onConflict = { onConflict(it) },
+				onLog = {},
+			)
+		}
+	}
+
+	private fun newComponent() = ProjectSynchronizationComponent(
+		componentContext = context,
+		projectDef = projectDef,
+		dismissSync = {},
+		reauthorize = {},
+	)
+
+	@Test
+	fun `A scene conflict shows the local scene with all of its metadata`() = runTest(mainTestDispatcher) {
+		setUpProject()
+		stubSyncUploadingTheScene()
+		val comp = newComponent()
+		context.resume()
+
+		comp.syncProject { }
+		advanceUntilIdle()
+
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+		assertEquals(
+			ApiProjectEntity.SceneEntity(
+				id = sceneId,
+				sceneType = ApiSceneType.Scene,
+				order = 0,
+				name = "Scene ID 3",
+				path = listOf(0, 2),
+				content = "Content of scene id 3",
+				outline = localMetadata.outline,
+				notes = localMetadata.notes,
+				confirmedReferences = localMetadata.confirmedReferences,
+				dismissedReferences = localMetadata.dismissedReferences,
+				tags = localMetadata.tags,
+				created = localMetadata.created,
+				lastEdited = localMetadata.lastEdited,
+			),
+			conflict.clientEntity,
+		)
+	}
+
+	@Test
+	fun `Resolving a scene conflict with the local copy keeps its metadata on both ends`() = runTest(mainTestDispatcher) {
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		comp.resolveConflict(conflict.clientEntity)
+		advanceUntilIdle()
+
+		val sent = assertIs<ApiProjectEntity.SceneEntity>(uploaded.single())
+		assertEquals(localMetadata.tags, sent.tags)
+		assertEquals(localMetadata.confirmedReferences, sent.confirmedReferences)
+		assertEquals(localMetadata.dismissedReferences, sent.dismissedReferences)
+		assertEquals(localMetadata.created, sent.created)
+		assertEquals(localMetadata.lastEdited, sent.lastEdited)
+		val stored = sceneEditorService.loadSceneMetadata(sceneId)
+		assertEquals(localMetadata.tags, stored.tags)
+		assertEquals(localMetadata.confirmedReferences, stored.confirmedReferences)
+		assertEquals(localMetadata.dismissedReferences, stored.dismissedReferences)
+		assertEquals(localMetadata.created, stored.created)
+		assertEquals(localMetadata.lastEdited, stored.lastEdited)
+	}
+}

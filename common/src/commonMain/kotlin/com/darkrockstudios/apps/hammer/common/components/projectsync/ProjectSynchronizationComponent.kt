@@ -28,6 +28,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConfli
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.liveTimelines
@@ -61,6 +62,7 @@ class ProjectSynchronizationComponent(
 	private val sceneDraftRepository: SceneDraftRepository by projectInject()
 	private val imagesRepository: ImagesRepository by projectInject()
 	private val projectSynchronizer: ClientProjectSynchronizer by projectInject()
+	private val sceneSynchronizer: ClientSceneSynchronizer by projectInject()
 	private val projectDataConflictBroker: ProjectDataConflictBroker by projectInject()
 	private val projectDataRepository: ProjectDataRepository by projectInject()
 
@@ -438,33 +440,7 @@ class ProjectSynchronizationComponent(
 	}
 
 	private suspend fun onSceneConflict(serverEntity: ApiProjectEntity.SceneEntity) {
-		val local = sceneEditorRepository.getSceneItemFromIdIncludingArchived(serverEntity.id)
-			?: error("Failed to get local scene")
-
-		val metadata = sceneEditorRepository.loadSceneMetadata(serverEntity.id)
-
-		val path = sceneEditorRepository.getPathSegments(local)
-
-		// For archived scenes, we need to resolve path from filesystem
-		val content = if (local.archived) {
-			val scenePath = sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(local.id)
-				?: error("Failed to resolve path for archived scene")
-			sceneEditorRepository.loadSceneMarkdownRaw(local, scenePath)
-		} else {
-			sceneEditorRepository.loadSceneMarkdownRaw(local)
-		}
-
-		val localEntity = ApiProjectEntity.SceneEntity(
-			id = local.id,
-			sceneType = local.type.toApiType(),
-			name = local.name,
-			order = local.order,
-			content = content,
-			path = path,
-			outline = metadata.outline,
-			notes = metadata.notes,
-			archived = local.archived,
-		)
+		val localEntity = sceneSynchronizer.createEntityForId(serverEntity.id)
 
 		withContext(mainDispatcher) {
 			_state.getAndUpdate {
