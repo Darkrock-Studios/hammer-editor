@@ -14,7 +14,9 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.time.Clock
 
@@ -67,44 +69,45 @@ class FinalizeSyncOperation(
 				syncFinishedAt,
 			)
 
-			yield()
-
 			if (endSyncResult.isFailure) {
 				Napier.e(strRes.get(Res.string.sync_log_failed), endSyncResult.exceptionOrNull())
 				allSuccess = false
 			} else {
+				// The server has closed the session and recorded this sync: the journal must follow, even if cancelled.
+				withContext(NonCancellable) {
+					// After a full sync, any dirty entities left were not processed because the server felt
+					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
+					if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
+
+					// syncedHashes are written to disk per-entity during transfer; reload them here
+					// so this final write (built from the sync-start snapshot) doesn't clobber them.
+					// dirty/newIds come from the in-memory state, which holds the id-conflict
+					// remapping. Prune deleted ids (incl. server-driven deletions that bypass
+					// recordIdDeletion) so stale baselines can't mis-fire if an id is reused.
+					val persistedSyncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes.orEmpty() -
+						state.collatedIds.combinedDeletions
+					// Cache the project-wide hash of the now-reconciled local state so the next
+					// app open can probe-skip this project if nothing changed. Computed from the
+					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
+					// None while edits are pending: the probe treats a cached hash as a clean project.
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash(state.onlyNew) else null
+					val finalSyncData = state.clientSyncData.copy(
+						currentSyncId = null,
+						lastId = newLastId,
+						lastSync = syncFinishedAt,
+						dirty = state.collatedIds.dirtyEntities,
+						newIds = emptyList(),
+						deletedIds = state.collatedIds.combinedDeletions,
+						syncedHashes = persistedSyncedHashes,
+						cachedProjectHash = projectHash,
+						hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
+						// A full sync has just verified every entity; a lite sync leaves that to the next.
+						verifyAllEntities = state.onlyNew && state.clientSyncData.verifyAllEntities,
+					)
+					syncJournalDatasource.saveSyncData(finalSyncData)
+				}
+
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
-
-				// After a full sync, any dirty entities left were not processed because the server felt
-				// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
-				if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
-
-				// syncedHashes are written to disk per-entity during transfer; reload them here
-				// so this final write (built from the sync-start snapshot) doesn't clobber them.
-				// dirty/newIds come from the in-memory state, which holds the id-conflict
-				// remapping. Prune deleted ids (incl. server-driven deletions that bypass
-				// recordIdDeletion) so stale baselines can't mis-fire if an id is reused.
-				val persistedSyncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes.orEmpty() -
-					state.collatedIds.combinedDeletions
-				// Cache the project-wide hash of the now-reconciled local state so the next
-				// app open can probe-skip this project if nothing changed. Computed from the
-				// final state, not the pre-sync snapshot, since entity transfer may have changed it.
-				// None while edits are pending: the probe treats a cached hash as a clean project.
-				val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash(state.onlyNew) else null
-				val finalSyncData = state.clientSyncData.copy(
-					currentSyncId = null,
-					lastId = newLastId,
-					lastSync = syncFinishedAt,
-					dirty = state.collatedIds.dirtyEntities,
-					newIds = emptyList(),
-					deletedIds = state.collatedIds.combinedDeletions,
-					syncedHashes = persistedSyncedHashes,
-					cachedProjectHash = projectHash,
-					hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
-					// A full sync has just verified every entity; a lite sync leaves that to the next.
-					verifyAllEntities = state.onlyNew && state.clientSyncData.verifyAllEntities,
-				)
-				syncJournalDatasource.saveSyncData(finalSyncData)
 			}
 		}
 

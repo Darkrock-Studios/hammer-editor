@@ -36,6 +36,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.yield
@@ -552,7 +553,11 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	}
 
 	/** Runs the real finalize step, after a transfer that ends with [allSuccess]. */
-	private suspend fun finalizeAfterTransfer(projectDef: ProjectDef, allSuccess: Boolean) {
+	private suspend fun finalizeAfterTransfer(
+		projectDef: ProjectDef,
+		allSuccess: Boolean,
+		syncJournalDatasource: SyncJournalDatasource = mockk(relaxed = true),
+	) {
 		finalizeSyncOperation = FinalizeSyncOperation(
 			projectDef = projectDef,
 			entitySynchronizers = entitySynchronizers,
@@ -560,7 +565,7 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			clock = Clock.System,
 			serverProjectApi = serverProjectApi,
 			globalSettingsStore = globalSettingsStore,
-			syncJournalDatasource = mockk(relaxed = true),
+			syncJournalDatasource = syncJournalDatasource,
 			projectDataDatasource = mockk(relaxed = true),
 			idAllocator = idAllocator,
 			syncStatisticsRefresher = mockk(relaxed = true),
@@ -625,6 +630,60 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertEquals(listOf(false), completions)
 		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
 		assertEquals(null, journal().currentSyncId)
+	}
+
+	/** Finalize's journal datasource, over the same in-memory journal as [journalWithOpenSession]. */
+	private fun sharedJournalDatasource(): SyncJournalDatasource = mockk(relaxed = true) {
+		coEvery { loadSyncDataOrNull() } coAnswers { syncJournal.loadSyncData() }
+		every { saveSyncData(any()) } answers { syncJournal.saveSyncData(firstArg()) }
+	}
+
+	private fun assertFinishedJournal(journal: ProjectSynchronizationData) {
+		assertEquals(null, journal.currentSyncId)
+		assertEquals(12, journal.lastId)
+		assertEquals(emptyList(), journal.newIds)
+		assertEquals(emptyList(), journal.dirty)
+	}
+
+	@Test
+	fun `A sync cancelled just after its final end call succeeds still saves the finished journal`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true, syncJournalDatasource = sharedJournalDatasource())
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		lateinit var sync: Job
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), 12, any()) } answers {
+			sync.cancel()
+			Result.success("ok")
+		}
+		val completions = mutableListOf<Boolean>()
+
+		sync = launch {
+			syncer.sync({ _, _ -> }, {}, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+		}
+		sync.join()
+
+		assertTrue(sync.isCancelled)
+		assertFinishedJournal(journal())
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		assertEquals(listOf(false), completions)
+	}
+
+	@Test
+	fun `A log callback that throws after the final end call succeeds doesn't stop the finished journal being saved`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true, syncJournalDatasource = sharedJournalDatasource())
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+
+		runCatching {
+			syncer.sync({ _, _ -> }, { error("log callback broke") }, mockk(relaxed = true), {}, onUnauthorized = {})
+		}
+
+		assertFinishedJournal(journal())
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
 	}
 
 	@Test
