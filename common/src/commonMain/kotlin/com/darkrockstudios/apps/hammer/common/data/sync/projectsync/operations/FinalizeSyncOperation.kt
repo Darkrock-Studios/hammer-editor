@@ -111,6 +111,8 @@ class FinalizeSyncOperation(
 			}
 		}
 
+		if (!allSuccess) return CResult.failure(SyncFailedException(strRes.get(Res.string.sync_log_data_save_failed)))
+
 		// Recount once if the sync changed anything the statistics count, so the project list is current.
 		syncStatisticsRefresher.refreshIfStale()
 
@@ -118,12 +120,8 @@ class FinalizeSyncOperation(
 
 		yield()
 
-		return if (allSuccess) {
-			onComplete(true)
-			CResult.success(state)
-		} else {
-			CResult.failure(SyncFailedException(strRes.get(Res.string.sync_log_data_save_failed)))
-		}
+		onComplete(true)
+		return CResult.success(state)
 	}
 
 	private suspend fun finalizeSync() {

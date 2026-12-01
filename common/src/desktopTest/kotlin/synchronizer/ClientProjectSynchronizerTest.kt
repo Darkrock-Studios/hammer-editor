@@ -33,6 +33,7 @@ import io.ktor.http.*
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
@@ -89,6 +90,8 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	private val parker = mockk<SharedProjectParker>()
 
 	private val idAllocator = mockk<IdAllocator>(relaxed = true)
+
+	private val syncStatisticsRefresher = mockk<SyncStatisticsRefresher>(relaxed = true)
 
 	@MockK
 	private lateinit var prepareForSyncOperation: PrepareForSyncOperation
@@ -168,6 +171,7 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			parker = parker,
 			sessionLock = AccountSessionLock(),
 			idAllocator = idAllocator,
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 	}
 
@@ -527,6 +531,8 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
 		assertEquals(null, journal().currentSyncId)
 		assertFalse(returned, "the cancellation must propagate out of sync()")
+		// Its stale marks are saved, so the next statistics load recounts.
+		coVerify(exactly = 0) { syncStatisticsRefresher.refreshIfStale() }
 	}
 
 	@Test
@@ -568,7 +574,7 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			syncJournalDatasource = syncJournalDatasource,
 			projectDataDatasource = mockk(relaxed = true),
 			idAllocator = idAllocator,
-			syncStatisticsRefresher = mockk(relaxed = true),
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
 			emit(mockk<ServerSettings> { every { userId } returns 1L })
@@ -607,6 +613,85 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertEquals(listOf(false), completions)
 		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
 		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync with a failed entity ends its server session before recounting the statistics once`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = false)
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+
+		syncer.syncQuietly()
+
+		coVerifyOrder {
+			serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null)
+			syncStatisticsRefresher.refreshIfStale()
+		}
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
+	}
+
+	@Test
+	fun `A sync whose transfer fails recounts the statistics after ending its server session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+
+		syncer.syncQuietly()
+
+		coVerifyOrder {
+			serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null)
+			syncStatisticsRefresher.refreshIfStale()
+		}
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
+	}
+
+	@Test
+	fun `A recount that throws doesn't stop a failed sync being reported`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		coEvery { syncStatisticsRefresher.refreshIfStale() } throws IllegalStateException("recount broke")
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+	}
+
+	@Test
+	fun `A cancellation during the recount doesn't stop a failed sync being reported`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		lateinit var sync: Job
+		coEvery { syncStatisticsRefresher.refreshIfStale() } coAnswers {
+			sync.cancel()
+			yield()
+		}
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		sync = launch {
+			syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+		}
+		sync.join()
+
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
 	}
 
 	@Test
