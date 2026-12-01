@@ -1,9 +1,9 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.accountsync
 
 import com.darkrockstudios.apps.hammer.base.http.readJson
-import com.darkrockstudios.apps.hammer.base.http.writeJson
 import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSynchronizationData
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.writeSyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
@@ -29,7 +29,7 @@ class AccountSyncDatasource(
 
 	fun getSyncDataPath(): HPath = (projectsDirectory.current().toOkioPath() / SYNC_FILE_NAME).toHPath()
 
-	/** A missing or corrupt file is replaced with a fresh one. */
+	/** A missing or corrupt file reads as empty and is left for the next save to replace. */
 	suspend fun load(): ProjectsSynchronizationData = withContext(ioDispatcher) {
 		val path = getSyncDataPath().toOkioPath()
 		val loaded = if (fileSystem.exists(path)) {
@@ -42,7 +42,7 @@ class AccountSyncDatasource(
 		} else {
 			null
 		}
-		loaded ?: ProjectsSynchronizationData().also { writeFile(it) }
+		loaded ?: ProjectsSynchronizationData()
 	}
 
 	suspend fun save(data: ProjectsSynchronizationData): Unit = withContext(ioDispatcher) {
@@ -64,7 +64,7 @@ class AccountSyncDatasource(
 	private fun writeFile(data: ProjectsSynchronizationData) {
 		val path = getSyncDataPath().toOkioPath()
 		path.parent?.let(fileSystem::createDirectories)
-		fileSystem.writeJson(path, json, data)
+		writeSyncJournal(path, fileSystem, json.encodeToString(data))
 	}
 
 	companion object {

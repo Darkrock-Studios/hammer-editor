@@ -10,15 +10,28 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.GroupBaselin
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectBaseline
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSynchronizationData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.RenamedProject
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.Path
+import okio.Sink
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
 import utils.BaseTest
 import utils.projectsDirectoryOf
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -26,6 +39,7 @@ import kotlin.test.assertTrue
 class AccountSyncDatasourceTest : BaseTest() {
 
 	private lateinit var ffs: FakeFileSystem
+	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var datasource: AccountSyncDatasource
 
 	@BeforeEach
@@ -33,17 +47,17 @@ class AccountSyncDatasourceTest : BaseTest() {
 		super.setup()
 		setupKoin()
 		ffs = FakeFileSystem()
-		val globalSettingsStore = mockk<GlobalSettingsStore>()
+		globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
 		datasource = AccountSyncDatasource(ffs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore))
 	}
 
 	@Test
-	fun `A missing file loads empty and is created`() = runTest {
+	fun `A missing file loads empty without being created`() = runTest {
 		val loaded = datasource.load()
 
 		assertEquals(ProjectsSynchronizationData(), loaded)
-		assertTrue(ffs.exists(datasource.getSyncDataPath().toOkioPath()))
+		assertFalse(ffs.exists(datasource.getSyncDataPath().toOkioPath()))
 	}
 
 	@Test
@@ -53,6 +67,17 @@ class AccountSyncDatasourceTest : BaseTest() {
 		ffs.write(path) { writeUtf8("{ not json") }
 
 		assertEquals(ProjectsSynchronizationData(), datasource.load())
+	}
+
+	@Test
+	fun `An update replaces a corrupt file`() = runTest {
+		val path = datasource.getSyncDataPath().toOkioPath()
+		ffs.createDirectories(path.parent!!)
+		ffs.write(path) { writeUtf8("{ not json") }
+
+		datasource.update { it.copy(deletedProjects = setOf(ProjectId("a"))) }
+
+		assertEquals(ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a"))), datasource.load())
 	}
 
 	@Test
@@ -87,11 +112,78 @@ class AccountSyncDatasourceTest : BaseTest() {
 	}
 
 	@Test
+	fun `A load during a save reads the stored data and leaves the saved data`() = runTest {
+		// Blocking IO on two threads needs a dispatcher that runs in place.
+		setupKoin(module { single<CoroutineContext>(named(DISPATCHER_IO)) { UnconfinedTestDispatcher(scope.testScheduler) } })
+		ffs.emulateUnix()
+		val fs = PausingFileSystem(ffs)
+		val pausing = AccountSyncDatasource(fs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore))
+		val stored = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a")))
+		val saved = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a"), ProjectId("b")))
+		pausing.save(stored)
+
+		val writerOpened = CountDownLatch(1)
+		val readerDoneReading = CountDownLatch(1)
+		val writerDone = CountDownLatch(1)
+		val failures = mutableListOf<Throwable>()
+		var loadedDuringSave: ProjectsSynchronizationData? = null
+		val writer = thread(start = false) {
+			runCatching { runBlocking { pausing.save(saved) } }.onFailure { synchronized(failures) { failures += it } }
+			writerDone.countDown()
+		}
+		fs.afterSink = {
+			if (Thread.currentThread() === writer && writerOpened.count > 0) {
+				writerOpened.countDown()
+				readerDoneReading.awaitOrFail()
+			}
+		}
+		fs.beforeSink = {
+			if (Thread.currentThread() !== writer) {
+				readerDoneReading.countDown()
+				writerDone.awaitOrFail()
+			}
+		}
+		val reader = thread(start = false) {
+			runCatching {
+				writerOpened.awaitOrFail()
+				loadedDuringSave = runBlocking { pausing.load() }
+			}.onFailure { synchronized(failures) { failures += it } }
+			readerDoneReading.countDown()
+		}
+
+		writer.start()
+		reader.start()
+		writer.join(TIMEOUT_MS)
+		reader.join(TIMEOUT_MS)
+
+		assertEquals(emptyList<Throwable>(), failures)
+		assertEquals(saved, datasource.load())
+		assertEquals(stored, loadedDuringSave)
+	}
+
+	@Test
 	fun `Delete removes the file`() = runTest {
 		datasource.save(ProjectsSynchronizationData())
 
 		datasource.delete()
 
 		assertFalse(ffs.exists(datasource.getSyncDataPath().toOkioPath()))
+	}
+
+	private fun CountDownLatch.awaitOrFail() = check(await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "Timed out" }
+
+	/** Runs hooks around every sink opened, so a test can pause a write mid-flight. */
+	private class PausingFileSystem(delegate: FileSystem) : ForwardingFileSystem(delegate) {
+		var beforeSink: (Path) -> Unit = {}
+		var afterSink: (Path) -> Unit = {}
+
+		override fun sink(file: Path, mustCreate: Boolean): Sink {
+			beforeSink(file)
+			return super.sink(file, mustCreate).also { afterSink(file) }
+		}
+	}
+
+	private companion object {
+		const val TIMEOUT_MS = 5_000L
 	}
 }
