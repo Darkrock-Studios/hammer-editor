@@ -82,6 +82,28 @@ class UserDataPurgeDaoTest : BaseTest() {
 	}
 
 	@Test
+	fun `purgeUserData - deletes the mature warning on the account's stories only`() = runTest {
+		val owner = accountDao.createAccount("purge-mature@example.com", "hash", "secret", isAdmin = false)
+		val other = accountDao.createAccount("keep-mature@example.com", "hash", "secret", isAdmin = false)
+		val projectDao = ProjectDao(db)
+		val ownedId = ProjectId.randomUUID()
+		val otherId = ProjectId.randomUUID()
+		projectDao.createProject(OwnerId.unchecked(owner), ownedId, "Owned")
+		projectDao.createProject(OwnerId.unchecked(other), otherId, "Other's")
+		val ownedRow = projectDao.getProjectId(OwnerId.unchecked(owner), ownedId)
+		val otherRow = projectDao.getProjectId(OwnerId.unchecked(other), otherId)
+
+		val warnings = db.serverDatabase.storyMatureWarningQueries
+		warnings.setOn(ownedRow)
+		warnings.setOn(otherRow)
+		accountDao.markDeleted(owner, Clock.System.now())
+
+		assertTrue(purgeDao.purgeUserData(owner))
+		assertFalse(warnings.isOn(ownedRow).executeAsOne())
+		assertTrue(warnings.isOn(otherRow).executeAsOne())
+	}
+
+	@Test
 	fun `purgeUserData - refuses an account that is not soft-deleted`() = runTest {
 		val userId = accountDao.createAccount("keep-me@example.com", "hash", "secret", isAdmin = false)
 

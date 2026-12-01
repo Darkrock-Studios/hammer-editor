@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.frontend.utils
 
 import com.darkrockstudios.apps.hammer.Account
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.project.access.PublicProjectResult
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
@@ -10,6 +11,8 @@ import io.ktor.server.application.ApplicationCall
 data class StoryLookup(
 	val account: Account,
 	val projectName: String,
+	/** Known even when [result] asks for a password. */
+	val projectUuid: ProjectId,
 	val result: PublicProjectResult,
 	/**
 	 * The incoming route segments, for self-referential links. Both are percent-decoded, so encode
@@ -40,12 +43,13 @@ suspend fun ApplicationCall.lookUpStory(
 	val penName = account.pen_name ?: return null
 
 	// The id embedded in the segment is authoritative; the slug beside it is decorative.
-	val projectName = projectsRepository.findProjectByUrlSegment(account.id, projectNameParam)?.name
-		?: return null
+	val project = projectsRepository.findProjectByUrlSegment(account.id, projectNameParam) ?: return null
+	val projectName = project.name
 
 	return StoryLookup(
 		account = account,
 		projectName = projectName,
+		projectUuid = ProjectId(project.uuid),
 		result = projectAccessRepository.findAccessibleProject(penName, projectName, password, unlockedShares),
 		penNameSegment = penNameParam,
 		projectSegment = projectNameParam,

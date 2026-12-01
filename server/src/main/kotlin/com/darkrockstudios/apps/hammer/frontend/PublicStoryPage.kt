@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.frontend.data.UserSession
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
+import com.darkrockstudios.apps.hammer.frontend.utils.StoryLookup
 import com.darkrockstudios.apps.hammer.frontend.utils.applyRevalidationHeaders
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
 import com.darkrockstudios.apps.hammer.frontend.utils.getLocale
@@ -27,6 +28,7 @@ import com.darkrockstudios.apps.hammer.story.StoryImageSigner
 import com.darkrockstudios.apps.hammer.story.StoryRendererService
 import com.darkrockstudios.apps.hammer.story.StoryResult
 import io.ktor.htmx.HxResponseHeaders
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLPathPart
 import io.ktor.server.application.ApplicationCall
@@ -56,6 +58,7 @@ fun Route.publicStoryPage(
 	storyImageService: StoryImageService,
 	storyImageSigner: StoryImageSigner,
 	serverConfig: ServerConfig,
+	matureWarningGate: MatureWarningGate,
 	clock: Clock,
 ) {
 	route("/a/{penName}/{projectName}") {
@@ -83,6 +86,21 @@ fun Route.publicStoryPage(
 
 			val penNameForUrl = lookup.penNameSegment
 			val projectNameForUrl = lookup.projectSegment
+
+			// A story marked as mature is answered with the age warning, before the password form and
+			// instead of the story, until this reader has accepted it. An old link carrying a share
+			// password unlocks the share first (below), so the password isn't lost on the way.
+			val unlockingWithLink = password != null && result is PublicProjectResult.Success
+			if (result !is PublicProjectResult.NotFound && !unlockingWithLink &&
+				matureWarningGate.mustWarn(call, account.id, lookup.projectUuid)
+			) {
+				call.respondAgeWarning(
+					lookup = lookup,
+					page = requestedPage(pageParam),
+					indexable = result is PublicProjectResult.Success && result.isPublic && account.community_member,
+				)
+				return@get
+			}
 
 			when (val resolved = result) {
 				is PublicProjectResult.NotFound -> {
@@ -341,7 +359,9 @@ fun Route.publicStoryPage(
 				password = null,
 				unlockedShares = call.unlockedShares(clock.now()),
 			)?.result as? PublicProjectResult.Success
-			if (resolved == null || !storyImageSigner.verify(resolved.projectUuid, imageId, signature)) {
+			if (resolved == null || !storyImageSigner.verify(resolved.projectUuid, imageId, signature) ||
+				matureWarningGate.mustWarn(call, resolved.userId, resolved.projectUuid)
+			) {
 				call.respond(HttpStatusCode.NotFound)
 				return@get
 			}
@@ -352,6 +372,23 @@ fun Route.publicStoryPage(
 				projectDef = ProjectDefinition(name = resolved.projectName, uuid = resolved.projectUuid),
 				imageId = imageId,
 			)
+		}
+
+		// The age warning's "I'm 18 or over": remembered for this story in this browser, then back to the
+		// story at the page the reader asked for. The target is built from the story's own path and a
+		// whole page number, so this can't redirect anywhere else. A fragment on the address survives:
+		// the warning page's script puts it on the form's action, and a Location without one keeps it.
+		post("/age-ok") {
+			val page = requestedPage(call.receiveParameters()["page"])
+			val lookup = call.lookUpStory(accountsRepository, projectsRepository, projectAccessRepository, password = null)
+			if (lookup == null || lookup.result is PublicProjectResult.NotFound) {
+				call.respond(HttpStatusCode.NotFound)
+				return@post
+			}
+			matureWarningGate.flaggedProjectRowId(lookup.account.id, lookup.projectUuid)
+				?.let { call.rememberMatureAccepted(it) }
+			call.response.header(HttpHeaders.Location, storyLocation(lookup.penNameSegment, lookup.projectSegment, page))
+			call.respond(HttpStatusCode.SeeOther)
 		}
 
 		// The password form. A right password unlocks the share in this browser and sends the reader
@@ -403,9 +440,10 @@ fun Route.publicStoryPage(
 				unlockedShares = call.unlockedShares(clock.now()),
 			)?.result
 			if (resolved is PublicProjectResult.Success) {
-				// Skip the author reading their own story.
+				// Skip the author reading their own story, and a reader who hasn't got past a mature
+				// story's warning.
 				val viewerId = call.sessions.get<UserSession>()?.userId
-				if (viewerId != resolved.userId) {
+				if (viewerId != resolved.userId && !matureWarningGate.mustWarn(call, resolved.userId, resolved.projectUuid)) {
 					projectsRepository.findProjectRowId(resolved.userId, resolved.projectUuid)?.let { projectId ->
 						storyReaderCollector.record(
 							projectId = projectId,
@@ -456,4 +494,35 @@ private suspend fun ApplicationCall.respondPasswordForm(
 	)
 	page?.let { model["requestedPage"] = it }
 	respond(MustacheContent("password-form.mustache", model))
+}
+
+/**
+ * The mature content warning, answered instead of the story. It carries the story's title and pen
+ * name and nothing else of it: no text, cover, image link or description, and only the site's generic
+ * link-preview image. Never stored, so it can't stand in for the story, nor the story for it.
+ */
+private suspend fun ApplicationCall.respondAgeWarning(
+	lookup: StoryLookup,
+	page: Int?,
+	indexable: Boolean,
+) {
+	applyRobotsTag(indexable = indexable)
+	response.header(HttpHeaders.CacheControl, "no-store")
+
+	val penName = lookup.account.pen_name.orEmpty()
+	val model = withDefaults(
+		mapOf(
+			"page_stylesheet" to "/assets/css/story.css",
+			"page_script" to "/assets/js/story-age-warning.js",
+			"title" to "${lookup.projectName} · $penName — Hammer",
+			"ogType" to "article",
+			"ogImage" to canonicalUrl("/assets/images/og-story.png"),
+			"metaDescription" to msg("age_warning_text"),
+			"projectName" to lookup.projectName,
+			"authorPenName" to penName,
+			"acceptAction" to "/a/${lookup.penNameSegment.encodeURLPathPart()}/${lookup.projectSegment.encodeURLPathPart()}/age-ok",
+		)
+	)
+	page?.let { model["requestedPage"] = it }
+	respond(MustacheContent("story-age-warning.mustache", model))
 }

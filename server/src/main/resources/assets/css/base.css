@@ -1875,3 +1875,19 @@ a:focus-visible {
 		font-size: 1.5rem;
 	}
 }
+
+/* The "18+" mark beside a story with a mature content warning (community feed, author page). */
+.mature-badge {
+	display: inline-block;
+	margin-left: 0.4em;
+	padding: 0.1em 0.4em;
+	border: 1px solid var(--error);
+	border-radius: 0.25rem;
+	color: var(--error);
+	font-family: system-ui, sans-serif;
+	font-size: 0.65em;
+	font-weight: 700;
+	line-height: 1.3;
+	vertical-align: middle;
+	white-space: nowrap;
+}

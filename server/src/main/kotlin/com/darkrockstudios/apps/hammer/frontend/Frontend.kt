@@ -103,6 +103,8 @@ fun Route.frontend() {
 	val penNameUseCase: PenNameUseCase by inject()
 	val releasePenName: ReleasePenNameUseCase by inject()
 	val bioService: BioService by inject()
+	val storyMatureWarningDao: com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao by inject()
+	val matureWarningGate: MatureWarningGate by inject()
 	val accountDeletionUseCase: AccountDeletionUseCase by inject()
 	val serverConfig: ServerConfig by inject()
 	val passwordResetRepository: PasswordResetRepository by inject()
@@ -182,6 +184,7 @@ fun Route.frontend() {
 		reviewRepository,
 		storyReaderRepository, storyKudosRepository, serverProjectDataRepository, storyImageService,
 		projectMemberRepository, projectAccessResolver, clock,
+		storyMatureWarningDao,
 	)
 	coAuthorRoutes(projectsRepository, projectAccessResolver, projectMemberRepository, accountsRepository)
 	storyReadPage(
@@ -201,7 +204,7 @@ fun Route.frontend() {
 		reviewSubmittedMailer = emailService?.let { com.darkrockstudios.apps.hammer.review.ReviewSubmittedMailer(it) },
 		clock = clock,
 	)
-	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig)
+	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig, storyMatureWarningDao)
 	publicStoryPage(
 		storyRendererService,
 		projectAccessRepository,
@@ -212,6 +215,7 @@ fun Route.frontend() {
 		storyImageService,
 		storyImageSigner,
 		serverConfig,
+		matureWarningGate,
 		clock,
 	)
 	storyKudosRoutes(
@@ -219,6 +223,7 @@ fun Route.frontend() {
 		projectsRepository,
 		projectAccessRepository,
 		storyKudosRepository,
+		matureWarningGate,
 	)
 	if (serverConfig.richLinkPreviews) {
 		val ogImageService by inject<OgImageService>()
@@ -245,7 +250,7 @@ fun Route.frontend() {
 		projectSyncManager,
 		clock,
 	)
-	communityPage(projectAccessRepository, accountsRepository, serverConfig)
+	communityPage(projectAccessRepository, accountsRepository, serverConfig, storyMatureWarningDao)
 }
 
 const val COOKIE_USER_SESSION = "user_session"

@@ -166,6 +166,9 @@ fun Application.setupKtorTestKoin(baseTest: BaseTest, vararg modules: Module) {
 				single<ReviewStatsRepository> { mockk(relaxed = true) }
 				single<StoryReaderCollector> { mockk(relaxed = true) }
 				single<StoryKudosRepository> { mockk(relaxed = true) }
+				// The story, author and feed pages inject these; a relaxed gate warns no one.
+				single<com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao> { mockk(relaxed = true) }
+				single<com.darkrockstudios.apps.hammer.frontend.MatureWarningGate> { mockk(relaxed = true) }
 				// The story image routes inject these; a test module that defines its own overrides them.
 				single<StoryImageService> { mockk(relaxed = true) }
 				single<StoryImageSigner> { mockk(relaxed = true) }

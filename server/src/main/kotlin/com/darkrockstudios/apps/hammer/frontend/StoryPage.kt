@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.frontend
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.database.ReaderDay
+import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.Toast
 import com.darkrockstudios.apps.hammer.frontend.utils.applyRevalidationHeaders
@@ -71,6 +72,7 @@ fun Route.storyPage(
 	projectMemberRepository: ProjectMemberRepository,
 	projectAccessResolver: ProjectAccessResolver,
 	clock: kotlin.time.Clock,
+	storyMatureWarningDao: StoryMatureWarningDao,
 ) {
 	authenticatedOnly {
 		route("/story/{projectName}") {
@@ -179,6 +181,7 @@ fun Route.storyPage(
 					)
 					if (numericProjectId != null) {
 						model.putAll(call.kudosPanelModel(storyKudosRepository, numericProjectId, isPublished, model))
+						model["matureWarningSetting"] = storyMatureWarningDao.isOn(numericProjectId)
 					}
 				} else {
 					model["sharedBy"] = localizedMsg(
@@ -327,6 +330,31 @@ fun Route.storyPage(
 				val isPublished = projectAccessRepository.isPublished(session.userId, ProjectId(project.uuid))
 				model.putAll(call.kudosPanelModel(storyKudosRepository, numericProjectId, isPublished, model))
 				call.respond(MustacheContent("partials/story-kudos-panel.mustache", model))
+			}
+
+			// An age warning in front of the published story and its private shares.
+			hx.post("/mature-warning") {
+				val session = call.sessions.requireUser()
+				val project = call.parameters["projectName"]
+					?.takeIf { it.isNotBlank() }
+					?.let { projectsRepository.findProjectByUrlSegment(session.userId, it) }
+				val numericProjectId = project?.let {
+					projectsRepository.findProjectRowId(session.userId, ProjectId(it.uuid))
+				}
+				if (project == null || numericProjectId == null) {
+					call.respond(HttpStatusCode.NotFound)
+					return@post
+				}
+
+				storyMatureWarningDao.setOn(numericProjectId, call.receiveParameters()["mature"] == "true")
+
+				val model = call.withDefaults(
+					mapOf(
+						"projectNameForUrl" to ProjectName.projectSegment(project.name, project.uuid),
+						"matureWarningSetting" to storyMatureWarningDao.isOn(numericProjectId),
+					)
+				)
+				call.respond(MustacheContent("partials/story-mature-warning.mustache", model))
 			}
 
 			hx.get("/share-dialog") {

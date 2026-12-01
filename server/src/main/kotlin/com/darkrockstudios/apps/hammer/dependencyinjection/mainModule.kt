@@ -39,6 +39,8 @@ import com.darkrockstudios.apps.hammer.database.HealthCheckDao
 import com.darkrockstudios.apps.hammer.database.LoginAttemptDao
 import com.darkrockstudios.apps.hammer.database.PasswordResetTokenDao
 import com.darkrockstudios.apps.hammer.database.AccountTotpDao
+import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
+import com.darkrockstudios.apps.hammer.frontend.MatureWarningGate
 import com.darkrockstudios.apps.hammer.database.AccountRecoveryCodeDao
 import com.darkrockstudios.apps.hammer.database.MfaLoginChallengeDao
 import com.darkrockstudios.apps.hammer.database.ProjectAccessDao
@@ -198,6 +200,8 @@ fun mainModule(
 	single<ProjectAccessDao>()
 	single<PasswordResetTokenDao>()
 	single<AccountTotpDao>()
+	single<StoryMatureWarningDao>()
+	single<MatureWarningGate>()
 	single<AccountRecoveryCodeDao>()
 	single<MfaLoginChallengeDao>()
 	single<ReviewRequestDao>()

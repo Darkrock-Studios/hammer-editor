@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.authorProfileJsonLd
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
@@ -22,6 +23,7 @@ fun Route.authorPage(
 	projectAccessRepository: ProjectAccessRepository,
 	markdownRenderer: MarkdownRenderer,
 	serverConfig: ServerConfig,
+	storyMatureWarningDao: StoryMatureWarningDao,
 ) {
 	route("/a/{penName}") {
 		get {
@@ -46,6 +48,7 @@ fun Route.authorPage(
 
 			// Get published stories for this author
 			val stories = projectAccessRepository.getPublishedStoriesByPenName(penName)
+			val mature = storyMatureWarningDao.flaggedAmong(stories.map { it.projectUuid })
 
 			// Render bio markdown to sanitized HTML
 			val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
@@ -63,7 +66,8 @@ fun Route.authorPage(
 					"name" to story.projectName,
 					"urlName" to ProjectName.projectSegment(story.projectName, story.projectUuid),
 					"urlPenName" to penNameForUrl,
-					"publishedAt" to formattedDate
+					"publishedAt" to formattedDate,
+					"isMature" to (story.projectUuid.lowercase() in mature),
 				)
 			}
 

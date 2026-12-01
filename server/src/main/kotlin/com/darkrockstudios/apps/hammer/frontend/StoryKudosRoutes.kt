@@ -54,12 +54,17 @@ fun Route.storyKudosRoutes(
 	projectsRepository: ProjectsRepository,
 	projectAccessRepository: ProjectAccessRepository,
 	storyKudosRepository: StoryKudosRepository,
+	matureWarningGate: MatureWarningGate,
 ) {
-	/** Only password-free public access qualifies; private shares never carry kudos. */
+	/**
+	 * Only password-free public access qualifies; private shares never carry kudos. Nor does a mature
+	 * story until the reader is past its warning.
+	 */
 	suspend fun ApplicationCall.resolveKudosStory(): KudosStory? {
 		val resolved = lookUpStory(accountsRepository, projectsRepository, projectAccessRepository, password = null)
 			?.result
 		if (resolved !is PublicProjectResult.Success || !resolved.isPublic) return null
+		if (matureWarningGate.mustWarn(this, resolved.userId, resolved.projectUuid)) return null
 		val projectId = storyKudosRepository.findProjectId(resolved.userId, resolved.projectUuid) ?: return null
 		return KudosStory(projectId = projectId, authorId = resolved.userId, authorPenName = resolved.penName)
 	}
