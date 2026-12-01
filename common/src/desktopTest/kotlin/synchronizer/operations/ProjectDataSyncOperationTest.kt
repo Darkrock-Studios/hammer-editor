@@ -26,6 +26,8 @@ import com.darkrockstudios.apps.hammer.common.server.ProjectDataApi
 import createProjectDirectories
 import getProjectDef
 import io.mockk.MockKAnnotations
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
+import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
@@ -64,6 +66,9 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var syncJournalDatasource: SyncJournalDatasource
 
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
+
 	private lateinit var fileSystem: FakeFileSystem
 	private lateinit var toml: Toml
 	private lateinit var datasource: ProjectDataDatasource
@@ -99,6 +104,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		api = api,
 		broker = broker,
 		globalSettingsStore = globalSettingsStore,
+		syncStatisticsRefresher = syncStatisticsRefresher,
 	)
 
 	private fun state() = IdConflictResolutionState(
@@ -172,6 +178,33 @@ class ProjectDataSyncOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result))
 		assertEquals(StoredProjectData(local, hash), repository.state.value)
+	}
+
+	@Test
+	fun `a new word count goal from the server marks the statistics stale before it is stored`() = runTest {
+		val local = ProjectData(authorName = "Author")
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val server = local.copy(wordCountGoal = WordCountGoal(WordCountGoal.Cadence.DAY, 500))
+		coEvery { api.getProjectData(any(), any()) } returns Result.success(ProjectDataDto(server, "server-hash"))
+		var storedWhenMarked: ProjectData? = null
+		coEvery { syncStatisticsRefresher.goalChanged() } coAnswers { storedWhenMarked = repository.load().data }
+
+		assertTrue(isSuccess(createOperation().run()))
+
+		assertEquals(local, storedWhenMarked, "marked before the new goal was stored")
+		assertEquals(server, repository.load().data)
+	}
+
+	@Test
+	fun `project data with the same word count goal leaves the statistics alone`() = runTest {
+		val local = ProjectData(authorName = "Author")
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val server = ProjectData(authorName = "Server Author")
+		coEvery { api.getProjectData(any(), any()) } returns Result.success(ProjectDataDto(server, "server-hash"))
+
+		assertTrue(isSuccess(createOperation().run()))
+
+		coVerify(exactly = 0) { syncStatisticsRefresher.goalChanged() }
 	}
 
 	@Test

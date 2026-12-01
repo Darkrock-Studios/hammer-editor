@@ -19,6 +19,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.IdConflictRe
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncOperationState
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogW
@@ -39,6 +40,7 @@ class ProjectDataSyncOperation(
 	private val api: ProjectDataApi,
 	private val broker: ProjectDataConflictBroker,
 	private val globalSettingsStore: GlobalSettingsStore,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : SyncOperation(projectDef) {
 
 	override suspend fun execute(
@@ -76,7 +78,7 @@ class ProjectDataSyncOperation(
 			}
 			serverDto.hash == localHash -> {
 				if (lastSyncedHash != serverDto.hash) {
-					repository.updateFromSync(serverDto.data, serverDto.hash, snapshot = stored.data)
+					storeFromSync(serverDto.data, serverDto.hash, snapshot = stored.data)
 				}
 				onLog(syncLogI("Project data already in sync", projectDef))
 				return CResult.success(state)
@@ -87,7 +89,7 @@ class ProjectDataSyncOperation(
 				// recording the server hash would make the stored copy look locally edited, and the
 				// next sync would upload it — deleting the newer field server-side. With the stored
 				// hash, an out-of-date device just keeps fast-forwarding harmlessly.
-				repository.updateFromSync(serverDto.data, ProjectDataHasher.hash(serverDto.data), snapshot = stored.data)
+				storeFromSync(serverDto.data, ProjectDataHasher.hash(serverDto.data), snapshot = stored.data)
 				onLog(syncLogI("Project data updated from server", projectDef))
 				return CResult.success(state)
 			}
@@ -97,6 +99,12 @@ class ProjectDataSyncOperation(
 					?: CResult.failure(Exception("Project data sync failed"))
 			}
 		}
+	}
+
+	/** Stores what the server holds, marking the statistics stale first when the word count goal changes. */
+	private suspend fun storeFromSync(data: ProjectData, lastSyncedHash: String, snapshot: ProjectData) {
+		if (data.wordCountGoal != snapshot.wordCountGoal) syncStatisticsRefresher.goalChanged()
+		repository.updateFromSync(data, lastSyncedHash, snapshot = snapshot)
 	}
 
 	private suspend fun upload(
@@ -109,7 +117,7 @@ class ProjectDataSyncOperation(
 		val result = api.uploadProjectData(userId, projectId, data, originalHash)
 		val success = result.getOrNull()
 		if (success != null) {
-			repository.updateFromSync(success.data, success.hash, snapshot = data)
+			storeFromSync(success.data, success.hash, snapshot = data)
 			onLog(syncLogI("Project data synced", projectDef))
 			return success
 		}
@@ -151,7 +159,7 @@ class ProjectDataSyncOperation(
 			onLog(syncLogE("Project data conflict resolution failed: ${resolveError?.message}", projectDef))
 			return null
 		}
-		repository.updateFromSync(resolvedDto.data, resolvedDto.hash, snapshot = data)
+		storeFromSync(resolvedDto.data, resolvedDto.hash, snapshot = data)
 		onLog(syncLogI("Project data synced", projectDef))
 		return resolvedDto
 	}

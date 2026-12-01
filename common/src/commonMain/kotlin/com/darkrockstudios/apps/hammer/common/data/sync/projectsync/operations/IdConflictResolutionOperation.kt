@@ -15,6 +15,7 @@ class IdConflictResolutionOperation(
 	projectDef: ProjectDef,
 	private val idAllocator: IdAllocator,
 	private val entitySynchronizers: EntitySynchronizers,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 	private val syncJournal: SyncJournal,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
@@ -174,6 +175,9 @@ class IdConflictResolutionOperation(
 	}
 
 	private suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
-		entitySynchronizers.findById(id)?.deleteEntityLocal(id, onLog)
+		val synchronizer = entitySynchronizers.findById(id) ?: return
+		// Marked first, so the mark is saved even if the sync stops before the entity is deleted.
+		syncStatisticsRefresher.contentChanged()
+		synchronizer.deleteEntityLocal(id, onLog)
 	}
 }
