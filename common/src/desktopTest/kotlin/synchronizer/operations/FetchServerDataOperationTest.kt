@@ -40,6 +40,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.verify
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -91,6 +92,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		MockKAnnotations.init(this)
 		every { projectsRepository.getOwner(any()) } returns null
 		every { syncJournal.clearSyncBaseline() } just Runs
+		every { syncJournal.saveSyncData(any()) } just Runs
 
 		strRes = TestStrRes()
 		mockSynchronizers = MockSynchronizers(false)
@@ -164,10 +166,13 @@ class FetchServerDataOperationTest : BaseTest() {
 		val data = result.data
 		assertIs<FetchServerDataState>(data)
 
+		// Journaled as soon as the session begins, so a sync stopped any time after can end it.
+		val journaled = projectData.copy(currentSyncId = beganResponse.syncId)
+		verify { syncJournal.saveSyncData(journaled) }
 		assertEquals(
 			FetchServerDataState(
 				onlyNew = false,
-				clientSyncData = projectData,
+				clientSyncData = journaled,
 				entityState = entityState,
 				serverSyncData = beganResponse
 			),
@@ -261,7 +266,7 @@ class FetchServerDataOperationTest : BaseTest() {
 			syncJournal.clearSyncBaseline()
 			projectDataRepository.clearSyncBaseline()
 		}
-		assertEquals(clearedJournal, data.clientSyncData)
+		assertEquals(clearedJournal.copy(currentSyncId = beganResponse.syncId), data.clientSyncData)
 		coVerify(exactly = 2) { serverProjectApi.beginProjectSync(1L, projId, entityState, false) }
 	}
 

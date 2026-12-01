@@ -488,9 +488,9 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	}
 
 	/** A journal holding a begun session, kept in memory as the real one keeps it on disk. */
-	private fun journalWithOpenSession(): () -> ProjectSynchronizationData {
+	private fun journalWithOpenSession(currentSyncId: String? = "sync-id"): () -> ProjectSynchronizationData {
 		var data = ProjectSynchronizationData(
-			currentSyncId = "sync-id",
+			currentSyncId = currentSyncId,
 			lastId = 1,
 			newIds = emptyList(),
 			lastSync = Instant.fromEpochSeconds(0),
@@ -692,6 +692,101 @@ class ClientProjectSynchronizerTest : BaseTest() {
 
 		assertEquals(listOf(false), completions)
 		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+	}
+
+	/** Runs the real session-begin step over [journal]; its begin call returns the session "begun-sync-id". */
+	private suspend fun beginWithRealFetch(projectDef: ProjectDef, journal: () -> ProjectSynchronizationData) {
+		fetchServerDataOperation = FetchServerDataOperation(
+			projectDef = projectDef,
+			globalSettingsStore = globalSettingsStore,
+			serverProjectApi = serverProjectApi,
+			projectCreateResolver = mockk(),
+			projectDataRepository = mockk(),
+			syncJournal = syncJournal,
+			strRes = strRes,
+		)
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings> { every { userId } returns 1L })
+		}
+		coEvery { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) } answers {
+			CResult.success(FetchLocalDataState(onlyNew = false, clientSyncData = journal(), entityState = entityState))
+		}
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns
+			Result.success(beganResponse.copy(syncId = "begun-sync-id"))
+	}
+
+	@Test
+	fun `A sync cancelled just after its server session begins ends that session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		val journal = journalWithOpenSession(currentSyncId = null)
+		beginWithRealFetch(projectDef, journal)
+		val syncer = createProjectSync(projectDef)
+		lateinit var sync: Job
+
+		sync = launch {
+			syncer.sync(
+				onProgress = { progress, _ ->
+					if (progress == 0.1f) {
+						sync.cancel()
+						yield()
+					}
+				},
+				onLog = {},
+				onConflict = mockk(relaxed = true),
+				onComplete = {},
+				onUnauthorized = {},
+			)
+		}
+		sync.join()
+
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "begun-sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A callback that throws just after the server session begins doesn't leave that session open`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		// A crashed sync's session: beginning a new one from this install replaces it on the server.
+		val journal = journalWithOpenSession(currentSyncId = "crashed-sync-id")
+		beginWithRealFetch(projectDef, journal)
+		val syncer = createProjectSync(projectDef)
+
+		val success = syncer.sync(
+			onProgress = { progress, _ -> if (progress == 0.1f) error("progress callback broke") },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+			onUnauthorized = {},
+		)
+
+		assertFalse(success)
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "begun-sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync refused as busy begins no session, so it ends none`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		val journal = journalWithOpenSession(currentSyncId = null)
+		beginWithRealFetch(projectDef, journal)
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.failure(
+			HttpFailureException(
+				statusCode = HttpStatusCode.Conflict,
+				error = HttpResponseError(error = "Busy", displayMessage = "busy", errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS),
+			)
+		)
+		val syncer = createProjectSync(projectDef)
+
+		val success = syncer.syncQuietly()
+
+		assertFalse(success)
+		coVerify(exactly = 0) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		assertEquals(null, journal().currentSyncId)
 	}
 
 	@Test

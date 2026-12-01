@@ -8,8 +8,6 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.CollateIdsOperation
 import getProjectDef
 import io.mockk.MockKAnnotations
-import io.mockk.coVerify
-import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
@@ -21,9 +19,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CollateIdsOperationTest : BaseTest() {
-
-	@MockK(relaxed = true)
-	private lateinit var syncJournalDatasource: SyncJournalDatasource
 
 	private lateinit var strRes: TestStrRes
 
@@ -39,7 +34,6 @@ class CollateIdsOperationTest : BaseTest() {
 		return CollateIdsOperation(
 			projectDef = projectDef,
 			strRes = strRes,
-			syncJournalDatasource = syncJournalDatasource,
 		)
 	}
 
@@ -70,10 +64,6 @@ class CollateIdsOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		val data = result.data
 		assertIs<CollateIdsState>(data)
-
-		// The in-progress sync id must be stamped and persisted so an interrupted sync can recover.
-		assertEquals(beganResponse.syncId, data.clientSyncData.currentSyncId)
-		coVerify { syncJournalDatasource.saveSyncData(projectData.copy(currentSyncId = beganResponse.syncId)) }
 
 		data.collatedIds.apply {
 			assertEquals(setOf(7, 8, 9), combinedDeletions)

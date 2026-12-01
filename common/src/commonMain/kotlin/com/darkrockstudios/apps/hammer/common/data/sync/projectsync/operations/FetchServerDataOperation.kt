@@ -82,7 +82,11 @@ class FetchServerDataOperation(
 	}
 
 	private suspend fun beginSync(state: FetchLocalDataState): Result<ProjectSynchronizationBegan> =
-		serverProjectApi.beginProjectSync(userId(), projectDef.id, state.entityState, state.onlyNew)
+		serverProjectApi.beginProjectSync(userId(), projectDef.id, state.entityState, state.onlyNew).onSuccess { began ->
+			// Journaled before anything can stop the sync, so its failure handling can end this session.
+			state.clientSyncData = state.clientSyncData.copy(currentSyncId = began.syncId)
+			syncJournal.saveSyncData(state.clientSyncData)
+		}
 
 	private suspend fun userId(): Long {
 		return globalSettingsStore.serverSettingsUpdates.first()?.userId
