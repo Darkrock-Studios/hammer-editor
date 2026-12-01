@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.rememberMarkdownPreview
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
+import com.darkrockstudios.apps.hammer.common.compose.markdown.FullWidthImageBlockSize
+import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockSize
 
 /**
  * The text-blob card of a browse grid (Notes, Story Ideas): mono meta masthead over a hairline
@@ -41,6 +44,9 @@ import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.rememberMar
  * shared-element transitions (and test tags) to the card, date label, and body without the card
  * knowing about transition scopes. [surfaceModifier] is applied after the background and border
  * so the whole painted card participates in the transition.
+ *
+ * [showImages] draws the images the [markdown] embeds across the card's width; otherwise each image is
+ * named in its place. It needs the project's images ([LocalImageProvider]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,6 +63,7 @@ fun HdMarkdownCard(
 	activeTags: Set<String> = emptySet(),
 	onTagClick: (String) -> Unit = {},
 	header: (@Composable ColumnScope.() -> Unit)? = null,
+	showImages: Boolean = false,
 ) {
 	val sortedTags = remember(tags) { tags.sorted() }
 	// `wrapContentHeight()` is defensive — staggered grid items already give children unbounded
@@ -71,7 +78,7 @@ fun HdMarkdownCard(
 			.clickable(onClick = onClick),
 	) {
 		val tonal = LocalHdGrouping.current.isTonal
-		val previewMarkdown = rememberMarkdownPreview(markdown)
+		val previewMarkdown = if (showImages) remember(markdown) { markdown.trim() } else rememberMarkdownPreview(markdown)
 
 		Row(
 			modifier = Modifier
@@ -98,6 +105,7 @@ fun HdMarkdownCard(
 
 		MarkdownView(
 			markdown = previewMarkdown,
+			imageSize = if (showImages) FullWidthImageBlockSize else HammerImageBlockSize,
 			modifier = Modifier
 				.fillMaxWidth()
 				.padding(

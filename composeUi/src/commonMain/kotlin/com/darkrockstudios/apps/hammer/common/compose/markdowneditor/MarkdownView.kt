@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
+import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockSize
+import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.texteditor.RichTextView
@@ -44,6 +46,7 @@ fun MarkdownView(
 	importDuringComposition: Boolean = false,
 	isSelectable: Boolean = false,
 	paragraphIndent: Boolean = true,
+	imageSize: ImageBlockSize = HammerImageBlockSize,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val state = rememberTextEditorState()
@@ -64,6 +67,7 @@ fun MarkdownView(
 		isSelectable = isSelectable,
 		style = rememberHammerEditorStyle(
 			textStyle = LocalEditorTextStyle.current.let { if (paragraphIndent) it.withParagraphIndent() else it },
+			imageSize = imageSize,
 		)
 	)
 }

@@ -32,6 +32,9 @@ val HammerMarkdownConfiguration = MarkdownConfiguration(paragraphSeparator = Par
  */
 val HammerImageBlockSize = ImageBlockSize(maxWidth = ImageLength.Fraction(0.7f), upscale = true)
 
+/** Images drawn across the full width, scaled up or down to it, for a card's preview of a note. */
+val FullWidthImageBlockSize = ImageBlockSize(maxWidth = ImageLength.Fraction(1f), upscale = true)
+
 /**
  * This editor as markdown in [HammerMarkdownConfiguration], its images resolved through
  * [LocalImageProvider]. [richTextStyles] are assigned before the extension is made, and [init]
@@ -51,15 +54,16 @@ fun TextEditorState.rememberHammerMarkdown(
 	}
 }
 
-/** [rememberTextEditorStyle] with images drawn at [HammerImageBlockSize]. */
+/** [rememberTextEditorStyle] with images drawn at [imageSize], [HammerImageBlockSize] by default. */
 @Composable
 fun rememberHammerEditorStyle(
 	textStyle: TextStyle,
 	focusedBorderColor: Color = MaterialTheme.colorScheme.outline,
 	unfocusedBorderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+	imageSize: ImageBlockSize = HammerImageBlockSize,
 ): TextEditorStyle = rememberTextEditorStyle(
 	textStyle = textStyle,
 	focusedBorderColor = focusedBorderColor,
 	unfocusedBorderColor = unfocusedBorderColor,
-	imageSize = HammerImageBlockSize,
+	imageSize = imageSize,
 )
