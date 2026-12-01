@@ -130,8 +130,6 @@ class EncyclopediaDatasource(
 				writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
 			}
 		}
-
-		loadEntriesImperative()
 	}
 
 	fun getEntryDef(entryPath: HPath): EntryDef {

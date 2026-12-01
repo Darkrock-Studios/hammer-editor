@@ -18,6 +18,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityTransf
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSynchronizationData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncOperationState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogE
@@ -48,6 +49,7 @@ class EntityTransferOperation(
 	private val entitySynchronizers: EntitySynchronizers,
 	private val serverProjectApi: ServerProjectApi,
 	private val syncJournal: SyncJournal,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -285,6 +287,8 @@ class EntityTransferOperation(
 				return CResult.success()
 			}
 
+			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
+			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
 			val success = when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
@@ -425,6 +429,10 @@ class EntityTransferOperation(
 			entitySynchronizers[type].uploadEntity(
 				id, syncId, originalHash, onConflict, onLog,
 				onSynced = { syncedId, hash -> syncJournal.recordSyncedHash(syncedId, hash) },
+				// The chosen version may be the server's, so the caches no longer match.
+				beforeStoringResolved = { resolved: ApiProjectEntity ->
+					if (resolved.countsInStatistics()) syncStatisticsRefresher.contentChanged()
+				},
 			)
 		} else {
 			onLog(
@@ -470,3 +478,10 @@ class EntityTransferOperation(
 		val rewrittenIds: Set<Int>,
 	)
 }
+
+/** Scenes, encyclopedia entries, notes and timeline events feed the project's statistics. */
+private fun ApiProjectEntity.countsInStatistics(): Boolean =
+	this is ApiProjectEntity.SceneEntity ||
+		this is ApiProjectEntity.EncyclopediaEntryEntity ||
+		this is ApiProjectEntity.NoteEntity ||
+		this is ApiProjectEntity.TimelineEventEntity

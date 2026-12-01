@@ -1,5 +1,6 @@
 package synchronizer.operations
 
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
@@ -55,6 +56,9 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 	private lateinit var strRes: TestStrRes
 
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
@@ -95,6 +99,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			projectDef = projectDef,
 			idAllocator = idAllocator,
 			entitySynchronizers = EntitySynchronizers(projectDef),
+			syncStatisticsRefresher = syncStatisticsRefresher,
 			syncJournal = createJournal(),
 			serverProjectApi = serverProjectApi,
 		)
@@ -149,6 +154,12 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		)
 
 		coVerify { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(11, any()) }
+		// The server deleted 11: the caches counted it, so they are marked before it goes.
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+		coVerifyOrder {
+			syncStatisticsRefresher.contentChanged()
+			mockSynchronizers.sceneSynchronizer.deleteEntityLocal(11, any())
+		}
 		coVerify { mockSynchronizers.sceneSynchronizer.reIdEntity(11, 12) }
 		assertEquals(listOf(projectDef to listOf(EntityIdChange(EntityType.Scene, 11, 12))), told)
 	}

@@ -20,6 +20,7 @@ import createProject
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
 import okio.fakefilesystem.FakeFileSystem
@@ -295,6 +296,16 @@ class EncyclopediaRepositoryTest : BaseTest() {
 		val newDef = entry2().copy(id = 3).toDef(projDef)
 		val newPath = datasource.getEntryPath(newDef).toOkioPath()
 		assertTrue(fileSystem.exists(newPath))
+	}
+
+	@Test
+	fun `ReId Entry updates the entry list`() = runTest {
+		val repo = createRepository()
+		val idsBefore = repo.loadEntriesImperative().map { it.id }.toSet()
+
+		repo.reIdEntry(2, 3)
+
+		assertEquals(idsBefore - 2 + 3, repo.entryListFlow.first().map { it.id }.toSet())
 	}
 
 	@Test
