@@ -294,6 +294,7 @@
 
 	<string name="sync_draft_rejected_invalid_name">Rejected draft %1$d from server: unsafe draft name</string>
 	<string name="sync_image_rejected_invalid">Rejected image %1$d from server: not a supported image or unsafe name</string>
+	<string name="sync_encyclopedia_rejected_invalid">Rejected encyclopedia entry %1$d from server: invalid name, tag or alias</string>
 
 	<string name="sync_encyclopedia_deleted">Deleted Encyclopedia ID %1$d from client</string>
 	<string name="sync_note_deleted">Deleted note ID %1$d from client</string>

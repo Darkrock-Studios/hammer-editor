@@ -9,6 +9,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.projectInject
@@ -17,10 +18,13 @@ import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceR
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogW
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.sync_encyclopedia_deleted
+import com.darkrockstudios.apps.hammer.sync_encyclopedia_rejected_invalid
+import io.github.aakira.napier.Napier
 import kotlinx.coroutines.flow.first
 
 class ClientEncyclopediaSynchronizer(
@@ -93,7 +97,7 @@ class ClientEncyclopediaSynchronizer(
 		val oldDef = encyclopediaRepository.findEntryDef(serverEntity.id)
 
 		// Image ids are stored as given: an image the entry lists may not have arrived yet.
-		if (oldDef != null) {
+		val result = if (oldDef != null) {
 			encyclopediaService.updateEntry(
 				oldEntryDef = oldDef,
 				name = serverEntity.name,
@@ -117,6 +121,11 @@ class ClientEncyclopediaSynchronizer(
 			)
 		}
 
+		if (result.error != EntryError.NONE) {
+			Napier.w("Rejected synced encyclopedia entry ${serverEntity.id}: ${result.error}")
+			onLog(syncLogW(strRes.get(Res.string.sync_encyclopedia_rejected_invalid, serverEntity.id), projectDef))
+			return false
+		}
 		return true
 	}
 }

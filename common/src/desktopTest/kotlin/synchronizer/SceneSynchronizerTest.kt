@@ -799,6 +799,83 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeEntity - returns false when the active local copy fails to archive`() = runTest {
+		val sceneId = 6
+		val serverEntity = ApiProjectEntity.SceneEntity(
+			id = sceneId,
+			sceneType = ApiSceneType.Scene,
+			order = 0,
+			name = "Now Archived",
+			path = emptyList(),
+			content = "content",
+			outline = "",
+			notes = "",
+			archived = true,
+		)
+		val activeItem = SceneItem(
+			projectDef = def,
+			type = SceneItem.Type.Scene,
+			id = sceneId,
+			name = "Now Archived",
+			order = 0,
+		)
+		val activePath = HPath("/active.md", "active.md", false)
+
+		every { sceneEditorRepository.rawTree } returns tree
+		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns activeItem
+		coEvery { sceneEditorService.archiveScene(activeItem) } returns false
+		every {
+			sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(sceneId)
+		} returns activePath
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = defaultSceneSynchronizer().storeEntity(serverEntity, syncId = "syncId", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.ERROR, logs.last().level)
+	}
+
+	@Test
+	fun `storeEntity - returns false when an archived scene's content fails to store`() = runTest {
+		val sceneId = 7
+		val serverEntity = ApiProjectEntity.SceneEntity(
+			id = sceneId,
+			sceneType = ApiSceneType.Scene,
+			order = 0,
+			name = "Archived",
+			path = emptyList(),
+			content = "new content",
+			outline = "",
+			notes = "",
+			archived = true,
+		)
+		val archivedItem = SceneItem(
+			projectDef = def,
+			type = SceneItem.Type.Scene,
+			id = sceneId,
+			name = "Archived",
+			order = 0,
+			archived = true,
+		)
+		val filePath = HPath("/archived.md", "archived.md", false)
+
+		every { sceneEditorRepository.rawTree } returns tree
+		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
+		every {
+			sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(sceneId)
+		} returns filePath
+		every { sceneEditorRepository.getArchivedSceneFromId(sceneId) } returns archivedItem
+		coEvery { sceneEditorRepository.storeSceneMarkdownRaw(any(), filePath) } returns false
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = defaultSceneSynchronizer().storeEntity(serverEntity, syncId = "syncId", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.ERROR, logs.last().level)
+		coVerify(exactly = 0) { sceneEditorService.storeMetadata(any(), any(), any()) }
+	}
+
+	@Test
 	fun `deleteEntityLocal - deletes an active scene`() = runTest {
 		val sceneId = 1
 		val sceneItem = SceneItem(

@@ -16,6 +16,7 @@ import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexRepo
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientEncyclopediaSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
@@ -288,6 +289,38 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeEntity reports an update the local store rejects and keeps the old entry`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(
+			text = "Server-updated text",
+			tags = setOf("t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)),
+		)
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.WARN, logs.single().level)
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
+	fun `storeEntity reports a new entry the local store rejects and creates nothing`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(
+			id = 50,
+			name = "n".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1),
+		)
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.WARN, logs.single().level)
+		assertNull(repository.findEntryDef(50))
+	}
+
+	@Test
 	fun `hashEntities covers every entry except the excluded new ids`() = runTest {
 		val sync = newSynchronizer()
 		sync.prepareForSync()
@@ -464,6 +497,39 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		assertEquals(listOf(entry1().id), conflicted)
 		assertEquals(listOf(entry1().id to resolved.hash()), synced)
 		assertEquals("merged resolution", repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
+	fun `uploadEntity does not report a resolved conflict as synced when storing it locally fails`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(
+			text = "merged resolution",
+			tags = setOf("t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)),
+		)
+
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.success(SaveEntityResponse(saved = true))
+
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val result = sync.uploadEntity(
+			id = entry1().id,
+			syncId = "sync",
+			originalHash = "old-hash",
+			onConflict = {},
+			onLog = {},
+			onSynced = { id, hash -> synced.add(id to hash) },
+		)
+
+		assertFalse(result)
+		assertTrue(synced.isEmpty())
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
 	}
 
 	@Test

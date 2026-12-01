@@ -284,7 +284,10 @@ class ClientSceneSynchronizer(
 		val existingActive = sceneEditorRepository.getSceneItemFromId(id)
 		if (existingActive != null) {
 			// Archive it to match server state
-			sceneEditorService.archiveScene(existingActive)
+			if (!sceneEditorService.archiveScene(existingActive)) {
+				onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+				return false
+			}
 			onLog(syncLogI(strRes.get(Res.string.sync_scene_downloading, id), projectDef))
 		}
 
@@ -295,7 +298,10 @@ class ClientSceneSynchronizer(
 			val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 			if (archivedScene != null) {
 				val content = SceneContent(archivedScene, serverEntity.content)
-				sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)
+				if (!sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)) {
+					onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+					return false
+				}
 
 				val updatedMetadata = mergeServerMetadata(serverEntity)
 				sceneEditorService.storeMetadata(updatedMetadata, serverEntity.id, UpdateSource.Sync)
