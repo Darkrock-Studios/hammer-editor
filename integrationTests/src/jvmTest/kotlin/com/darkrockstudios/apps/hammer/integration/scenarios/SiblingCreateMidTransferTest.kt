@@ -43,7 +43,8 @@ class SiblingCreateMidTransferTest : RoundTripTestBase() {
 		assertTrue(bSync.await(), "B creates its project and syncs")
 		assertFalse(aSync.await(), "A's sync is refused mid-transfer")
 		assertEquals(417, uploadAnswered.status.await())
-		assertTrue(wire.calls.any { it.path.contains("${a.projectDef.id.id}/end_sync") && it.status == 200 })
+		val aEnds = wire.calls.filter { it.path.contains("${a.projectDef.id.id}/end_sync") }
+		assertEquals(listOf(200), aEnds.map { it.status })
 
 		assertTrue(a.syncNoConflict(), "A retries")
 		assertConverged("sibling A", a)

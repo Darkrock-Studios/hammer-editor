@@ -39,8 +39,16 @@ import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.yield
+import kotlin.time.Clock
 import kotlin.time.Instant
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import kotlinx.coroutines.test.runCurrent
+import okio.IOException
+import synchronizer.operations.beganResponse
+import synchronizer.operations.collatedIds
+import synchronizer.operations.entityState
+import synchronizer.operations.projectData
+import utils.sharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -540,6 +548,82 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		}
 
 		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	/** Runs the real finalize step, after a transfer that ends with [allSuccess]. */
+	private suspend fun finalizeAfterTransfer(projectDef: ProjectDef, allSuccess: Boolean) {
+		finalizeSyncOperation = FinalizeSyncOperation(
+			projectDef = projectDef,
+			entitySynchronizers = entitySynchronizers,
+			strRes = strRes,
+			clock = Clock.System,
+			serverProjectApi = serverProjectApi,
+			globalSettingsStore = globalSettingsStore,
+			syncJournalDatasource = mockk(relaxed = true),
+			projectDataDatasource = mockk(relaxed = true),
+			idAllocator = idAllocator,
+			syncStatisticsRefresher = mockk(relaxed = true),
+		)
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings> { every { userId } returns 1L })
+		}
+		val transferred = CResult.success(
+			EntityTransferState(
+				onlyNew = false,
+				clientSyncData = projectData,
+				entityState = entityState,
+				serverSyncData = beganResponse,
+				collatedIds = collatedIds,
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = allSuccess,
+			)
+		)
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns transferred
+		coEvery { writingActivitySyncOperation.execute(any(), any(), any(), any(), any()) } returns transferred
+	}
+
+	@Test
+	fun `A sync with a failed entity ends its server session once and reports one failure`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = false)
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync whose final end call fails ends its session as failed and reports one failure`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true)
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), 12, any()) } returns
+			Result.failure(IOException("connection reset"))
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		// The session may still be open, so it is ended again as a failed sync.
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", 12, any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
 		assertEquals(null, journal().currentSyncId)
 	}
 
