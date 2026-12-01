@@ -19,7 +19,11 @@ class StoryReaderRepository(
 
 	suspend fun recordKeys(keys: List<ReaderKey>) {
 		for (key in keys) {
-			publishedStoryReaderDao.recordReader(key.projectId, key.dayBucket, key.visitorHash)
+			if (key.signedIn) {
+				publishedStoryReaderDao.recordSignedReader(key.projectId, key.dayBucket, key.visitorHash)
+			} else {
+				publishedStoryReaderDao.recordReader(key.projectId, key.dayBucket, key.visitorHash)
+			}
 		}
 	}
 

@@ -138,6 +138,7 @@ import com.darkrockstudios.apps.hammer.utilities.TouchableFileSystem
 import com.darkrockstudios.apps.hammer.utilities.cacheDirectory
 import io.ktor.util.logging.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
@@ -257,7 +258,12 @@ fun mainModule(
 	single<UserActivityRepository>()
 	// Explicit ctor: maxPendingKeys has a default, but a constructor reference would
 	// make Koin try to inject the Int rather than honor it.
-	single { StoryReaderCollector(clock = get()) }
+	single {
+		StoryReaderCollector(
+			clock = get(),
+			readerKey = runBlocking { get<ServerSecretManager>().getServerSecretBytes() },
+		)
+	}
 	single<StoryReaderRepository>()
 	single<ReviewStatsRepository>()
 	single<StoryKudosRepository>()

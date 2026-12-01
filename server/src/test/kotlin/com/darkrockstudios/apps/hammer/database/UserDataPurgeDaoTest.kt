@@ -82,6 +82,20 @@ class UserDataPurgeDaoTest : BaseTest() {
 	}
 
 	@Test
+	fun `purgeUserData - deletes the signed-in reader marks on the account's stories`() = runTest {
+		val userId = accountDao.createAccount("purge-readers@example.com", "hash", "secret", isAdmin = false)
+		val projectDao = ProjectDao(db)
+		val projectId = ProjectId.randomUUID()
+		projectDao.createProject(OwnerId.unchecked(userId), projectId, "Read")
+		val projectRow = projectDao.getProjectId(OwnerId.unchecked(userId), projectId)
+		assertTrue(PublishedStoryReaderDao(db).recordSignedReader(projectRow, Clock.System.now(), "reader"))
+		accountDao.markDeleted(userId, Clock.System.now())
+
+		assertTrue(purgeDao.purgeUserData(userId))
+		assertEquals(0L, db.execute("DELETE FROM published_story_signed_reader WHERE project_id = $projectRow").value)
+	}
+
+	@Test
 	fun `purgeUserData - refuses an account that is not soft-deleted`() = runTest {
 		val userId = accountDao.createAccount("keep-me@example.com", "hash", "secret", isAdmin = false)
 

@@ -20,6 +20,22 @@ open class PublishedStoryReaderDao(
 		queries.recordReader(projectId, dayBucket, visitorHash)
 	}
 
+	/**
+	 * Counts a signed-in reader on [dayBucket] only the first time [readerHash] is seen on the story.
+	 * Returns whether this read was counted.
+	 */
+	open suspend fun recordSignedReader(
+		projectId: Long,
+		dayBucket: Instant,
+		readerHash: String,
+	): Boolean = withContext(ioDispatcher) {
+		queries.transactionWithResult {
+			val firstRead = queries.recordSignedReader(projectId, readerHash).value > 0
+			if (firstRead) queries.recordReader(projectId, dayBucket, readerHash)
+			firstRead
+		}
+	}
+
 	open suspend fun countReadersForProjectSince(projectId: Long, since: Instant): Long =
 		withContext(ioDispatcher) {
 			queries.countReadersForProjectSince(projectId, since).executeAsOne()
