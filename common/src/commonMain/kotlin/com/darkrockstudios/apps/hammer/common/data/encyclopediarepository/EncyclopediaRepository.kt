@@ -202,7 +202,11 @@ class EncyclopediaRepository(
 		return true
 	}
 
-	suspend fun reIdEntry(oldId: Int, newId: Int) = datasource.reIdEntry(oldId, newId)
+	suspend fun reIdEntry(oldId: Int, newId: Int) {
+		datasource.reIdEntry(oldId, newId)
+		// Sync looks up which ids are entries in this list, and deletes a new id it can't find.
+		loadEntriesImperative()
+	}
 
 	/** Appends image [imageId] to the entry's images; false when the entry already has it. */
 	suspend fun addEntryImage(entryDef: EntryDef, imageId: Int): Boolean =
