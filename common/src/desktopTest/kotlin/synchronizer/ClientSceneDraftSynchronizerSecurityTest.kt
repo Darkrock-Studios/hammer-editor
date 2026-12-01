@@ -2,10 +2,12 @@ package synchronizer
 
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneDraftSynchronizer
@@ -15,6 +17,9 @@ import com.darkrockstudios.apps.hammer.common.util.StrRes
 import createProject
 import getProjectDef
 import io.mockk.MockKAnnotations
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.test.runTest
 import okio.fakefilesystem.FakeFileSystem
@@ -48,6 +53,9 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var clock: Clock
 
+	@MockK(relaxed = true)
+	private lateinit var syncJournal: SyncJournal
+
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var repository: SceneDraftRepository
 	private lateinit var datasource: SceneDraftsDatasource
@@ -68,6 +76,7 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 			scope<ProjectDefScope> {
 				scoped { projectDef }
 				scoped { repository }
+				scoped { syncJournal }
 			}
 		})
 
@@ -163,6 +172,53 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 		val def = repository.getDraftDef(500)
 		assertEquals("My Draft", def?.draftName)
 		assertEquals("PWNED", repository.loadDraftContent(def!!))
+	}
+
+	@Test
+	fun `a draft name beyond the input limits is stored as given`() = runTest {
+		val names = listOf("n".repeat(ProjectNameValidator.MAX_LENGTH + 1), "Draft #2 @ home")
+
+		val stored = names.mapIndexed { i, name ->
+			newSynchronizer().storeEntity(draftEntity(name).copy(id = 500 + i), syncId = "sync", onLog = {})
+		}
+
+		assertEquals(listOf(true, true), stored)
+		assertEquals(names, listOf(500, 501).map { repository.getDraftDef(it)?.draftName })
+		assertEquals("PWNED", repository.loadDraftContent(repository.getDraftDef(500)!!))
+	}
+
+	@Test
+	fun `storing a downloaded draft does not mark it for upload`() = runTest {
+		every { syncJournal.isServerSynchronized() } returns true
+		coEvery { syncJournal.isEntityDirty(any()) } returns false
+
+		newSynchronizer().storeEntity(draftEntity("n".repeat(ProjectNameValidator.MAX_LENGTH + 1)), "sync", {})
+
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `a blank draft name is rejected and writes no file`() = runTest {
+		val before = allFiles()
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = newSynchronizer().storeEntity(draftEntity("  "), syncId = "sync", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(before, allFiles())
+		assertTrue(logs.any { it.level == SyncLogLevel.WARN })
+	}
+
+	@Test
+	fun `a draft name no file system accepts is rejected and writes no file`() = runTest {
+		val before = allFiles()
+
+		val stored = listOf("Bad\u0000Name", "名".repeat(90)).map { name ->
+			newSynchronizer().storeEntity(draftEntity(name), syncId = "sync", onLog = {})
+		}
+
+		assertEquals(listOf(false, false), stored)
+		assertEquals(before, allFiles())
 	}
 
 	@Test

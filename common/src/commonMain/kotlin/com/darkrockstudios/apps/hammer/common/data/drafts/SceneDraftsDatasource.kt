@@ -100,8 +100,10 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef {
+	/** Writes a draft downloaded by sync. Returns null, writing nothing, when no file can hold its name. */
+	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? {
 		val draftDef = draftEntity.toDraftDef()
+		if (!canWriteDraftName(draftDef)) return null
 		val path = getDraftPath(draftDef).toOkioPath()
 
 		val draftsRoot = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
@@ -269,6 +271,20 @@ class SceneDraftsDatasource(
 		fun validDraftName(name: String): Boolean =
 			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) ==
 				ProjectNameValidationResult.VALID
+
+		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.
+		private const val MAX_FILENAME_BYTES = 255
+
+		/**
+		 * Whether a file can hold [draftDef]'s name, input limits aside: its file name must read back
+		 * as this draft and be one file systems accept.
+		 */
+		fun canWriteDraftName(draftDef: DraftDef): Boolean {
+			val filename = getFilename(draftDef)
+			return draftDef.draftName.none { it.isISOControl() } &&
+				DRAFT_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
 
 		private fun matchDraftFileName(filename: String): MatchResult? =
 			DRAFT_FILENAME_PATTERN.matchEntire(filename)

@@ -311,6 +311,7 @@
 	<string name="sync_scene_downloading">Downloaded scene content for: %1$d</string>
 	<string name="sync_scene_moved_parent">Moved scene %1$d to new parent %2$d</string>
 	<string name="sync_scene_store_content_failed">Failed to save downloaded scene content for: %1$d</string>
+	<string name="sync_scene_rejected_invalid_name">Rejected scene %1$d from server: unsafe scene name</string>
 
 	<string name="sync_scene_group_creating">Creating new group %1$d</string>
 	<string name="sync_scene_group_downloading">Downloaded scene content for: %1$d</string>

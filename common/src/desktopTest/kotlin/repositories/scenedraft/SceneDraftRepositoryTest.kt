@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -212,9 +213,8 @@ class SceneDraftRepositoryTest : BaseTest() {
 		)
 
 		val repo = createRepository()
-		val draftDef = repo.insertSyncDraft(sceneItem)
+		val draftDef = assertNotNull(repo.insertSyncDraft(sceneItem))
 
-		assertNotNull(draftDef)
 		assertEquals(
 			DraftDef(
 				id = sceneItem.id,

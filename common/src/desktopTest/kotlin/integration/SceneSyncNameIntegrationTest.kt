@@ -1,0 +1,157 @@
+package integration
+
+import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
+import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
+import com.darkrockstudios.apps.hammer.common.data.SceneItem
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import utils.TestStrRes
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Scenes and groups downloaded by sync, named in ways the editor's input limits would not allow. */
+class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
+
+	private suspend fun newSynchronizer(): ClientSceneSynchronizer {
+		configureProject(PROJECT_2_NAME)
+		sceneEditorRepository.initializeSceneEditor()
+		return ClientSceneSynchronizer(
+			projectDef = projectDef,
+			sceneEditorRepository = sceneEditorRepository,
+			sceneEditorService = sceneEditorService,
+			draftRepository = mockk(relaxed = true),
+			serverProjectApi = mockk(),
+			timelineReferenceRemapper = TimelineReferenceRemapper(mockk(relaxed = true)),
+			strRes = TestStrRes(),
+		)
+	}
+
+	private fun serverScene(
+		id: Int,
+		name: String,
+		type: ApiSceneType = ApiSceneType.Scene,
+		order: Int = 5,
+		path: List<Int> = listOf(0),
+		archived: Boolean = false,
+	) = ApiProjectEntity.SceneEntity(
+		id = id,
+		sceneType = type,
+		order = order,
+		name = name,
+		path = path,
+		content = if (type == ApiSceneType.Scene) "server words" else "",
+		archived = archived,
+	)
+
+	/** The names the scene files on disk carry, read back from a fresh load. */
+	private suspend fun namesOnDisk(): Map<Int, String> {
+		sceneEditorRepository.reloadTreeFromDisk()
+		return sceneEditorRepository.rawTree.root()
+			.map { it.value }
+			.filterNot { it.isRootScene }
+			.associate { it.id to it.name } +
+			sceneEditorRepository.getArchivedScenes().associate { it.id to it.name }
+	}
+
+	@Test
+	fun `a new scene named beyond the input limits is created as the server names it`() = runTest {
+		val sync = newSynchronizer()
+
+		val stored = listOf(
+			serverScene(id = 50, name = OVER_LIMIT_NAME, order = 5),
+			serverScene(id = 51, name = "Scene #2 @ home", order = 6),
+		).map { sync.storeEntity(it, syncId = "sync", onLog = {}) }
+		sync.finalizeSync()
+
+		assertEquals(listOf(true, true), stored)
+		val names = namesOnDisk()
+		assertEquals(OVER_LIMIT_NAME, names[50])
+		assertEquals("Scene #2 @ home", names[51])
+	}
+
+	@Test
+	fun `a new group named beyond the input limits is created as the server names it`() = runTest {
+		val sync = newSynchronizer()
+
+		val stored = sync.storeEntity(
+			serverScene(id = 50, name = OVER_LIMIT_NAME, type = ApiSceneType.Group),
+			syncId = "sync",
+			onLog = {},
+		)
+		sync.finalizeSync()
+
+		assertTrue(stored)
+		assertEquals(SceneItem.Type.Group, sceneEditorRepository.getSceneItemFromId(50)?.type)
+		assertEquals(OVER_LIMIT_NAME, namesOnDisk()[50])
+	}
+
+	@Test
+	fun `an existing scene renamed beyond the input limits takes the server name`() = runTest {
+		val sync = newSynchronizer()
+
+		val stored = sync.storeEntity(serverScene(id = 1, name = OVER_LIMIT_NAME, order = 0), "sync", {})
+		sync.finalizeSync()
+
+		assertTrue(stored)
+		assertEquals(OVER_LIMIT_NAME, namesOnDisk()[1])
+	}
+
+	@Test
+	fun `a new scene or group whose name no file can hold is refused and nothing is created`() = runTest {
+		val sync = newSynchronizer()
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = listOf(
+			serverScene(id = 50, name = "Bad~Name"),
+			serverScene(id = 51, name = "  "),
+			serverScene(id = 52, name = "名".repeat(90)),
+			serverScene(id = 53, name = "Bad~Group", type = ApiSceneType.Group),
+		).map { sync.storeEntity(it, syncId = "sync", onLog = { log -> logs.add(log) }) }
+		sync.finalizeSync()
+
+		assertEquals(listOf(false, false, false, false), stored)
+		assertEquals(emptySet(), namesOnDisk().keys.intersect(setOf(50, 51, 52, 53)))
+		assertEquals(4, logs.count { it.level == SyncLogLevel.WARN })
+	}
+
+	@Test
+	fun `an existing scene renamed to a name no file can hold is refused and keeps its name`() = runTest {
+		val sync = newSynchronizer()
+		val oldName = sceneEditorRepository.getSceneItemFromId(1)?.name
+
+		val stored = sync.storeEntity(serverScene(id = 1, name = "Bad~Name", order = 0), "sync", {})
+		sync.finalizeSync()
+
+		assertFalse(stored)
+		assertEquals(oldName, namesOnDisk()[1])
+	}
+
+	@Test
+	fun `an archived scene whose name no file can hold is refused and nothing is created`() = runTest {
+		val sync = newSynchronizer()
+
+		val stored = sync.storeEntity(
+			serverScene(id = 50, name = "Bad~Name", path = emptyList(), archived = true),
+			syncId = "sync",
+			onLog = {},
+		)
+
+		assertFalse(stored)
+		val archiveDir = getArchivedDirectory().toOkioPath()
+		val archivedFiles = if (ffs.exists(archiveDir)) ffs.list(archiveDir).map { it.name } else emptyList()
+		assertEquals(emptyList(), archivedFiles.filter { it.contains("50") })
+	}
+
+	private companion object {
+		val OVER_LIMIT_NAME = "n".repeat(ProjectNameValidator.MAX_LENGTH + 1)
+	}
+}

@@ -480,6 +480,20 @@ class SceneDatasource(
 			return "$order~${ProjectsRepository.encodeForFilename(name)}~$id$extension"
 		}
 
+		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.
+		private const val MAX_FILENAME_BYTES = 255
+
+		/**
+		 * Whether a file can hold scene [id] named [name], input limits aside: its file name must
+		 * read back as this scene and be one file systems accept.
+		 */
+		fun canWriteSceneName(name: String, id: Int, order: Int): Boolean {
+			val filename = buildSceneFileName(order.toString(), name, id)
+			return name.none { it.isISOControl() } &&
+				SCENE_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
+
 		fun buildArchivedSceneFileName(name: String, id: Int): String {
 			return "${ProjectsRepository.encodeForFilename(name)}~$id$SCENE_FILENAME_EXTENSION"
 		}

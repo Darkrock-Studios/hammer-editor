@@ -28,7 +28,8 @@ class SceneDraftRepository(
 	fun loadDraftContent(draftDef: DraftDef): String? = datasource.loadDraftContent(draftDef)
 	suspend fun reIdDraft(oldId: Int, newId: Int) = datasource.reIdDraft(oldId, newId)
 	suspend fun reIdScene(oldId: Int, newId: Int) = datasource.reIdScene(oldId, newId)
-	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef =
+	/** Stores a draft as the server holds it; null when no file can hold its name. Not marked for sync. */
+	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? =
 		datasource.insertSyncDraft(draftEntity)
 
 	/** Replaces a draft's text and marks it for sync. Returns false when the draft has no file. */

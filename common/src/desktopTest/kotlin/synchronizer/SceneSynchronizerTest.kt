@@ -126,11 +126,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -154,11 +155,12 @@ class SceneSynchronizerTest : BaseTest() {
 		////////////////////
 		// Verify
 		coVerify(exactly = 1) {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		}
 		coVerify(exactly = 1) { sceneEditorRepository.storeSceneMarkdownRaw(content, filePath) }
@@ -317,7 +319,7 @@ class SceneSynchronizerTest : BaseTest() {
 		////////////////////
 		// Verify
 		assertEquals(serverEntity.name, entityTreeNode.value.name)
-		coVerify(exactly = 0) { sceneEditorService.createGroup(any(), any(), any(), any()) }
+		coVerify(exactly = 0) { sceneEditorService.createSyncedSceneItem(any(), any(), true, any(), any()) }
 	}
 
 	@Test
@@ -341,11 +343,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createGroup(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				groupName = clientEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = clientEntity.name,
+				isGroup = true,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -369,7 +372,7 @@ class SceneSynchronizerTest : BaseTest() {
 		val newGroupNode = tree.findById(serverEntity.id)
 		assertNotNull(newGroupNode)
 
-		coVerify(exactly = 1) { sceneEditorService.createGroup(any(), any(), any(), any()) }
+		coVerify(exactly = 1) { sceneEditorService.createSyncedSceneItem(any(), any(), true, any(), any()) }
 	}
 
 	@Test
@@ -509,11 +512,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -561,11 +565,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			rootNode.addChild(TreeNode(clientEntity))

@@ -8,7 +8,6 @@ import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
-import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
@@ -91,8 +90,8 @@ class ClientSceneDraftSynchronizer(
 		syncId: String,
 		onLog: OnSyncLog
 	): Boolean {
-		if (!SceneDraftsDatasource.validDraftName(serverEntity.name)) {
-			Napier.w("Rejected synced draft ${serverEntity.id}: invalid draft name")
+		if (sceneDraftRepository.insertSyncDraft(serverEntity) == null) {
+			Napier.w("Rejected synced draft ${serverEntity.id}: no file can hold its name")
 			onLog(
 				syncLogW(
 					strRes.get(Res.string.sync_draft_rejected_invalid_name, serverEntity.id),
@@ -102,7 +101,6 @@ class ClientSceneDraftSynchronizer(
 			return false
 		}
 
-		sceneDraftRepository.insertSyncDraft(serverEntity)
 		return true
 	}
 
