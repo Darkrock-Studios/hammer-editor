@@ -248,6 +248,25 @@ class EncyclopediaDatasource(
 			return "${type.text}~$id~${ProjectsRepository.encodeForFilename(name)}.toml"
 		}
 
+		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.
+		private const val MAX_FILENAME_BYTES = 255
+
+		/**
+		 * Why no file can hold entry [id] named [name], or [EntryError.NONE]. Only the file name
+		 * matters here: it must read back as this entry and be one file systems accept.
+		 */
+		fun entryNameWriteProblem(id: Int, type: EntryType, name: String): EntryError {
+			val trimmed = name.trim()
+			val filename = getEntryFilename(id, type, trimmed)
+			return when {
+				ProjectsRepository.encodeForFilename(trimmed).isEmpty() -> EntryError.NAME_TOO_SHORT
+				trimmed.any { it.isISOControl() } || !ENTRY_FILENAME_PATTERN.matches(filename) ->
+					EntryError.NAME_INVALID_CHARACTERS
+				filename.encodeToByteArray().size > MAX_FILENAME_BYTES -> EntryError.NAME_TOO_LONG
+				else -> EntryError.NONE
+			}
+		}
+
 		private fun getLegacyEntryFilename(id: Int, type: EntryType, name: String): String {
 			return "${type.text}-$id-$name.toml"
 		}

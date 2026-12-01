@@ -289,11 +289,75 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `storeEntity reports an update the local store rejects and keeps the old entry`() = runTest {
+	fun `storeEntity creates a new entry with a tag over the input limit as given`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = "Imported", tags = setOf(OVER_LIMIT_TAG))
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
+	}
+
+	@Test
+	fun `storeEntity creates a new entry with an alias over the input limit as given`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity =
+			sync.createEntityForId(entry1().id).copy(id = 50, name = "Imported", aliases = listOf(OVER_LIMIT_ALIAS))
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
+	}
+
+	@Test
+	fun `storeEntity creates a new entry with a name over the input limit as given`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = OVER_LIMIT_NAME)
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(OVER_LIMIT_NAME, repository.findEntryDef(50)?.name)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
+	}
+
+	@Test
+	fun `storeEntity updates an existing entry from a server copy over the input limits`() = runTest {
 		val sync = newSynchronizer()
 		val serverEntity = sync.createEntityForId(entry1().id).copy(
+			name = OVER_LIMIT_NAME,
 			text = "Server-updated text",
-			tags = setOf("t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)),
+			tags = setOf(OVER_LIMIT_TAG),
+			aliases = listOf(OVER_LIMIT_ALIAS),
+		)
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(entry1().id))
+		assertEquals(listOf(OVER_LIMIT_NAME), repository.readEntryDefs().filter { it.id == entry1().id }.map { it.name })
+	}
+
+	@Test
+	fun `storeEntity does not mark a downloaded entry for upload`() = runTest {
+		every { syncJournal.isServerSynchronized() } returns true
+		coEvery { syncJournal.isEntityDirty(any()) } returns false
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(text = "Server-updated text")
+
+		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `storeEntity reports an update with an unwritable name and keeps the old entry`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(
+			name = "Entry~1",
+			text = "Server-updated text",
 		)
 		val logs = mutableListOf<SyncLogMessage>()
 
@@ -305,12 +369,9 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `storeEntity reports a new entry the local store rejects and creates nothing`() = runTest {
+	fun `storeEntity reports a new entry with a blank name and creates nothing`() = runTest {
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			id = 50,
-			name = "n".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1),
-		)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = "  ")
 		val logs = mutableListOf<SyncLogMessage>()
 
 		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = { logs.add(it) })
@@ -318,6 +379,21 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		assertFalse(stored)
 		assertEquals(SyncLogLevel.WARN, logs.single().level)
 		assertNull(repository.findEntryDef(50))
+	}
+
+	@Test
+	fun `storeEntity reports a new entry whose name no file system accepts and creates nothing`() = runTest {
+		val sync = newSynchronizer()
+		val unwritableNames = listOf("Bad\u0000Name", "名".repeat(90))
+
+		val stored = unwritableNames.mapIndexed { i, name ->
+			val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50 + i, name = name)
+			sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+		}
+
+		assertEquals(listOf(false, false), stored)
+		assertNull(repository.findEntryDef(50))
+		assertNull(repository.findEntryDef(51))
 	}
 
 	@Test
@@ -500,12 +576,45 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `uploadEntity does not report a resolved conflict as synced when storing it locally fails`() = runTest {
+	fun `uploadEntity stores a conflict resolved with a copy over the input limits and reports it synced`() = runTest {
 		val sync = newSynchronizer()
 		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
 		val resolved = sync.createEntityForId(entry1().id).copy(
 			text = "merged resolution",
-			tags = setOf("t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)),
+			tags = setOf(OVER_LIMIT_TAG),
+		)
+
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.success(SaveEntityResponse(saved = true))
+
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val result = sync.uploadEntity(
+			id = entry1().id,
+			syncId = "sync",
+			originalHash = "old-hash",
+			onConflict = {},
+			onLog = {},
+			onSynced = { id, hash -> synced.add(id to hash) },
+		)
+
+		assertTrue(result)
+		assertEquals(listOf(entry1().id to resolved.hash()), synced)
+		assertEquals(resolved.hash(), sync.getEntityHash(entry1().id))
+	}
+
+	@Test
+	fun `uploadEntity does not report a resolved conflict as synced when storing it locally fails`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(
+			name = "Entry~1",
+			text = "merged resolution",
 		)
 
 		coEvery {
@@ -555,5 +664,11 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		)
 
 		assertFalse(result)
+	}
+
+	private companion object {
+		val OVER_LIMIT_TAG = "t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)
+		val OVER_LIMIT_ALIAS = "a".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1)
+		val OVER_LIMIT_NAME = "n".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1)
 	}
 }

@@ -194,6 +194,36 @@ class EncyclopediaRepository(
 		return EntryResult(container, EntryError.NONE)
 	}
 
+	/**
+	 * Stores [entry] as the server holds it. The input limits of [validateEntry] do not apply, since
+	 * entries that predate them exist; only a name no file can hold is refused. Not marked for
+	 * synchronization: the server already has this content.
+	 */
+	suspend fun storeSyncedEntry(entry: EntryContent): EntryResult {
+		val oldDef = datasource.findEntryDef(entry.id)
+		// An existing entry keeps its type, as it does through updateEntry.
+		val type = oldDef?.type ?: entry.type
+		val error = EncyclopediaDatasource.entryNameWriteProblem(entry.id, type, entry.name)
+		if (error != EntryError.NONE) return EntryResult(error)
+
+		val stored = entry.copy(
+			name = entry.name.trim(),
+			type = type,
+			text = entry.text.trim(),
+			tags = cleanTags(entry.tags),
+			aliases = cleanAliases(entry.aliases, entry.name),
+		)
+		val container = if (oldDef != null) {
+			datasource.writeEntry(oldDef, stored)
+		} else {
+			EntryContainer(stored).also { datasource.createEntry(it) }
+		}
+
+		_entryContentChangedFlow.emit(Unit)
+		_entryChangedFlow.emit(entry.id)
+		return EntryResult(container, EntryError.NONE)
+	}
+
 	suspend fun deleteEntry(entryDef: EntryDef): Boolean {
 		datasource.deleteEntry(entryDef)
 		syncJournal.recordIdDeletion(entryDef.id)

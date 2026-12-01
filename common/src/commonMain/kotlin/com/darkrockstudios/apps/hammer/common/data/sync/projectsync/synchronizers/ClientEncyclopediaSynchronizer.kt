@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.projectInject
@@ -94,32 +95,19 @@ class ClientEncyclopediaSynchronizer(
 		syncId: String,
 		onLog: OnSyncLog
 	): Boolean {
-		val oldDef = encyclopediaRepository.findEntryDef(serverEntity.id)
-
 		// Image ids are stored as given: an image the entry lists may not have arrived yet.
-		val result = if (oldDef != null) {
-			encyclopediaService.updateEntry(
-				oldEntryDef = oldDef,
+		val result = encyclopediaService.storeSyncedEntry(
+			EntryContent(
+				id = serverEntity.id,
 				name = serverEntity.name,
-				text = serverEntity.text,
-				tags = serverEntity.tags,
-				aliases = serverEntity.aliases,
-				excludeFromDictionary = serverEntity.excludeFromDictionary,
-				images = serverEntity.images,
-			)
-		} else {
-			encyclopediaService.createEntry(
-				name = serverEntity.name,
-				text = serverEntity.text,
-				tags = serverEntity.tags,
 				type = EntryType.fromString(serverEntity.entryType),
-				imagePath = null,
-				forceId = serverEntity.id,
+				text = serverEntity.text,
+				tags = serverEntity.tags,
 				aliases = serverEntity.aliases,
 				excludeFromDictionary = serverEntity.excludeFromDictionary,
 				images = serverEntity.images,
 			)
-		}
+		)
 
 		if (result.error != EntryError.NONE) {
 			Napier.w("Rejected synced encyclopedia entry ${serverEntity.id}: ${result.error}")
