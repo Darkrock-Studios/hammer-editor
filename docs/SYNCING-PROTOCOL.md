@@ -1085,7 +1085,7 @@ flowchart TD
 
 - `304`, or a copy whose hash is the local Entity's (a later upload's response may have been lost): the Entity keeps its id and stays in `newIds`, so this sync uploads any later edits. The matched hash becomes its conflict baseline.
 - Any other copy or `404`: the Entity is re-IDed. A different copy might be a newer version of the upload or another device's Entity uploaded over it, so both are kept, even if that leaves a duplicate.
-- A `500` with `entity_unreadable` (the server can't decrypt or decode its copy): the Entity is re-IDed, so the rest of the sync can go ahead.
+- A `500` with `entity_unreadable` (the server can't decrypt or decode its copy): the Entity is re-IDed, so the rest of the sync can go ahead. Unless the unreadable Entity is a Scene, which the server leaves out of the sequence, a full sync still ends as failed, because it can't download that copy.
 - Any other error: the sync fails. Every id is checked before the first re-ID, so nothing has moved.
 
 An Entity that would keep its id is still re-IDed if it refers to a re-IDed one, directly or through others (`referencedIds`). Keeping it would upload it pointing at the re-IDed Entity: a Scene would leave a folder that another device renamed. A matching hash doesn't prove such an Entity is this device's either. Two devices can each place their own Scene on the timeline under the same ids, and the placements hash the same.

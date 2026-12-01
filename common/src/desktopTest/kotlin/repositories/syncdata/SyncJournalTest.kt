@@ -585,6 +585,50 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
+	fun `Forgetting synced hashes drops only those given`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 27,
+			newIds = listOf(26, 27),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(3 to "synced-3", 26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetSyncedHashes(setOf(27))
+		assertEquals(syncData, repo.loadSyncData())
+
+		repo.forgetSyncedHashes(setOf(26, 27))
+		assertEquals(syncData.copy(syncedHashes = mapOf(3 to "synced-3")), repo.loadSyncData())
+	}
+
+	@Test
+	fun `Forgetting synced hashes does nothing without a server`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns false
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 26,
+			newIds = listOf(26),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetSyncedHashes(setOf(26))
+
+		assertEquals(syncData, repo.loadSyncData())
+	}
+
+	@Test
 	fun `Record deleted ID`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)

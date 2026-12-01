@@ -12,6 +12,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
@@ -105,6 +106,24 @@ class EntitySynchronizersTest : BaseTest() {
 
 		cases.forEach { (_, id, hash) -> assertEquals(hash, es.getLocalEntityHash(id)) }
 		assertNull(es.getLocalEntityHash(404))
+	}
+
+	@Test
+	fun `getReferencedIds reads the owner's entity, but not an image's or an unowned id's`() = runTest {
+		coEvery { mocks.noteSynchronizer.ownsEntity(2) } returns true
+		coEvery { mocks.noteSynchronizer.createEntityForId(2) } returns ApiProjectEntity.NoteEntity(
+			id = 2,
+			content = "![image](hammer://image/6)",
+			created = Instant.fromEpochSeconds(0),
+		)
+		coEvery { mocks.imageSynchronizer.ownsEntity(6) } returns true
+
+		val es = entitySynchronizers()
+
+		assertEquals(setOf(6), es.getReferencedIds(2))
+		assertEquals(emptySet(), es.getReferencedIds(6))
+		assertEquals(emptySet(), es.getReferencedIds(404))
+		coVerify(exactly = 0) { mocks.imageSynchronizer.createEntityForId(any()) }
 	}
 
 	@Test

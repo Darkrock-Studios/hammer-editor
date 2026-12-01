@@ -1,17 +1,25 @@
 package com.darkrockstudios.apps.hammer.e2e
 
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData.createAuthToken
 import com.darkrockstudios.apps.hammer.e2e.util.TestDataSet1
 import com.darkrockstudios.apps.hammer.utils.SERVER_EMPTY
 import com.darkrockstudios.apps.hammer.utils.createTestServer
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ProjectSyncTest : ProjectSyncTestBase() {
@@ -345,6 +353,52 @@ class ProjectSyncTest : ProjectSyncTestBase() {
 			endSyncRequest(userId, authToken, synchronizationBegan)
 		}
 	}
+
+	@ParameterizedTest
+	@ValueSource(
+		strings = [
+			"!", // Not Base64, so decoding fails.
+			"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // Not encrypted with this key.
+		]
+	)
+	fun `Downloading an entity the server can't read says so`(content: String): Unit = runBlocking {
+		val database = database()
+		createTestServer(SERVER_EMPTY, fileSystem, database)
+		TestDataSet1.createFullDataset(database, encryptor())
+		val userId = 1L
+		val authToken = createAuthToken(userId, "test-install-id", database = database, tokenHasher = tokenHasher())
+		database.execute("UPDATE story_entity SET content = '$content' WHERE user_id = $userId AND id = 1;")
+		doStartServer()
+
+		client().apply {
+			val began = projectSynchronizationBegan(userId, authToken, ClientEntityState(emptySet()))
+
+			val response = downloadEntityRequest(userId, authToken, began.syncId, 1, null)
+
+			assertEquals(HttpStatusCode.InternalServerError, response.status)
+			assertEquals(ApiErrorCode.ENTITY_UNREADABLE, response.errorCode())
+		}
+	}
+
+	@Test
+	fun `Downloading with an expired session isn't reported as an unreadable entity`(): Unit = runBlocking {
+		val database = database()
+		createTestServer(SERVER_EMPTY, fileSystem, database)
+		TestDataSet1.createFullDataset(database, encryptor())
+		val userId = 1L
+		val authToken = createAuthToken(userId, "test-install-id", database = database, tokenHasher = tokenHasher())
+		doStartServer()
+
+		client().apply {
+			val response = downloadEntityRequest(userId, authToken, "expired-sync-id", 1, null)
+
+			assertEquals(HttpStatusCode.InternalServerError, response.status)
+			assertNull(response.errorCode())
+		}
+	}
+
+	private suspend fun HttpResponse.errorCode(): String? =
+		Json.decodeFromString<HttpResponseError>(bodyAsText()).errorCode
 
 	@Test
 	fun `Beginning sync again reclaims the same user's existing session`(): Unit = runBlocking {
