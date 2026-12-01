@@ -105,6 +105,10 @@ class ClientProjectSynchronizer(
 			if (isSuccess(result)) {
 				Napier.i("Sync completed successfully.")
 				true
+			} else if (result.exception is ProjectSyncBusyException) {
+				// Expected: another device or co-author held the project for the whole wait.
+				Napier.w("Sync failed: ${result.exception?.message}")
+				false
 			} else {
 				Napier.e("Sync failed with error: ${result.exception?.message}", result.exception)
 				false
@@ -155,7 +159,12 @@ class ClientProjectSynchronizer(
 		try {
 			while (true) {
 				val result = syncGate.withSync(projectDef) {
-					runOperations(initialState, onProgress, onLog, onConflict, onComplete, onUnauthorized)
+					runOperations(initialState, onProgress, onLog, onConflict, onComplete, onUnauthorized) {
+						if (waiting) {
+							waiting = false
+							onWaiting(false)
+						}
+					}
 				}
 				val busy = (result as? ClientResult.Failure<*>)?.exception as? ProjectSyncBusyException ?: return result
 
@@ -171,7 +180,7 @@ class ClientProjectSynchronizer(
 					waiting = true
 					onWaiting(true)
 				}
-				delay(maxOf(wait, busy.retryAfter ?: Duration.ZERO))
+				delay(maxOf(wait, (busy.retryAfter ?: Duration.ZERO).coerceAtMost(60.seconds)))
 				attempt++
 			}
 		} finally {
@@ -188,6 +197,7 @@ class ClientProjectSynchronizer(
 		onConflict: EntityConflictHandler<ApiProjectEntity>,
 		onComplete: suspend (success: Boolean) -> Unit,
 		onUnauthorized: suspend () -> Unit,
+		onBegan: suspend () -> Unit,
 	): CResult<SyncOperationState> {
 		var currentState = initialState
 
@@ -197,6 +207,8 @@ class ClientProjectSynchronizer(
 					operation.execute(currentState, onProgress, onLog, onConflict, onComplete)
 				if (isSuccess(result)) {
 					currentState = result.data
+					// The server has begun this attempt's session, so the sync is no longer waiting.
+					if (operation is FetchServerDataOperation) onBegan()
 				} else {
 					val e = result.exception ?: error("Project Sync Failed without exception")
 					// Busy is refused before a session begins; execute decides whether to wait.
@@ -279,7 +291,7 @@ class ClientProjectSynchronizer(
 
 /**
  * The waits between attempts while the server says the project is busy, about a minute in all. Each
- * is at least the server's Retry-After (5 s today), which comes first if it's longer.
+ * is at least the server's Retry-After (5 s today), which comes first if it's longer, up to a minute.
  */
 internal val PROJECT_SYNC_BUSY_WAITS: List<Duration> =
 	listOf(5.seconds, 5.seconds, 10.seconds, 15.seconds, 15.seconds, 15.seconds)

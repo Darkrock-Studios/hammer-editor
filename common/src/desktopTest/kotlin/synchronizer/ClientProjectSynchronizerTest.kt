@@ -323,6 +323,33 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `The wait ends once a retry begins, before the rest of the sync runs`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+		val waiting = mutableListOf<Boolean>()
+		var waitingWhileTransferring: List<Boolean>? = null
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } coAnswers {
+			waitingWhileTransferring = waiting.toList()
+			ok
+		}
+
+		val success = syncer.sync(
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+			onUnauthorized = {},
+			onWaiting = { waiting += it },
+		)
+
+		assertTrue(success)
+		assertEquals(listOf(true, false), waitingWhileTransferring)
+		assertEquals(listOf(true, false), waiting)
+	}
+
+	@Test
 	fun `An edit saved during the wait is still dirty after the sync`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val syncer = createProjectSync(projectDef)
