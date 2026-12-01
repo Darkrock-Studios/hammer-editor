@@ -14,23 +14,23 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.ForwardingFileSystem
-import okio.Path
-import okio.Sink
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.HookedFileSystem
+import utils.HookedFileSystem.Companion.MOVE_FINISHED
+import utils.HookedFileSystem.Companion.MOVE_STARTED
+import utils.HookedFileSystem.Companion.READ_CLOSED
+import utils.HookedFileSystem.Companion.READ_OPENED
+import utils.pauseInside
 import utils.projectsDirectoryOf
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -112,53 +112,63 @@ class AccountSyncDatasourceTest : BaseTest() {
 	}
 
 	@Test
-	fun `A load during a save reads the stored data and leaves the saved data`() = runTest {
-		// Blocking IO on two threads needs a dispatcher that runs in place.
-		setupKoin(module { single<CoroutineContext>(named(DISPATCHER_IO)) { UnconfinedTestDispatcher(scope.testScheduler) } })
-		ffs.emulateUnix()
-		val fs = PausingFileSystem(ffs)
-		val pausing = AccountSyncDatasource(fs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore))
-		val stored = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a")))
-		val saved = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a"), ProjectId("b")))
-		pausing.save(stored)
+	fun `A save waits for a load that has the file open`() = runTest {
+		val (fs, hooked) = hookedDatasource()
+		hooked.save(stored)
+		fs.events.clear()
+		val loading = pauseInside({ fs.whileReading = it }) { hooked.load() }
 
-		val writerOpened = CountDownLatch(1)
-		val readerDoneReading = CountDownLatch(1)
-		val writerDone = CountDownLatch(1)
-		val failures = mutableListOf<Throwable>()
-		var loadedDuringSave: ProjectsSynchronizationData? = null
-		val writer = thread(start = false) {
-			runCatching { runBlocking { pausing.save(saved) } }.onFailure { synchronized(failures) { failures += it } }
-			writerDone.countDown()
-		}
-		fs.afterSink = {
-			if (Thread.currentThread() === writer && writerOpened.count > 0) {
-				writerOpened.countDown()
-				readerDoneReading.awaitOrFail()
-			}
-		}
-		fs.beforeSink = {
-			if (Thread.currentThread() !== writer) {
-				readerDoneReading.countDown()
-				writerDone.awaitOrFail()
-			}
-		}
-		val reader = thread(start = false) {
-			runCatching {
-				writerOpened.awaitOrFail()
-				loadedDuringSave = runBlocking { pausing.load() }
-			}.onFailure { synchronized(failures) { failures += it } }
-			readerDoneReading.countDown()
-		}
+		val saving = async { runCatching { hooked.save(saved) } }
+		runCurrent()
+		val loaded = loading.finish()
+		saving.await().getOrThrow()
 
-		writer.start()
-		reader.start()
-		writer.join(TIMEOUT_MS)
-		reader.join(TIMEOUT_MS)
+		assertEquals(stored, loaded)
+		assertEquals(listOf(READ_OPENED, READ_CLOSED, MOVE_STARTED, MOVE_FINISHED), fs.events)
+		assertEquals(saved, hooked.load())
+	}
 
-		assertEquals(emptyList<Throwable>(), failures)
-		assertEquals(saved, datasource.load())
-		assertEquals(stored, loadedDuringSave)
+	@Test
+	fun `A load waits for a save that is mid-move`() = runTest {
+		val (fs, hooked) = hookedDatasource()
+		hooked.save(stored)
+		fs.events.clear()
+		val saving = pauseInside({ fs.beforeMove = it }) { hooked.save(saved) }
+
+		val loading = async { hooked.load() }
+		runCurrent()
+		saving.finish()
+
+		assertEquals(saved, loading.await())
+		assertEquals(listOf(MOVE_STARTED, MOVE_FINISHED, READ_OPENED, READ_CLOSED), fs.events)
+	}
+
+	@Test
+	fun `A delete waits for a load that has the file open`() = runTest {
+		val (fs, hooked) = hookedDatasource()
+		hooked.save(stored)
+		val loading = pauseInside({ fs.whileReading = it }) { hooked.load() }
+
+		val deleting = async { runCatching { hooked.delete() } }
+		runCurrent()
+		val loaded = loading.finish()
+		deleting.await().getOrThrow()
+
+		assertEquals(stored, loaded)
+		assertFalse(ffs.exists(hooked.getSyncDataPath().toOkioPath()))
+	}
+
+	@Test
+	fun `Overlapping saves both complete in the order they began`() = runTest {
+		val (fs, hooked) = hookedDatasource()
+		val firstSave = pauseInside({ fs.beforeMove = it }) { hooked.save(stored) }
+
+		val secondSave = async { hooked.save(saved) }
+		runCurrent()
+		firstSave.finish()
+		secondSave.await()
+
+		assertEquals(saved, hooked.load())
 	}
 
 	@Test
@@ -170,20 +180,16 @@ class AccountSyncDatasourceTest : BaseTest() {
 		assertFalse(ffs.exists(datasource.getSyncDataPath().toOkioPath()))
 	}
 
-	private fun CountDownLatch.awaitOrFail() = check(await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "Timed out" }
-
-	/** Runs hooks around every sink opened, so a test can pause a write mid-flight. */
-	private class PausingFileSystem(delegate: FileSystem) : ForwardingFileSystem(delegate) {
-		var beforeSink: (Path) -> Unit = {}
-		var afterSink: (Path) -> Unit = {}
-
-		override fun sink(file: Path, mustCreate: Boolean): Sink {
-			beforeSink(file)
-			return super.sink(file, mustCreate).also { afterSink(file) }
-		}
+	/** [ffs] keeps its default of refusing to move or delete an open file, as Windows does. */
+	private fun hookedDatasource(): Pair<HookedFileSystem, AccountSyncDatasource> {
+		// Blocking IO on two threads needs a dispatcher that runs in place.
+		setupKoin(module { single<CoroutineContext>(named(DISPATCHER_IO)) { UnconfinedTestDispatcher(scope.testScheduler) } })
+		val fs = HookedFileSystem(ffs, datasource.getSyncDataPath().toOkioPath())
+		return fs to AccountSyncDatasource(fs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore))
 	}
 
 	private companion object {
-		const val TIMEOUT_MS = 5_000L
+		val stored = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a")))
+		val saved = ProjectsSynchronizationData(deletedProjects = setOf(ProjectId("a"), ProjectId("b")))
 	}
 }

@@ -33,6 +33,9 @@ class IdeasSyncDatasource(
 	// Deleting an idea records here while an ideas sync may be running.
 	private val updateLock = Mutex()
 
+	// Windows cannot replace a file while another handle has it open.
+	private val fileLock = Mutex()
+
 	fun getSyncDataPath(): HPath {
 		val ideasDir = IdeasDatasource.getIdeasDirectory(projectsDirectory.current(), fileSystem)
 		return (ideasDir.toOkioPath() / SYNC_FILE_NAME).toHPath()
@@ -47,22 +50,24 @@ class IdeasSyncDatasource(
 	@Suppress("SwallowedException")
 	suspend fun load(): IdeasSynchronizationData = withContext(ioDispatcher) {
 		val path = getSyncDataPath().toOkioPath()
-		if (!fileSystem.exists(path)) return@withContext IdeasSynchronizationData()
-		try {
-			fileSystem.read(path) { json.decodeFromString<IdeasSynchronizationData>(readUtf8()) }
-		} catch (e: SerializationException) {
-			Napier.w("Corrupt ideas sync.json; starting fresh (${e.message})")
-			IdeasSynchronizationData()
-		} catch (e: IllegalArgumentException) {
-			Napier.w("Corrupt ideas sync.json; starting fresh (${e.message})")
-			IdeasSynchronizationData()
+		fileLock.withLock {
+			if (!fileSystem.exists(path)) return@withContext IdeasSynchronizationData()
+			try {
+				fileSystem.read(path) { json.decodeFromString<IdeasSynchronizationData>(readUtf8()) }
+			} catch (e: SerializationException) {
+				Napier.w("Corrupt ideas sync.json; starting fresh (${e.message})")
+				IdeasSynchronizationData()
+			} catch (e: IllegalArgumentException) {
+				Napier.w("Corrupt ideas sync.json; starting fresh (${e.message})")
+				IdeasSynchronizationData()
+			}
 		}
 	}
 
 	/** Writes the sidecar, creating it if absent — after this, [hasSynced] is true. */
 	suspend fun save(data: IdeasSynchronizationData): Unit = withContext(ioDispatcher) {
 		val text = json.encodeToString(IdeasSynchronizationData.serializer(), data)
-		writeSyncJournal(getSyncDataPath().toOkioPath(), fileSystem, text)
+		fileLock.withLock { writeSyncJournal(getSyncDataPath().toOkioPath(), fileSystem, text) }
 	}
 
 	suspend fun update(
