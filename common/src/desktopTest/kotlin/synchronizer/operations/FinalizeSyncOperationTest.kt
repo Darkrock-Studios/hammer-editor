@@ -230,7 +230,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertTrue(finalizeFlaggedJournal(onlyNew = true).verifyAllEntities)
 	}
 
-	private suspend fun finalizeLiteSync(leftDirty: List<EntityOriginalState>): ProjectSynchronizationData {
+	private suspend fun finalizeLiteSync(
+		leftDirty: List<EntityOriginalState>,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+	): ProjectSynchronizationData {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
 			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
@@ -239,7 +242,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			coEvery { synchronizer.finalizeSync() } just Runs
 			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
 		}
-		coEvery { projectDataDatasource.load() } returns StoredProjectData()
+		coEvery { projectDataDatasource.load() } returns storedProjectData
 		coEvery { syncJournalDatasource.loadSyncDataOrNull() } returns projectData
 		coEvery {
 			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
@@ -291,5 +294,15 @@ class FinalizeSyncOperationTest : BaseTest() {
 			ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())),
 			saved.cachedProjectHash
 		)
+	}
+
+	@Test
+	fun `A lite sync that leaves project data unsynced caches no project hash`() = runTest {
+		val saved = finalizeLiteSync(
+			leftDirty = emptyList(),
+			storedProjectData = StoredProjectData(ProjectData(authorName = "Local Edit"), lastSyncedHash = "stale-hash"),
+		)
+
+		assertNull(saved.cachedProjectHash)
 	}
 }

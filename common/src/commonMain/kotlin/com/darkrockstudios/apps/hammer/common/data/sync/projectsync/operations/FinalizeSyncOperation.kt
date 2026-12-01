@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations
 
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.common.data.CResult
@@ -98,7 +99,7 @@ class FinalizeSyncOperation(
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
-					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash(state.onlyNew) else null
 					val finalSyncData = state.clientSyncData.copy(
 						currentSyncId = null,
 						lastId = newLastId,
@@ -146,11 +147,15 @@ class FinalizeSyncOperation(
 		entitySynchronizers.synchronizers.values.forEach { it.finalizeSync() }
 	}
 
-	private suspend fun computeProjectHash(): String {
+	private suspend fun computeProjectHash(onlyNew: Boolean): String? {
+		val storedProjectData = projectDataDatasource.load()
+		val projectDataHash = ProjectDataHasher.hash(storedProjectData.data)
+		// A lite sync skips project data, so a local edit to it can still be pending.
+		val projectDataBaseline = storedProjectData.lastSyncedHash ?: ProjectDataHasher.hash(ProjectData())
+		if (onlyNew && projectDataHash != projectDataBaseline) return null
 		val entityHashes = entitySynchronizers.synchronizers.values
 			.flatMap { it.hashEntities(emptyList()) }
 			.toSet()
-		val projectDataHash = ProjectDataHasher.hash(projectDataDatasource.load().data)
 		return ProjectContentHasher.hash(entityHashes, projectDataHash)
 	}
 
