@@ -766,6 +766,27 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `syncProjects keeps a deletion queued while the project is syncing`() = runTest {
+		val id = ProjectId.randomUUID()
+		writeSyncData(emptySyncData().copy(projectsToDelete = setOf(id)))
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("Doomed", id)))
+		)
+		stubLocalProjects(emptyList())
+		coEvery { serverProjectsApi.deleteProject(id, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS))
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		val sync = readSyncData()
+		assertEquals(setOf(id), sync.projectsToDelete)
+		assertTrue(sync.deletedProjects.isEmpty())
+		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
 	fun `syncProjects drops a queued deletion for an id the server never knew`() = runTest {
 		val id = ProjectId.randomUUID()
 		writeSyncData(emptySyncData().copy(projectsToDelete = setOf(id)))

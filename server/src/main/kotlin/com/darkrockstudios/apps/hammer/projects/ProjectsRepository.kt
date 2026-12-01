@@ -35,12 +35,9 @@ class ProjectsRepository(
 		qualifier = named(PROJECT_SYNC_MANAGER)
 	)
 
-	/**
-	 * Whether a co-author holds a live session on [projectId]. The owner's own sessions need no check:
-	 * they already fail while the owner's account session is live.
-	 */
-	private fun coAuthorSyncing(owner: OwnerId, projectId: ProjectId): Boolean =
-		projectSessions.getActiveSyncSession(ProjectSyncKey(projectId))?.let { it.userId != owner.id } == true
+	/** Whether any account, the owner included, holds a live session on [projectId]. */
+	private fun projectSyncing(projectId: ProjectId): Boolean =
+		projectSessions.hasActiveSyncSession(ProjectSyncKey(projectId))
 
 	suspend fun createUserData(userId: Long) = projectsDatasource.createUserData(userId)
 
@@ -148,7 +145,7 @@ class ProjectsRepository(
 		)
 
 		val projectDef = projectsDatasource.getProject(userId, projectId)
-		if (projectDef != null && coAuthorSyncing(owner, projectDef.uuid))
+		if (projectDef != null && projectSyncing(projectDef.uuid))
 			return SResult.failure(ProjectSyncInProgressException(projectId))
 
 		return if (projectDef != null) {
@@ -272,7 +269,7 @@ class ProjectsRepository(
 		if (syncSessionManager.validateSyncId(userId, syncId).not())
 			return SResult.failure(InvalidSyncIdException())
 
-		if (coAuthorSyncing(owner, projectId) && projectEntityDatasource.checkProjectExists(owner, projectId))
+		if (projectSyncing(projectId) && projectEntityDatasource.checkProjectExists(owner, projectId))
 			return SResult.failure(ProjectSyncInProgressException(projectId))
 
 		val group = groupId?.let { projectsDatasource.getGroup(userId, it) }
@@ -401,7 +398,7 @@ class ProjectsRepository(
 
 		val existingProject = projectEntityDatasource.checkProjectExists(owner, projectId)
 		if (existingProject.not()) return SResult.failure(notOwnedFailure(userId, projectId))
-		if (coAuthorSyncing(owner, projectId)) return SResult.failure(ProjectSyncInProgressException(projectId))
+		if (projectSyncing(projectId)) return SResult.failure(ProjectSyncInProgressException(projectId))
 
 		return if (projectEntityDatasource.renameProject(owner, projectId, newProjectName)) {
 			SResult.success()

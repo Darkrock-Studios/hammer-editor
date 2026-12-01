@@ -15,18 +15,17 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.koin.test.get
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * A project sync that meets `410` creates its project in an account session of its own. While that
- * session is open, the server refuses the entity requests of the account's other project sessions.
+ * A project sync that meets `410` creates its project in an account session of its own. The
+ * account's other project sessions carry on while that session is open.
  */
 class SiblingCreateMidTransferTest : RoundTripTestBase() {
 
 	@Test
 	@Timeout(value = 60)
-	fun `a sync refused mid-transfer by a sibling's create fails, and the next sync recovers`() = runBlocking {
+	fun `a sync mid-transfer survives a sibling's create`() = runBlocking {
 		val a = newClient("sibling A")
 		assertTrue(a.syncNoConflict(), "A syncs the empty project")
 		a.scope.get<NotesRepository>().apply {
@@ -34,7 +33,6 @@ class SiblingCreateMidTransferTest : RoundTripTestBase() {
 			createNote("Second")
 		}
 		val b = newClient("sibling B")
-		val wire = tapWire()
 		val uploadAnswered = holdUploadUntilCreate(a)
 
 		val aSync = async { a.syncNoConflict() }
@@ -46,13 +44,10 @@ class SiblingCreateMidTransferTest : RoundTripTestBase() {
 		val bSync = async { b.syncNoConflict() }
 
 		assertTrue(bSync.await(), "B creates its project and syncs")
-		assertFalse(aSync.await(), "A's sync is refused mid-transfer")
-		assertEquals(417, uploadAnswered.status.await())
-		val aEnds = wire.calls.filter { it.path.contains("${a.projectDef.id.id}/end_sync") }
-		assertEquals(listOf(200), aEnds.map { it.status })
-
-		assertTrue(a.syncNoConflict(), "A retries")
+		assertEquals(200, uploadAnswered.status.await())
+		assertTrue(aSync.await(), "A's sync carries on through B's create")
 		assertConverged("sibling A", a)
+		assertConverged("sibling B", b)
 		assertResyncSilent(a)
 	}
 

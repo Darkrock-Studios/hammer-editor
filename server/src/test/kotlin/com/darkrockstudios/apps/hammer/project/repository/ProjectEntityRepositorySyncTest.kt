@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.project.repository
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.OwnerSyncInProgressException
 import com.darkrockstudios.apps.hammer.project.ProjectEntityRepository
+import com.darkrockstudios.apps.hammer.project.ProjectSyncBusyException
 import com.darkrockstudios.apps.hammer.project.ProjectSyncData
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
@@ -85,6 +86,23 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 			val result = beginProjectSync(memberId, owner, projectDefinition, clientState, false)
 
 			assertTrue(result is ServerResult.Failure && result.exception is OwnerSyncInProgressException)
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid)) }
+		}
+	}
+
+	@Test
+	fun `Begin Project Sync gives the slot back when the caller's own account sync began meanwhile`() = runTest {
+		val owner = OwnerId.unchecked(userId)
+
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } returnsMany listOf(false, true)
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		every { projectSessionManager.terminateSession(any()) } returns true
+		mockCreateSession("sync-id")
+
+		createProjectRepository().apply {
+			val result = beginProjectSync(userId, owner, projectDefinition, clientState, false)
+
+			assertTrue(result is ServerResult.Failure && result.exception is ProjectSyncBusyException)
 			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid)) }
 		}
 	}

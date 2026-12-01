@@ -3,10 +3,13 @@ package synchronizer
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiGroupDefinition
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectDefinition
 import com.darkrockstudios.apps.hammer.base.http.BeginProjectsSyncResponse
 import com.darkrockstudios.apps.hammer.base.http.CreateProjectResponse
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.data.createProjectScope
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
@@ -20,6 +23,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSync
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.RenamedProject
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.sync_log_account_project_in_use
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -246,6 +250,66 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		sync()
 
 		coVerify { serverProjectsApi.moveProject(def.id, testGroupId("Shelf"), "sync-1") }
+		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), baselines().projectBaselines[def.id])
+	}
+
+	private fun projectSyncInProgress() = HttpFailureException(
+		statusCode = HttpStatusCode.Conflict,
+		error = HttpResponseError(
+			error = "Conflict",
+			displayMessage = "busy",
+			errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS,
+		),
+	)
+
+	@Test
+	fun `a rename refused while the project syncs is sent again next session`() = runTest {
+		val def = project("Renamed")
+		stored(ProjectsSynchronizationData(projectBaselines = mapOf(def.id to ProjectBaseline("Original"))))
+		serverState(projects = setOf(ApiProjectDefinition("Original", def.id)))
+		coEvery { serverProjectsApi.renameProject(def.id, "sync-1", "Renamed") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		assertEquals("Renamed", repo.findProject(def.id)?.name)
+		assertEquals(ProjectBaseline("Original"), baselines().projectBaselines[def.id])
+
+		sync()
+
+		coVerify(exactly = 2) { serverProjectsApi.renameProject(def.id, "sync-1", "Renamed") }
+		assertEquals(ProjectBaseline("Renamed"), baselines().projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a move refused while the project syncs is sent again next session`() = runTest {
+		val shelf = group("Shelf")
+		val def = project("Book", shelf)
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(def.id to ProjectBaseline("Book")),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Book", def.id)),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.moveProject(def.id, testGroupId("Shelf"), "sync-1") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		assertTrue(ffs.exists(shelf / "Book"))
+		assertEquals(ProjectBaseline("Book"), baselines().projectBaselines[def.id])
+
+		sync()
+
+		coVerify(exactly = 2) { serverProjectsApi.moveProject(def.id, testGroupId("Shelf"), "sync-1") }
 		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), baselines().projectBaselines[def.id])
 	}
 
