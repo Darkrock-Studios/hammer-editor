@@ -32,6 +32,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectBasel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSynchronizationData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSynchronizationData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.RenamedProject
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.markProjectRestored
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
@@ -60,9 +61,11 @@ import io.ktor.http.*
 import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
 import okio.IOException
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
@@ -70,7 +73,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import testProjectId
 import utils.BaseTest
+import utils.Gate
+import utils.HookedFileSystem
 import utils.RecordingStrRes
+import utils.ThreadedCall
 import utils.projectsDirectoryOf
 import utils.TestStrRes
 import kotlin.test.assertEquals
@@ -145,8 +151,9 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	private fun createSynchronizer(
 		strRes: StrRes = TestStrRes(),
 		sessionLock: AccountSessionLock = AccountSessionLock(),
+		fileSystem: FileSystem = ffs,
 	) = ClientAccountSynchronizer(
-		fileSystem = ffs,
+		fileSystem = fileSystem,
 		globalSettingsStore = globalSettingsStore,
 		projectsRepository = projectsRepository,
 		serverProjectsApi = serverProjectsApi,
@@ -338,6 +345,32 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		assertTrue(result.isEmpty())
 		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
+	}
+
+	@Test
+	fun `A journal save waits for the probe's read of that journal`() {
+		val projectId = ProjectId("uuid-zeta")
+		val def = projectDef("Zeta", projectId)
+		val stored = cleanProjectSyncData(hash = "zeta-hash")
+		val saved = stored.copy(cachedProjectHash = null)
+		writeProjectSyncData(def, stored)
+		coEvery { serverProjectsApi.probeProjectChanges(any()) } returns
+			Result.success(ProjectsSyncProbeResponse(unchangedProjects = setOf(projectId)))
+		// ffs keeps its default of refusing to move a file that is open, as Windows does.
+		val fs = HookedFileSystem(ffs, def.path.toOkioPath() / "sync.json")
+		val readHeld = Gate()
+		fs.whileReading = readHeld.hook
+		val probing = ThreadedCall { runBlocking { createSynchronizer(fileSystem = fs).probeUnchangedProjects(listOf(def)) } }
+		readHeld.awaitEntered()
+
+		val saving = ThreadedCall { SyncJournalDatasource(def, fs, json).saveSyncData(saved) }
+		saving.awaitFinishedOrParked()
+		readHeld.release()
+		val unchanged = probing.result()
+		saving.result()
+
+		assertEquals(setOf(projectId), unchanged)
+		assertEquals(saved, json.decodeFromString<ProjectSynchronizationData>(ffs.read(def.path.toOkioPath() / "sync.json") { readUtf8() }))
 	}
 
 	@Test

@@ -9,6 +9,7 @@ import okio.Source
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -81,6 +82,47 @@ fun <T> pauseInside(install: (hook: () -> Unit) -> Unit, call: suspend () -> T):
 	worker.start()
 	entered.awaitOrFail()
 	return PausedCall(worker, release, outcome)
+}
+
+/** Holds the first caller of [hook], on whatever thread, until [release]. */
+class Gate {
+	private val used = AtomicBoolean(false)
+	private val entered = CountDownLatch(1)
+	private val released = CountDownLatch(1)
+
+	val hook: () -> Unit = {
+		if (used.compareAndSet(false, true)) {
+			entered.countDown()
+			released.awaitOrFail()
+		}
+	}
+
+	fun awaitEntered() = entered.awaitOrFail()
+
+	fun release() = released.countDown()
+}
+
+/** A blocking call running on its own thread, for calls that would block the test's thread. */
+class ThreadedCall<T>(call: () -> T) {
+	private val outcome = AtomicReference<Result<T>>()
+	private val worker = thread { outcome.set(runCatching { call() }) }
+
+	/**
+	 * Returns once the call has finished or is parked, as it is while waiting for a lock. The call
+	 * must not suspend, or a parked `runBlocking` would read as waiting on a lock.
+	 */
+	fun awaitFinishedOrParked() {
+		val deadline = System.currentTimeMillis() + PAUSE_TIMEOUT_MS
+		while (worker.state != Thread.State.TERMINATED && worker.state != Thread.State.WAITING) {
+			check(System.currentTimeMillis() < deadline) { "Timed out" }
+			Thread.sleep(1)
+		}
+	}
+
+	fun result(): T {
+		worker.join(PAUSE_TIMEOUT_MS)
+		return checkNotNull(outcome.get()) { "Timed out" }.getOrThrow()
+	}
 }
 
 private fun CountDownLatch.awaitOrFail() = check(await(PAUSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "Timed out" }
