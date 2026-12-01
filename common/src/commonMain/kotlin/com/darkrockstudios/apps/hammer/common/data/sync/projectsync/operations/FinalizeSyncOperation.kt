@@ -82,9 +82,9 @@ class FinalizeSyncOperation(
 			if (allSuccess) {
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
 
-				// On all success, any dirty entities that weren't processed were not processed because the
-				// server felt they didn't need to be, so we can clear them now
-				state.collatedIds.dirtyEntities.clear()
+				// After a full sync, any dirty entities left were not processed because the server felt
+				// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
+				if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
 
 				if (newLastId != null && syncFinishedAt != null) {
 					// syncedHashes are written to disk per-entity during transfer; reload them here
@@ -97,7 +97,8 @@ class FinalizeSyncOperation(
 					// Cache the project-wide hash of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
-					val projectHash = computeProjectHash()
+					// None while edits are pending: the probe treats a cached hash as a clean project.
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
 					val finalSyncData = state.clientSyncData.copy(
 						currentSyncId = null,
 						lastId = newLastId,

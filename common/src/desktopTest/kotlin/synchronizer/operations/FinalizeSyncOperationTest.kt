@@ -229,4 +229,67 @@ class FinalizeSyncOperationTest : BaseTest() {
 	fun `A lite sync leaves the verification flag for the next full sync`() = runTest {
 		assertTrue(finalizeFlaggedJournal(onlyNew = true).verifyAllEntities)
 	}
+
+	private suspend fun finalizeLiteSync(leftDirty: List<EntityOriginalState>): ProjectSynchronizationData {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
+		}
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			coEvery { synchronizer.finalizeSync() } just Runs
+			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+		}
+		coEvery { projectDataDatasource.load() } returns StoredProjectData()
+		coEvery { syncJournalDatasource.loadSyncDataOrNull() } returns projectData
+		coEvery {
+			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
+		} returns Result.success("ok")
+
+		val result = op.execute(
+			state = EntityTransferState(
+				onlyNew = true,
+				clientSyncData = projectData,
+				entityState = null,
+				serverSyncData = beganResponse.copy(idSequence = emptyList()),
+				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = true,
+			),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+		assertTrue(isSuccess(result))
+
+		val saved = slot<ProjectSynchronizationData>()
+		coVerify { syncJournalDatasource.saveSyncData(capture(saved)) }
+		return saved.captured
+	}
+
+	@Test
+	fun `A lite sync keeps the dirty marks of entities it never offered the server`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = produceEntityStateList(1, 3))
+
+		assertEquals(produceEntityStateList(1, 3), saved.dirty)
+		assertEquals(emptyList(), saved.newIds)
+	}
+
+	@Test
+	fun `A lite sync that leaves edits pending caches no project hash`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = produceEntityStateList(1, 3))
+
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A lite sync with nothing left dirty caches the project hash`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = emptyList())
+
+		assertEquals(
+			ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())),
+			saved.cachedProjectHash
+		)
+	}
 }
