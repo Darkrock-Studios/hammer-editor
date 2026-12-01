@@ -92,6 +92,7 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		val onConflict: suspend (ApiProjectEntity) -> Unit,
 		val onComplete: suspend (Boolean) -> Unit,
 		val onUnauthorized: suspend () -> Unit,
+		val onWaiting: suspend (Boolean) -> Unit,
 	)
 
 	@BeforeEach
@@ -143,7 +144,7 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 	/** Stub [synchronizer]'s sync() to run [body] against the component's callbacks and return its result. */
 	private fun stubSync(body: suspend (SyncCallbacks) -> Boolean) {
 		coEvery {
-			synchronizer.sync(any(), any(), any(), any(), any(), any())
+			synchronizer.sync(any(), any(), any(), any(), any(), any(), any())
 		} coAnswers {
 			body(
 				SyncCallbacks(
@@ -152,6 +153,7 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 					onConflict = arg(2),
 					onComplete = arg(3),
 					onUnauthorized = arg(5),
+					onWaiting = arg(6),
 				)
 			)
 		}
@@ -178,6 +180,27 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		assertFalse(comp.state.value.isSyncing)
 		assertFalse(comp.state.value.failed)
 		assertTrue(comp.state.value.syncLog.isEmpty())
+	}
+
+	@Test
+	fun `The dialog shows while the sync waits for another device or co-author`() = runTest(mainTestDispatcher) {
+		val seen = mutableListOf<Boolean>()
+		lateinit var comp: ProjectSynchronization
+		stubSync { callbacks ->
+			callbacks.onWaiting(true)
+			seen += comp.state.value.waitingElsewhere
+			callbacks.onWaiting(false)
+			seen += comp.state.value.waitingElsewhere
+			callbacks.onComplete(true)
+			true
+		}
+
+		comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+
+		assertEquals(listOf(true, false), seen)
 	}
 
 	@Test

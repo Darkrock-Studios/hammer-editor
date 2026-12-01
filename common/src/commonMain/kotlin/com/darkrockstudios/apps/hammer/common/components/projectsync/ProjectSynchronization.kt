@@ -41,7 +41,9 @@ interface ProjectSynchronization {
 		val showLog: Boolean = false,
 		val failed: Boolean = false,
 		val syncLog: List<SyncLogMessage> = emptyList(),
-		val isSyncing: Boolean = false
+		val isSyncing: Boolean = false,
+		/** Waiting for another device or co-author to finish syncing the project before trying again. */
+		val waitingElsewhere: Boolean = false,
 	)
 
 	data class ProjectDataConflictState(

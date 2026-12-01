@@ -25,6 +25,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.P
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectDeletedElsewhereException
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectNeedsAccountSyncException
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectNoLongerSharedException
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectSyncBusyException
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -57,6 +58,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
 
 class FetchServerDataOperationTest : BaseTest() {
 
@@ -458,6 +461,42 @@ class FetchServerDataOperationTest : BaseTest() {
 		coVerify { serverProjectsApi.endProjectsSync(SYNC_ID) }
 	}
 
+	@Test
+	fun `A busy project fails at once as busy, carrying the server's Retry-After`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns
+			Result.failure(busy(retryAfter = 7.seconds))
+
+		val result = execute(op)
+
+		assertFalse(isSuccess(result))
+		val busy = assertIs<ProjectSyncBusyException>(result.exception)
+		assertEquals(7.seconds, busy.retryAfter)
+		// The wait belongs to the synchronizer, outside the sync gate, with fresh local data after it.
+		coVerify(exactly = 1) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
+		assertEquals(0L, testScheduler.currentTime)
+		// Busy proves nothing about the server copy: the baseline and the project stay as they are.
+		coVerify(exactly = 0) { projectDataRepository.clearSyncBaseline() }
+		coVerify(exactly = 0) { projectCreateResolver.createInOwnSession(any()) }
+	}
+
+	@Test
+	fun `A conflict that is not busy is not reported as busy`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns
+			Result.failure(conflict(ApiErrorCode.NOT_MEMBER))
+
+		val result = execute(op)
+
+		assertFalse(isSuccess(result))
+		assertFalse(result.exception is ProjectSyncBusyException)
+		coVerify(exactly = 1) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
+	}
+
 	private fun accountSyncDatasource() = AccountSyncDatasource(
 		FakeFileSystem(),
 		createJsonSerializer(),
@@ -476,6 +515,12 @@ class FetchServerDataOperationTest : BaseTest() {
 	private fun conflict(errorCode: String) = HttpFailureException(
 		statusCode = HttpStatusCode.Conflict,
 		error = HttpResponseError(error = "Conflict", displayMessage = "nope", errorCode = errorCode),
+	)
+
+	private fun busy(retryAfter: Duration? = null) = HttpFailureException(
+		statusCode = HttpStatusCode.Conflict,
+		error = HttpResponseError(error = "Busy", displayMessage = "busy", errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS),
+		retryAfter = retryAfter,
 	)
 
 	private fun gone() = HttpFailureException(

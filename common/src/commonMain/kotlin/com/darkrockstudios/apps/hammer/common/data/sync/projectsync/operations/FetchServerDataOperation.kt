@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations
 
 import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.common.data.CResult
@@ -19,6 +20,7 @@ import com.darkrockstudios.apps.hammer.sync_log_account_project_needs_account_sy
 import com.darkrockstudios.apps.hammer.sync_log_server_data_loaded
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
+import kotlin.time.Duration
 
 class FetchServerDataOperation(
 	projectDef: ProjectDef,
@@ -69,6 +71,12 @@ class FetchServerDataOperation(
 
 			CResult.success(fetchServerDataStateState)
 		} else {
+			val failure = result.exceptionOrNull()
+			if (failure is HttpFailureException && failure.error.errorCode == ApiErrorCode.PROJECT_SYNC_IN_PROGRESS) {
+				// Another device or co-author holds the project. Not waited on here: the synchronizer
+				// lets go of the project, waits, and starts the sync again with fresh local data.
+				return CResult.failure(ProjectSyncBusyException(projectDef.name, failure.retryAfter))
+			}
 			CResult.failure(result.exceptionOrNull() ?: IllegalStateException("No exception"))
 		}
 	}
@@ -138,6 +146,13 @@ internal suspend fun logCreateOutcome(
 		outcome.error
 	}
 }
+
+/**
+ * The server is syncing the project for another device or co-author. [retryAfter] is the least the
+ * server asked us to wait, when it said. The local changes stay unsynced and go up on a later sync.
+ */
+class ProjectSyncBusyException(projectName: String, val retryAfter: Duration? = null) :
+	SyncOperationException("Project is being synced by another device or co-author: $projectName")
 
 class ProjectDeletedElsewhereException(projectName: String) :
 	SyncOperationException("Project was deleted on another device: $projectName")

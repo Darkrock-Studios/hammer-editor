@@ -293,14 +293,16 @@ caller cannot access. A project whose owner's account is inactive or deleted ans
 for another account, and is not listed.
 
 **Sessions.** There is one project session per project, whichever account holds it
-(`ProjectSyncKey(projectId)`), so a second account asking while it is live gets `400`, like another
-install of the same account. A co-author's project `begin_sync` also answers `409` with
-`project_sync_in_progress` while the owner's account session is live, since that session can
+(`ProjectSyncKey(projectId)`), so a second account asking while it is live gets `409` with
+`project_sync_in_progress` and `Retry-After`, like another install of the same account. A co-author's
+project `begin_sync` also answers it while the owner's account session is live, since that session can
 rename or delete the project. The server checks again after claiming the slot, so the owner's
 delete cannot slip in between. In the other direction, the owner's `delete`, `rename` and `move`
 answer `409` with `project_sync_in_progress` while a co-author holds the project session. The
 requests within a project session check only the caller's own account session, not the owner's.
-On the client a `409` fails that project's sync, and the next sync retries it.
+On the client a busy project `begin_sync` is waited out (see
+[Busy project](#busy-project-409-project_sync_in_progress)); any other `409` here fails that project's
+sync, and the next sync retries it.
 
 ### Leave and delete
 
@@ -593,11 +595,29 @@ A stale session would otherwise lock a user out of their own project until it ex
 The install is identified server-side from the authenticated bearer token (never a client-supplied value), so it cannot be spoofed. The rules are:
 
 - **Same install** as the active session → the old session is terminated and a fresh `syncID` is issued. The previous `syncID` immediately becomes invalid.
-- **Different install**, session still active → `400 Bad Request`; the original session keeps its claim, preserving the cross-device race protection above.
+- **Different install**, session still active → `409 Conflict` with `project_sync_in_progress` and `Retry-After`; the original session keeps its claim, preserving the cross-device race protection above. The client waits and tries again (see [Busy project](#busy-project-409-project_sync_in_progress)).
 - **Expired session** (any install) → treated as gone and reclaimable by anyone. Sessions expire
   after 2 minutes without activity (sliding, refreshed each time the `syncID` is used).
 
 The client also fires `end_sync` even when its sync is cancelled, so sessions are normally released cleanly; reclaim is the safety net for the cases where that request can't be delivered.
+
+#### Busy project (`409`, `project_sync_in_progress`)
+
+`begin_sync` answers `409 Conflict` with `project_sync_in_progress` and `Retry-After: 5` whenever
+something else holds the project: another install or account has its project session, the caller's
+own account session is live, or (for a co-author) the owner's account session is live. It is
+transient, so the client waits rather than failing:
+
+- The attempt stops before anything is transferred, and the client lets go of the project, so edits
+  and other writes on it carry on while it waits.
+- The next attempt starts the sync over from the beginning, capturing the local data afresh.
+  Reusing what the first attempt read would overwrite anything saved during the wait.
+- It waits 5, 5, 10, 15, 15 and 15 seconds between attempts, about a minute, each wait at least the
+  server's `Retry-After`. The sync dialog says it is waiting for another device or co-author.
+- Still busy after that, the sync fails with a warning. Nothing local is lost: the changes stay
+  unsynced and go up on the next sync.
+- A sync of new entities only (the Android widget's quick note) doesn't wait; the note goes up with
+  the next sync.
 
 #### Unknown project (`410 Gone`)
 
@@ -625,7 +645,7 @@ project from inside the project itself. A shared project never takes this path: 
 
 You may however have `syncID`s for multiple different projects simultaneously.
 
-These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin. For a co-author, the owner's Account level session blocks it too, with `409` and `project_sync_in_progress` (see [Project membership](#project-membership)).
+These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin. Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
 
 ### Entity Update Sequence
 The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash). The client synchronizes those IDs in that order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
