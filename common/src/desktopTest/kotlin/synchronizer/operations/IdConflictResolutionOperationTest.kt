@@ -153,14 +153,13 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			data.clientSyncData.dirty
 		)
 
-		coVerify { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(11, any()) }
-		// The server deleted 11: the caches counted it, so they are marked before it goes.
-		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+		// The deletion needs its own mark: a recount after the re-ID clears the first one.
 		coVerifyOrder {
+			syncStatisticsRefresher.contentChanged()
+			mockSynchronizers.sceneSynchronizer.reIdEntity(11, 12)
 			syncStatisticsRefresher.contentChanged()
 			mockSynchronizers.sceneSynchronizer.deleteEntityLocal(11, any())
 		}
-		coVerify { mockSynchronizers.sceneSynchronizer.reIdEntity(11, 12) }
 		assertEquals(listOf(projectDef to listOf(EntityIdChange(EntityType.Scene, 11, 12))), told)
 	}
 
