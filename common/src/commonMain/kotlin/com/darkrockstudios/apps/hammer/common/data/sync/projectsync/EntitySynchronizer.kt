@@ -5,7 +5,6 @@ import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.channels.Channel
@@ -15,7 +14,6 @@ typealias EntityConflictHandler<T> = suspend (T) -> Unit
 abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	protected val projectDef: ProjectDef,
 	protected val serverProjectApi: ServerProjectApi,
-	protected val projectMetadataDatasource: ProjectMetadataDatasource,
 ) {
 	val conflictResolution = Channel<T>()
 
@@ -38,14 +36,14 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 		// lock it in as the conflict baseline. The hash of the exact entity we sent, captured here
 		// rather than re-derived later (local state may have already drifted).
 		onSynced: suspend (id: Int, hash: String) -> Unit = { _, _ -> },
+		// Invoked just before the version chosen for a conflict is stored locally.
+		beforeStoringResolved: suspend (entity: T) -> Unit = {},
 	): Boolean {
 		Napier.d("Uploading Scene $id")
 
-		val serverProjectId = projectMetadataDatasource.requireProjectId(projectDef)
-
 		val entity = createEntityForId(id)
 		val result = serverProjectApi.uploadEntity(
-			serverProjectId,
+			projectDef.id,
 			entity,
 			originalHash,
 			syncId,
@@ -64,7 +62,7 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 
 				val resolvedEntity = conflictResolution.receive()
 				val resolveResult = serverProjectApi.uploadEntity(
-					serverProjectId,
+					projectDef.id,
 					resolvedEntity,
 					null,
 					syncId,
@@ -73,6 +71,7 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 
 				if (resolveResult.isSuccess) {
 					onLog(syncLogI("Resolved conflict for scene $id", projectDef))
+					beforeStoringResolved(resolvedEntity)
 					storeEntity(resolvedEntity, syncId, onLog)
 					onSynced(id, resolvedEntity.hash())
 					true
@@ -88,7 +87,11 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	}
 
 	abstract suspend fun storeEntity(serverEntity: T, syncId: String, onLog: OnSyncLog): Boolean
-	abstract suspend fun reIdEntity(oldId: Int, newId: Int)
+	/**
+	 * Gives the entity [oldId] the id [newId]. Returns the ids of other entities whose stored
+	 * content this changed (references rewritten to [newId]), which must be uploaded in the same sync.
+	 */
+	abstract suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int>
 	abstract suspend fun finalizeSync()
 	abstract fun getEntityType(): EntityType
 	abstract suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog)

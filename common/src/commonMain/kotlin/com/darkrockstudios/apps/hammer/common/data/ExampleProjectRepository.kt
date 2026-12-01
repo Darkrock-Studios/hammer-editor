@@ -4,9 +4,14 @@ import com.darkrockstudios.apps.hammer.base.http.writingactivity.DeviceLog
 import com.darkrockstudios.apps.hammer.base.http.writingactivity.WritingSession
 import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository.Companion.EXAMPLE_DAYS
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.writeDeviceLog
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectDefaultDispatcher
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectMainDispatcher
+import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -16,6 +21,7 @@ import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
 import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import org.koin.core.module.Module
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -33,6 +39,7 @@ abstract class ExampleProjectRepository(
 ) : KoinComponent {
 	protected val dispatcherMain by injectMainDispatcher()
 	protected val dispatcherDefault by injectDefaultDispatcher()
+	private val projectMetadataDatasource: ProjectMetadataDatasource by inject()
 	private val scope = CoroutineScope(dispatcherDefault)
 
 	fun shouldInstallFirstTime(): Boolean =
@@ -45,23 +52,44 @@ abstract class ExampleProjectRepository(
 	fun isExampleProject(projectDef: ProjectDef): Boolean =
 		projectDef.name == PROJECT_NAME && globalSettingsStore.globalSettings.nux.exampleProjectCreated
 
-	fun install() {
-		removeExampleProject()
+	/**
+	 * Replaces any existing example project, found at [existingProjectDir] when the caller knows where
+	 * it is (it may have been moved into a group), with a fresh copy at the top level.
+	 */
+	fun install(existingProjectDir: HPath?) {
+		removeExampleProject(existingProjectDir)
 		platformInstall()
+		// The bundled project.toml carries no id, so every install mints its own.
+		val exampleDir = (projectsDir() / PROJECT_NAME).toHPath()
+		if (fileSystem.exists(projectMetadataDatasource.getMetadataPath(exampleDir).toOkioPath())) {
+			projectMetadataDatasource.loadProjectId(exampleDir)
+		}
 
 		scope.launch {
 			fabricateExampleActivity()
-			globalSettingsStore.updateSettings {
-				it.copy(
-					nux = globalSettingsStore.globalSettings.nux.copy(
-						exampleProjectCreated = true
-					)
-				)
-			}
+			recordInstalled()
 		}
 	}
 
-	abstract fun removeExampleProject()
+	/** Whether the example was installed from an older [BUNDLE_REVISION] than this one. */
+	fun isOutdated(): Boolean {
+		val nux = globalSettingsStore.globalSettings.nux
+		return nux.exampleProjectCreated && nux.exampleProjectRevision < BUNDLE_REVISION
+	}
+
+	fun hasSynced(projectDef: ProjectDef): Boolean =
+		fileSystem.exists(projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME)
+
+	/** Records the example as installed from this [BUNDLE_REVISION]. */
+	suspend fun recordInstalled() {
+		globalSettingsStore.updateSettings {
+			it.copy(nux = it.nux.copy(exampleProjectCreated = true, exampleProjectRevision = BUNDLE_REVISION))
+		}
+	}
+
+	private fun removeExampleProject(existingProjectDir: HPath?) {
+		fileSystem.deleteRecursively(existingProjectDir?.toOkioPath() ?: (projectsDir() / PROJECT_NAME))
+	}
 
 	protected abstract fun platformInstall()
 
@@ -82,6 +110,9 @@ abstract class ExampleProjectRepository(
 	companion object {
 		const val PROJECT_NAME = "Alice In Wonderland"
 		const val EXAMPLE_PROJECT_FILE_NAME = "alice_in_wonderland_zip"
+
+		/** Bump when the bundled project changes, so existing installs replace their copy on next start. */
+		const val BUNDLE_REVISION = 1
 
 		const val FABRICATED_DEVICE_ID = "example-author"
 		const val FABRICATED_DEVICE_LABEL = "Example Author"

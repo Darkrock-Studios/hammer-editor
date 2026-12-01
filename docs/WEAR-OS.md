@@ -159,12 +159,18 @@ triggers the prompt.
 
 ## Projects on the watch
 
-Account sync creates a local directory for every server project, with metadata and a server
-project ID but no entities. Syncing content is opt-in per project:
+Account sync creates a local directory for every server project, with metadata carrying the
+server project's `ProjectId` but no entities. Syncing content is opt-in per project:
 
 - The watch keeps its subscribed projects in a wear-owned DataStore (`WearPrefsDatasource`, the
-  only writer), keyed by server `ProjectId` so a rename does not drop a subscription. It is not a
+  only writer), keyed by `ProjectId` so a rename does not drop a subscription. It is not a
   `GlobalSettings` field because that file is shared by every platform.
+- A project whose ID changes (adopting a server project by name, or a re-mint) keeps its
+  subscription and last capture target: `ProjectsRepository.setProjectId` notifies its ID change
+  listeners before returning, and the watch re-keys both. A re-minted duplicate is a new project
+  and starts unsubscribed; the original keeps the ID and the subscription. The sync filter reads
+  subscriptions when it runs, after account sync, so a project adopted during that sync is still
+  synced.
 - Only subscribed projects are passed to the sync use case. The change probe keeps repeat
   syncs to a single request when nothing changed.
 - A subscribed project's first sync pulls every entity, one request each. That is acceptable for
@@ -240,7 +246,9 @@ WorkManager, mirroring the widget worker:
   asks again instead of reporting success.
 - The pending count is gathered after the save is confirmed, not before. Nothing that can still
   fail belongs between writing the user's words and telling them the words are safe.
-- A periodic request (charging plus unmetered network) for all subscribed projects.
+- A periodic request every 12 hours, while charging and online, for all subscribed projects. Watches
+  charge overnight, so this is in effect a nightly sync; 12 rather than 24 hours so a watch that goes
+  on the charger earlier than the night before does not skip a night.
 - A manual "Sync now" in the app.
 
 ## Read aloud

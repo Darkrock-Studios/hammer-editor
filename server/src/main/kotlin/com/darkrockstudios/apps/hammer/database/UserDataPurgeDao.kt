@@ -47,15 +47,26 @@ class UserDataPurgeDao(
 			db.storyEntityQueries.deleteAllForUser(userId)
 			db.projectDataQueries.deleteAllForUser(userId)
 			db.writingActivityQueries.deleteAllForUser(userId)
+			db.projectMemberQueries.deleteAllOnUserProjects(userId)
+			db.projectInviteQueries.deleteAllOnUserProjects(userId)
 			db.projectQueries.deleteAllForUser(userId)
+			db.projectGroupQueries.deleteAllForUser(userId)
 
 			// Account-scoped data.
+			db.writingActivityQueries.anonymizeAuthor(userId)
+			db.projectMemberQueries.deleteAllForUser(userId)
+			db.projectInviteQueries.deleteAllInvitedBy(userId)
+			// Addressed by email, so a later holder of the address does not inherit them.
+			db.projectInviteQueries.deleteAllForEmail(account.email)
 			db.storyIdeaQueries.deleteAllForUser(userId)
 			db.deletedIdeaQueries.deleteAllForUser(userId)
 			db.deletedProjectQueries.deleteAllForUser(userId)
 			db.userActivityQueries.deleteAllForUser(userId)
 			db.authTokenQueries.deleteByUserId(userId)
 			db.passwordResetTokenQueries.deleteAllForUser(userId)
+			db.mfaLoginChallengeQueries.deleteAllForUser(userId)
+			db.accountRecoveryCodeQueries.deleteAllForUser(userId)
+			db.accountTotpQueries.deleteAllForUser(userId)
 
 			// No-FK tables that would otherwise keep dangling references.
 			// login_attempt rows are keyed by lower-cased email rather than user id.

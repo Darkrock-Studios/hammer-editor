@@ -10,8 +10,6 @@ import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
@@ -36,11 +34,9 @@ class SceneDraftRepositoryTest : BaseTest() {
 
 	private val projectDef = getProjectDef(PROJECT_2_NAME)
 
-	private lateinit var sceneContentRepository: SceneContentRepository
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var toml: Toml
 	private lateinit var datasource: SceneDraftsDatasource
-	private lateinit var sceneDatasource: SceneDatasource
 	private lateinit var idAllocator: IdAllocator
 	private lateinit var clock: Clock
 
@@ -48,7 +44,6 @@ class SceneDraftRepositoryTest : BaseTest() {
 	override fun setup() {
 		super.setup()
 
-		sceneContentRepository = mockk<SceneContentRepository>()
 
 		idAllocator = mockk<IdAllocator>()
 		clock = mockk<Clock>()
@@ -65,9 +60,8 @@ class SceneDraftRepositoryTest : BaseTest() {
 	}
 
 	private fun createRepository(): SceneDraftRepository {
-		sceneDatasource = SceneDatasource(projectDef, ffs)
-		datasource = SceneDraftsDatasource(ffs, sceneDatasource)
-		return SceneDraftRepository(projectDef, sceneContentRepository, datasource, clock)
+		datasource = SceneDraftsDatasource(projectDef, ffs)
+		return SceneDraftRepository(projectDef, datasource, clock)
 	}
 
 	@Test
@@ -156,12 +150,12 @@ class SceneDraftRepositoryTest : BaseTest() {
 		)
 
 		val repo = createRepository()
-		val draftDef = repo.saveDraft(sceneItem, "")
+		val draftDef = repo.saveDraft(sceneItem, "", "content")
 		assertNull(draftDef)
 	}
 
 	@Test
-	fun `Save new draft persists the current scene content`() = runTest {
+	fun `Save new draft persists the given content`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 
 		val sceneId = 3
@@ -182,11 +176,10 @@ class SceneDraftRepositoryTest : BaseTest() {
 		val draftId = 11
 
 		coEvery { idAllocator.claimNextId() } returns draftId
-		every { sceneContentRepository.getCurrentSceneContent(sceneItem) } returns buffer.content.coerceMarkdown()
 		every { clock.now() } returns fakeNow
 
 		val repo = createRepository()
-		val draftDef = repo.saveDraft(sceneItem, draftName)
+		val draftDef = repo.saveDraft(sceneItem, draftName, buffer.content.coerceMarkdown())
 
 		assertNotNull(draftDef)
 		assertEquals(

@@ -1,5 +1,7 @@
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -7,7 +9,7 @@ import androidx.compose.ui.test.performTextInput
 import com.darkrockstudios.apps.hammer.base.IdeaId
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
-import com.darkrockstudios.apps.hammer.common.projectselection.storyideas.IDEAS_CREATE_FAB_TAG
+import com.darkrockstudios.apps.hammer.common.projectselection.storyideas.IDEAS_CREATE_BUTTON_TAG
 import com.darkrockstudios.apps.hammer.common.projectselection.storyideas.IDEAS_EDITOR_TITLE_TAG
 import com.darkrockstudios.apps.hammer.common.projectselection.storyideas.StoryIdeasUi
 import com.darkrockstudios.apps.hammer.common.projectselection.storyideas.ideaCardTag
@@ -37,6 +39,26 @@ class StoryIdeasUiTest : BaseTest() {
 	}
 
 	@Test
+	fun `Idea cards never show an image's alt text`() {
+		val component = FakeStoryIdeas(
+			listOf(
+				storyIdea(
+					"00000000-0000-0000-0000-000000000001",
+					"A grin\n\n![Cheshire Cat](hammer://image/3)\n",
+				),
+			)
+		)
+
+		compose.setContent {
+			StoryIdeasUi(component = component, rootSnackbar = rememberRootSnackbarHostState())
+		}
+
+		compose.onNodeWithText("A grin\n\n*", substring = true).assertIsDisplayed()
+		compose.onAllNodesWithText("Cheshire Cat", substring = true).assertCountEquals(0)
+		compose.onAllNodesWithText("hammer://", substring = true).assertCountEquals(0)
+	}
+
+	@Test
 	fun `FAB opens the create editor`() {
 		val component = FakeStoryIdeas()
 
@@ -46,7 +68,7 @@ class StoryIdeasUiTest : BaseTest() {
 			}
 		}
 
-		compose.onNodeWithTag(IDEAS_CREATE_FAB_TAG).performClick()
+		compose.onNodeWithTag(IDEAS_CREATE_BUTTON_TAG).performClick()
 
 		assertEquals(1, component.createShownCount)
 	}

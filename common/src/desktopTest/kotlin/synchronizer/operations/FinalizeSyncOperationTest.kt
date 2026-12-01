@@ -1,5 +1,6 @@
 package synchronizer.operations
 
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
@@ -30,6 +31,7 @@ import utils.TestClock
 import utils.TestStrRes
 import utils.sharedFlow
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -46,7 +48,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 	private lateinit var serverProjectApi: ServerProjectApi
 
 	@MockK(relaxed = true)
-	private lateinit var syncDataDatasource: SyncDataDatasource
+	private lateinit var syncJournalDatasource: SyncJournalDatasource
 
 	@MockK(relaxed = true)
 	private lateinit var projectDataDatasource: ProjectDataDatasource
@@ -57,6 +59,9 @@ class FinalizeSyncOperationTest : BaseTest() {
 	private lateinit var strRes: TestStrRes
 
 	private lateinit var clock: TestClock
+
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
 
 	@BeforeEach
 	override fun setup() {
@@ -87,9 +92,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			clock = clock,
 			globalSettingsStore = globalSettingsStore,
-			syncDataDatasource = syncDataDatasource,
+			syncJournalDatasource = syncJournalDatasource,
 			projectDataDatasource = projectDataDatasource,
 			idAllocator = idAllocator,
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 	}
 
@@ -111,7 +117,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		coEvery { projectDataDatasource.load() } returns StoredProjectData()
 		// Per-entity synced hashes were written to disk during transfer; finalize must reload
 		// them and prune the deleted ids (7, 8) rather than clobber them with its snapshot.
-		coEvery { syncDataDatasource.loadSyncData() } returns projectData.copy(
+		coEvery { syncJournalDatasource.loadSyncDataOrNull() } returns projectData.copy(
 			syncedHashes = mapOf(1 to "h1", 7 to "h7", 8 to "h8", 10 to "h10")
 		)
 		coEvery {
@@ -127,7 +133,6 @@ class FinalizeSyncOperationTest : BaseTest() {
 			onlyNew = false,
 			clientSyncData = projectData,
 			entityState = entityState,
-			serverProjectId = projId,
 			serverSyncData = beganResponse,
 			collatedIds = collatedIds,
 			maxId = 12,
@@ -151,12 +156,14 @@ class FinalizeSyncOperationTest : BaseTest() {
 			coVerify { synchronizer.finalizeSync() }
 		}
 		coVerify { serverProjectApi.endProjectSync(1L, projId, beganResponse.syncId, 12, clock.now()) }
+		// Whatever the sync changed is recounted once, at the end.
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
 		// Downloaded ids may sit above the allocator's sync-start snapshot; it must re-derive.
 		coVerify { idAllocator.findNextId() }
 		coVerify { onComplete(true) }
 
 		val saved = slot<ProjectSynchronizationData>()
-		coVerify { syncDataDatasource.saveSyncData(capture(saved)) }
+		coVerify { syncJournalDatasource.saveSyncData(capture(saved)) }
 		saved.captured.apply {
 			assertNull(currentSyncId)
 			assertEquals(12, lastId)
@@ -172,5 +179,54 @@ class FinalizeSyncOperationTest : BaseTest() {
 			)
 			assertEquals(ProjectContentHasher.ALGO_VERSION, hashAlgoVersion)
 		}
+	}
+
+	private suspend fun finalizeFlaggedJournal(onlyNew: Boolean): ProjectSynchronizationData {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
+		}
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			coEvery { synchronizer.finalizeSync() } just Runs
+			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+		}
+		coEvery { projectDataDatasource.load() } returns StoredProjectData()
+		val flagged = projectData.copy(verifyAllEntities = true)
+		coEvery { syncJournalDatasource.loadSyncDataOrNull() } returns flagged
+		coEvery {
+			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
+		} returns Result.success("ok")
+
+		val result = op.execute(
+			state = EntityTransferState(
+				onlyNew = onlyNew,
+				clientSyncData = flagged,
+				entityState = entityState,
+				serverSyncData = beganResponse,
+				collatedIds = collatedIds,
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = true,
+			),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+		assertTrue(isSuccess(result))
+
+		val saved = slot<ProjectSynchronizationData>()
+		coVerify { syncJournalDatasource.saveSyncData(capture(saved)) }
+		return saved.captured
+	}
+
+	@Test
+	fun `A full sync clears the verification flag`() = runTest {
+		assertFalse(finalizeFlaggedJournal(onlyNew = false).verifyAllEntities)
+	}
+
+	@Test
+	fun `A lite sync leaves the verification flag for the next full sync`() = runTest {
+		assertTrue(finalizeFlaggedJournal(onlyNew = true).verifyAllEntities)
 	}
 }

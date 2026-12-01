@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.darkrockstudios.apps.hammer.android.ProjectRootActivity
 import com.darkrockstudios.apps.hammer.android.ProjectSelectActivity
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.intro.IntroSkipButtonTestTag
 import com.darkrockstudios.apps.hammer.common.projectselection.CreateProjectButtonTestTag
 import org.junit.After
 import org.junit.Assert.assertNotNull
@@ -43,6 +44,17 @@ class ProjectLifecycleTest {
 
 	@Test
 	fun createProjectThenOpenIt() {
+		// A fresh install opens on the first-run intro; skip it to reach the project list.
+		composeRule.waitUntil(timeoutMillis = 10_000) {
+			composeRule.onAllNodes(hasTestTag(IntroSkipButtonTestTag)).fetchSemanticsNodes().isNotEmpty() ||
+				composeRule.onAllNodes(hasTestTag(CreateProjectButtonTestTag)).fetchSemanticsNodes().isNotEmpty()
+		}
+		if (composeRule.onAllNodes(hasTestTag(IntroSkipButtonTestTag)).fetchSemanticsNodes().isNotEmpty()) {
+			composeRule.clickUntil(hasTestTag(IntroSkipButtonTestTag)) {
+				composeRule.onAllNodes(hasTestTag(IntroSkipButtonTestTag)).fetchSemanticsNodes().isEmpty()
+			}
+		}
+
 		// 1. Open the create dialog (masthead button when wide, bottom bar when narrow).
 		composeRule.clickUntil(hasTestTag(CreateProjectButtonTestTag)) {
 			composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
@@ -51,9 +63,7 @@ class ProjectLifecycleTest {
 		// 2. Type the project name into the dialog's only editable field, then confirm.
 		composeRule.onNode(hasSetTextAction()).performTextInput(projectName)
 
-		// The confirm button and the dialog title both read "Create Project";
-		// only the button is clickable, so combine the matchers to disambiguate.
-		composeRule.onNode(hasText("Create Project").and(hasClickAction())).performClick()
+		composeRule.onNode(hasText("Create").and(hasClickAction())).performClick()
 
 		// 3. createProject and the list refresh run off the test thread, so poll rather than
 		// asserting immediately. First wait for the dialog to dismiss - until its editable field
@@ -88,6 +98,6 @@ class ProjectLifecycleTest {
 	@After
 	fun deleteCreatedProject() {
 		val repository = getKoin().get<ProjectsRepository>()
-		EditorTestHarness.deleteProjectWhenSettled(repository.getProjectDefinition(projectName))
+		repository.findProject(projectName)?.let { EditorTestHarness.deleteProjectWhenSettled(it) }
 	}
 }

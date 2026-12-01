@@ -2,12 +2,14 @@ package com.darkrockstudios.apps.hammer.common.components.projectselection.accou
 
 import com.arkivanov.decompose.router.slot.ChildSlot
 import com.arkivanov.decompose.value.Value
+import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectSelection
 import com.darkrockstudios.apps.hammer.common.components.spellchecksettings.SpellCheckSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.InitialProjectScreen
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.UiTheme
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxProgress
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -18,6 +20,10 @@ interface AccountSettings : ComponentToaster {
 
 	fun setUiTheme(theme: UiTheme)
 	fun setInitialProjectScreen(value: InitialProjectScreen)
+	fun setTipsEnabled(enabled: Boolean)
+	/** Shows every tip again, as if on a fresh install. */
+	fun resetTips()
+	fun setSmartPunctuation(enabled: Boolean)
 	fun reinstallExampleProject(onComplete: (Boolean) -> Unit)
 	fun beginSetupServer()
 	fun cancelServerSetup()
@@ -40,6 +46,11 @@ interface AccountSettings : ComponentToaster {
 
 	fun acceptTos()
 	fun declineTos()
+
+	/** Answers the pending [State.mfaChallenge] with a TOTP or recovery code. */
+	fun submitMfaCode(code: String)
+	/** Drops the pending challenge and returns the setup dialog to the password step. */
+	fun cancelMfa()
 
 	suspend fun authTest(): Boolean
 	suspend fun removeServer()
@@ -78,11 +89,16 @@ interface AccountSettings : ComponentToaster {
 		@Transient val serverError: String? = null,
 		@Transient val serverWorking: Boolean = false,
 		@Transient val tosChallenge: TermsOfServiceChallenge? = null,
+		@Transient val mfaChallenge: MfaChallenge? = null,
 		@Transient val mergePrompt: Boolean = false,
 		val syncAutomaticSync: Boolean,
 		val syncAutomaticBackups: Boolean,
 		val syncAutoCloseDialog: Boolean,
 		val maxBackups: Int,
 		val initialProjectScreen: InitialProjectScreen = InitialProjectScreen.Home,
+		val tipsEnabled: Boolean = true,
+		/** Null until the seen tips have been read. */
+		@Transient val tipsProgress: NuxProgress? = null,
+		val smartPunctuation: Boolean = false,
 	)
 }

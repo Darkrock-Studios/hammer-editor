@@ -7,8 +7,10 @@ import com.darkrockstudios.apps.hammer.database.CommunityFeedStory
 import com.darkrockstudios.apps.hammer.database.ProjectAccessDao
 import com.darkrockstudios.apps.hammer.database.ProjectDao
 import com.darkrockstudios.apps.hammer.database.PublishedStoryInfo
+import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
 import com.darkrockstudios.apps.hammer.project.SceneSetResult
+import com.darkrockstudios.apps.hammer.project.UncheckedOwner
 import com.darkrockstudios.apps.hammer.project.loadSceneSet
 import com.darkrockstudios.apps.hammer.utilities.Msg
 import com.darkrockstudios.apps.hammer.utilities.SResult
@@ -33,7 +35,15 @@ sealed class PublicProjectResult {
 		val isPublic: Boolean,
 		/** Scene ids this share is limited to; null exposes the entire story. */
 		val sceneIds: Set<Int>? = null,
-	) : PublicProjectResult()
+		/** The private share that opened the story; null for public access. */
+		val accessId: Long? = null,
+		/** When that private share ends, if it does. */
+		val accessExpiresAt: Instant? = null,
+	) : PublicProjectResult() {
+		/** [userId] is read from the project row, so it is the owner. */
+		val owner: OwnerId
+			@OptIn(UncheckedOwner::class) get() = OwnerId.unchecked(userId)
+	}
 
 	data object NotFound : PublicProjectResult()
 
@@ -67,8 +77,12 @@ class ProjectAccessRepository(
 	private val projectEntityDatasource: ProjectEntityDatasource,
 	private val clock: Clock,
 ) {
+	/** Share links are owner-only, so the caller is the owner. */
+	@OptIn(UncheckedOwner::class)
+	private fun owner(userId: Long) = OwnerId.unchecked(userId)
+
 	suspend fun getAccessForProject(userId: Long, projectUuid: ProjectId): Project_access? {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		return projectAccessDao.getAccessForProject(projectId)
 	}
 
@@ -78,35 +92,35 @@ class ProjectAccessRepository(
 		password: String? = null,
 		expiresAt: Instant? = null,
 	) {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		projectAccessDao.updateAccess(projectId, password, expiresAt)
 	}
 
 	suspend fun deleteAccess(userId: Long, projectUuid: ProjectId) {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		projectAccessDao.deleteAccess(projectId)
 	}
 
 	suspend fun deleteAccessById(userId: Long, projectUuid: ProjectId, accessId: Long): Boolean {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		return projectAccessDao.deleteAccessById(accessId, projectId)
 	}
 
 	suspend fun isPublished(userId: Long, projectUuid: ProjectId): Boolean {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		val access = projectAccessDao.getPublicAccessForProject(projectId)
 		// Published means: has a record with null password
 		return access != null
 	}
 
 	suspend fun hasAnyAccess(userId: Long, projectUuid: ProjectId): Boolean {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		val allAccess = projectAccessDao.getAllAccessForProject(projectId)
 		return allAccess.isNotEmpty()
 	}
 
 	suspend fun publish(userId: Long, projectUuid: ProjectId) {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		// Only create public access if not already published
 		val existing = projectAccessDao.getPublicAccessForProject(projectId)
 		if (existing == null) {
@@ -115,7 +129,7 @@ class ProjectAccessRepository(
 	}
 
 	suspend fun unpublish(userId: Long, projectUuid: ProjectId) {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		projectAccessDao.deletePublicAccessForProject(projectId)
 	}
 
@@ -135,10 +149,10 @@ class ProjectAccessRepository(
 			return SResult.failure("No scenes selected", Msg.r("story_toast_access_no_scenes"))
 		}
 
-		val projectDef = projectEntityDatasource.getProject(userId, projectUuid)
+		val projectDef = projectEntityDatasource.getProject(owner(userId), projectUuid)
 			?: return SResult.failure("Project not found", Msg.r("api_access_create_error_project_not_found"))
 		if (sceneIds != null) {
-			when (val loaded = projectEntityDatasource.loadSceneSet(userId, projectDef, sceneIds)) {
+			when (val loaded = projectEntityDatasource.loadSceneSet(owner(userId), projectDef, sceneIds)) {
 				is SceneSetResult.InvalidId -> return SResult.failure(
 					"Invalid scene ${loaded.id}",
 					Msg.r("api_access_create_error_invalid_scene"),
@@ -154,7 +168,7 @@ class ProjectAccessRepository(
 			}
 		}
 
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		val accessId = projectAccessDao.insertAccessWithScenes(
 			projectId = projectId,
 			password = password,
@@ -174,7 +188,7 @@ class ProjectAccessRepository(
 	}
 
 	suspend fun getPrivateAccessEntries(userId: Long, projectUuid: ProjectId): List<AccessEntryInfo> {
-		val projectId = projectDao.getProjectId(userId, projectUuid)
+		val projectId = projectDao.getProjectId(owner(userId), projectUuid)
 		val entries = projectAccessDao.getPrivateAccessForProject(projectId)
 		val restrictions = projectAccessDao.getSceneIdsForAccessIds(entries.map { it.id })
 		// Scene counts reflect scenes that still exist, so a share whose selection has been
@@ -182,10 +196,10 @@ class ProjectAccessRepository(
 		val liveSceneIds = if (restrictions.isEmpty()) {
 			emptySet()
 		} else {
-			val projectDef = projectEntityDatasource.getProject(userId, projectUuid)
+			val projectDef = projectEntityDatasource.getProject(owner(userId), projectUuid)
 			projectDef?.let { def ->
 				projectEntityDatasource.getEntityDefsByType(
-					userId = userId,
+					owner = owner(userId),
 					projectDef = def,
 					type = ApiProjectEntity.Type.SCENE,
 				).map { it.id }.toSet()
@@ -249,10 +263,17 @@ class ProjectAccessRepository(
 		)
 	}
 
+	/**
+	 * The access a reader gets to a story: public access first, then a private share opened by
+	 * [password] or, with no password, by one of [unlockedShares] (share id to the fingerprint of
+	 * the password it was unlocked with, oldest first). An unlocked share only counts while that
+	 * share is live and its password unchanged.
+	 */
 	suspend fun findAccessibleProject(
 		penName: String,
 		projectName: String,
-		password: String?
+		password: String?,
+		unlockedShares: Map<Long, String> = emptyMap(),
 	): PublicProjectResult {
 		// First check for public access (no password required)
 		val publicInfo = projectAccessDao.findPublicProjectByPenNameAndProjectName(penName, projectName)
@@ -276,9 +297,10 @@ class ProjectAccessRepository(
 			return PublicProjectResult.NotFound
 		}
 
-		// If no password provided but there's private access available, require password
+		// No password: a share this reader already unlocked, or else ask for the password
 		if (password.isNullOrBlank()) {
-			return PublicProjectResult.PasswordRequired
+			return findUnlockedShare(penName, projectName, unlockedShares)
+				?: PublicProjectResult.PasswordRequired
 		}
 
 		// Check password-protected access
@@ -306,6 +328,37 @@ class ProjectAccessRepository(
 			penName = passwordInfo.penName,
 			isPublic = false,
 			sceneIds = sceneIds,
+			accessId = passwordInfo.accessId,
+			accessExpiresAt = passwordInfo.expiresAt,
+		)
+	}
+
+	/**
+	 * The live share of the story that [unlockedShares] holds with its current password. If it holds
+	 * several, the most recently unlocked wins: that is the password the reader typed last.
+	 */
+	private suspend fun findUnlockedShare(
+		penName: String,
+		projectName: String,
+		unlockedShares: Map<Long, String>,
+	): PublicProjectResult.Success? {
+		if (unlockedShares.isEmpty()) return null
+		val liveShares = projectAccessDao.findLivePrivateShares(penName, projectName, clock.now())
+			.associateBy { it.accessId }
+		val share = unlockedShares.entries.reversed().firstNotNullOfOrNull { (accessId, fingerprint) ->
+			liveShares[accessId]?.takeIf { fingerprintsMatch(fingerprint, sharePasswordFingerprint(it.password)) }
+		} ?: return null
+
+		val sceneIds = projectAccessDao.getSceneIdsForAccess(share.accessId).toSet().ifEmpty { null }
+		return PublicProjectResult.Success(
+			userId = share.userId,
+			projectUuid = ProjectId(share.projectUuid),
+			projectName = share.projectName,
+			penName = share.penName,
+			isPublic = false,
+			sceneIds = sceneIds,
+			accessId = share.accessId,
+			accessExpiresAt = share.expiresAt,
 		)
 	}
 

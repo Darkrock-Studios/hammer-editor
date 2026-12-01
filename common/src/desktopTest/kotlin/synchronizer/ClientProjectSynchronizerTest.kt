@@ -1,32 +1,51 @@
 package synchronizer
 
+import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.launch
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectSyncBusyException
 import PROJECT_2_NAME
-import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SharedProjectParker
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.*
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
+import com.darkrockstudios.apps.hammer.sync_log_account_project_parked
+import com.darkrockstudios.apps.hammer.sync_log_project_sync_disabled
 import getProjectDef
 import io.ktor.http.*
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.RecordingStrRes
 import utils.TestStrRes
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -44,18 +63,23 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 
 	@MockK(relaxed = true)
-	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
-
-	@MockK(relaxed = true)
 	private lateinit var serverProjectApi: ServerProjectApi
 
 	private lateinit var mockSynchronizers: MockSynchronizers
 
-	@MockK
-	private lateinit var prepareForSyncOperation: PrepareForSyncOperation
+	private val syncGate = ProjectSyncGateRepository()
+
+	private val projectsRepository = mockk<ProjectsRepository> {
+		every { isSyncEnabled(any()) } returns true
+		every { getOwner(any()) } returns null
+	}
+
+	private val parker = mockk<SharedProjectParker>()
+
+	private val idAllocator = mockk<IdAllocator>(relaxed = true)
 
 	@MockK
-	private lateinit var ensureProjectIdOperation: EnsureProjectIdOperation
+	private lateinit var prepareForSyncOperation: PrepareForSyncOperation
 
 	@MockK
 	private lateinit var fetchLocalDataOperation: FetchLocalDataOperation
@@ -104,7 +128,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 				addSynchronizers(mockSynchronizers)
 
 				factory { prepareForSyncOperation }
-				factory { ensureProjectIdOperation }
 				factory { fetchLocalDataOperation }
 				factory { fetchServerDataOperation }
 				factory { collateIdsOperation }
@@ -127,9 +150,356 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			strRes = strRes,
 			syncJournal = syncJournal,
 			globalSettingsStore = globalSettingsStore,
-			projectMetadataDatasource = projectMetadataDatasource,
 			serverProjectApi = serverProjectApi,
+			syncGate = syncGate,
+			projectsRepository = projectsRepository,
+			parker = parker,
+			sessionLock = AccountSessionLock(),
+			idAllocator = idAllocator,
 		)
+	}
+
+	private fun succeedEveryOperation(): CResult<SyncOperationState> {
+		val result = CResult.success(mockk<SyncOperationState>(relaxed = true))
+		listOf(
+			prepareForSyncOperation,
+			fetchLocalDataOperation,
+			fetchServerDataOperation,
+			collateIdsOperation,
+			backupOperation,
+			idConflictResolutionOperation,
+			projectDataSyncOperation,
+			entityDeleteOperation,
+			entityTransferOperation,
+			writingActivitySyncOperation,
+			finalizeSyncOperation,
+		).forEach { operation ->
+			coEvery { operation.execute(any(), any(), any(), any(), any()) } returns result
+		}
+		return result
+	}
+
+	private suspend fun ClientProjectSynchronizer.syncQuietly(): Boolean = sync(
+		onProgress = { _, _ -> },
+		onLog = {},
+		onConflict = mockk(relaxed = true),
+		onComplete = {},
+		onUnauthorized = {},
+	)
+
+	@Test
+	fun `Sync refuses a project with sync off without contacting the server`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		every { projectsRepository.isSyncEnabled(projectDef) } returns false
+
+		assertFalse(syncer.syncQuietly())
+		coVerify(exactly = 0) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `A parked shared project is refused as no longer shared, not as turned off`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val recording = RecordingStrRes()
+		strRes = recording
+		val syncer = createProjectSync(projectDef)
+		every { projectsRepository.isSyncEnabled(projectDef) } returns false
+		every { projectsRepository.getOwner(projectDef) } returns ProjectOwner(7L, "Alice")
+
+		assertFalse(syncer.syncQuietly())
+		assertTrue(Res.string.sync_log_account_project_parked in recording.requested)
+		assertFalse(Res.string.sync_log_project_sync_disabled in recording.requested)
+	}
+
+	@Test
+	fun `A project route refusing a shared project parks it`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { parker.park(projectDef) } returns true
+		val notMember = HttpFailureException(
+			HttpStatusCode.Forbidden,
+			HttpResponseError(error = "Forbidden", displayMessage = "nope", errorCode = ApiErrorCode.NOT_MEMBER),
+		)
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns CResult.failure(notMember)
+		val logs = mutableListOf<SyncLogMessage>()
+
+		assertFalse(syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), {}, onUnauthorized = {}))
+
+		coVerify { parker.park(projectDef) }
+		assertTrue(logs.any { it.level == SyncLogLevel.WARN })
+		coVerify(exactly = 0) { entityTransferOperation.execute(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `A shared project the server no longer knows is parked`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { parker.park(projectDef) } returns true
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(ProjectNoLongerSharedException(projectDef.name))
+
+		assertFalse(syncer.syncQuietly())
+
+		coVerify { parker.park(projectDef) }
+	}
+
+	@Test
+	fun `Other failures park nothing`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+
+		assertFalse(syncer.syncQuietly())
+
+		coVerify(exactly = 0) { parker.park(any()) }
+	}
+
+	@Test
+	fun `A failed sync is still reported as over if refreshing the next id fails`() = runTest {
+		val syncer = createProjectSync(getProjectDef(PROJECT_2_NAME))
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		coEvery { idAllocator.findNextId() } throws IllegalStateException("unreadable")
+		val completions = mutableListOf<Boolean>()
+
+		assertFalse(syncer.sync({ _, _ -> }, {}, mockk(relaxed = true), { completions += it }, onUnauthorized = {}))
+
+		assertEquals(listOf(false), completions)
+	}
+
+	@Test
+	fun `Sync waits for a write in progress on the project`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		assertTrue(syncGate.beginWrite(projectDef))
+
+		val sync = async { syncer.syncQuietly() }
+		runCurrent()
+		coVerify(exactly = 0) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
+
+		syncGate.endWrite(projectDef)
+		assertTrue(sync.await())
+		coVerify(exactly = 1) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `A write is refused while the project syncs, and admitted after`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val result = succeedEveryOperation()
+		var admittedDuringSync: Boolean? = null
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } coAnswers {
+			admittedDuringSync = syncGate.beginWrite(projectDef)
+			result
+		}
+
+		assertTrue(syncer.syncQuietly())
+
+		assertEquals(false, admittedDuringSync)
+		assertTrue(syncGate.beginWrite(projectDef))
+	}
+
+	private fun busy(retryAfter: Duration? = null): CResult<SyncOperationState> =
+		CResult.failure(ProjectSyncBusyException(PROJECT_2_NAME, retryAfter))
+
+	@Test
+	fun `A busy project is waited on outside the gate, then synced from the start`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+		val waiting = mutableListOf<Boolean>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync(
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = { completions += it },
+			onUnauthorized = {},
+			onWaiting = { waiting += it },
+		)
+
+		assertTrue(success)
+		assertEquals(5_000L, testScheduler.currentTime)
+		// The second attempt starts over, so it reads the local data again.
+		coVerify(exactly = 2) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 2) { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { collateIdsOperation.execute(any(), any(), any(), any(), any()) }
+		assertEquals(listOf(true, false), waiting)
+		// A busy attempt isn't a failure: nothing is reported failed, and no session needs ending.
+		assertFalse(false in completions)
+		coVerify(exactly = 0) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `The wait ends once a retry begins, before the rest of the sync runs`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+		val waiting = mutableListOf<Boolean>()
+		var waitingWhileTransferring: List<Boolean>? = null
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } coAnswers {
+			waitingWhileTransferring = waiting.toList()
+			ok
+		}
+
+		val success = syncer.sync(
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+			onUnauthorized = {},
+			onWaiting = { waiting += it },
+		)
+
+		assertTrue(success)
+		assertEquals(listOf(true, false), waitingWhileTransferring)
+		assertEquals(listOf(true, false), waiting)
+	}
+
+	@Test
+	fun `An edit saved during the wait is still dirty after the sync`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		// A journal on disk: reading the local data takes a copy, and collating saves that copy back,
+		// as FetchLocalDataOperation and CollateIdsOperation do with the real journal.
+		var dirtyOnDisk = setOf(1)
+		var readCopy: Set<Int>? = null
+		coEvery { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) } coAnswers {
+			readCopy = dirtyOnDisk
+			ok
+		}
+		coEvery { collateIdsOperation.execute(any(), any(), any(), any(), any()) } coAnswers {
+			dirtyOnDisk = checkNotNull(readCopy)
+			ok
+		}
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+
+		val sync = launch { assertTrue(syncer.syncQuietly()) }
+		advanceTimeBy(1_000)
+		runCurrent()
+
+		// Mid-wait: the project isn't held, so an edit is saved and marks entity 4 dirty.
+		assertTrue(syncGate.beginWrite(projectDef), "a write must be admitted while the sync waits")
+		dirtyOnDisk = dirtyOnDisk + 4
+		syncGate.endWrite(projectDef)
+
+		advanceUntilIdle()
+		sync.join()
+		assertEquals(setOf(1, 4), dirtyOnDisk)
+	}
+
+	@Test
+	fun `A project still busy after about a minute fails, without ending a session it never began`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns busy()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync(
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = { completions += it },
+			onUnauthorized = {},
+		)
+
+		assertFalse(success)
+		coVerify(exactly = 7) { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) }
+		assertEquals(65_000L, testScheduler.currentTime)
+		assertEquals(listOf(false), completions)
+		coVerify(exactly = 0) { collateIdsOperation.execute(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `A sync of new entities only doesn't wait on a busy project`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns busy()
+
+		val success = syncer.sync(
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+			onlyNew = true,
+			onUnauthorized = {},
+		)
+
+		assertFalse(success)
+		coVerify(exactly = 1) { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) }
+		assertEquals(0L, testScheduler.currentTime)
+	}
+
+	@Test
+	fun `Cancelling the sync while it waits still ends the wait`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returns busy()
+		val waiting = mutableListOf<Boolean>()
+
+		val sync = launch {
+			syncer.sync(
+				onProgress = { _, _ -> },
+				onLog = {},
+				onConflict = mockk(relaxed = true),
+				onComplete = {},
+				onUnauthorized = {},
+				onWaiting = { waiting += it },
+			)
+		}
+		advanceTimeBy(1_000)
+		runCurrent()
+		sync.cancel()
+		sync.join()
+
+		assertEquals(listOf(true, false), waiting)
+	}
+
+	@Test
+	fun `A sync run without the optional callbacks still waits and finishes`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany listOf(busy(), ok)
+
+		val result = syncer.execute(
+			initialState = InitialSyncOperationState(onlyNew = false),
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+		)
+
+		assertTrue(isSuccess(result))
+		assertEquals(5_000L, testScheduler.currentTime)
+	}
+
+	@Test
+	fun `A longer Retry-After from the server is waited out`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		val ok = succeedEveryOperation()
+		coEvery { fetchServerDataOperation.execute(any(), any(), any(), any(), any()) } returnsMany
+			listOf(busy(retryAfter = 20.seconds), ok)
+
+		assertTrue(syncer.syncQuietly())
+		assertEquals(20_000L, testScheduler.currentTime)
 	}
 
 	@Test
@@ -139,15 +509,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		val result = CResult.success(mockk<SyncOperationState>(relaxed = true))
 		coEvery {
 			prepareForSyncOperation.execute(
-				any(),
-				any(),
-				any(),
-				any(),
-				any()
-			)
-		} returns result
-		coEvery {
-			ensureProjectIdOperation.execute(
 				any(),
 				any(),
 				any(),
@@ -217,7 +578,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertTrue(success)
 
 		coVerify(exactly = 1) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
-		coVerify(exactly = 1) { ensureProjectIdOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) {
 			fetchServerDataOperation.execute(
@@ -250,21 +610,10 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	fun `Sync fails on Backup Operation`() = runTest {
 		val syncer = createProjectSync(getProjectDef(PROJECT_2_NAME))
 
-		coEvery { projectMetadataDatasource.requireProjectId(any()) } returns ProjectId("project-id")
-
 		val result = CResult.success(mockk<SyncOperationState>(relaxed = true))
 		val failure = CResult.failure<SyncOperationState>(Exception("Test failure"))
 		coEvery {
 			prepareForSyncOperation.execute(
-				any(),
-				any(),
-				any(),
-				any(),
-				any()
-			)
-		} returns result
-		coEvery {
-			ensureProjectIdOperation.execute(
 				any(),
 				any(),
 				any(),
@@ -334,7 +683,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertFalse(success)
 
 		coVerify(exactly = 1) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
-		coVerify(exactly = 1) { ensureProjectIdOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) {
 			fetchServerDataOperation.execute(
@@ -367,8 +715,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	fun `Sync fails with 401 Unauthorized and calls onUnauthorized`() = runTest {
 		val syncer = createProjectSync(getProjectDef(PROJECT_2_NAME))
 
-		coEvery { projectMetadataDatasource.requireProjectId(any()) } returns ProjectId("project-id")
-
 		val result = CResult.success(mockk<SyncOperationState>(relaxed = true))
 		val unauthorizedFailure = CResult.failure<SyncOperationState>(
 			HttpFailureException(
@@ -382,15 +728,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 
 		coEvery {
 			prepareForSyncOperation.execute(
-				any(),
-				any(),
-				any(),
-				any(),
-				any()
-			)
-		} returns result
-		coEvery {
-			ensureProjectIdOperation.execute(
 				any(),
 				any(),
 				any(),
@@ -461,7 +798,6 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertFalse(success)
 
 		coVerify(exactly = 1) { prepareForSyncOperation.execute(any(), any(), any(), any(), any()) }
-		coVerify(exactly = 1) { ensureProjectIdOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 1) {
 			fetchServerDataOperation.execute(

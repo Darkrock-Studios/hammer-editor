@@ -271,6 +271,7 @@ class SceneRepository(
 			node.value = node.value.copy(
 				id = newId
 			)
+			reloadScenes()
 		}
 	}
 
@@ -368,6 +369,18 @@ class SceneRepository(
 		node.value = newDef
 
 		reloadScenes()
+		return true
+	}
+
+	suspend fun renameArchivedScene(sceneItem: SceneItem, newName: String): Boolean {
+		if (!sceneItem.archived || validateSceneName(newName).isFailure) return false
+		val oldPath = resolveScenePathFromFilesystemIncludingArchived(sceneItem.id) ?: return false
+
+		markForSynchronization(sceneItem)
+
+		val newFileName = SceneDatasource.buildArchivedSceneFileName(newName.trim(), sceneItem.id)
+		val newPath = (oldPath.toOkioPath().parent ?: return false) / newFileName
+		sceneDatasource.moveScene(oldPath, newPath.toHPath())
 		return true
 	}
 
@@ -732,7 +745,14 @@ class SceneRepository(
 			val sceneNode = getSceneNodeFromId(scene.id)
 
 			val parent = sceneNode?.parent
-			if (parent != null) {
+			if (scene.archived) {
+				// Archived scenes are not in the tree; the file was all there was.
+				if (syncJournal.isServerSynchronized()) {
+					syncJournal.recordIdDeletion(scene.id)
+				}
+				Napier.w("Archived scene ${scene.id} deleted")
+				true
+			} else if (parent != null) {
 				val parentId: Int = parent.value.id
 				parent.removeChild(sceneNode)
 

@@ -515,7 +515,7 @@ h3 {
 
 ### Story Prose
 
-`.story-content` (in `story.css`) styles the sanitized HTML that `MarkdownService` produces from an
+`.story-content` (in `story.css`) styles the sanitized HTML that `MarkdownRenderer` produces from an
 author's scenes. It is the one place where the page renders text the site did not write, so every
 element markdown can emit has a rule:
 
@@ -534,7 +534,7 @@ element markdown can emit has a rule:
 | `code`       | Courier; a tinted pill when it sits inline in a paragraph or list item          |
 | `a`          | Accent-colored, underlined with a softened amber rule                           |
 
-`br` needs no rule: it is the break `MarkdownService` emits for each blank line between two
+`br` needs no rule: it is the break `MarkdownRenderer` emits for each blank line between two
 paragraphs, and it inherits the prose line height.
 
 Prose is laid out as the author typed it, which is what they see in the editor: every newline in a
@@ -548,8 +548,8 @@ here or a deliberate exclusion. Images and task-list checkboxes are excluded: a 
 public page is a tracking pixel, and a checkbox is a form control.
 
 The prose element declares the story's language (`lang` on `.story-content`) on both the author's
-page and the public reader page, so the browser hyphenates by the story's rules rather than the
-reader's UI locale.
+chapter reader and the public reader page, so the browser hyphenates by the story's rules rather
+than the reader's UI locale.
 
 Below 600px the column is too narrow to justify without opening rivers, so paragraphs go ragged
 right and hyphenation is off.
@@ -924,7 +924,15 @@ While the shared components cover most use cases, some pages have additional spe
 - **admin.css** - Sidebar navigation, allowed users management (CSS class names still use the legacy `whitelist-` prefix)
 - **login.css** - Login header styling, error shake animation, allowed-users notices
 - **author.css** - Author header with avatar, story count
-- **story.css** - Story content formatting, publish toggle, access list
+- **story.css** - Story prose, the author's story dashboard (`.story-hero`, `.story-stats-strip`,
+  `.story-panels`), the chapter reader (`.reader`, `.reader-tool`, the `.reader-toc` contents
+  dialog), publish toggle, access list. Reading prefs (text size everywhere, scene headings and
+  width in the chapter reader) live on whichever element carries `data-reader-root`: `data-*`
+  attributes plus a `--reader-font-size` custom property. The chapter reader and the published
+  story page share them through `reader-prefs.js` and the `partials/reader-*` templates (text size
+  buttons, the inline `initReaderPrefs()` call, the cover page). Both pages load
+  `story-read-logic.js` and `reader-prefs.js` in the head through `page_head_scripts`, so that call
+  applies the stored prefs before the prose paints.
 - **error.css** - Colored sticky-note error cards with animations
 
 ---

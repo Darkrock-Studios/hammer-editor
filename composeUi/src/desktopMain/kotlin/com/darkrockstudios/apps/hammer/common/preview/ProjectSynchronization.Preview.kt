@@ -16,6 +16,12 @@ import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
+import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronization
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
@@ -124,19 +130,104 @@ fun TimelineConflictPreview() {
 	val serverEntity = ApiProjectEntity.TimelineEventEntity(
 		id = 1,
 		content = "Alice follows the White Rabbit down the hole and lands in the long hallway of doors.",
-		date = "May 4th, afternoon",
+		label = "May 4th, afternoon",
 		order = 1,
 		tags = setOf("alice", "rabbit-hole"),
 	)
 	val clientEntity = serverEntity.copy(
 		content = "Alice chases the March Hare into the warren and emerges in the corridor of doors.",
-		date = "May 4th, late afternoon",
+		label = "May 4th, late afternoon",
 		tags = setOf("alice", "hare", "corridor"),
 	)
 
 	val conflict = ProjectSynchronization.EntityConflict.TimelineEventConflict(
 		serverEvent = serverEntity,
 		clientEvent = clientEntity,
+	)
+
+	ProjectSynchronizationPreview(conflict, Res.string.sync_conflict_timeline_title, expandedSize())
+}
+
+@Preview
+@Composable
+fun TimelineScenePlacementConflictPreview() {
+	val serverEntity = ApiProjectEntity.TimelineEventEntity(
+		id = 4,
+		order = 2,
+		label = null,
+		content = "",
+		kind = TimelineKind.SCENE,
+		subject = 12,
+		cachedTitle = "Down the Rabbit-Hole",
+		lane = "Alice",
+		start = StoryDate(mapOf("year" to 97L, "day" to 210L)),
+	)
+	val clientEntity = serverEntity.copy(
+		lane = "Wonderland",
+		start = StoryDate(mapOf("year" to 97L, "day" to 211L, "hour" to 9L)),
+	)
+
+	val conflict = ProjectSynchronization.EntityConflict.TimelineEventConflict(
+		serverEvent = serverEntity,
+		clientEvent = clientEntity,
+	)
+
+	ProjectSynchronizationPreview(conflict, Res.string.sync_conflict_timeline_title, expandedSize())
+}
+
+@Preview
+@Composable
+fun TimelineDatedMilestoneConflictPreview() {
+	val serverEntity = ApiProjectEntity.TimelineEventEntity(
+		id = 5,
+		order = 3,
+		label = null,
+		title = "The Queen's croquet match",
+		content = "The Queen orders the croquet match and the Cheshire Cat appears over the ground.",
+		tags = setOf("queen"),
+		references = setOf(2, 7),
+		lane = "Court",
+		milestone = true,
+		start = StoryDate(mapOf("year" to 97L, "day" to 214L, "hour" to 14L)),
+		end = StoryDate(mapOf("year" to 97L, "day" to 214L, "hour" to 17L)),
+	)
+	val clientEntity = serverEntity.copy(
+		title = "The croquet match",
+		milestone = false,
+		end = StoryDate(mapOf("year" to 97L, "day" to 214L, "hour" to 18L)),
+		references = setOf(2),
+	)
+
+	val conflict = ProjectSynchronization.EntityConflict.TimelineEventConflict(
+		serverEvent = serverEntity,
+		clientEvent = clientEntity,
+	)
+
+	ProjectSynchronizationPreview(conflict, Res.string.sync_conflict_timeline_title, compactSize())
+}
+
+@Preview
+@Composable
+fun TimelineDifferentTimelinesConflictPreview() {
+	val evening = TimelineDef(id = "b1e4c0de", name = "Before the evening")
+	val serverEntity = ApiProjectEntity.TimelineEventEntity(
+		id = 6,
+		order = 4,
+		label = "Teatime",
+		title = "The mad tea party",
+		content = "Alice joins the Hatter and the March Hare at the long table.",
+		lane = "Alice",
+		timeline = evening.id,
+	)
+	val clientEntity = serverEntity.copy(
+		label = "Six o'clock",
+		timeline = null,
+	)
+
+	val conflict = ProjectSynchronization.EntityConflict.TimelineEventConflict(
+		serverEvent = serverEntity,
+		clientEvent = clientEntity,
+		liveTimelines = listOf(TimelineDef.DEFAULT, evening),
 	)
 
 	ProjectSynchronizationPreview(conflict, Res.string.sync_conflict_timeline_title, expandedSize())
@@ -151,7 +242,6 @@ fun EncyclopediaEntryConflictCompactPreview() {
 		entryType = "person",
 		text = "A nervous, waistcoated rabbit who carries a pocket-watch and is always late.",
 		tags = setOf("wonderland", "guide"),
-		image = null,
 		aliases = listOf("The Rabbit"),
 	)
 	val clientEntity = serverEntity.copy(
@@ -178,17 +268,14 @@ fun EncyclopediaEntryConflictPreview() {
 		entryType = "person",
 		text = "A nervous, waistcoated rabbit who carries a pocket-watch and is always late. Functions as Alice's reluctant guide into Wonderland.",
 		tags = setOf("wonderland", "guide", "anthropomorphic"),
-		image = ApiProjectEntity.EncyclopediaEntryEntity.Image(
-			base64 = "",
-			fileExtension = "png",
-		),
+		images = listOf(12, 14),
 		aliases = listOf("The Rabbit", "Mr. Rabbit"),
 	)
 	val clientEntity = serverEntity.copy(
 		name = "White Rabbit (the Herald)",
 		text = "A pocket-watch-carrying rabbit acting as a herald between worlds. Revised in draft 3 to give him a formal title at court.",
 		tags = setOf("wonderland", "herald", "court"),
-		image = null,
+		images = listOf(12),
 		aliases = listOf("The Rabbit", "The Herald", "His Excellency"),
 	)
 
@@ -231,12 +318,22 @@ fun ProjectDataConflictPreview() {
 		theme = ProjectTheme(primary = "#3F51B5", secondary = "#FFC107"),
 		wordCountGoal = WordCountGoal(cadence = WordCountGoal.Cadence.DAY, count = 500),
 		tags = setOf("fantasy", "classic"),
+		coverImageId = 3,
+		timelines = listOf(
+			TimelineDef.DEFAULT.copy(
+				mode = TimelineMode.DATED,
+				calendar = CalendarDef(CalendarPreset.STORY, epochName = "the Fall"),
+				laneOrder = listOf("Alice", "White Rabbit"),
+			)
+		),
 	)
 	val server = ProjectData(
 		authorName = "Charles Dodgson",
 		theme = ProjectTheme(primary = "#009688", secondary = "#E91E63"),
 		wordCountGoal = WordCountGoal(cadence = WordCountGoal.Cadence.WEEK, count = 3500),
 		tags = setOf("fantasy", "children"),
+		coverImageId = 9,
+		timelines = listOf(TimelineDef.DEFAULT.copy(laneOrder = listOf("Alice"))),
 	)
 
 	val conflictState = ProjectSynchronization.ProjectDataConflictState(
@@ -423,3 +520,45 @@ private val sceneContent = "Alice was beginning to get very tired of sitting by 
 	"take out of it, and burning with curiosity, she ran across the\n" +
 	"field after it, and fortunately was just in time to see it pop\n" +
 	"down a large rabbit-hole under the hedge.\n"
+
+private val previewSyncLog = listOf(
+	"Starting sync for Lighthouse" to SyncLogLevel.INFO,
+	"Uploading scene The Harbour" to SyncLogLevel.INFO,
+	"Downloading note Lighthouse mechanics" to SyncLogLevel.INFO,
+	"Server copy of Wreck is newer; keeping it" to SyncLogLevel.WARN,
+	"Uploading timeline Main" to SyncLogLevel.INFO,
+).mapIndexed { i, (message, level) ->
+	SyncLogMessage(
+		message = message,
+		level = level,
+		projectName = "Lighthouse",
+		timestamp = kotlin.time.Instant.parse("2026-11-12T22:10:00Z") + (i * 3).seconds,
+	)
+}
+
+@Composable
+private fun SyncScrim(state: ProjectSynchronization.State, compact: Boolean) {
+	KoinApplicationPreview {
+		PreviewScrim {
+			ProjectSynchronizationContent(
+				component = previewProjectSyncComponent(state),
+				showSnackbar = {},
+				screenCharacteristics = if (compact) compactSize() else expandedSize(),
+			)
+		}
+	}
+}
+
+/** A project sync partway through, in the dialog's status view. */
+@Composable
+internal fun ProjectSyncInProgressPreview(compact: Boolean) = SyncScrim(
+	ProjectSynchronization.State(isSyncing = true, syncProgress = 0.42f, syncLog = previewSyncLog),
+	compact,
+)
+
+/** A project sync partway through, showing its log. */
+@Composable
+internal fun ProjectSyncLogPreview(compact: Boolean) = SyncScrim(
+	ProjectSynchronization.State(isSyncing = true, syncProgress = 0.42f, showLog = true, syncLog = previewSyncLog),
+	compact,
+)

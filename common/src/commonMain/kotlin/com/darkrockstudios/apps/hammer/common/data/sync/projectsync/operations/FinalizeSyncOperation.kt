@@ -25,9 +25,10 @@ class FinalizeSyncOperation(
 	private val clock: Clock,
 	private val serverProjectApi: ServerProjectApi,
 	private val globalSettingsStore: GlobalSettingsStore,
-	private val syncDataDatasource: SyncDataDatasource,
+	private val syncJournalDatasource: SyncJournalDatasource,
 	private val projectDataDatasource: ProjectDataDatasource,
 	private val idAllocator: IdAllocator,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : SyncOperation(projectDef) {
 
 	override suspend fun execute(
@@ -66,7 +67,7 @@ class FinalizeSyncOperation(
 
 		val endSyncResult = serverProjectApi.endProjectSync(
 			userId(),
-			state.serverProjectId,
+			projectDef.id,
 			state.serverSyncData.syncId,
 			newLastId,
 			syncFinishedAt,
@@ -91,7 +92,7 @@ class FinalizeSyncOperation(
 					// dirty/newIds come from the in-memory state, which holds the id-conflict
 					// remapping. Prune deleted ids (incl. server-driven deletions that bypass
 					// recordIdDeletion) so stale baselines can't mis-fire if an id is reused.
-					val persistedSyncedHashes = syncDataDatasource.loadSyncData().syncedHashes -
+					val persistedSyncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes.orEmpty() -
 						state.collatedIds.combinedDeletions
 					// Cache the project-wide hash of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
@@ -107,8 +108,10 @@ class FinalizeSyncOperation(
 						syncedHashes = persistedSyncedHashes,
 						cachedProjectHash = projectHash,
 						hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
+						// A full sync has just verified every entity; a lite sync leaves that to the next.
+						verifyAllEntities = state.onlyNew && state.clientSyncData.verifyAllEntities,
 					)
-					syncDataDatasource.saveSyncData(finalSyncData)
+					syncJournalDatasource.saveSyncData(finalSyncData)
 				} else {
 					onLog(
 						syncLogE(
@@ -121,6 +124,9 @@ class FinalizeSyncOperation(
 				onLog(syncLogE(strRes.get(Res.string.sync_log_data_save_failed), projectDef))
 			}
 		}
+
+		// Recount once if the sync changed anything the statistics count, so the project list is current.
+		syncStatisticsRefresher.refreshIfStale()
 
 		onProgress(1f, null)
 

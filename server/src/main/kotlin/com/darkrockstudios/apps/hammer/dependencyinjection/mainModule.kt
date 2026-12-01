@@ -3,17 +3,25 @@ package com.darkrockstudios.apps.hammer.dependencyinjection
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.StorageMode
 import com.darkrockstudios.apps.hammer.account.AccountDeletionJob
-import com.darkrockstudios.apps.hammer.account.AccountDeletionService
+import com.darkrockstudios.apps.hammer.account.AccountDeletionUseCase
 import com.darkrockstudios.apps.hammer.account.AccountsComponent
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
 import com.darkrockstudios.apps.hammer.account.PasswordResetRepository
-import com.darkrockstudios.apps.hammer.account.PenNameService
+import com.darkrockstudios.apps.hammer.account.RequestPasswordResetUseCase
+import com.darkrockstudios.apps.hammer.account.PenNameUseCase
+import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
+import com.darkrockstudios.apps.hammer.account.mfa.MfaRepository
 import com.darkrockstudios.apps.hammer.account.PrivacyPolicyRepository
 import com.darkrockstudios.apps.hammer.account.TermsOfServiceRepository
 import com.darkrockstudios.apps.hammer.account.TokenMaintenanceJob
 import com.darkrockstudios.apps.hammer.admin.AdminComponent
 import com.darkrockstudios.apps.hammer.admin.ConfigRepository
+import com.darkrockstudios.apps.hammer.services.PerUserRateLimiter
+import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRefreshJob
+import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRepository
+import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolDefaults
+import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolProxy
 import com.darkrockstudios.apps.hammer.admin.WhiteListRepository
 import com.darkrockstudios.apps.hammer.admin.WhitelistExpiryJob
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
@@ -30,9 +38,15 @@ import com.darkrockstudios.apps.hammer.database.ErrorLogDao
 import com.darkrockstudios.apps.hammer.database.HealthCheckDao
 import com.darkrockstudios.apps.hammer.database.LoginAttemptDao
 import com.darkrockstudios.apps.hammer.database.PasswordResetTokenDao
+import com.darkrockstudios.apps.hammer.database.AccountTotpDao
+import com.darkrockstudios.apps.hammer.database.AccountRecoveryCodeDao
+import com.darkrockstudios.apps.hammer.database.MfaLoginChallengeDao
 import com.darkrockstudios.apps.hammer.database.ProjectAccessDao
 import com.darkrockstudios.apps.hammer.database.ProjectDao
+import com.darkrockstudios.apps.hammer.database.ProjectInviteDao
+import com.darkrockstudios.apps.hammer.database.ProjectMemberDao
 import com.darkrockstudios.apps.hammer.database.ProjectDataDao
+import com.darkrockstudios.apps.hammer.database.ProjectGroupDao
 import com.darkrockstudios.apps.hammer.database.ProjectsDao
 import com.darkrockstudios.apps.hammer.database.PublishedStoryReaderDao
 import com.darkrockstudios.apps.hammer.database.RemotePostgresDatabase
@@ -48,7 +62,7 @@ import com.darkrockstudios.apps.hammer.database.UserDataPurgeDao
 import com.darkrockstudios.apps.hammer.database.WhiteListDao
 import com.darkrockstudios.apps.hammer.database.WritingActivityDao
 import com.darkrockstudios.apps.hammer.datamigrator.DataMigrator
-import com.darkrockstudios.apps.hammer.datamigrator.migrations.AllowedUsersBackfillMigration
+import com.darkrockstudios.apps.hammer.datamigrator.migrations.GrandfatheredSecretMigration
 import com.darkrockstudios.apps.hammer.email.EmailProvider
 import com.darkrockstudios.apps.hammer.email.EmailService
 import com.darkrockstudios.apps.hammer.email.MailgunEmailService
@@ -76,11 +90,14 @@ import com.darkrockstudios.apps.hammer.monitoring.MonitoringMaintenanceJob
 import com.darkrockstudios.apps.hammer.monitoring.MonitoringState
 import com.darkrockstudios.apps.hammer.monitoring.SecurityRepository
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderCollector
+import com.darkrockstudios.apps.hammer.monitoring.ReviewStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderRepository
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityRepository
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatabaseDatasource
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
+import com.darkrockstudios.apps.hammer.project.ProjectAccessResolver
+import com.darkrockstudios.apps.hammer.project.ProjectMemberRepository
 import com.darkrockstudios.apps.hammer.project.ProjectEntityRepository
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
@@ -89,11 +106,14 @@ import com.darkrockstudios.apps.hammer.project.ServerWritingActivityRepository
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.project.synchronizers.ServerEncyclopediaSynchronizer
 import com.darkrockstudios.apps.hammer.project.synchronizers.ServerNoteSynchronizer
+import com.darkrockstudios.apps.hammer.project.synchronizers.ServerImageSynchronizer
 import com.darkrockstudios.apps.hammer.project.synchronizers.ServerSceneDraftSynchronizer
 import com.darkrockstudios.apps.hammer.project.synchronizers.ServerSceneSynchronizer
 import com.darkrockstudios.apps.hammer.project.synchronizers.ServerTimelineSynchronizer
+import com.darkrockstudios.apps.hammer.projects.DeleteProjectUseCase
 import com.darkrockstudios.apps.hammer.projects.ProjectsDatabaseDatasource
 import com.darkrockstudios.apps.hammer.projects.ProjectsDatasource
+import com.darkrockstudios.apps.hammer.projects.ProbeProjectChangesUseCase
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
 import com.darkrockstudios.apps.hammer.projects.ProjectsSynchronizationSession
 import com.darkrockstudios.apps.hammer.review.ReviewRepository
@@ -102,13 +122,15 @@ import com.darkrockstudios.apps.hammer.secret.KeyringCodec
 import com.darkrockstudios.apps.hammer.secret.KeyringManager
 import com.darkrockstudios.apps.hammer.secret.ServerSecretProvider
 import com.darkrockstudios.apps.hammer.secret.buildSecretProvider
+import com.darkrockstudios.apps.hammer.story.StoryImageSigner
 import com.darkrockstudios.apps.hammer.story.StoryRenderCache
+import com.darkrockstudios.apps.hammer.story.StoryImageService
 import com.darkrockstudios.apps.hammer.story.StoryRendererService
 import com.darkrockstudios.apps.hammer.storyideas.ServerIdeasRepository
 import com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager
 import com.darkrockstudios.apps.hammer.utilities.DiskCache
 import com.darkrockstudios.apps.hammer.utilities.DiskCachePruneJob
-import com.darkrockstudios.apps.hammer.utilities.MarkdownService
+import com.darkrockstudios.apps.hammer.utilities.MarkdownRenderer
 import com.darkrockstudios.apps.hammer.utilities.ServerSecretManager
 import com.darkrockstudios.apps.hammer.utilities.SystemTouchableFileSystem
 import com.darkrockstudios.apps.hammer.utilities.TokenHasher
@@ -167,11 +189,17 @@ fun mainModule(
 	single<StoryEntityDao>()
 	single<ProjectsDao>()
 	single<ProjectDao>()
+	single<ProjectMemberDao>()
+	single<ProjectInviteDao>()
+	single<ProjectGroupDao>()
 	single<DeletedProjectDao>()
 	single<DeletedEntityDao>()
 	single<ServerConfigDao>()
 	single<ProjectAccessDao>()
 	single<PasswordResetTokenDao>()
+	single<AccountTotpDao>()
+	single<AccountRecoveryCodeDao>()
+	single<MfaLoginChallengeDao>()
 	single<ReviewRequestDao>()
 	single<ReviewSceneDao>()
 	single<ReviewSuggestionDao>()
@@ -192,16 +220,32 @@ fun mainModule(
 	single<TermsOfServiceRepository>()
 	single<PrivacyPolicyRepository>()
 	single<ProjectsRepository>()
+	factory {
+		ProbeProjectChangesUseCase(get(), get(), get(), get(named(PROJECT_SYNC_MANAGER)))
+	}
+	factory<DeleteProjectUseCase>()
 	single<ProjectEntityRepository>()
+	single<ProjectAccessResolver>()
+	single { ProjectMemberRepository(get(), get(), get(), get(), get(named(PROJECT_SYNC_MANAGER))) }
 	single<ProjectAccessRepository>()
 	single<ServerWritingActivityRepository>()
 	single<ServerProjectDataRepository>()
 	single { ServerIdeasRepository(get(), get(), get(), get(), get(), get(), get()) }
 	single<WhiteListRepository>()
 	single<ConfigRepository>()
+	single { LanguageToolDefaults.fromEnvironment() }
+	single { LanguageToolProxy(get(), get(), PerUserRateLimiter(get())) }
 	single {
 		DataMigrator(get()).apply {
-			addMigration(AllowedUsersBackfillMigration(get(), get()))
+			addMigration(
+				GrandfatheredSecretMigration(
+					provider = get(),
+					fileSystem = get(),
+					legacySecretPath = KeyringManager.legacySecretPath(),
+					serverConfig = get(),
+					database = get(),
+				)
+			)
 		}
 	}
 	single<MetricsRepository>()
@@ -215,6 +259,7 @@ fun mainModule(
 	// make Koin try to inject the Int rather than honor it.
 	single { StoryReaderCollector(clock = get()) }
 	single<StoryReaderRepository>()
+	single<ReviewStatsRepository>()
 	single<StoryKudosRepository>()
 	single { MonitoringState() }
 	single { RecurringTaskRegistry() }
@@ -246,15 +291,19 @@ fun mainModule(
 	}
 	single<TouchableFileSystem> { SystemTouchableFileSystem() }
 	single { DiskCachePruneJob(listOf(get<OgImageService>(), get<StoryRenderCache>()), get()) }
+	single { BlogFeedRepository() }
+	single { BlogFeedRefreshJob(get(), get()) }
 	// Explicit ctor: renderCache defaults to null, which the constructor DSL would honor over injection.
 	single { StoryRendererService(get(), get(), get()) }
-	single<PenNameService>()
+	single<StoryImageService>()
+	factory<PenNameUseCase>()
+	factory<ReleasePenNameUseCase>()
 	single<BioService>()
 	// Explicit ctor: the two sync managers are named qualifiers.
-	single {
-		AccountDeletionService(
+	factory {
+		AccountDeletionUseCase(
 			accountsRepository = get(),
-			penNameService = get(),
+			releasePenName = get(),
 			whiteListRepository = get(),
 			userDataPurgeDao = get(),
 			projectsSyncManager = get(named(PROJECTS_SYNC_MANAGER)),
@@ -263,14 +312,16 @@ fun mainModule(
 		)
 	}
 	single<PasswordResetRepository>()
+	factory<RequestPasswordResetUseCase>()
+	single<MfaRepository>()
 	single<ReviewRepository>()
 
 	single<ServerSecretManager>()
-	single<MarkdownService>()
+	single<MarkdownRenderer>()
 	single { KeyringCodec(get(), get()) }
 	single<ServerSecretProvider> { buildSecretProvider(get<ServerConfig>().secret, get()) }
 	single {
-		KeyringManager(get(), get(), get(), KeyringManager.legacySecretPath())
+		KeyringManager(get(), get())
 	}
 	single<SimpleFileBasedAesGcmKeyProvider>() bind AesGcmKeyProvider::class
 	single<PlaintextContentEncryptor>()
@@ -289,6 +340,7 @@ fun mainModule(
 	single { EncryptionConvergence(get(), get(), get()) }
 	single { EncryptionBootstrap(get(), get(), get(), get(), get(), get()) }
 	single<TokenHasher>()
+	single<StoryImageSigner>()
 
 	single<EmailService> {
 		val serverConfig = get<ServerConfig>()
@@ -315,6 +367,7 @@ fun mainModule(
 	single<ServerTimelineSynchronizer>()
 	single<ServerEncyclopediaSynchronizer>()
 	single<ServerSceneDraftSynchronizer>()
+	single<ServerImageSynchronizer>()
 
 	single<SyncSessionManager<Long, ProjectsSynchronizationSession>>(named(PROJECTS_SYNC_MANAGER)) {
 		SyncSessionManager(get(), get())

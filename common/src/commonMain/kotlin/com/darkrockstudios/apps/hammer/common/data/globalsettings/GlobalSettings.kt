@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.data.globalsettings
 
 import androidx.compose.runtime.Immutable
+import com.darkrockstudios.apps.hammer.common.data.ManuscriptContact
 import com.darkrockstudios.apps.hammer.common.util.Locale
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -23,6 +24,8 @@ data class GlobalSettings(
 	val maxBackups: Int = DEFAULT_BACKUPS,
 	val automaticSyncing: Boolean = true,
 	val nux: NewUserExperience = NewUserExperience(),
+	/** Whether first-visit coach marks are shown. What has been seen lives in the NUX state file. */
+	val tipsEnabled: Boolean = true,
 	val editorFontSize: Float = DEFAULT_FONT_SIZE,
 	/**
 	 * The scene editor's maximum column width in dp; rendered width is
@@ -30,6 +33,8 @@ data class GlobalSettings(
 	 * to exceed it.
 	 */
 	val editorMaxWidth: Float = DEFAULT_EDITOR_WIDTH,
+	/** Editable text turns quotes, `--` and `...` into typographic punctuation as it is typed. */
+	val smartPunctuation: Boolean = false,
 	val enableDndInFocusMode: Boolean = false,
 	val readerFontSize: Float = DEFAULT_FONT_SIZE,
 	val readerShowSceneHeadings: Boolean = false,
@@ -60,6 +65,8 @@ data class GlobalSettings(
 	val automaticUpdateChecks: Boolean = true,
 	/** The release the user chose "Later" on; the banner stays hidden until a newer one appears. */
 	val dismissedUpdateVersion: String? = null,
+	/** The contact block for manuscript exports, remembered from the export dialog. */
+	val manuscriptContact: ManuscriptContact = ManuscriptContact(),
 ) {
 	companion object {
 
@@ -75,7 +82,9 @@ data class GlobalSettings(
 @Immutable
 @Serializable
 data class NewUserExperience(
-	val exampleProjectCreated: Boolean = false
+	val exampleProjectCreated: Boolean = false,
+	/** The [ExampleProjectRepository.BUNDLE_REVISION] last installed; 0 for one installed before revisions. */
+	val exampleProjectRevision: Int = 0,
 )
 
 @Immutable

@@ -6,12 +6,13 @@ import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -27,10 +28,10 @@ class ClientSceneSynchronizer(
 	private val sceneEditorService: SceneEditorService,
 	private val draftRepository: SceneDraftRepository,
 	serverProjectApi: ServerProjectApi,
-	projectMetadataDatasource: ProjectMetadataDatasource,
+	private val timelineReferenceRemapper: TimelineReferenceRemapper,
 	private val strRes: StrRes,
 ) : EntitySynchronizer<ApiProjectEntity.SceneEntity>(
-	projectDef, serverProjectApi, projectMetadataDatasource
+	projectDef, serverProjectApi
 ) {
 	override suspend fun createEntityForId(id: Int): ApiProjectEntity.SceneEntity {
 		val scene = sceneEditorRepository.getSceneItemFromId(id)
@@ -77,7 +78,12 @@ class ClientSceneSynchronizer(
 	/** Unsaved buffers are left alone: whether they join the project is the user's call, not sync's. */
 	override suspend fun prepareForSync() = Unit
 
-	override suspend fun hasUnsavedEdits(id: Int): Boolean = sceneEditorService.hasDirtyBuffer(id)
+	// A temporary scope leaves earlier sessions' temp buffers unrestored; they are unsaved edits too.
+	override suspend fun hasUnsavedEdits(id: Int): Boolean {
+		if (sceneEditorService.hasDirtyBuffer(id)) return true
+		val sceneItem = sceneEditorRepository.getSceneItemFromIdIncludingArchived(id) ?: return false
+		return sceneEditorService.hasUnrestoredEdits(sceneItem)
+	}
 
 	override suspend fun ownsEntity(id: Int): Boolean {
 		return sceneEditorRepository.getSceneItemFromId(id) != null
@@ -338,7 +344,7 @@ class ClientSceneSynchronizer(
 		)
 	}
 
-	override suspend fun reIdEntity(oldId: Int, newId: Int) {
+	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		Napier.d("Re-Id Scene $oldId to $newId")
 
 		sceneEditorService.reIdScene(oldId, newId)
@@ -347,6 +353,7 @@ class ClientSceneSynchronizer(
 			oldId = oldId,
 			newId = newId,
 		)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE)
 	}
 
 	override suspend fun finalizeSync() {
@@ -360,7 +367,7 @@ class ClientSceneSynchronizer(
 	override suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
 		val sceneItem = sceneEditorRepository.getSceneItemFromId(id)
 		if (sceneItem != null) {
-			if (sceneEditorService.deleteScene(sceneItem)) {
+			if (sceneEditorService.deleteScene(sceneItem, detachTimeline = false)) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))
@@ -370,7 +377,7 @@ class ClientSceneSynchronizer(
 
 		val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 		if (archivedScene != null) {
-			if (sceneEditorService.deleteScene(archivedScene)) {
+			if (sceneEditorService.deleteScene(archivedScene, detachTimeline = false)) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))

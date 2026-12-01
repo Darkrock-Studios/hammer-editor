@@ -26,13 +26,13 @@ class AddNoteWorker(
 	private val projectsRepository: ProjectsRepository by inject()
 
 	override suspend fun doWork(): Result {
-		val projectName = workerParams.inputData.getString(DATA_PROJECT_NAME)
+		val projectId = workerParams.inputData.getString(DATA_PROJECT_ID)
 		val noteText = workerParams.inputData.getString(DATA_NOTE_TEXT)
 
-		val projectDef = projectsRepository.getProjects().find { it.name == projectName }
+		val projectDef = findWidgetProject(projectId)
 
 		if (projectDef == null) {
-			Napier.e("Project not found: $projectName")
+			Napier.e("Project not found: $projectId")
 			return Result.failure()
 		} else if (noteText == null || noteText.isBlank()) {
 			Napier.e("Note Text cannot be blank")
@@ -50,7 +50,7 @@ class AddNoteWorker(
 				if (isSuccess(result) && isInternetConnected(context)) {
 					val syncJournal: SyncJournal = projectScope.get()
 					val synchronizer: ClientProjectSynchronizer = projectScope.get()
-					if (syncJournal.isServerSynchronized()) {
+					if (syncJournal.isServerSynchronized() && projectsRepository.isSyncEnabled(projectDef)) {
 						val success = synchronizer.sync(
 							onProgress = { _, log ->
 								log?.let {
@@ -88,7 +88,7 @@ class AddNoteWorker(
 
 	companion object {
 		private val mutex = Mutex()
-		const val DATA_PROJECT_NAME = "project-name"
+		const val DATA_PROJECT_ID = "project-id"
 		const val DATA_NOTE_TEXT = "note-text"
 	}
 }

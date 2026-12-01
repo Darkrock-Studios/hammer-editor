@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.email.SmtpConfig
 import com.darkrockstudios.apps.hammer.health.HealthToken
 import com.darkrockstudios.apps.hammer.monitoring.IgnoredErrorRule
 import com.darkrockstudios.apps.hammer.monitoring.MonitoringConfig
+import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
@@ -28,6 +29,8 @@ data class ServerConfigKey<T>(
 object AdminServerConfig {
 	val SERVER_MESSAGE = ServerConfigKey.string("server_message", "Welcome to this instance of Hammer! Happy syncing!")
 	val ABOUT_SERVER = ServerConfigKey.string("about_server", "")
+	val SERVER_NAME = ServerConfigKey.string("server_name", "")
+	val SERVER_TAGLINE = ServerConfigKey.string("server_tagline", "")
 	val CONTACT_EMAIL = ServerConfigKey.string("contact_email", "")
 	val DEFAULT_LOCALE = ServerConfigKey.string("default_locale", "en")
 	val SMTP_CONFIG = ServerConfigKey(
@@ -59,6 +62,16 @@ object AdminServerConfig {
 		default = MonitoringConfig(),
 		parse = { Json.decodeFromString<MonitoringConfig>(it) },
 		serialize = { Json.encodeToString(MonitoringConfig.serializer(), it) }
+	)
+
+	private val languageToolJson = Json { ignoreUnknownKeys = true }
+
+	/** Read with [ConfigRepository.getStored]: until an admin saves one, the deployment's default applies. */
+	val LANGUAGETOOL_CONFIG = ServerConfigKey(
+		key = "languagetool_config",
+		default = LanguageToolConfig(),
+		parse = { languageToolJson.decodeFromString<LanguageToolConfig>(it) },
+		serialize = { languageToolJson.encodeToString(LanguageToolConfig.serializer(), it) }
 	)
 
 	// Lenient so an unknown field (e.g. after a version rollback) can't silently

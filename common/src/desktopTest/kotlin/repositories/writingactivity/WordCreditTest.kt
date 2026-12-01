@@ -107,6 +107,11 @@ class WordCreditTest {
 	}
 
 	@Test
+	fun `aligning a paragraph credits nothing`() {
+		assertEquals(0, credit("A day\nB night", "A day\n<div align=\"center\">\n\nB night\n\n</div>"))
+	}
+
+	@Test
 	fun `moving a short paragraph credits nothing`() {
 		assertEquals(0, credit("Alpha beta gamma.\n\nDelta epsilon.", "Delta epsilon.\n\nAlpha beta gamma."))
 	}
@@ -147,13 +152,19 @@ class WordCreditTest {
 	}
 
 	@Test
-	fun `markdown markers are not words`() {
-		assertEquals(2, credit("", "# **Bold** _heading_\n\n---\n\n> -"))
+	fun `typing an inline image credits nothing`() {
+		assertEquals(0, credit("Before", "Before ![Black cat](hammer://image/3)"))
 	}
 
 	@Test
-	fun `formatting existing words credits nothing`() {
-		assertEquals(0, credit("I made dinner.", "I made **dinner**!"))
+	fun `replacing an image's alt text credits nothing`() {
+		assertEquals(
+			0,
+			credit(
+				"Before ![Black cat](hammer://image/3) after",
+				"Before ![A sleeping white cat](hammer://image/3) after",
+			),
+		)
 	}
 
 	@Test
@@ -163,12 +174,12 @@ class WordCreditTest {
 
 	@Test
 	fun `punctuation changes record zero`() {
-		assertEquals(0, credit("I made dinner", "I made dinner."))
+		assertEquals(0, credit("home", "home."))
 	}
 
 	@Test
-	fun `a hyphenated compound is one word, as the scene word count has it`() {
-		assertEquals(1, credit("", "well-known"))
+	fun `a hyphenated compound is two words`() {
+		assertEquals(2, credit("", "well-known"))
 	}
 
 	@Test

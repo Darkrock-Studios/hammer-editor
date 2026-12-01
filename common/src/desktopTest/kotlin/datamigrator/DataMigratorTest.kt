@@ -33,6 +33,9 @@ class DataMigratorTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
 
+	@MockK(relaxed = true)
+	private lateinit var entryImagePromoter: EntryImagePromoter
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
@@ -69,6 +72,8 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		)
 
 		val migrationNeeded = migrator.checkIfMigrationNeeded()
@@ -105,6 +110,8 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		)
 
 		val migrationNeeded = migrator.checkIfMigrationNeeded()
@@ -118,8 +125,9 @@ class DataMigratorTest : BaseTest() {
 			factory<Migration0_1> { mockMigrator }
 			factory<Migration1_2> { mockk(relaxed = true) }
 			factory<Migration2_3> { mockk(relaxed = true) }
-			factory<MigrateInstallIdToGlobal> { mockk(relaxed = true) }
-			factory<MigrateInlineAuthTokens> { mockk(relaxed = true) }
+			factory<Migration3_4> { mockk(relaxed = true) }
+			factory<Migration4_5> { mockk(relaxed = true) }
+			factory<Migration5_6> { mockk(relaxed = true) }
 		}
 		setupKoin(testModule)
 
@@ -151,13 +159,70 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		)
 
 		runBlocking { migrator.handleDataMigration() }
 
 		verify(exactly = 0) { mockMigrator.migrate(any()) }
+		// Copied project folders are caught even when nothing needs migrating.
+		coVerify(exactly = 1) { projectsRepository.resolveDuplicateProjectIds() }
+		verify(exactly = 1) { projectsRepository.removeOrphanedProjectCaches() }
+		// Entry images a past migration could not move are retried on every launch.
+		verify(exactly = 1) { entryImagePromoter.promote(getProjectDef(PROJECT_1_NAME)) }
+		verify(exactly = 1) { entryImagePromoter.promote(getProjectDef(PROJECT_2_NAME)) }
 
 		confirmVerified(mockMigrator)
+	}
+
+	@Test
+	fun `Handle Migration - Heals unmarked folders before the scan and resets them after migrating`() {
+		setupKoin()
+
+		// The healed project is only listed once it has its project.toml back.
+		val healedDef = getProjectDef(PROJECT_1_NAME)
+		var healed = false
+		coEvery { projectsRepository.healUnmarkedProjectDirectories() } answers {
+			healed = true
+			listOf(healedDef)
+		}
+		every { projectsRepository.getProjects(any()) } answers {
+			if (healed) listOf(healedDef) else emptyList()
+		}
+		every { projectMetadataDatasource.loadMetadata(healedDef) } returns ProjectMetadata(
+			Info(
+				created = Clock.System.now(),
+				dataVersion = 0
+			)
+		)
+
+		val migration = spyk(object : Migration {
+			override val toVersion = 1
+			override fun migrate(projectDef: ProjectDef) {}
+		})
+		val migrator = object : DataMigrator(
+			globalSettingsStore = globalSettingsStore,
+			projectsRepository = projectsRepository,
+			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
+		) {
+			override val latestProjectDataVersion = 1
+			override fun getMigrators(): Map<Int, Migration> = mapOf(1 to migration)
+		}
+
+		runBlocking { migrator.handleDataMigration() }
+
+		verify(exactly = 1) { migration.migrate(healedDef) }
+		// Still below the version that has Image entities.
+		verify(exactly = 0) { entryImagePromoter.promote(any()) }
+		coVerifyOrder {
+			projectsRepository.healUnmarkedProjectDirectories()
+			projectsRepository.getProjects(any())
+			migration.migrate(healedDef)
+			projectsRepository.resetSyncStateAfterRestore(healedDef, serverKnowsProject = false)
+		}
 	}
 
 	@Test
@@ -169,8 +234,9 @@ class DataMigratorTest : BaseTest() {
 			factory<Migration0_1> { mockMigrator }
 			factory<Migration1_2> { mockk(relaxed = true) }
 			factory<Migration2_3> { mockk(relaxed = true) }
-			factory<MigrateInstallIdToGlobal> { mockk(relaxed = true) }
-			factory<MigrateInlineAuthTokens> { mockk(relaxed = true) }
+			factory<Migration3_4> { mockk(relaxed = true) }
+			factory<Migration4_5> { mockk(relaxed = true) }
+			factory<Migration5_6> { mockk(relaxed = true) }
 		}
 		setupKoin(testModule)
 
@@ -213,6 +279,8 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		) {
 			override val latestProjectDataVersion = 1
 		}
@@ -233,8 +301,6 @@ class DataMigratorTest : BaseTest() {
 		val proj1def = getProjectDef(PROJECT_1_NAME)
 
 		val testModule = module {
-			factory<MigrateInstallIdToGlobal> { mockk(relaxed = true) }
-			factory<MigrateInlineAuthTokens> { mockk(relaxed = true) }
 		}
 		setupKoin(testModule)
 
@@ -292,6 +358,8 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		) {
 			override val latestProjectDataVersion = maxVersion
 			override fun getMigrators(): Map<Int, Migration> {
@@ -322,8 +390,6 @@ class DataMigratorTest : BaseTest() {
 		val proj1def = getProjectDef(PROJECT_1_NAME)
 
 		val testModule = module {
-			factory<MigrateInstallIdToGlobal> { mockk(relaxed = true) }
-			factory<MigrateInlineAuthTokens> { mockk(relaxed = true) }
 		}
 		setupKoin(testModule)
 
@@ -381,6 +447,8 @@ class DataMigratorTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectsRepository = projectsRepository,
 			projectMetadataDatasource = projectMetadataDatasource,
+			entryImagePromoter = entryImagePromoter,
+			refreshExampleProject = lazy { mockk(relaxed = true) },
 		) {
 			override val latestProjectDataVersion = maxVersion
 			override fun getMigrators(): Map<Int, Migration> {

@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.references.ScrubInvalidRefere
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataUpdate
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineService
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.APP_SCOPE
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
@@ -24,7 +25,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.IOException
 import org.junit.jupiter.api.BeforeEach
@@ -73,6 +76,7 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 				scoped { sceneEditor }
 				scoped { encyclopediaService }
 				scoped { ScrubInvalidReferencesUseCase(mockk(relaxed = true)) }
+				scoped<TimelineService> { mockk { every { placementsFlow(any(), any()) } returns emptyFlow() } }
 			}
 		})
 	}
@@ -82,6 +86,7 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 		originalSceneItem = sceneItem,
 		showEntry = { },
 		onShowGlobalSearchForTag = { },
+		onShowTimelineEvent = { },
 	)
 
 	private fun entry(id: Int, name: String) = EntryContent(
@@ -179,26 +184,6 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 	}
 
 	@Test
-	fun `A non-sync metadata write keeps the local outline`() = runTest(mainTestDispatcher) {
-		coEvery { sceneEditor.loadSceneMetadata(any()) } returns SceneMetadata(outline = "local outline")
-		val component = newComponent()
-		context.resume()
-		advanceUntilIdle()
-
-		metadataUpdateFlow.emit(
-			SceneMetadataUpdate(
-				sceneItem.id,
-				SceneMetadata(outline = "stale outline", tags = setOf("auto")),
-				UpdateSource.Editor,
-			)
-		)
-		advanceUntilIdle()
-
-		assertEquals("local outline", component.state.value.metadata.outline)
-		assertEquals(setOf("auto"), component.state.value.metadata.tags)
-	}
-
-	@Test
 	fun `A failed store does not stop later stores`() = runTest(mainTestDispatcher) {
 		coEvery { sceneEditor.storeMetadata(any(), any()) } throws IOException("volume gone")
 		val component = newComponent()
@@ -291,4 +276,42 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 				)
 			}
 		}
+
+	@Test
+	fun `External outline and notes are taken when there is no local edit`() = runTest(mainTestDispatcher) {
+		coEvery { sceneEditor.loadSceneMetadata(any()) } returns SceneMetadata(outline = "Old outline", notes = "Old notes")
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		metadataUpdateFlow.emit(
+			SceneMetadataUpdate(sceneItem.id, SceneMetadata(outline = "New outline", notes = "New notes"), UpdateSource.Editor)
+		)
+		advanceUntilIdle()
+
+		assertEquals("New outline", component.state.value.metadata.outline)
+		assertEquals("New notes", component.state.value.metadata.notes)
+	}
+
+	@Test
+	fun `A pending local edit is kept over an external write`() = runTest(mainTestDispatcher) {
+		coEvery { sceneEditor.loadSceneMetadata(any()) } returns SceneMetadata(outline = "Old outline", notes = "Old notes")
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateOutline("My outline")
+		metadataUpdateFlow.emit(
+			SceneMetadataUpdate(sceneItem.id, SceneMetadata(outline = "New outline", notes = "New notes"), UpdateSource.Editor)
+		)
+		runCurrent()
+
+		assertEquals("My outline", component.state.value.metadata.outline)
+		assertEquals("New notes", component.state.value.metadata.notes)
+
+		advanceUntilIdle()
+		coVerify {
+			sceneEditor.storeMetadata(match { it.outline == "My outline" && it.notes == "New notes" }, sceneItem.id)
+		}
+	}
 }

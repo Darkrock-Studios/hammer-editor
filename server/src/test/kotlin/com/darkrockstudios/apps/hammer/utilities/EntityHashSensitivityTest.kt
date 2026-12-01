@@ -6,6 +6,12 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
+import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
+import korlibs.crypto.encoding.Base64
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.StructureKind
@@ -32,9 +38,9 @@ import kotlin.time.Instant
  *  1. **New field** - [leafPaths] reads the descriptor, so adding a field expands the declared
  *     set and immediately fails the coverage assertion until a mutation is declared; the
  *     sensitivity loop then fails until the hasher actually folds the field in.
- *  2. **New field on a nested DTO** ([ProjectTheme], [WordCountGoal], `EncyclopediaEntryEntity.Image`)
- *     - [leafPaths] recurses into owned nested classes, so `theme.tertiary` or `image.caption`
- *     is a tracked path, not an invisible sub-field of a single `theme`/`image` element.
+ *  2. **New field on a nested DTO** ([ProjectTheme], [WordCountGoal])
+ *     - [leafPaths] recurses into owned nested classes, so `theme.tertiary` is a tracked path,
+ *     not an invisible sub-field of a single `theme` element.
  *  3. **New entity type** - [`every ApiProjectEntity Type has a sensitivity spec`] ties the spec
  *     list to the [ApiProjectEntity.Type] registry, so a new subtype can't ship without a spec.
  */
@@ -190,9 +196,18 @@ class EntityHashSensitivityTest {
 		val base = ApiProjectEntity.TimelineEventEntity(
 			id = 1,
 			order = 0,
-			date = "Year 1",
+			label = "Year 1",
 			content = "base content",
 			tags = setOf("base-tag"),
+			kind = TimelineKind.SCENE,
+			subject = 5,
+			references = setOf(7, 8),
+			lane = "Keep",
+			milestone = true,
+			start = StoryDate(mapOf("year" to 97L, "day" to 210L)),
+			end = StoryDate(mapOf("year" to 97L, "day" to 212L)),
+			title = "The storm",
+			cachedTitle = "Landfall",
 		)
 		Spec(
 			klass = ApiProjectEntity.TimelineEventEntity::class,
@@ -203,9 +218,19 @@ class EntityHashSensitivityTest {
 			mutations = mapOf(
 				"id" to base.copy(id = 999),
 				"order" to base.copy(order = 999),
-				"date" to base.copy(date = "Year 2"),
+				"date" to base.copy(label = "Year 2"),
 				"content" to base.copy(content = "different"),
 				"tags" to base.copy(tags = setOf("different")),
+				"kind" to base.copy(kind = TimelineKind.ENTRY),
+				"subject" to base.copy(subject = 6),
+				"references" to base.copy(references = setOf(7, 9)),
+				"lane" to base.copy(lane = "Tower"),
+				"milestone" to base.copy(milestone = false),
+				"start" to base.copy(start = StoryDate(mapOf("year" to 97L, "day" to 211L))),
+				"end" to base.copy(end = StoryDate(mapOf("year" to 97L, "day" to 212L, "hour" to 3L))),
+				"title" to base.copy(title = "The calm"),
+				"cachedTitle" to base.copy(cachedTitle = "Landing"),
+				"timeline" to base.copy(timeline = "a3f09c1e"),
 			),
 		)
 	}
@@ -217,9 +242,8 @@ class EntityHashSensitivityTest {
 			entryType = "person",
 			text = "base text",
 			tags = setOf("base-tag"),
-			// Non-null so the nested image.* sub-fields can be mutated individually.
-			image = ApiProjectEntity.EncyclopediaEntryEntity.Image(base64 = "abc", fileExtension = "png"),
 			aliases = listOf("Bob"),
+			images = listOf(3, 4),
 		)
 		Spec(
 			klass = ApiProjectEntity.EncyclopediaEntryEntity::class,
@@ -233,11 +257,10 @@ class EntityHashSensitivityTest {
 				"entryType" to base.copy(entryType = "place"),
 				"text" to base.copy(text = "different"),
 				"tags" to base.copy(tags = setOf("different")),
-				"image" to base.copy(image = null),
-				"image.base64" to base.copy(image = base.image!!.copy(base64 = "abcd")),
-				"image.fileExtension" to base.copy(image = base.image!!.copy(fileExtension = "jpg")),
 				"aliases" to base.copy(aliases = listOf("Bobby")),
 				"excludeFromDictionary" to base.copy(excludeFromDictionary = true),
+				// Reordered rather than changed: the order is the display order, so it must sync.
+				"images" to base.copy(images = listOf(4, 3)),
 			),
 		)
 	}
@@ -266,6 +289,28 @@ class EntityHashSensitivityTest {
 		)
 	}
 
+	private val imageSpec = run {
+		val base = ApiProjectEntity.ImageEntity(
+			id = 1,
+			name = "base image",
+			fileExtension = "png",
+			base64 = Base64.encode(byteArrayOf(1, 2, 3, 4), url = true),
+		)
+		Spec(
+			klass = ApiProjectEntity.ImageEntity::class,
+			serializer = ApiProjectEntity.ImageEntity.serializer(),
+			entityType = ApiProjectEntity.Type.IMAGE,
+			base = base,
+			hashOf = { it.hash() },
+			mutations = mapOf(
+				"id" to base.copy(id = 999),
+				"name" to base.copy(name = "different"),
+				"fileExtension" to base.copy(fileExtension = "jpg"),
+				"base64" to base.copy(base64 = Base64.encode(byteArrayOf(1, 2, 3, 5), url = true)),
+			),
+		)
+	}
+
 	// Synced per-project settings. NOT an ApiProjectEntity - it has its own [ProjectDataHasher],
 	// which is exactly why it needs its own structural guard (and recursion over theme/wordCountGoal).
 	private val projectDataSpec = run {
@@ -276,6 +321,16 @@ class EntityHashSensitivityTest {
 			tags = setOf("base-tag"),
 			language = "en-US",
 			dictionaryWords = setOf("base-word"),
+			coverImageId = 1,
+			timelines = listOf(
+				TimelineDef(
+					id = TimelineDef.MAIN_ID,
+					name = "Main",
+					mode = TimelineMode.DATED,
+					calendar = CalendarDef(epochName = "Landing", coarsestUnit = "hour"),
+					laneOrder = listOf("Keep", "Alice"),
+				),
+			),
 		)
 		Spec(
 			klass = ProjectData::class,
@@ -295,12 +350,15 @@ class EntityHashSensitivityTest {
 				"language" to base.copy(language = "fr"),
 				"encyclopediaDictionary" to base.copy(encyclopediaDictionary = false),
 				"dictionaryWords" to base.copy(dictionaryWords = setOf("different")),
+				"coverImageId" to base.copy(coverImageId = 2),
+				"timelines" to base.copy(timelines = listOf(base.timelines.single().copy(laneOrder = listOf("Alice", "Keep")))),
+				"deletedTimelines" to base.copy(deletedTimelines = setOf("5be210d4")),
 			),
 		)
 	}
 
 	private val allSpecs: List<Spec<*>> = listOf(
-		sceneSpec, noteSpec, timelineSpec, encyclopediaSpec, draftSpec, projectDataSpec,
+		sceneSpec, noteSpec, timelineSpec, encyclopediaSpec, draftSpec, imageSpec, projectDataSpec,
 	)
 
 	companion object {

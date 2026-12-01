@@ -30,6 +30,7 @@ import androidx.work.WorkManager
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.arkivanov.decompose.value.MutableValue
 import com.darkrockstudios.apps.hammer.android.R
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.*
 import com.darkrockstudios.apps.hammer.common.compose.serializableStateSaver
@@ -37,7 +38,6 @@ import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.UiTheme
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -47,7 +47,6 @@ private val DialogMaxWidth = 480.dp
 class AddNoteActivity : ComponentActivity(), KoinComponent {
 
 	private val projectsRepository: ProjectsRepository by inject()
-	private val projectsMetadataRepository: ProjectMetadataDatasource by inject()
 	private val globalSettingsStore: GlobalSettingsStore by inject()
 	private val globalSettings = MutableValue(globalSettingsStore.globalSettings)
 
@@ -62,13 +61,9 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 		setFinishOnTouchOutside(false)
 		window.setBackgroundDrawableResource(android.R.color.transparent)
 
-		val projectNameExtra = intent.extras?.getString(EXTRA_PROJECT_NAME)
-		val projectName = if (projectNameExtra.isNullOrBlank()) null else projectNameExtra
+		val projectId = intent.extras?.getString(EXTRA_PROJECT_ID)?.ifBlank { null }?.let(::ProjectId)
 
-		val projects = projectsRepository.getProjects().map { projectDef ->
-			val metadata = projectsMetadataRepository.loadMetadata(projectDef)
-			Pair(projectDef, metadata)
-		}.sortedByDescending { it.second.info.lastAccessed }.map { it.first }
+		val projects = projectsRepository.getRecentProjects(Int.MAX_VALUE)
 
 		if (projects.isEmpty()) {
 			Toast.makeText(
@@ -78,11 +73,12 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 			).show()
 			finish()
 		} else {
-			val preselectedProject = projects.find { projectDef -> projectDef.name == projectName }
-			if (projectName != null && preselectedProject == null) {
-				val text = getString(R.string.note_widget_dialog_failure_bad_project, projectName)
+			val preselectedProject = projectId?.let { id -> projects.find { it.id == id } }
+			if (projectId != null && preselectedProject == null) {
+				val text = getString(R.string.note_widget_dialog_failure_bad_project, projectId.id)
 				Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 				finish()
+				return
 			}
 
 			setContent {
@@ -131,7 +127,6 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 					) {
 						if (!confirmCancel) {
 							AddNoteDialog(
-								projectName = projectName,
 								projects = projects,
 								preselectedProject = preselectedProject,
 								noteText = noteText,
@@ -140,7 +135,7 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 								onCancel = tryCancel,
 								onSave = {
 									if (noteText.isNotBlank()) {
-										saveNote(preselectedProject ?: selectedProject, noteText)
+										saveNote((preselectedProject ?: selectedProject).id, noteText)
 									}
 								},
 							)
@@ -156,9 +151,9 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 		}
 	}
 
-	private fun saveNote(project: ProjectDef, note: String) {
+	private fun saveNote(projectId: ProjectId, note: String) {
 		val data = Data.Builder()
-		data.putString(AddNoteWorker.DATA_PROJECT_NAME, project.name)
+		data.putString(AddNoteWorker.DATA_PROJECT_ID, projectId.id)
 		data.putString(AddNoteWorker.DATA_NOTE_TEXT, note)
 
 		val request = OneTimeWorkRequestBuilder<AddNoteWorker>()
@@ -174,13 +169,12 @@ class AddNoteActivity : ComponentActivity(), KoinComponent {
 	}
 
 	companion object {
-		const val EXTRA_PROJECT_NAME = "project_name"
+		const val EXTRA_PROJECT_ID = "project_id"
 	}
 }
 
 @Composable
 private fun AddNoteDialog(
-	projectName: String?,
 	projects: List<ProjectDef>,
 	preselectedProject: ProjectDef?,
 	noteText: String,
@@ -199,12 +193,10 @@ private fun AddNoteDialog(
 		border = BorderStroke(Dp.Hairline, MaterialTheme.colorScheme.outlineVariant),
 	) {
 		Column {
-			HdMasthead(
-				section = "ADD NOTE",
-				leadingMeta = if (projectName != null) listOf(projectName) else emptyList(),
-				trailing = { HdMastheadAction(label = "× CLOSE", onClick = onCancel) },
+			DialogTitle(
+				title = stringResource(R.string.note_widget_dialog_title),
+				meta = preselectedProject?.name,
 			)
-			HdFolioDivider()
 			Column(
 				modifier = Modifier
 					.fillMaxWidth()
@@ -215,7 +207,7 @@ private fun AddNoteDialog(
 					ProjectDropDownUi(projects = projects, onProjectSelected = onProjectSelected)
 				}
 				HdHairlineField(
-					label = "NOTE",
+					label = stringResource(R.string.note_widget_dialog_note_label),
 					value = noteText,
 					onValueChange = onNoteTextChange,
 					singleLine = false,
@@ -258,19 +250,13 @@ private fun DiscardConfirmDialog(
 		border = BorderStroke(Dp.Hairline, MaterialTheme.colorScheme.outlineVariant),
 	) {
 		Column {
-			HdMasthead(section = "DISCARD NOTE")
-			HdFolioDivider()
+			DialogTitle(title = stringResource(R.string.note_widget_confirm_cancel_title), meta = null)
 			Column(
 				modifier = Modifier
 					.fillMaxWidth()
 					.padding(Ui.Padding.XL),
 				verticalArrangement = Arrangement.spacedBy(Ui.Padding.L),
 			) {
-				Text(
-					text = stringResource(R.string.note_widget_confirm_cancel_title),
-					style = MaterialTheme.typography.bodyLarge,
-					color = MaterialTheme.colorScheme.onSurface,
-				)
 				Row(
 					modifier = Modifier.fillMaxWidth(),
 					horizontalArrangement = Arrangement.SpaceBetween,
@@ -287,6 +273,29 @@ private fun DiscardConfirmDialog(
 					)
 				}
 			}
+		}
+	}
+}
+
+@Composable
+private fun DialogTitle(title: String, meta: String?) {
+	Column(
+		modifier = Modifier
+			.fillMaxWidth()
+			.padding(start = Ui.Padding.XL, end = Ui.Padding.XL, top = Ui.Padding.XL),
+		verticalArrangement = Arrangement.spacedBy(Ui.Padding.S),
+	) {
+		Text(
+			text = title,
+			style = MaterialTheme.typography.titleLarge,
+			color = MaterialTheme.colorScheme.onSurface,
+		)
+		if (meta != null) {
+			Text(
+				text = meta,
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+			)
 		}
 	}
 }

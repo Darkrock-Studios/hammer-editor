@@ -1,7 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
 import com.arkivanov.decompose.value.Value
-import com.darkrockstudios.apps.hammer.common.data.MenuItemDescriptor
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
+import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagSuggesting
@@ -38,4 +39,6 @@ interface ViewNote : TagSuggesting {
 	fun cancelDiscard()
 	fun confirmClose()
 	fun cancelClose()
+
+	val imageInsert: ImageInsert
 }

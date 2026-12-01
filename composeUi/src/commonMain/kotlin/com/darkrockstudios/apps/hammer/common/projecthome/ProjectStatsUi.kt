@@ -1,19 +1,16 @@
 package com.darkrockstudios.apps.hammer.common.projecthome
 
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -22,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +34,10 @@ import com.darkrockstudios.apps.hammer.common.compose.HeaderUi
 import com.darkrockstudios.apps.hammer.common.compose.LocalScreenCharacteristic
 import com.darkrockstudios.apps.hammer.common.compose.MpScrollBarColumn
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.*
+import com.darkrockstudios.apps.hammer.common.compose.images.COVER_ASPECT_RATIO
+import com.darkrockstudios.apps.hammer.common.compose.images.CoverThumbnail
+import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionMenuItems
+import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.scrollBarOverlay
 import com.darkrockstudios.apps.hammer.common.compose.theme.LocalHammerColors
@@ -45,23 +45,28 @@ import com.darkrockstudios.apps.hammer.common.compose.theme.hammerMonoFontFamily
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.EntryAppearance
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.WritingActivityDerived
-import com.darkrockstudios.apps.hammer.common.data.projectstatistics.estimatePages
-import com.darkrockstudios.apps.hammer.common.data.projectstatistics.estimateReadingMinutes
+import com.darkrockstudios.apps.hammer.base.estimatePages
+import com.darkrockstudios.apps.hammer.base.estimateReadingMinutes
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
+import com.darkrockstudios.apps.hammer.common.images.ImageViewerDialog
+import com.darkrockstudios.apps.hammer.common.images.ImageViewerItem
 import com.darkrockstudios.apps.hammer.common.util.formatDecimalSeparator
-import io.github.koalaplot.core.pie.BezierLabelConnector
-import io.github.koalaplot.core.pie.DefaultSlice
-import io.github.koalaplot.core.pie.PieChart
-import io.github.koalaplot.core.style.KoalaPlotTheme
-import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
-import io.github.koalaplot.core.util.generateHueColorPalette
+import com.darkrockstudios.apps.hammer.common.help.HELP_BUTTON_TAG
+import com.darkrockstudios.apps.hammer.common.help.HelpDialog
+import com.darkrockstudios.apps.hammer.common.help.HelpScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 import kotlin.random.Random
 import kotlin.time.Clock
+import com.darkrockstudios.apps.hammer.project_home_stat_scene_median_format
+import org.jetbrains.compose.resources.pluralStringResource
+import com.darkrockstudios.apps.hammer.help_button
 
 const val PROJECT_STATS_TAG = "project-stats"
+const val PROJECT_HOME_IMAGES_TAG = "project-home-images"
+const val PROJECT_HOME_MENU_TAG = "project-home-menu"
+const val PROJECT_HOME_COVER_TAG = "project-home-cover"
 
 @Composable
 fun ProjectStatsUi(
@@ -85,7 +90,6 @@ fun ProjectStatsUi(
 			DashboardHeader(
 				state = state,
 				component = component,
-				scope = scope,
 			)
 
 			if (state.isLoadingStats) {
@@ -117,7 +121,9 @@ fun ProjectStatsUi(
 				)
 			}
 
-			if (state.wordsPerDevice.size >= 2) {
+			if (state.wordsPerAuthor.size >= 2) {
+				AuthorsSection(state = state)
+			} else if (state.wordsPerDevice.size >= 2) {
 				DevicesSection(state = state)
 			}
 		}
@@ -131,8 +137,10 @@ fun ProjectStatsUi(
 	ExportOptionsDialog(
 		visible = state.showExportDialog,
 		options = state.exportOptions,
+		contact = state.manuscriptContact,
 		exportableScenes = state.exportableScenes,
 		onOptionsChanged = component::updateExportOptions,
+		onContactChanged = component::updateManuscriptContact,
 		onCancel = component::cancelExportDialog,
 		onConfirm = component::confirmExportDialog,
 		onDismissed = component::exportDialogDismissed,
@@ -148,14 +156,28 @@ fun ProjectStatsUi(
 private fun DashboardHeader(
 	state: ProjectHome.State,
 	component: ProjectHome,
-	scope: CoroutineScope,
 ) {
+	var viewingCover by remember { mutableStateOf(false) }
+	val cover = state.coverImage
 	Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
 		Row(
 			modifier = Modifier.fillMaxWidth(),
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.SpaceBetween,
 		) {
+			if (cover != null) {
+				CoverThumbnail(
+					path = cover.path,
+					version = cover.version,
+					contentDescription = Res.string.project_home_cover_description.get(),
+					modifier = Modifier
+						.height(HeaderCoverHeight)
+						.aspectRatio(COVER_ASPECT_RATIO)
+						.testTag(PROJECT_HOME_COVER_TAG)
+						.clickable { viewingCover = true },
+				)
+				Spacer(Modifier.width(12.dp))
+			}
 			HeaderUi(
 				state.projectDef.name,
 				"🏡",
@@ -172,17 +194,13 @@ private fun DashboardHeader(
 					Spacer(Modifier.width(4.dp))
 				}
 				IconButton(
-					onClick = { component.refreshStatistics() },
-					enabled = !state.isLoadingStats,
+					onClick = { component.showImageGallery() },
+					modifier = Modifier.testTag(PROJECT_HOME_IMAGES_TAG),
 				) {
 					Icon(
-						Icons.Default.Refresh,
-						contentDescription = Res.string.project_home_refresh_stats_button.get(),
-						tint = if (state.isLoadingStats) {
-							MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-						} else {
-							MaterialTheme.colorScheme.primary
-						},
+						Icons.Default.Image,
+						contentDescription = Res.string.project_home_menu_images.get(),
+						tint = MaterialTheme.colorScheme.primary,
 					)
 				}
 				IconButton(onClick = { component.showProjectSettings() }) {
@@ -192,15 +210,26 @@ private fun DashboardHeader(
 						tint = MaterialTheme.colorScheme.primary,
 					)
 				}
-				ProjectHomeMenu(component = component, hasServer = state.hasServer)
+				ProjectHomeMenu(
+					component = component,
+					canSync = state.hasServer && state.syncEnabled,
+					isLoadingStats = state.isLoadingStats,
+				)
 			}
 		}
-		HdMonoLabel(
-			text = Res.string.project_home_stat_created.get(state.created),
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
+		HdMetaText(text = Res.string.project_home_stat_created.get(state.created))
+	}
+
+	if (viewingCover && cover != null) {
+		ImageViewerDialog(
+			items = listOf(ImageViewerItem.ofFile(cover.path, cover.version, cover.def.name)),
+			initialIndex = 0,
+			onDismissed = { viewingCover = false },
 		)
 	}
 }
+
+private val HeaderCoverHeight = 56.dp
 
 @Composable
 private fun SceneCallout(
@@ -351,14 +380,8 @@ private fun ThisWeekBlock(activity: WritingActivityDerived, modifier: Modifier =
 	) {
 		val pct = activity.weekChangePercent
 		when {
-			pct == null -> HdMonoLabel(
-				text = Res.string.project_home_stat_week_change_new.get(),
-				color = MaterialTheme.colorScheme.onSurfaceVariant,
-			)
-			pct == 0 -> HdMonoLabel(
-				text = Res.string.project_home_stat_week_change_flat.get(),
-				color = MaterialTheme.colorScheme.onSurfaceVariant,
-			)
+			pct == null -> HdMetaText(text = Res.string.project_home_stat_week_change_new.get())
+			pct == 0 -> HdMetaText(text = Res.string.project_home_stat_week_change_flat.get())
 			else -> HdDeltaBadge(percent = pct.toFloat(), suffix = Res.string.project_home_stat_week_change_suffix.get())
 		}
 		Spacer(Modifier.height(4.dp))
@@ -412,32 +435,30 @@ private fun StructureSection(
 	onShowLongestScene: () -> Unit,
 	onShowLastEditedScene: () -> Unit,
 ) {
-	val sceneCount = state.numberOfScenes
 	val chapterCount = state.wordsByChapter.size
 	HdHairlineSection(
 		section = 1,
-		title = "Structure",
-		headerTrailing = {
-			HdMonoLabel(
-				text = "$sceneCount scenes · $chapterCount chapters",
-				color = MaterialTheme.colorScheme.onSurfaceVariant,
-			)
-		},
+		title = Res.string.project_home_stat_structure_title.get(),
 	) {
 		val scenes: @Composable () -> Unit = {
 			HdStatBlock(
 				label = Res.string.project_home_stat_num_scenes.get(),
 				value = state.numberOfScenes.formatDecimalSeparator(),
-				subtitle = "across $chapterCount chapters",
+				subtitle = pluralStringResource(Res.plurals.project_home_stat_scenes_across_chapters, chapterCount, chapterCount),
 			)
 		}
 		val avgPerScene: @Composable () -> Unit = {
 			HdStatBlock(
 				label = Res.string.project_home_stat_avg_words_per_scene.get(),
 				value = state.averageWordsPerScene.formatDecimalSeparator(),
-				subtitle = if (state.medianSceneWords > 0)
-					"${Res.string.project_home_stat_scene_median.get().lowercase()} ${state.medianSceneWords.formatDecimalSeparator()}"
-				else null,
+				subtitle = listOfNotNull(
+					state.medianSceneWords.takeIf { it > 0 }?.let {
+						Res.string.project_home_stat_scene_median_format.get(it.formatDecimalSeparator())
+					},
+					state.sceneWordsStdDev.takeIf { it > 0 }?.let {
+						Res.string.project_home_stat_scene_spread.get(it.formatDecimalSeparator())
+					},
+				).joinToString(" · ").ifEmpty { null },
 			)
 		}
 		val longestScene: @Composable () -> Unit = {
@@ -532,13 +553,11 @@ private fun StructureSection(
 					title = Res.string.project_home_stat_chapter_words.get(),
 					modifier = Modifier.fillMaxWidth(),
 					trailing = {
-						HdMonoLabel(
-							text = Res.string.project_home_stat_chapter_words_summary.get(
-								state.sceneWordsStdDev,
-								chapterStats.min,
-								chapterStats.max,
+						HdMetaText(
+							text = Res.string.project_home_stat_chapter_words_range.get(
+								chapterStats.min.formatDecimalSeparator(),
+								chapterStats.max.formatDecimalSeparator(),
 							),
-							color = MaterialTheme.colorScheme.onSurfaceVariant,
 						)
 					},
 				)
@@ -568,14 +587,6 @@ private fun InhabitantsSection(
 ) {
 	val typeCounts = state.encyclopediaEntriesByType
 	val totalEntries = remember(typeCounts) { typeCounts.values.sum() }
-	val headerSummary = remember(typeCounts, totalEntries) {
-		buildList {
-			if (totalEntries > 0) add("$totalEntries entries")
-			typeCounts[EntryType.PLACE]?.takeIf { it > 0 }?.let { add("$it places") }
-			typeCounts[EntryType.PERSON]?.takeIf { it > 0 }?.let { add("$it people") }
-			typeCounts[EntryType.THING]?.takeIf { it > 0 }?.let { add("$it things") }
-		}.joinToString(" · ").takeIf { it.isNotEmpty() }
-	}
 	val hammerColors = LocalHammerColors.current
 	val attributions = remember(state.topAppearances, hammerColors) {
 		state.topAppearances.map { entry ->
@@ -590,15 +601,7 @@ private fun InhabitantsSection(
 
 	HdHairlineSection(
 		section = 2,
-		title = "Inhabitants",
-		headerTrailing = {
-			if (headerSummary != null) {
-				HdMonoLabel(
-					text = headerSummary,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-			}
-		},
+		title = Res.string.project_home_stat_inhabitants_title.get(),
 	) {
 		HdResponsiveStrip(isWide = isWide) {
 			Column(modifier = Modifier.cell(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -609,7 +612,7 @@ private fun InhabitantsSection(
 				if (attributions.isNotEmpty()) {
 					HdMiniBarChart(items = attributions, modifier = Modifier.fillMaxWidth())
 				} else {
-					Spacer(Modifier.height(48.dp))
+					HdMetaText(text = Res.string.project_home_stat_characters_appearances_empty.get())
 				}
 			}
 			Column(modifier = Modifier.cell(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -622,6 +625,7 @@ private fun InhabitantsSection(
 					totalEntries = totalEntries,
 					modifier = Modifier.fillMaxWidth().height(220.dp),
 				)
+				EncyclopediaLegend(typeCounts)
 				if (state.totalEntryConnections > 0) {
 					HdMonoLabel(
 						text = Res.string.project_home_stat_connections.get(state.totalEntryConnections),
@@ -651,6 +655,8 @@ private fun InhabitantsSection(
 						value = state.writingActivity.avgWeekend.formatDecimalSeparator(),
 						valueStyle = MaterialTheme.typography.titleSmall,
 					)
+				} else {
+					HdMetaText(text = Res.string.project_home_stat_activity_empty.get())
 				}
 			}
 		}
@@ -1166,7 +1172,7 @@ private fun DevicesSection(state: ProjectHome.State) {
 		val sorted = remember(state.wordsPerDevice) {
 			state.wordsPerDevice.entries.sortedByDescending { it.value }
 		}
-		val palette = remember(sorted.size) { generateHueColorPalette(sorted.size.coerceAtLeast(1)) }
+		val palette = remember(sorted.size) { hdHuePalette(sorted.size) }
 		val items = remember(sorted, palette) {
 			sorted.mapIndexed { index, (label, words) ->
 				HdAttributionItem(label = label, value = words, color = palette[index])
@@ -1181,18 +1187,51 @@ private fun DevicesSection(state: ProjectHome.State) {
 	}
 }
 
-@OptIn(ExperimentalKoalaPlotApi::class)
+@Composable
+private fun AuthorsSection(state: ProjectHome.State) {
+	HdHairlineSection(
+		section = 4,
+		title = Res.string.project_home_stat_words_per_author.get(),
+	) {
+		val authors = state.wordsPerAuthor
+		val palette = remember(authors.size) { hdHuePalette(authors.size) }
+		val maxValue = authors.first().words.coerceAtLeast(1)
+		val unknownAuthor = Res.string.project_home_stat_unknown_author.get()
+		// One width for every author's chart, so their shared maxValue draws bars at the same scale.
+		val valueWidth = rememberHdBarValueWidth(
+			remember(authors) {
+				authors.flatMap { listOf(it.words) + it.devices.values }.map { it.formatDecimalSeparator() }
+			}
+		)
+		Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+			authors.forEachIndexed { index, author ->
+				val color = palette[index]
+				val items = remember(author, color, unknownAuthor) {
+					val devices = author.devices.entries.sortedByDescending { it.value }.map { (label, words) ->
+						HdAttributionItem(label, words, color.copy(alpha = 0.55f), labelIndent = 16.dp)
+					}
+					listOf(HdAttributionItem(author.authorName ?: unknownAuthor, author.words, color)) + devices
+				}
+				HdMiniBarChart(
+					items = items,
+					modifier = Modifier.fillMaxWidth(),
+					maxValue = maxValue,
+					valueWidth = valueWidth,
+				)
+			}
+		}
+	}
+}
+
 @Composable
 private fun EncyclopediaDonut(
 	typeCounts: Map<EntryType, Int>,
 	totalEntries: Int,
 	modifier: Modifier = Modifier,
 ) {
-	// KoalaPlot crashes on zero values, so add 0.01f.
-	val values = remember(typeCounts) { typeCounts.map { it.value.toFloat() + .01f } }
 	val keys = remember(typeCounts) { typeCounts.keys.toList() }
 	val counts = remember(typeCounts) { typeCounts.values.toList() }
-	if (values.isEmpty() || values.sum() <= 0f) {
+	if (counts.sum() <= 0) {
 		Spacer(modifier = modifier.height(180.dp))
 		return
 	}
@@ -1200,99 +1239,94 @@ private fun EncyclopediaDonut(
 	var hasAnimated by rememberSaveable { mutableStateOf(false) }
 	val animationDelay = remember { Random.nextInt(300, 1000) }
 	val hammerColors = LocalHammerColors.current
+	val slices = remember(keys, counts, hammerColors) {
+		keys.mapIndexed { index, type -> HdDonutSlice(counts[index].toFloat(), hammerColors.colorFor(type)) }
+	}
 
 	// Touch has no hover, so a tap selects a slice and reveals its count in
 	// the donut hole; tapping the slice again or empty space clears it.
 	var selectedIndex by remember(keys) { mutableStateOf<Int?>(null) }
 
-	KoalaPlotTheme(
-		animationSpec = if (!hasAnimated) {
-			tween(
-				durationMillis = 800,
-				delayMillis = animationDelay,
-				easing = LinearOutSlowInEasing,
+	HdDonutChart(
+		slices = slices,
+		modifier = modifier,
+		holeSize = 0.55f,
+		animate = !hasAnimated,
+		sweepAnimation = tween(
+			durationMillis = 800,
+			delayMillis = animationDelay,
+			easing = LinearOutSlowInEasing,
+		),
+		onSliceClick = { index -> selectedIndex = if (selectedIndex == index) null else index },
+		onBackgroundClick = { selectedIndex = null },
+		tooltip = { index ->
+			EncyclopediaSliceTooltip(
+				type = keys[index],
+				count = counts[index],
+				color = hammerColors.colorFor(keys[index]),
 			)
-		} else {
-			snap()
+		},
+		label = { index ->
+			HdMonoLabel(
+				text = keys[index].text,
+				color = MaterialTheme.colorScheme.onSurface,
+			)
 		},
 	) {
-		Box(modifier = modifier) {
-			if (selectedIndex != null) {
-				Box(
-					modifier = Modifier
-						.matchParentSize()
-						.clickable(
-							interactionSource = remember { MutableInteractionSource() },
-							indication = null,
-						) { selectedIndex = null },
+		val selected = selectedIndex
+		Column(
+			modifier = Modifier.fillMaxSize(),
+			verticalArrangement = Arrangement.Center,
+			horizontalAlignment = Alignment.CenterHorizontally,
+		) {
+			if (selected != null) {
+				Text(
+					counts[selected].formatDecimalSeparator(),
+					style = MaterialTheme.typography.headlineMedium,
+					color = hammerColors.colorFor(keys[selected]),
+				)
+				HdMonoLabel(
+					text = (keys[selected].toStringResource()).get(),
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			} else {
+				Text(
+					totalEntries.formatDecimalSeparator(),
+					style = MaterialTheme.typography.headlineMedium,
+					color = MaterialTheme.colorScheme.onSurface,
+				)
+				HdMonoLabel(
+					text = Res.string.project_home_stat_donut_entries.get(),
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			}
-			PieChart(
-				modifier = Modifier.fillMaxSize().focusable(false),
-				values = values,
-				holeSize = 0.55f,
-				slice = { index ->
-					DefaultSlice(
-						color = hammerColors.colorFor(keys[index]),
-						hoverExpandFactor = 1.05f,
-						clickable = true,
-						onClick = { selectedIndex = if (selectedIndex == index) null else index },
-						hoverElement = {
-							EncyclopediaSliceTooltip(
-								type = keys[index],
-								count = counts[index],
-								color = hammerColors.colorFor(keys[index]),
-							)
-						},
-					)
-				},
-				holeContent = {
-					val selected = selectedIndex
-					Column(
-						modifier = Modifier.fillMaxSize(),
-						verticalArrangement = Arrangement.Center,
-						horizontalAlignment = Alignment.CenterHorizontally,
-					) {
-						if (selected != null) {
-							Text(
-								counts[selected].formatDecimalSeparator(),
-								style = MaterialTheme.typography.headlineMedium,
-								color = hammerColors.colorFor(keys[selected]),
-							)
-							HdMonoLabel(
-								text = (keys[selected].toStringResource()).get(),
-								color = MaterialTheme.colorScheme.onSurfaceVariant,
-							)
-						} else {
-							Text(
-								totalEntries.formatDecimalSeparator(),
-								style = MaterialTheme.typography.headlineMedium,
-								color = MaterialTheme.colorScheme.onSurface,
-							)
-							HdMonoLabel(
-								text = Res.string.project_home_stat_donut_entries.get(),
-								color = MaterialTheme.colorScheme.onSurfaceVariant,
-							)
-						}
-					}
-				},
-				label = { index ->
-					HdMonoLabel(
-						text = keys[index].text,
-						color = MaterialTheme.colorScheme.onSurface,
-					)
-				},
-				labelConnector = { i ->
-					BezierLabelConnector(
-						connectorColor = hammerColors.colorFor(keys[i]),
-						connectorStroke = Stroke(width = 3f),
-					)
-				},
-			)
 		}
 	}
 
 	LaunchedEffect(Unit) { hasAnimated = true }
+}
+
+/** Each slice's color, type and count, since a donut without hover can't otherwise say. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EncyclopediaLegend(typeCounts: Map<EntryType, Int>) {
+	val hammerColors = LocalHammerColors.current
+	FlowRow(
+		horizontalArrangement = Arrangement.spacedBy(16.dp),
+		verticalArrangement = Arrangement.spacedBy(4.dp),
+	) {
+		typeCounts.filterValues { it > 0 }.forEach { (type, count) ->
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+				Box(Modifier.size(8.dp).background(hammerColors.colorFor(type)))
+				HdMetaText(
+					text = Res.string.project_home_stat_donut_tooltip.get(
+						type.toStringResource().get(),
+						count.formatDecimalSeparator(),
+					),
+				)
+			}
+		}
+	}
 }
 
 @Composable
@@ -1327,12 +1361,14 @@ private fun EncyclopediaSliceTooltip(
 @Composable
 private fun ProjectHomeMenu(
 	component: ProjectHome,
-	hasServer: Boolean,
+	canSync: Boolean,
+	isLoadingStats: Boolean,
 ) {
 	var expanded by remember { mutableStateOf(false) }
+	var helpOpen by rememberSaveable { mutableStateOf(false) }
 
 	Box {
-		IconButton(onClick = { expanded = true }) {
+		IconButton(onClick = { expanded = true }, modifier = Modifier.testTag(PROJECT_HOME_MENU_TAG)) {
 			Icon(
 				Icons.Default.MoreVert,
 				tint = MaterialTheme.colorScheme.onBackground,
@@ -1340,7 +1376,7 @@ private fun ProjectHomeMenu(
 			)
 		}
 
-		DropdownMenu(
+		HdDropdownMenu(
 			expanded = expanded,
 			onDismissRequest = { expanded = false },
 		) {
@@ -1353,6 +1389,14 @@ private fun ProjectHomeMenu(
 			)
 
 			DropdownMenuItem(
+				text = { Text(Res.string.project_home_menu_images.get()) },
+				onClick = {
+					component.showImageGallery()
+					expanded = false
+				},
+			)
+
+			DropdownMenuItem(
 				text = { Text(Res.string.project_home_action_export.get()) },
 				onClick = {
 					component.beginProjectExport()
@@ -1360,7 +1404,7 @@ private fun ProjectHomeMenu(
 				},
 			)
 
-			if (hasServer) {
+			if (canSync) {
 				DropdownMenuItem(
 					text = { Text(Res.string.project_home_action_sync.get()) },
 					onClick = {
@@ -1369,6 +1413,15 @@ private fun ProjectHomeMenu(
 					},
 				)
 			}
+
+			DropdownMenuItem(
+				text = { Text(Res.string.project_home_refresh_stats_button.get()) },
+				enabled = !isLoadingStats,
+				onClick = {
+					component.refreshStatistics()
+					expanded = false
+				},
+			)
 
 			if (component.supportsBackup()) {
 				DropdownMenuItem(
@@ -1381,6 +1434,17 @@ private fun ProjectHomeMenu(
 				)
 			}
 
+			PluginActionMenuItems(ActionPlace.Project, itemId = null, onChosen = { expanded = false })
+
+			DropdownMenuItem(
+				text = { Text(Res.string.help_button.get()) },
+				modifier = Modifier.testTag(HELP_BUTTON_TAG),
+				onClick = {
+					expanded = false
+					helpOpen = true
+				},
+			)
+
 			HorizontalDivider()
 			DropdownMenuItem(
 				text = { Text(Res.string.project_window_menu_item_close.get()) },
@@ -1391,4 +1455,5 @@ private fun ProjectHomeMenu(
 			)
 		}
 	}
+	if (helpOpen) HelpDialog(screen = HelpScreen.ProjectHome, onDismiss = { helpOpen = false })
 }

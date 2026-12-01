@@ -13,6 +13,8 @@ data class HttpResponseError(
 	 * error codes, or when the failure has no code worth branching on.
 	 */
 	val errorCode: String? = null,
+	/** Set with [ApiErrorCode.MFA_REQUIRED]. */
+	val mfa: MfaChallenge? = null,
 ) {
 	override fun toString() = displayMessage
 }
@@ -34,4 +36,33 @@ object ApiErrorCode {
 	const val PASSWORD_INVALID = "password_invalid" // nosemgrep: generic.secrets.gitleaks.hashicorp-tf-password.hashicorp-tf-password
 	const val NOT_WHITELISTED = "not_whitelisted"
 	const val TOKEN_INVALID = "token_invalid"
+	/** Create refused: this account deleted a project with that id, and tombstones stay dead. */
+	const val PROJECT_DELETED = "project_deleted"
+	/** Create refused: another account already owns a project with that id. */
+	const val PROJECT_ID_TAKEN = "project_id_taken"
+	/** The project exists, but the caller neither owns it nor is a co-author on it. */
+	const val NOT_MEMBER = "not_member"
+	/** A co-author asked for something only the owner may do: rename or move the project. */
+	const val NOT_OWNER = "not_owner"
+	/**
+	 * Refused while another session on the same project is live: a project sync while another device
+	 * or account holds the project's session, while the caller's own account sync runs, or while the
+	 * owner syncs their account; or the owner's delete, rename or move while a co-author syncs it.
+	 * Transient: a refused project sync carries Retry-After, and the client waits and tries again.
+	 */
+	const val PROJECT_SYNC_IN_PROGRESS = "project_sync_in_progress"
+	/** The server holds the entity but can't decrypt or decode it, so asking again won't help. */
+	const val ENTITY_UNREADABLE = "entity_unreadable"
+	/** Upsert refused: a sibling group already has that name. Also on delete, when a child would collide. */
+	const val GROUP_NAME_TAKEN = "group_name_taken"
+	/** Upsert refused: the new parent is the group itself or one of its descendants. */
+	const val GROUP_CYCLE = "group_cycle"
+	/** Upsert refused: the result would nest deeper than MAX_GROUP_NESTING_DEPTH. */
+	const val GROUP_TOO_DEEP = "group_too_deep"
+	/** Upsert refused: another account already owns a group with that id. */
+	const val GROUP_ID_TAKEN = "group_id_taken"
+	/** Password accepted; answer [HttpResponseError.mfa] to finish signing in. */
+	const val MFA_REQUIRED = "mfa_required"
+	/** Wrong, reused, or expired second-factor code, or an unknown challenge. */
+	const val MFA_CODE_INVALID = "mfa_code_invalid"
 }

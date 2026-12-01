@@ -1,12 +1,16 @@
 package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ExtraLink
+import com.darkrockstudios.apps.hammer.HammerLinks
 import com.darkrockstudios.apps.hammer.ServerConfig
-import com.darkrockstudios.apps.hammer.account.AccountDeletionService
+import com.darkrockstudios.apps.hammer.account.AccountDeletionUseCase
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
+import com.darkrockstudios.apps.hammer.account.isActive
 import com.darkrockstudios.apps.hammer.account.PasswordResetRepository
-import com.darkrockstudios.apps.hammer.account.PenNameService
+import com.darkrockstudios.apps.hammer.account.RequestPasswordResetUseCase
+import com.darkrockstudios.apps.hammer.account.PenNameUseCase
+import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
 import com.darkrockstudios.apps.hammer.admin.AdminServerConfig
 import com.darkrockstudios.apps.hammer.admin.ConfigRepository
 import com.darkrockstudios.apps.hammer.admin.WhiteListRepository
@@ -15,10 +19,13 @@ import com.darkrockstudios.apps.hammer.base.http.API_ROUTE_PREFIX
 import com.darkrockstudios.apps.hammer.dependencyinjection.PROJECTS_SYNC_MANAGER
 import com.darkrockstudios.apps.hammer.dependencyinjection.PROJECT_SYNC_MANAGER
 import com.darkrockstudios.apps.hammer.email.EmailService
+import com.darkrockstudios.apps.hammer.frontend.data.PendingMfaSession
+import com.darkrockstudios.apps.hammer.frontend.data.ShareAccessSession
 import com.darkrockstudios.apps.hammer.frontend.data.UserSession
 import com.darkrockstudios.apps.hammer.frontend.og.OgImageService
 import com.darkrockstudios.apps.hammer.frontend.og.ogImageRoutes
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
+import com.darkrockstudios.apps.hammer.frontend.utils.SHARE_ACCESS_LIFETIME
 import com.darkrockstudios.apps.hammer.frontend.utils.localizedMsg
 import com.darkrockstudios.apps.hammer.frontend.utils.msg
 import com.darkrockstudios.apps.hammer.frontend.utils.withMessages
@@ -28,6 +35,7 @@ import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
 import com.darkrockstudios.apps.hammer.monitoring.MonitoringState
 import com.darkrockstudios.apps.hammer.monitoring.SecurityRepository
+import com.darkrockstudios.apps.hammer.account.mfa.MfaRepository
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderCollector
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderRepository
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
@@ -39,15 +47,19 @@ import com.darkrockstudios.apps.hammer.plugin.NoticeSlot
 import com.darkrockstudios.apps.hammer.plugin.pluginAdminNav
 import com.darkrockstudios.apps.hammer.plugin.putAllowedUsersNotice
 import com.darkrockstudios.apps.hammer.plugins.configureTemplating
+import com.darkrockstudios.apps.hammer.project.ProjectAccessResolver
+import com.darkrockstudios.apps.hammer.project.ProjectMemberRepository
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
 import com.darkrockstudios.apps.hammer.projects.ProjectsSynchronizationSession
 import com.darkrockstudios.apps.hammer.secret.KeyringManager
+import com.darkrockstudios.apps.hammer.story.StoryImageService
+import com.darkrockstudios.apps.hammer.story.StoryImageSigner
 import com.darkrockstudios.apps.hammer.story.StoryRendererService
 import com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager
-import com.darkrockstudios.apps.hammer.utilities.MarkdownService
+import com.darkrockstudios.apps.hammer.utilities.MarkdownRenderer
 import com.darkrockstudios.apps.hammer.utilities.ServerSecretManager
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -88,25 +100,33 @@ fun Route.frontend() {
 	val projectsRepository: ProjectsRepository by inject()
 	val storyRendererService: StoryRendererService by inject()
 	val projectAccessRepository: ProjectAccessRepository by inject()
-	val penNameService: PenNameService by inject()
+	val penNameUseCase: PenNameUseCase by inject()
+	val releasePenName: ReleasePenNameUseCase by inject()
 	val bioService: BioService by inject()
-	val accountDeletionService: AccountDeletionService by inject()
+	val accountDeletionUseCase: AccountDeletionUseCase by inject()
 	val serverConfig: ServerConfig by inject()
 	val passwordResetRepository: PasswordResetRepository by inject()
-	val markdownService: MarkdownService by inject()
+	val requestPasswordReset: RequestPasswordResetUseCase by inject()
+	val markdownRenderer: MarkdownRenderer by inject()
 	val reviewRepository: com.darkrockstudios.apps.hammer.review.ReviewRepository by inject()
-	val projectDao: com.darkrockstudios.apps.hammer.database.ProjectDao by inject()
 	val metricsRepository: MetricsRepository by inject()
 	val errorRepository: ErrorRepository by inject()
 	val securityRepository: SecurityRepository by inject()
+	val mfaRepository: MfaRepository by inject()
 	val userActivityRepository: UserActivityRepository by inject()
 	val storyReaderRepository: StoryReaderRepository by inject()
+	val reviewStatsRepository: com.darkrockstudios.apps.hammer.monitoring.ReviewStatsRepository by inject()
 	val storyReaderCollector: StoryReaderCollector by inject()
 	val storyKudosRepository: StoryKudosRepository by inject()
 	val serverProjectDataRepository: com.darkrockstudios.apps.hammer.project.ServerProjectDataRepository by inject()
+	val storyImageService: StoryImageService by inject()
+	val projectAccessResolver: ProjectAccessResolver by inject()
+	val projectMemberRepository: ProjectMemberRepository by inject()
+	val storyImageSigner: StoryImageSigner by inject()
 	val recurringTaskRegistry: com.darkrockstudios.apps.hammer.scheduling.RecurringTaskRegistry by inject()
 	val healthService: com.darkrockstudios.apps.hammer.health.HealthService by inject()
 	val clock: kotlin.time.Clock by inject()
+	val blogFeedRepository: com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRepository by inject()
 	val projectsSyncManager: SyncSessionManager<Long, ProjectsSynchronizationSession> by inject(named(PROJECTS_SYNC_MANAGER))
 	val projectSyncManager: SyncSessionManager<ProjectSyncKey, ProjectSynchronizationSession> by inject(named(PROJECT_SYNC_MANAGER))
 
@@ -125,12 +145,12 @@ fun Route.frontend() {
 	robotsRoutes()
 	sitemapRoutes(serverConfig, accountsRepository, projectAccessRepository, configRepository)
 	setupPage(serverConfig)
-	homePage(configRepository, markdownService)
-	aboutPage(configRepository, serverConfig, accountsRepository, projectAccessRepository, markdownService)
+	homePage(serverConfig, configRepository, markdownRenderer, blogFeedRepository, accountsRepository, projectAccessRepository)
+	aboutPage(configRepository, serverConfig, accountsRepository, projectAccessRepository, markdownRenderer)
 	termsOfServicePage()
 	privacyPolicyPage()
 	localeRoutes()
-	authRoutes(accountsRepository, whiteListRepository, configRepository, securityRepository)
+	authRoutes(accountsRepository, whiteListRepository, configRepository, securityRepository, mfaRepository, clock)
 	signupPage(
 		accountsComponent,
 		accountsRepository,
@@ -139,15 +159,20 @@ fun Route.frontend() {
 		configRepository,
 		securityRepository,
 	)
-	passwordResetRoutes(passwordResetRepository)
+	passwordResetRoutes(passwordResetRepository, requestPasswordReset)
+	securityPage(accountsRepository, mfaRepository, clock)
 	dashboardPage(
 		projectsRepository,
 		accountsRepository,
-		penNameService,
+		penNameUseCase,
+		releasePenName,
 		bioService,
-		accountDeletionService,
+		accountDeletionUseCase,
 		serverConfig,
-		markdownService,
+		markdownRenderer,
+		projectMemberRepository,
+		projectAccessResolver,
+		whiteListRepository,
 	)
 	storyPage(
 		storyRendererService,
@@ -155,35 +180,44 @@ fun Route.frontend() {
 		projectsRepository,
 		accountsRepository,
 		reviewRepository,
-		storyReaderRepository, storyKudosRepository, serverProjectDataRepository, projectDao, clock,
+		storyReaderRepository, storyKudosRepository, serverProjectDataRepository, storyImageService,
+		projectMemberRepository, projectAccessResolver, clock,
+	)
+	coAuthorRoutes(projectsRepository, projectAccessResolver, projectMemberRepository, accountsRepository)
+	storyReadPage(
+		storyRendererService,
+		projectsRepository,
+		projectAccessResolver,
+		serverProjectDataRepository,
+		storyImageService,
 	)
 	reviewFrontend(
 		reviewRepository = reviewRepository,
 		projectsRepository = projectsRepository,
 		storyRendererService = storyRendererService,
 		accountsRepository = accountsRepository,
-		projectDao = projectDao,
-		markdownService = markdownService,
+		markdownRenderer = markdownRenderer,
 		reviewInviteMailer = emailService?.let { com.darkrockstudios.apps.hammer.review.ReviewInviteMailer(it) },
 		reviewSubmittedMailer = emailService?.let { com.darkrockstudios.apps.hammer.review.ReviewSubmittedMailer(it) },
 		clock = clock,
 	)
-	authorPage(accountsRepository, projectAccessRepository, markdownService, serverConfig)
+	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig)
 	publicStoryPage(
 		storyRendererService,
 		projectAccessRepository,
-		projectDao,
 		storyReaderCollector,
 		accountsRepository,
 		projectsRepository,
 		serverProjectDataRepository,
+		storyImageService,
+		storyImageSigner,
 		serverConfig,
+		clock,
 	)
 	storyKudosRoutes(
 		accountsRepository,
 		projectsRepository,
 		projectAccessRepository,
-		projectDao,
 		storyKudosRepository,
 	)
 	if (serverConfig.richLinkPreviews) {
@@ -195,7 +229,8 @@ fun Route.frontend() {
 		configRepository,
 		accountsRepository,
 		projectsRepository,
-		accountDeletionService,
+		accountDeletionUseCase,
+		mfaRepository,
 		serverConfig,
 		emailService,
 		metricsRepository,
@@ -203,6 +238,7 @@ fun Route.frontend() {
 		securityRepository,
 		userActivityRepository,
 		storyReaderRepository,
+		reviewStatsRepository,
 		recurringTaskRegistry,
 		healthService,
 		projectsSyncManager,
@@ -213,6 +249,8 @@ fun Route.frontend() {
 }
 
 const val COOKIE_USER_SESSION = "user_session"
+const val COOKIE_PENDING_MFA_SESSION = "mfa_pending"
+const val COOKIE_SHARE_ACCESS_SESSION = "share_access"
 
 /**
  * Encrypts and authenticates the web session cookie so a client cannot forge or
@@ -223,11 +261,22 @@ const val COOKIE_USER_SESSION = "user_session"
  * with domain separation. Rotating the underlying secret invalidates all existing
  * web sessions, forcing a re-login.
  */
-internal fun userSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt {
+internal fun userSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt =
+	sessionTransformer(keyMaterial, "hammer.web.session")
+
+/** Keyed apart from [userSessionTransformer] so neither cookie's value is accepted as the other. */
+internal fun pendingMfaSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt =
+	sessionTransformer(keyMaterial, "hammer.web.mfa-pending")
+
+/** Keyed apart from the sign-in cookies, so none of them is accepted as another. */
+internal fun shareAccessSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt =
+	sessionTransformer(keyMaterial, "hammer.web.share-access")
+
+private fun sessionTransformer(keyMaterial: ByteArray, label: String): SessionTransportTransformerEncrypt {
 	// AES-128: the transformer generates an IV sized to the encryption key, and
 	// AES/CBC requires a 16-byte IV. The sign key has no length constraint.
-	val encryptionKey = deriveKey(keyMaterial, "hammer.web.session.encrypt").copyOf(16)
-	val signKey = deriveKey(keyMaterial, "hammer.web.session.sign")
+	val encryptionKey = deriveKey(keyMaterial, "$label.encrypt").copyOf(16)
+	val signKey = deriveKey(keyMaterial, "$label.sign")
 	return SessionTransportTransformerEncrypt(encryptionKey, signKey)
 }
 
@@ -256,6 +305,20 @@ fun Application.configureFrontEnd() {
 			cookie.maxAgeInSeconds = 7.days.inWholeSeconds
 			cookie.extensions["SameSite"] = "lax"
 			transform(userSessionTransformer(sessionKeyMaterial))
+		}
+		cookie<PendingMfaSession>(COOKIE_PENDING_MFA_SESSION) {
+			cookie.path = "/login"
+			cookie.maxAgeInSeconds = PENDING_MFA_LIFETIME.inWholeSeconds
+			cookie.extensions["SameSite"] = "lax"
+			transform(pendingMfaSessionTransformer(sessionKeyMaterial))
+		}
+		// Site-wide, not scoped to one story's path: a path holding a non-ASCII pen name would
+		// have to match the browser's encoding of it exactly. Each entry names its own share.
+		cookie<ShareAccessSession>(COOKIE_SHARE_ACCESS_SESSION) {
+			cookie.path = "/"
+			cookie.maxAgeInSeconds = SHARE_ACCESS_LIFETIME.inWholeSeconds
+			cookie.extensions["SameSite"] = "lax"
+			transform(shareAccessSessionTransformer(sessionKeyMaterial))
 		}
 	}
 
@@ -352,12 +415,7 @@ suspend fun sessionIsAuthorized(
 	whitelistRepo: WhiteListRepository,
 ): Boolean {
 	val account = runCatching { accountRepo.getAccount(session.userId) }.getOrNull()
-	return when {
-		account == null -> false
-		account.deleted_at != null -> false
-		account.is_admin -> true
-		else -> whitelistRepo.isOnWhiteList(account.email)
-	}
+	return account?.isActive(whitelistRepo) == true
 }
 
 private fun ExtraLink.toModel(locale: Locale): Map<String, Any> = mapOf(
@@ -398,6 +456,7 @@ suspend fun ApplicationCall.withDefaults(data: Map<String, Any> = emptyMap()): M
 		// Not putIfAbsent: the argument would compute the nav even when the key is present.
 		if ("pluginNavEntries" !in model) model["pluginNavEntries"] = pluginAdminNav()
 		model.putIfAbsent("emailFeatureEnabled", serverConfig.emailProviderType != null)
+		model.putIfAbsent("languageToolFeatureEnabled", serverConfig.languageToolEnabled)
 	}
 
 	val configRepository = get<ConfigRepository>()
@@ -416,7 +475,8 @@ suspend fun ApplicationCall.withDefaults(data: Map<String, Any> = emptyMap()): M
 	val footerExtraLinks = serverConfig.extraLinks.filter { it.placement.inFooter }.map { it.toModel(locale) }
 	model["headerExtraLinks"] = serverConfig.extraLinks.filter { it.placement.inHeader }.map { it.toModel(locale) }
 	model["footerExtraLinks"] = footerExtraLinks
-	model["hasFooterNav"] = hasAboutPage || hasTermsPage || hasPrivacyPage || footerExtraLinks.isNotEmpty()
+	model["pluginsUrl"] = HammerLinks.PLUGINS
+	model["developersUrl"] = HammerLinks.DEVELOPERS
 
 	putAllowedUsersNotice(model, NoticeSlot.FOOTER, htmlKey = "footerNoticeHtml", providedKey = "footerNoticeProvided")
 

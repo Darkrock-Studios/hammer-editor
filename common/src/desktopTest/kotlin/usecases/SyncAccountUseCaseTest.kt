@@ -6,12 +6,16 @@ import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.groupmetadata.GroupMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncLock
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncProgress
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncProgressTracker
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
@@ -28,7 +32,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
 import okio.Path.Companion.toPath
@@ -40,6 +46,7 @@ import utils.BaseTest
 import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SyncAccountUseCaseTest : BaseTest() {
@@ -50,6 +57,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 	private lateinit var metadataDatasource: ProjectMetadataDatasource
 	private lateinit var accountSynchronizer: ClientAccountSynchronizer
 	private lateinit var listener: RecordingListener
+	private lateinit var syncLock: AccountSyncLock
 
 	private val projectSynchronizers = mutableMapOf<String, ClientProjectSynchronizer>()
 
@@ -57,17 +65,22 @@ class SyncAccountUseCaseTest : BaseTest() {
 		val logs = mutableListOf<SyncLogMessage>()
 		val outcomes = mutableMapOf<String, ProjectSyncOutcome>()
 		var unauthorized = 0
+		val tracker = AccountSyncProgressTracker()
+		val progress: AccountSyncProgress get() = tracker.progress.value
 
 		override suspend fun onLog(message: SyncLogMessage) {
 			logs += message
 		}
 
-		override suspend fun onProjectsDiscovered(projects: List<ProjectDef>) {}
+		override suspend fun onProjectsDiscovered(projects: List<ProjectDef>) {
+			tracker.onProjectsDiscovered(projects.size)
+		}
 
 		override suspend fun onProjectProgress(projectDef: ProjectDef, progress: Float?) {}
 
 		override suspend fun onProjectOutcome(projectDef: ProjectDef, outcome: ProjectSyncOutcome) {
 			outcomes[projectDef.name] = outcome
+			tracker.onProjectFinished()
 		}
 
 		override suspend fun onUnauthorized() {
@@ -106,6 +119,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 			fileSystem = ffs,
 			globalSettingsStore = globalSettingsStore,
 			projectsMetadataDatasource = metadataDatasource,
+			groupMetadataDatasource = GroupMetadataDatasource(ffs, toml),
 			toml = toml,
 			json = createJsonSerializer(),
 			deviceLocaleResolver = deviceLocaleResolver,
@@ -117,30 +131,29 @@ class SyncAccountUseCaseTest : BaseTest() {
 
 		projectSynchronizers.clear()
 		listener = RecordingListener()
+		syncLock = AccountSyncLock()
 	}
 
 	private fun useCase() = SyncAccountUseCase(
 		projectsRepository = projectsRepository,
 		accountSynchronizer = accountSynchronizer,
-		projectMetadataDatasource = metadataDatasource,
+		syncLock = syncLock,
 		strRes = TestStrRes(),
 	)
 
-	private fun localProject(name: String, serverId: String? = null): ProjectDef {
-		val result = projectsRepository.createProject(name, seedDefaultLanguage = false)
+	private fun localProject(name: String, projectId: String = name.lowercase()): ProjectDef {
+		val result = projectsRepository.createProject(
+			name,
+			seedDefaultLanguage = false,
+			projectId = ProjectId(projectId),
+		)
 		if (!isSuccess(result)) error("Failed to create $name")
-		val def = result.data
-		if (serverId != null) {
-			metadataDatasource.updateMetadata(def) {
-				it.copy(info = it.info.copy(serverProjectId = ProjectId(serverId)))
-			}
-		}
-		return def
+		return result.data
 	}
 
 	private fun projectSyncReturns(name: String, success: Boolean): ClientProjectSynchronizer {
 		val synchronizer = mockk<ClientProjectSynchronizer>()
-		coEvery { synchronizer.sync(any(), any(), any(), any(), any(), any()) } returns success
+		coEvery { synchronizer.sync(any(), any(), any(), any(), any(), any(), any()) } returns success
 		projectSynchronizers[name] = synchronizer
 		return synchronizer
 	}
@@ -161,7 +174,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 			result.projects,
 		)
 		assertEquals(result.projects, listener.outcomes)
-		coVerify(exactly = 0) { alphaSync.sync(any(), any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -191,17 +204,18 @@ class SyncAccountUseCaseTest : BaseTest() {
 
 		assertTrue(result.allSuccess)
 		assertEquals(ProjectSyncOutcome.Unchanged, result.projects["Alpha"])
-		coVerify(exactly = 0) { alphaSync.sync(any(), any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) }
 	}
 
 	@Test
-	fun `a project without a server id is reported but not synced`() = runTest {
+	fun `a project that has never synced is synced too`() = runTest {
 		localProject("Draft")
+		projectSyncReturns("Draft", true)
 
 		val result = useCase().execute(listener)
 
 		assertTrue(result.allSuccess)
-		assertEquals(ProjectSyncOutcome.NotOnServer, result.projects["Draft"])
+		assertEquals(ProjectSyncOutcome.Success, result.projects["Draft"])
 	}
 
 	@Test
@@ -211,15 +225,58 @@ class SyncAccountUseCaseTest : BaseTest() {
 		projectSyncReturns("Alpha", true)
 		val betaSync = projectSyncReturns("Beta", true)
 
-		val result = useCase().execute(listener) { it.projectId == ProjectId("a") }
+		val result = useCase().execute(listener) { it.id == ProjectId("a") }
 
 		assertTrue(result.allSuccess)
 		assertEquals(ProjectSyncOutcome.Success, result.projects["Alpha"])
 		assertEquals(ProjectSyncOutcome.Skipped, result.projects["Beta"])
-		coVerify(exactly = 0) { betaSync.sync(any(), any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { betaSync.sync(any(), any(), any(), any(), any(), any(), any()) }
 		coVerify {
-			accountSynchronizer.probeUnchangedProjects(match { list -> list.map { it.projectId } == listOf(ProjectId("a")) })
+			accountSynchronizer.probeUnchangedProjects(match { list -> list.map { it.id } == listOf(ProjectId("a")) })
 		}
+	}
+
+	@Test
+	fun `a project with sync off is skipped, kept out of the probe and never reported to the listener`() = runTest {
+		localProject("Alpha", "a")
+		val beta = localProject("Beta", "b")
+		projectsRepository.setSyncEnabled(beta, false)
+		projectSyncReturns("Alpha", true)
+		val betaSync = projectSyncReturns("Beta", true)
+		val discovered = mutableListOf<List<String>>()
+		val recording = object : SyncAccountListener by listener {
+			override suspend fun onProjectsDiscovered(projects: List<ProjectDef>) {
+				discovered += projects.map { it.name }
+			}
+		}
+
+		val result = useCase().execute(recording)
+
+		assertTrue(result.allSuccess)
+		assertEquals(ProjectSyncOutcome.Success, result.projects["Alpha"])
+		assertEquals(ProjectSyncOutcome.Skipped, result.projects["Beta"])
+		assertEquals(listOf(listOf("Alpha"), listOf("Alpha")), discovered)
+		assertFalse("Beta" in listener.outcomes)
+		coVerify(exactly = 0) { betaSync.sync(any(), any(), any(), any(), any(), any(), any()) }
+		coVerify {
+			accountSynchronizer.probeUnchangedProjects(match { list -> list.map { it.id } == listOf(ProjectId("a")) })
+		}
+	}
+
+	@Test
+	fun `a project with sync off is skipped, not failed, when account sync fails`() = runTest {
+		localProject("Alpha", "a")
+		val beta = localProject("Beta", "b")
+		projectsRepository.setSyncEnabled(beta, false)
+		coEvery { accountSynchronizer.syncProjects(any(), any(), any(), any()) } returns false
+
+		val result = useCase().execute(listener)
+
+		assertEquals(
+			mapOf("Alpha" to ProjectSyncOutcome.Failed, "Beta" to ProjectSyncOutcome.Skipped),
+			result.projects,
+		)
+		assertEquals(mapOf("Alpha" to ProjectSyncOutcome.Failed), listener.outcomes.toMap())
 	}
 
 	@Test
@@ -228,7 +285,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 		localProject("Beta", "b")
 		projectSyncReturns("Alpha", true)
 		val betaSync = mockk<ClientProjectSynchronizer>()
-		coEvery { betaSync.sync(any(), any(), any(), any(), any(), any()) } throws IllegalStateException("boom")
+		coEvery { betaSync.sync(any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("boom")
 		projectSynchronizers["Beta"] = betaSync
 
 		val result = useCase().execute(listener)
@@ -242,7 +299,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 	fun `an entity conflict leaves the project needing resolution`() = runTest {
 		localProject("Alpha", "a")
 		val alphaSync = mockk<ClientProjectSynchronizer>()
-		coEvery { alphaSync.sync(any(), any(), any(), any(), any(), any()) } coAnswers {
+		coEvery { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
 			arg<EntityConflictHandler<ApiProjectEntity>>(2).invoke(mockk(relaxed = true))
 			true
 		}
@@ -262,7 +319,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 			true
 		}
 		val alphaSync = mockk<ClientProjectSynchronizer>()
-		coEvery { alphaSync.sync(any(), any(), any(), any(), any(), any()) } coAnswers {
+		coEvery { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
 			arg<suspend () -> Unit>(5).invoke()
 			false
 		}
@@ -287,5 +344,78 @@ class SyncAccountUseCaseTest : BaseTest() {
 		assertFalse(result.ideasSuccess)
 		assertFalse(result.allSuccess)
 		assertEquals(ProjectSyncOutcome.Success, result.projects["Alpha"])
+	}
+
+	@Test
+	fun `background sync through executeIfIdle skips a project with sync off`() = runTest {
+		val alpha = localProject("Alpha", "a")
+		projectsRepository.setSyncEnabled(alpha, false)
+		val alphaSync = projectSyncReturns("Alpha", true)
+
+		val result = useCase().executeIfIdle(listener)!!
+
+		assertEquals(mapOf("Alpha" to ProjectSyncOutcome.Skipped), result.projects)
+		coVerify(exactly = 0) { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) }
+		coVerify { accountSynchronizer.probeUnchangedProjects(emptyList()) }
+	}
+
+	@Test
+	fun `executeIfIdle skips while another account sync is running`() = runTest {
+		localProject("Alpha", "a")
+		projectSyncReturns("Alpha", true)
+		val accountSyncStarted = CompletableDeferred<Unit>()
+		val releaseAccountSync = CompletableDeferred<Unit>()
+		coEvery { accountSynchronizer.syncProjects(any(), any(), any(), any()) } coAnswers {
+			accountSyncStarted.complete(Unit)
+			releaseAccountSync.await()
+			true
+		}
+		val running = launch { useCase().execute(RecordingListener()) }
+		accountSyncStarted.await()
+
+		val skipped = useCase().executeIfIdle(listener)
+
+		assertNull(skipped)
+		assertTrue(listener.outcomes.isEmpty())
+		assertEquals(AccountSyncProgress.Waiting, listener.progress)
+		releaseAccountSync.complete(Unit)
+		running.join()
+		assertTrue(useCase().executeIfIdle(listener)!!.allSuccess)
+	}
+
+	@Test
+	fun `progress follows the account sync and then every project to the end`() = runTest {
+		localProject("Alpha", "a")
+		localProject("Beta", "b")
+		localProject("Gamma", "c")
+		var duringAccountSync: AccountSyncProgress? = null
+		coEvery { accountSynchronizer.syncProjects(any(), any(), any(), any()) } coAnswers {
+			duringAccountSync = listener.progress
+			true
+		}
+		coEvery { accountSynchronizer.probeUnchangedProjects(any()) } returns setOf(ProjectId("b"))
+		var duringAlpha: AccountSyncProgress? = null
+		val alphaSync = mockk<ClientProjectSynchronizer>()
+		coEvery { alphaSync.sync(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+			duringAlpha = listener.progress
+			true
+		}
+		projectSynchronizers["Alpha"] = alphaSync
+
+		useCase().execute(listener) { it.id != ProjectId("c") }
+
+		assertEquals(AccountSyncProgress.Account, duringAccountSync)
+		assertEquals(3, (duringAlpha as AccountSyncProgress.Projects).total)
+		assertEquals(AccountSyncProgress.Projects(done = 3, total = 3), listener.progress)
+	}
+
+	@Test
+	fun `progress stays on the account when account sync fails`() = runTest {
+		localProject("Alpha", "a")
+		coEvery { accountSynchronizer.syncProjects(any(), any(), any(), any()) } returns false
+
+		useCase().execute(listener)
+
+		assertEquals(AccountSyncProgress.Account, listener.progress)
 	}
 }

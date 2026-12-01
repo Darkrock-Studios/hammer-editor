@@ -51,7 +51,7 @@ private const val CONFLICT_DIFF_HIGHLIGHT_ALPHA = 0.28f
 
 /** Red strikethrough for removed text, shown on the read-only remote side. */
 @Composable
-internal fun diffDeletedStyle(): SpanStyle {
+private fun diffDeletedStyle(): SpanStyle {
 	val danger = LocalHammerColors.current.danger
 	return remember(danger) {
 		SpanStyle(
@@ -106,7 +106,7 @@ internal fun diffHighlightedString(
  * A [VisualTransformation] that paints diff [spans] over an editable field's text without
  * altering its length, so the cursor and offset mapping stay identity.
  */
-internal class DiffHighlightTransformation(
+private class DiffHighlightTransformation(
 	private val spans: List<DiffSpan>,
 	private val style: SpanStyle,
 	private val movedStyle: SpanStyle,
@@ -128,6 +128,28 @@ internal class DiffHighlightTransformation(
 
 	override fun hashCode(): Int =
 		31 * (31 * spans.hashCode() + style.hashCode()) + movedStyle.hashCode()
+}
+
+/** Highlights the editable local side of [diff]: inserted and moved spans. */
+@Composable
+internal fun rememberLocalDiffHighlight(diff: DiffResult?): VisualTransformation {
+	val spans = diff?.rightSpans.orEmpty()
+	val insertedStyle = diffInsertedStyle()
+	val movedStyle = diffMovedStyle()
+	return remember(spans, insertedStyle, movedStyle) {
+		DiffHighlightTransformation(spans, insertedStyle, movedStyle)
+	}
+}
+
+/** Highlights the read-only remote side of [diff]: deleted and moved spans over [text]. */
+@Composable
+internal fun rememberRemoteDiffHighlight(text: String, diff: DiffResult?): AnnotatedString {
+	val spans = diff?.leftSpans.orEmpty()
+	val deletedStyle = diffDeletedStyle()
+	val movedStyle = diffMovedStyle()
+	return remember(text, spans, deletedStyle, movedStyle) {
+		diffHighlightedString(text, spans, deletedStyle, movedStyle)
+	}
 }
 
 private fun AnnotatedString.Builder.applyDiffSpans(

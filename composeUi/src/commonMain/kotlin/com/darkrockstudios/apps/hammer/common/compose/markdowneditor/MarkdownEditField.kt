@@ -13,16 +13,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
-import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownConfiguration
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.markdown.updateRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.rememberKoinInject
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.apps.hammer.common.spellcheck.SpellCheckRepository
 import com.darkrockstudios.apps.hammer.common.utils.toEditorSpellChecker
-import com.darkrockstudios.texteditor.markdown.withMarkdown
-import com.darkrockstudios.texteditor.rememberTextEditorStyle
+import com.darkrockstudios.texteditor.EditorLineLimits
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckingTextEditor
 import com.darkrockstudios.texteditor.spellcheck.rememberSpellCheckState
 
@@ -44,9 +46,22 @@ fun MarkdownEditField(
 	autoFocus: Boolean = false,
 	contentPadding: PaddingValues = PaddingValues(),
 	minEditorHeight: Dp = 200.dp,
+	/** The format bar with highlight, task lists, and tables. */
+	extendedFormatBar: Boolean = true,
+	/**
+	 * [EditorLineLimits.Fill] takes the height left in the column, at least [minEditorHeight]; the
+	 * others grow with the text, as a field in a scrolling column must, and ignore [minEditorHeight].
+	 */
+	lineLimits: EditorLineLimits = EditorLineLimits.Fill,
 	testTag: String? = null,
+	/**
+	 * Inserts images from the gallery. Adds the format bar's insert image button and its shortcut;
+	 * only offered inside a project, where images resolve.
+	 */
+	imageInsert: ImageInsert? = null,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
+	val imageProvider = LocalImageProvider.current
 
 	val spellCheckRepository = rememberKoinInject<SpellCheckRepository>()
 	val platformSpellChecker by spellCheckRepository.dictionaryFlow.collectAsState(initial = null)
@@ -61,10 +76,9 @@ fun MarkdownEditField(
 		// so a null checker also means "disabled" — clear decorations rather than keep checking.
 		enableSpellChecking = enableSpellChecking && platformSpellChecker != null,
 	)
-	val markdownExtension = remember {
-		textEditorState.textState.richTextStyles = richTextStyles
-		textEditorState.textState.withMarkdown(HammerMarkdownConfiguration)
-	}
+	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
+
+	val onInsertImage: (() -> Unit)? = if (imageInsert != null && imageProvider != null) imageInsert::pick else null
 
 	LaunchedEffect(markdownExtension) {
 		markdownExtension.importMarkdown(initialMarkdown)
@@ -75,32 +89,36 @@ fun MarkdownEditField(
 		}
 	}
 
+	if (imageInsert != null) InsertPendingImageEffect(textEditorState.textState, imageInsert)
+
 	LaunchedEffect(richTextStyles) {
 		textEditorState.textState.updateRichTextStyles(richTextStyles)
 	}
 
 	Column(
 		modifier = if (enabled) {
-			modifier.markdownFormatShortcuts(markdownExtension)
+			modifier.markdownFormatShortcuts(markdownExtension, onInsertImage)
 		} else {
 			modifier
 		}
 	) {
 		if (enabled && showFormatBar) {
-			MarkdownFormatBar(markdownState = markdownExtension)
+			MarkdownFormatBar(
+				markdownState = markdownExtension,
+				extended = extendedFormatBar,
+				onInsertImage = onInsertImage,
+			)
 		}
 		SpellCheckingTextEditor(
 			state = textEditorState,
 			enabled = enabled,
 			autoFocus = autoFocus,
-			style = rememberTextEditorStyle(
-				textStyle = LocalEditorTextStyle.current.withParagraphIndent()
-			),
+			style = rememberHammerEditorStyle(textStyle = LocalEditorTextStyle.current.withParagraphIndent()),
 			contentPadding = contentPadding,
+			lineLimits = lineLimits,
 			modifier = Modifier
 				.fillMaxWidth()
-				.weight(1f)
-				.heightIn(min = minEditorHeight)
+				.then(if (lineLimits == EditorLineLimits.Fill) Modifier.weight(1f).heightIn(min = minEditorHeight) else Modifier)
 				.then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
 		)
 	}

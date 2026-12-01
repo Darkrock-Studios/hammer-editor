@@ -1,9 +1,10 @@
 package com.darkrockstudios.apps.hammer.base.http.synchronizer
 
 import com.appmattus.crypto.Algorithm
-import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.appmattus.crypto.Digest
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
-import korlibs.crypto.encoding.Base64
+import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import korlibs.crypto.encoding.base64Url
 import kotlin.time.Instant
 
@@ -78,17 +79,79 @@ object EntityHasher {
 		id: Int,
 		order: Int,
 		content: String,
-		date: String?,
+		label: String?,
 		tags: Set<String>,
+		kind: TimelineKind = TimelineKind.EVENT,
+		subject: Int? = null,
+		references: Set<Int> = emptySet(),
+		lane: String? = null,
+		milestone: Boolean = false,
+		start: StoryDate? = null,
+		end: StoryDate? = null,
+		title: String? = null,
+		cachedTitle: String? = null,
+		timeline: String? = null,
 	): String {
 		val buf = buff()
 		val d = Algorithm.MurmurHash3_X64_128().createDigest()
 		d.update(id, buf)
 		d.update(order, buf)
 		d.update(content, buf)
-		if (date != null) d.update(date, buf)
+		if (label != null) d.update(label, buf)
 		tags.sorted().forEach { tag -> d.update(tag, buf) }
+
+		// Each block below contributes zero bytes at its default, so events from before these
+		// fields keep their stored hash. The negative markers cannot be read as a char code
+		// continuing the bare tags above, and keep the blocks apart from each other.
+		if (kind != TimelineKind.EVENT) {
+			d.update(-1, buf)
+			d.update(kind.code, buf)
+		}
+		if (subject != null) {
+			d.update(-2, buf)
+			d.update(subject, buf)
+		}
+		if (references.isNotEmpty()) {
+			d.update(-3, buf)
+			d.update(references.size, buf)
+			references.sorted().forEach { d.update(it, buf) }
+		}
+		if (lane != null) {
+			d.update(-4, buf)
+			d.updateSized(lane, buf)
+		}
+		if (milestone) {
+			d.update(-5, buf)
+		}
+		if (start != null) {
+			d.update(-6, buf)
+			d.updateStoryDate(start, buf)
+		}
+		if (end != null) {
+			d.update(-7, buf)
+			d.updateStoryDate(end, buf)
+		}
+		if (title != null) {
+			d.update(-8, buf)
+			d.updateSized(title, buf)
+		}
+		if (cachedTitle != null) {
+			d.update(-9, buf)
+			d.updateSized(cachedTitle, buf)
+		}
+		if (timeline != null) {
+			d.update(-10, buf)
+			d.updateSized(timeline, buf)
+		}
 		return d.digest().base64Url
+	}
+
+	private fun Digest<*>.updateStoryDate(date: StoryDate, buf: ByteArray) {
+		update(date.rungs.size, buf)
+		date.rungs.keys.sorted().forEach { unit ->
+			updateSized(unit, buf)
+			update(date.rungs.getValue(unit), buf)
+		}
 	}
 
 	fun hashEncyclopediaEntry(
@@ -97,9 +160,9 @@ object EntityHasher {
 		entryType: String,
 		text: String,
 		tags: Set<String>,
-		image: ApiProjectEntity.EncyclopediaEntryEntity.Image?,
 		aliases: List<String>,
 		excludeFromDictionary: Boolean = false,
+		images: List<Int> = emptyList(),
 	): String {
 		val buf = buff()
 		val d = Algorithm.MurmurHash3_X64_128().createDigest()
@@ -117,14 +180,16 @@ object EntityHasher {
 			d.update(alias, buf)
 		}
 
-		if (image != null) {
-			d.update(Base64.decode(image.base64, url = true))
-			d.update(image.fileExtension, buf)
-		}
-
 		// Zero bytes at the default (false): pre-existing hashes must stay identical.
 		if (excludeFromDictionary) {
 			d.update(1, buf)
+		}
+
+		// Zero bytes when empty, so entries without images keep their stored hash. Not sorted: the
+		// order is the display order and the first image is the primary one.
+		if (images.isNotEmpty()) {
+			d.update(images.size, buf)
+			images.forEach { d.update(it, buf) }
 		}
 
 		return d.digest().base64Url
@@ -144,6 +209,26 @@ object EntityHasher {
 		d.update(created.epochSeconds, buf)
 		d.update(name, buf)
 		d.update(content, buf)
+		return d.digest().base64Url
+	}
+
+	/** [bytes] are the decoded raw image bytes, not the base64 wire form. */
+	fun hashImage(
+		id: Int,
+		name: String,
+		fileExtension: String,
+		bytes: ByteArray,
+	): String {
+		val buf = buff()
+		val d = Algorithm.MurmurHash3_X64_128().createDigest()
+		d.update(id, buf)
+		// Length prefixes keep adjacent fields from bleeding into each other ("ab"+"c" vs "a"+"bc").
+		d.update(name.length, buf)
+		d.update(name, buf)
+		d.update(fileExtension.length, buf)
+		d.update(fileExtension, buf)
+		d.update(bytes.size, buf)
+		d.update(bytes)
 		return d.digest().base64Url
 	}
 }

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.common.data.drafts
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidationResult
 import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
+import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
@@ -18,8 +19,8 @@ import okio.Path
 import kotlin.time.Instant
 
 class SceneDraftsDatasource(
+	private val projectDef: ProjectDef,
 	private val fileSystem: FileSystem,
-	private val sceneDatasource: SceneDatasource
 ) {
 	/**
 	 * Where this draft lives on disk: the current `~`-delimited filename, or the pre-v3
@@ -182,6 +183,21 @@ class SceneDraftsDatasource(
 		return draftDef
 	}
 
+	/** Overwrites an existing draft's text. Returns false when the draft has no file. */
+	fun updateDraftContent(draftDef: DraftDef, content: String): Boolean {
+		val path = getDraftPath(draftDef).toOkioPath()
+		val draftsRoot = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
+		if (!path.isWithin(draftsRoot)) {
+			error("Refusing to write draft outside its drafts directory: $path")
+		}
+		if (!fileSystem.exists(path)) return false
+
+		fileSystem.write(path, false) {
+			writeUtf8(content)
+		}
+		return true
+	}
+
 	suspend fun reIdDraft(oldId: Int, newId: Int) {
 		val draftDef = getDraftDef(oldId) ?: error("Draft not found: $oldId")
 		val oldPath = getDraftPath(draftDef).toOkioPath()
@@ -207,14 +223,7 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	fun getDraftsDirectory(): HPath {
-		val sceneDir = sceneDatasource.getSceneDirectory().toOkioPath()
-
-		val path: Path = sceneDir / DRAFTS_DIR
-		val directory = path.parent ?: error("Parent path null for Drafts directory: $path")
-		fileSystem.createDirectories(path)
-		return path.toHPath()
-	}
+	fun getDraftsDirectory(): HPath = getDraftsDirectory(projectDef, fileSystem)
 
 	private fun getSceneDraftsDirectory(sceneId: Int): HPath {
 		val draftsDir = getDraftsDirectory().toOkioPath()
@@ -229,6 +238,14 @@ class SceneDraftsDatasource(
 
 	companion object {
 		const val DRAFTS_DIR = ".drafts"
+
+		fun getDraftsDirectory(projectDef: ProjectDef, fileSystem: FileSystem): HPath {
+			val sceneDir = SceneDatasource.getSceneDirectory(projectDef, fileSystem).toOkioPath()
+
+			val path: Path = sceneDir / DRAFTS_DIR
+			fileSystem.createDirectories(path)
+			return path.toHPath()
+		}
 
 		fun getFilename(draftDef: DraftDef): String {
 			val name = ProjectsRepository.encodeForFilename(draftDef.draftName)

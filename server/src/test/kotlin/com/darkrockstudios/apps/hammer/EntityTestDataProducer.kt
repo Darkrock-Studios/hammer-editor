@@ -52,14 +52,13 @@ class EntityTestDataProducer {
 		entryType = type,
 		text = "Entry $id content",
 		tags = setOf("tag$id"),
-		image = null
 	)
 
 	private fun createTimeline(id: Int) = ApiProjectEntity.TimelineEventEntity(
 		id = id,
 		type = ApiProjectEntity.Type.TIMELINE_EVENT,
 		order = 0,
-		date = "Date $id",
+		label = "Date $id",
 		content = "Entry $id content"
 	)
 }

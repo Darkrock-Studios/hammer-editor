@@ -5,16 +5,30 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
+import com.darkrockstudios.apps.hammer.common.components.projecthome.CoverImage
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ProjectSettingsComponent
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.KindedPlugin
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.PluginKindSource
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectDisabledPluginsUseCase
+import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.ideasrepository.IdeasRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsRepository
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.tagindex.AccountTagService
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineService
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
@@ -22,11 +36,15 @@ import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryUseCas
 import com.darkrockstudios.apps.hammer.common.util.AvailableLocalesProvider
 import com.darkrockstudios.apps.hammer.common.util.Locale
 import com.darkrockstudios.libs.platformspellchecker.PlatformSpellCheckerFactory
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
@@ -35,18 +53,30 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.ComponentTest
+import utils.TestComponentContext
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectSettingsComponentTest : ComponentTest() {
+	private val kindSource = object : PluginKindSource {
+		override val kindedPlugins = MutableStateFlow<List<KindedPlugin>>(emptyList())
+	}
+
 
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var toml: Toml
 	private lateinit var datasource: ProjectDataDatasource
 	private lateinit var ideasFlow: MutableStateFlow<List<StoryIdea>>
+	private lateinit var imagesService: ImagesService
+	private lateinit var pickRequests: ImagePickRequests
+	private val images = mutableMapOf<Int, ImageDef>()
+	private lateinit var serverSettingsFlow: MutableSharedFlow<ServerSettings?>
+	private lateinit var projectSyncEnabled: MutableStateFlow<Boolean>
+	private var projectOwner: ProjectOwner? = null
 
 	@BeforeEach
 	override fun setup() {
@@ -57,19 +87,41 @@ class ProjectSettingsComponentTest : ComponentTest() {
 		toml = createTomlSerializer()
 
 		ideasFlow = MutableStateFlow(emptyList())
+
+		images.clear()
+		pickRequests = ImagePickRequests()
+		imagesService = mockk()
+		every { imagesService.imageChangedFlow } returns MutableSharedFlow()
+		coEvery { imagesService.ensureImagesLoaded() } answers { images.values.toList() }
+		every { imagesService.findImage(any()) } answers { images[firstArg()] }
+		every { imagesService.imagePath(any()) } answers {
+			val def = firstArg<ImageDef>()
+			HPath(path = coverPath(def), name = "${def.id}~${def.name}.png", isAbsolute = true)
+		}
+		every { imagesService.cacheVersion(any()) } answers { "h${firstArg<ImageDef>().id}" }
 		val ideasRepository = mockk<IdeasRepository>()
 		every { ideasRepository.ideasFlow } returns ideasFlow
 
+		projectSyncEnabled = MutableStateFlow(true)
 		val projectsRepository = mockk<ProjectsRepository>()
 		every { projectsRepository.getProjects() } returns emptyList()
+		every { projectsRepository.syncEnabledUpdates(any()) } returns projectSyncEnabled
+		projectOwner = null
+		every { projectsRepository.getOwner(any()) } answers { projectOwner }
+		serverSettingsFlow = MutableSharedFlow(replay = 1)
+		serverSettingsFlow.tryEmit(null)
 
 		val globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
 		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
+		every { globalSettingsStore.serverSettingsUpdates } returns serverSettingsFlow
 
 		setupComponentKoin(module {
 			single { globalSettingsStore }
+			single { projectsRepository }
 			single { AccountTagService(ideasRepository, projectsRepository, ffs, toml) }
+			single { ProjectPluginsRepository(ProjectPluginsDatasource(ffs, toml)) }
+			single<PluginKindSource> { kindSource }
 			single<PlatformSpellCheckerFactory> {
 				mockk { every { availableLocales() } returns emptyList() }
 			}
@@ -82,19 +134,29 @@ class ProjectSettingsComponentTest : ComponentTest() {
 				}
 			}
 			scope<ProjectDefScope> {
+				scoped { ProjectDisabledPluginsUseCase(projectDef, get(), get(), getAll()) }
 				scoped { ProjectDataRepository(datasource, projectDef) }
 				scoped { ProjectDictionaryUseCase(get()) }
-				scoped<SyncDataDatasource> { mockk(relaxed = true) }
+				scoped<SyncJournalDatasource> { mockk(relaxed = true) }
+				scoped { imagesService }
+				scoped { pickRequests }
+				scoped<TimelineService> {
+					mockk(relaxed = true) { every { timelineFlow(any()) } returns emptyFlow() }
+				}
 			}
 		})
 
 		datasource = ProjectDataDatasource(ffs, toml, projectDef)
 	}
 
-	private fun newComponent() = ProjectSettingsComponent(
-		componentContext = context,
+	private fun newComponent(componentContext: TestComponentContext = context) = ProjectSettingsComponent(
+		componentContext = componentContext,
 		projectDef = projectDef,
 	)
+
+	private fun coverPath(def: ImageDef) = "/images/${def.id}~${def.name}.png"
+
+	private fun cover(def: ImageDef) = CoverImage(def = def, path = coverPath(def), version = "h${def.id}")
 
 	private fun idea(vararg tags: String) = StoryIdea(
 		id = IdeaId.randomUUID(),
@@ -119,6 +181,45 @@ class ProjectSettingsComponentTest : ComponentTest() {
 		assertEquals("Jane", state.data.authorName)
 		assertEquals(setOf("gothic"), state.data.tags)
 		assertEquals("Test", comp.projectName)
+	}
+
+	@Test
+	fun `The sync switch is offered only with a sync server`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertFalse(comp.syncState.value.serverConfigured)
+
+		serverSettingsFlow.emit(
+			ServerSettings(url = "hammer.ink", email = "a@example.com", userId = 1, bearerToken = "t", refreshToken = "r")
+		)
+		advanceUntilIdle()
+		assertTrue(comp.syncState.value.serverConfigured)
+		assertTrue(comp.syncState.value.syncEnabled)
+	}
+
+	@Test
+	fun `The sync section follows the project's flag`() = runTest(mainTestDispatcher) {
+		projectSyncEnabled.value = false
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertFalse(comp.syncState.value.syncEnabled)
+		assertNull(comp.syncState.value.owner)
+
+		projectSyncEnabled.value = true
+		advanceUntilIdle()
+		assertTrue(comp.syncState.value.syncEnabled)
+	}
+
+	@Test
+	fun `A shared project reports its owner`() = runTest(mainTestDispatcher) {
+		projectOwner = ProjectOwner(7L, "Alice")
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		assertEquals(ProjectOwner(7L, "Alice"), comp.syncState.value.owner)
 	}
 
 	@Test
@@ -241,6 +342,59 @@ class ProjectSettingsComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `setPluginEnabled turns a plugin off and back on for this device, outside the synced project data`() =
+		runTest(mainTestDispatcher) {
+			val comp = newComponent()
+			context.resume()
+			advanceUntilIdle()
+
+			comp.setPluginEnabled("style", false)
+			comp.setPluginEnabled("plaintext", false)
+			advanceUntilIdle()
+			assertEquals(setOf("style", "plaintext"), comp.disabledPlugins.value)
+
+			comp.setPluginEnabled("plaintext", true)
+			advanceUntilIdle()
+			assertEquals(setOf("style"), comp.disabledPlugins.value)
+			assertEquals(setOf("style"), ProjectPluginsDatasource(ffs, toml).load()[projectDef.id])
+			assertEquals(ProjectData(), datasource.load().data)
+		}
+
+	@Test
+	fun `setPluginsEnabled turns several plugins on and off at once`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.setPluginEnabled("harper", false)
+		comp.setPluginsEnabled(mapOf("harper" to true, "languagetool" to false))
+		advanceUntilIdle()
+
+		assertEquals(setOf("languagetool"), comp.disabledPlugins.value)
+	}
+
+	@Test
+	fun `a project runs one plugin of a kind, the first for its language until one is picked`() =
+		runTest(mainTestDispatcher) {
+			kindSource.kindedPlugins.value = listOf(
+				KindedPlugin("harper", "grammar", listOf("en")),
+				KindedPlugin("languagetool", "grammar"),
+			)
+			val comp = newComponent()
+			context.resume()
+			advanceUntilIdle()
+			assertEquals(setOf("languagetool"), comp.disabledPlugins.value)
+
+			comp.setProjectLanguage("fr")
+			advanceUntilIdle()
+			assertEquals(setOf("harper"), comp.disabledPlugins.value)
+
+			comp.setPluginsEnabled(mapOf("harper" to true, "languagetool" to false))
+			advanceUntilIdle()
+			assertEquals(setOf("languagetool"), comp.disabledPlugins.value)
+		}
+
+	@Test
 	fun `setTags normalizes tags before persisting`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()
@@ -315,5 +469,93 @@ class ProjectSettingsComponentTest : ComponentTest() {
 		advanceUntilIdle()
 
 		assertEquals(listOf("ghost"), comp.suggestProjectTags("g"))
+	}
+
+	@Test
+	fun `Picking a cover asks the gallery and stores the picked image`() = runTest(mainTestDispatcher) {
+		images[4] = ImageDef(4, "Cover", "png")
+		val requested = mutableListOf<ImagePickTarget>()
+		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { pickRequests.requests.collect { requested += it } }
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.pickCoverImage()
+		advanceUntilIdle()
+		assertEquals(listOf<ImagePickTarget>(ImagePickTarget.ProjectCover), requested)
+		assertTrue(comp.projectInfoState.value.pendingCoverPick)
+
+		comp.pickCoverImage()
+		advanceUntilIdle()
+		assertEquals(1, requested.size, "a second pick while one is pending is ignored")
+
+		pickRequests.deliver(ImagePickTarget.ProjectCover, 4)
+		advanceUntilIdle()
+
+		assertFalse(comp.projectInfoState.value.pendingCoverPick)
+		assertEquals(4, datasource.load().data.coverImageId)
+		assertEquals(4, comp.projectInfoState.value.data.coverImageId)
+		assertEquals(cover(images.getValue(4)), comp.projectInfoState.value.coverImage)
+	}
+
+	@Test
+	fun `A cancelled or vanished pick leaves the cover alone`() = runTest(mainTestDispatcher) {
+		datasource.save(StoredProjectData(data = ProjectData(coverImageId = 2)))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.pickCoverImage()
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.ProjectCover, null)
+		advanceUntilIdle()
+		assertFalse(comp.projectInfoState.value.pendingCoverPick)
+
+		comp.pickCoverImage()
+		advanceUntilIdle()
+		pickRequests.deliver(ImagePickTarget.ProjectCover, 99)
+		advanceUntilIdle()
+
+		assertFalse(comp.projectInfoState.value.pendingCoverPick)
+		assertEquals(2, datasource.load().data.coverImageId)
+	}
+
+	@Test
+	fun `clearCoverImage removes the cover`() = runTest(mainTestDispatcher) {
+		images[4] = ImageDef(4, "Cover", "png")
+		datasource.save(StoredProjectData(data = ProjectData(coverImageId = 4)))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertEquals(4, comp.projectInfoState.value.coverImage?.def?.id)
+
+		comp.clearCoverImage()
+		advanceUntilIdle()
+
+		assertNull(datasource.load().data.coverImageId)
+		assertNull(comp.projectInfoState.value.coverImage)
+	}
+
+	@Test
+	fun `A cover pick survives process death`() = runTest(mainTestDispatcher) {
+		images[4] = ImageDef(4, "Cover", "png")
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		comp.pickCoverImage()
+		advanceUntilIdle()
+
+		val restoredContext = context.saveAndRecreate()
+		context.destroy()
+		val restored = newComponent(restoredContext)
+		restoredContext.resume()
+		advanceUntilIdle()
+		assertTrue(restored.projectInfoState.value.pendingCoverPick)
+
+		pickRequests.deliver(ImagePickTarget.ProjectCover, 4)
+		advanceUntilIdle()
+
+		assertFalse(restored.projectInfoState.value.pendingCoverPick)
+		assertEquals(4, datasource.load().data.coverImageId)
 	}
 }

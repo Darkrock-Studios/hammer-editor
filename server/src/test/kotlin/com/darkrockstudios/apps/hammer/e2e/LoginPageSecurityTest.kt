@@ -83,6 +83,22 @@ class LoginPageSecurityTest : WebEndToEndTest() {
 		)
 	}
 
+	@Test
+	fun `an MFA account goes on to the verify step and is not audited yet`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		val totp = database().serverDatabase.accountTotpQueries
+		val userId = database().serverDatabase.accountQueries.findAccount(email).executeAsOne().id
+		totp.insertPending(userId, "secret", "none")
+		totp.confirm(step = 1, userId = userId).executeAsOne()
+
+		val response = postLogin(email, password)
+
+		assertEquals(HttpStatusCode.Found, response.status)
+		assertEquals("/login/verify", response.headers["Location"])
+		assertTrue(recordedAttemptsFor(email).isEmpty())
+	}
+
 	private suspend fun postLogin(email: String, password: String): HttpResponse =
 		client().post(route("login")) {
 			contentType(ContentType.Application.FormUrlEncoded)

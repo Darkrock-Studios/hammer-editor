@@ -1,15 +1,18 @@
 package com.darkrockstudios.apps.hammer.wear
 
+import android.content.Context
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.groupmetadata.GroupMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
+import com.darkrockstudios.apps.hammer.common.setInternalDirectories
 import com.darkrockstudios.apps.hammer.common.util.DeviceLocaleResolver
 import com.darkrockstudios.apps.hammer.wear.data.CaptureWriter
 import com.darkrockstudios.apps.hammer.wear.data.LocalNetworkAccess
@@ -30,8 +33,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import okio.IOException
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import java.io.File
 
-/** Settings [com.darkrockstudios.apps.hammer.wear.data.isSignedIn] accepts. */
+/** Settings [com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn] accepts. */
 val SignedInSettings = ServerSettings(
 	url = "hammer.ink",
 	email = "writer@example.com",
@@ -53,6 +57,11 @@ class FakeWearPrefsDatasource : WearPrefsDatasource {
 
 	override suspend fun setLastCaptureProjectId(projectId: String) {
 		lastCapture.value = projectId
+	}
+
+	override suspend fun replaceProjectId(oldId: String, newId: String) {
+		if (oldId in ids.value) ids.value = ids.value - oldId + newId
+		if (lastCapture.value == oldId) lastCapture.value = newId
 	}
 
 	override suspend fun clear() {
@@ -145,6 +154,9 @@ class FailingUnsubscribeDatasource : WearPrefsDatasource {
 	override suspend fun setLastCaptureProjectId(projectId: String) =
 		delegate.setLastCaptureProjectId(projectId)
 
+	override suspend fun replaceProjectId(oldId: String, newId: String) =
+		delegate.replaceProjectId(oldId, newId)
+
 	override suspend fun clear() = delegate.clear()
 }
 
@@ -182,10 +194,17 @@ class FakeSyncCoordinator : SyncCoordinator {
 class TestProjects {
 	val fileSystem = FakeFileSystem().apply { createDirectories("/projects".toPath()) }
 	private val toml = createTomlSerializer()
-	val metadataDatasource = ProjectMetadataDatasource(fileSystem, toml)
+	private val metadataDatasource = ProjectMetadataDatasource(fileSystem, toml)
 	val repository: ProjectsRepository
 
 	init {
+		// Removing a project's content clears its caches, which live under the platform cache directory.
+		setInternalDirectories(
+			mockk<Context> {
+				every { filesDir } returns File("/files")
+				every { cacheDir } returns File("/cache")
+			}
+		)
 		val globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
 		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
@@ -193,22 +212,21 @@ class TestProjects {
 			fileSystem = fileSystem,
 			globalSettingsStore = globalSettingsStore,
 			projectsMetadataDatasource = metadataDatasource,
+			groupMetadataDatasource = GroupMetadataDatasource(fileSystem, toml),
 			toml = toml,
 			json = createJsonSerializer(),
 			deviceLocaleResolver = mockk<DeviceLocaleResolver>(relaxed = true),
 		)
 	}
 
-	fun create(name: String, serverId: String? = null): ProjectDef {
-		val result = repository.createProject(name, seedDefaultLanguage = false)
-		if (!isSuccess(result)) error("Failed to create $name")
-		val projectDef = result.data
-		if (serverId != null) {
-			metadataDatasource.updateMetadata(projectDef) {
-				it.copy(info = it.info.copy(serverProjectId = ProjectId(serverId)))
-			}
+	fun create(name: String, projectId: String? = null): ProjectDef {
+		val result = if (projectId != null) {
+			repository.createProject(name, seedDefaultLanguage = false, projectId = ProjectId(projectId))
+		} else {
+			repository.createProject(name, seedDefaultLanguage = false)
 		}
-		return projectDef
+		if (!isSuccess(result)) error("Failed to create $name")
+		return result.data
 	}
 }
 

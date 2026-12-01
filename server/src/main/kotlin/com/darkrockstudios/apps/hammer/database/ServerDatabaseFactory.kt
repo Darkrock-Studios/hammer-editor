@@ -2,16 +2,21 @@ package com.darkrockstudios.apps.hammer.database
 
 import app.cash.sqldelight.db.SqlDriver
 import com.darkrockstudios.apps.hammer.Account
+import com.darkrockstudios.apps.hammer.Account_recovery_code
+import com.darkrockstudios.apps.hammer.Account_totp
 import com.darkrockstudios.apps.hammer.Api_metric_bucket
 import com.darkrockstudios.apps.hammer.Auth_token
 import com.darkrockstudios.apps.hammer.Deleted_entity
 import com.darkrockstudios.apps.hammer.Deleted_project
 import com.darkrockstudios.apps.hammer.Error_log
 import com.darkrockstudios.apps.hammer.Login_attempt
+import com.darkrockstudios.apps.hammer.Mfa_login_challenge
 import com.darkrockstudios.apps.hammer.Password_reset_token
 import com.darkrockstudios.apps.hammer.Project
 import com.darkrockstudios.apps.hammer.Project_access
 import com.darkrockstudios.apps.hammer.Project_data
+import com.darkrockstudios.apps.hammer.Project_invite
+import com.darkrockstudios.apps.hammer.Project_member
 import com.darkrockstudios.apps.hammer.Published_story_reader
 import com.darkrockstudios.apps.hammer.Review_request
 import com.darkrockstudios.apps.hammer.Review_suggestion
@@ -47,8 +52,25 @@ fun buildServerDatabase(driver: SqlDriver): ServerDatabase {
 			createdAdapter = instant,
 			expiresAdapter = instant,
 		),
+		account_totpAdapter = Account_totp.Adapter(
+			createdAdapter = instant,
+			failure_window_startAdapter = instant,
+			locked_untilAdapter = instant,
+		),
+		account_recovery_codeAdapter = Account_recovery_code.Adapter(
+			used_atAdapter = instant,
+		),
+		mfa_login_challengeAdapter = Mfa_login_challenge.Adapter(
+			expiresAdapter = instant,
+		),
 		projectAdapter = Project.Adapter(
 			last_syncAdapter = instant,
+		),
+		project_inviteAdapter = Project_invite.Adapter(
+			created_atAdapter = instant,
+		),
+		project_memberAdapter = Project_member.Adapter(
+			joined_atAdapter = instant,
 		),
 		project_accessAdapter = Project_access.Adapter(
 			expires_atAdapter = instant,

@@ -5,9 +5,9 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectInject
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
@@ -32,7 +32,6 @@ class DuplicateIdService(
 	private val projectDef: ProjectDef,
 	private val rationalizer: ProjectFileRationalizer,
 	private val syncJournal: SyncJournal,
-	private val backupRepository: ProjectBackupRepository,
 ) : ProjectScoped {
 	override val projectScope = ProjectDefScope(projectDef)
 
@@ -43,13 +42,13 @@ class DuplicateIdService(
 	private val sceneRepository: SceneRepository by projectInject()
 	private val encyclopediaRepository: EncyclopediaRepository by projectInject()
 	private val notesRepository: NotesRepository by projectInject()
+	private val imagesRepository: ImagesRepository by projectInject()
 	private val entitySynchronizers: EntitySynchronizers by projectInject()
 
 	private val _unresolved = MutableStateFlow<List<DuplicateIdSet>>(emptyList())
 	val unresolved: StateFlow<List<DuplicateIdSet>> = _unresolved
 
 	private val mutex = Mutex()
-	private var backedUp = false
 
 	/**
 	 * Must run before any store loads its files. A scan that fails (say a sync tool removed a file
@@ -96,7 +95,9 @@ class DuplicateIdService(
 				for (type in types - keeper) {
 					val newId = idAllocator.claimNextId()
 					Napier.i("$type $id shares its id with $keeper $id; renumbering it to $newId")
+					// Rewritten referrers must upload, or the next sync downloads the server copy over them.
 					entitySynchronizers[type].reIdEntity(oldId = id, newId = newId)
+						.forEach { syncJournal.markEntityAsDirty(it) }
 				}
 			}
 		}
@@ -127,11 +128,9 @@ class DuplicateIdService(
 		rationalizer.hasDuplicates() || rationalizer.findCrossTypeIds().isNotEmpty()
 	}
 
+	/** Deletes the copies not in [keep]; [ResolveDuplicateIdUseCase] backs the project up first. */
 	suspend fun resolve(set: DuplicateIdSet, keep: Set<HPath>): ResolveResult = withContext(ioDispatcher) {
 		mutex.withLock {
-			val deletesSomething = set.copies.any { it.path !in keep }
-			if (deletesSomething && !ensureBackup()) return@withContext ResolveResult.BackupFailed
-
 			val result = try {
 				rationalizer.resolve(set, keep) { idAllocator.claimNextId() }
 					.forEach { syncJournal.markEntityAsDirty(it) }
@@ -150,24 +149,21 @@ class DuplicateIdService(
 		}
 	}
 
-	private suspend fun ensureBackup(): Boolean {
-		if (backedUp || !backupRepository.supportsBackup()) return true
-		backedUp = backupRepository.createBackup(projectDef) != null
-		return backedUp
-	}
-
 	private suspend fun reload(kind: DuplicateIdKind) {
 		when (kind) {
-			DuplicateIdKind.Entry, DuplicateIdKind.EntryImage -> encyclopediaRepository.loadEntries()
+			DuplicateIdKind.Entry -> encyclopediaRepository.loadEntries()
 			DuplicateIdKind.Scene -> sceneRepository.reloadTreeFromDisk()
 			DuplicateIdKind.Note -> notesRepository.loadNotes()
 			DuplicateIdKind.Draft -> Unit
+			DuplicateIdKind.Image -> imagesRepository.loadImages()
 		}
 	}
 
 	private companion object {
-		// Scenes own drafts, metadata and buffers by id, and scene metadata points at entries.
+		// Other entities reference images by id. Scenes own drafts, metadata and buffers by id, and
+		// scene metadata points at entries.
 		val CROSS_TYPE_PRECEDENCE = listOf(
+			EntityType.Image,
 			EntityType.Scene,
 			EntityType.EncyclopediaEntry,
 			EntityType.TimelineEvent,

@@ -6,9 +6,6 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneDraftSynchronizer
@@ -46,13 +43,7 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 	private lateinit var serverProjectApi: ServerProjectApi
 
 	@MockK(relaxed = true)
-	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
-
-	@MockK(relaxed = true)
 	private lateinit var idAllocator: IdAllocator
-
-	@MockK(relaxed = true)
-	private lateinit var sceneContentRepository: SceneContentRepository
 
 	@MockK(relaxed = true)
 	private lateinit var clock: Clock
@@ -69,8 +60,7 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 		ffs = FakeFileSystem()
 		createProject(ffs, PROJECT_2_NAME)
 
-		val sceneDatasource = SceneDatasource(projectDef, ffs)
-		datasource = SceneDraftsDatasource(ffs, sceneDatasource)
+		datasource = SceneDraftsDatasource(projectDef, ffs)
 
 		setupKoin(module {
 			single { idAllocator }
@@ -81,13 +71,12 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 			}
 		})
 
-		repository = SceneDraftRepository(projectDef, sceneContentRepository, datasource, clock)
+		repository = SceneDraftRepository(projectDef, datasource, clock)
 	}
 
 	private fun newSynchronizer() = ClientSceneDraftSynchronizer(
 		projectDef = projectDef,
 		serverProjectApi = serverProjectApi,
-		projectMetadataDatasource = projectMetadataDatasource,
 		strRes = strRes,
 	)
 

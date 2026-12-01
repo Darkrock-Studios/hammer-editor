@@ -50,9 +50,13 @@ import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor
 import com.darkrockstudios.apps.hammer.common.compose.AnimatedDialog
 import com.darkrockstudios.apps.hammer.common.compose.ComposeRichText
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.RootSnackbarHostState
-import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownConfiguration
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.InsertPendingImageEffect
+import com.darkrockstudios.apps.hammer.common.compose.plugin.rememberPluginTextDiagnostics
 import com.darkrockstudios.apps.hammer.common.compose.rememberDefaultDispatcher
 import com.darkrockstudios.apps.hammer.common.compose.Toaster
 import com.darkrockstudios.apps.hammer.common.compose.Ui
@@ -67,19 +71,19 @@ import com.darkrockstudios.apps.hammer.common.compose.saveShortcutModifier
 import com.darkrockstudios.apps.hammer.common.compose.textSizeShortcutModifier
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
+import com.darkrockstudios.apps.hammer.common.storyeditor.SceneKind
 import com.darkrockstudios.apps.hammer.common.storyeditor.scenelist.SceneDeleteDialog
 import com.darkrockstudios.apps.hammer.common.utils.addToDictionaryMenuItems
 import com.darkrockstudios.apps.hammer.common.utils.toEditorSpellChecker
 import com.darkrockstudios.apps.hammer.scene_editor_add_to_dictionary
 import com.darkrockstudios.texteditor.find.FindBar
 import com.darkrockstudios.texteditor.find.rememberFindState
-import com.darkrockstudios.texteditor.markdown.withMarkdown
-import com.darkrockstudios.texteditor.rememberTextEditorStyle
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckMode
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckingTextEditor
 import com.darkrockstudios.texteditor.spellcheck.rememberSpellCheckState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.darkrockstudios.apps.hammer.common.storyeditor.scenelist.SceneArchiveDialog
 
 const val SCENE_EDITOR_TEXT_TAG = "scene-editor-text"
 const val SCENE_EDITOR_SAVE_TAG = "scene-editor-save"
@@ -95,6 +99,7 @@ fun SceneEditorUi(
 	val state by component.state.subscribeAsState()
 	val lastForceUpdate by component.lastForceUpdate.subscribeAsState()
 	val richTextStyles = LocalRichTextStyles.current
+	val imageProvider = LocalImageProvider.current
 	val scope = rememberCoroutineScope()
 	val defaultDispatcher = rememberDefaultDispatcher()
 
@@ -111,12 +116,11 @@ fun SceneEditorUi(
 		enableSpellChecking = state.spellCheckingEnabled,
 		spellCheckMode = SpellCheckMode.Word,
 	)
-	val markdownExtension = remember {
-		textEditorState.textState.richTextStyles = richTextStyles
-		textEditorState.textState.withMarkdown(HammerMarkdownConfiguration)
-	}
+	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
+	val onInsertImage: (() -> Unit)? = if (imageProvider != null) component.imageInsert::pick else null
 
 	val findState = rememberFindState(textEditorState.textState)
+	val textDiagnostics = rememberPluginTextDiagnostics(textEditorState.textState, state.sceneItem.projectDef.name, state.language, state.languageLoaded)
 	var showFindBar by remember { mutableStateOf(false) }
 
 	LaunchedEffect(richTextStyles) {
@@ -151,6 +155,8 @@ fun SceneEditorUi(
 				}
 		}
 	}
+
+	InsertPendingImageEffect(textEditorState.textState, component.imageInsert, ready = hasReceivedInitialBuffer)
 
 	Toaster(component, rootSnackbar)
 
@@ -193,7 +199,7 @@ fun SceneEditorUi(
 						onReset = component::resetTextSize,
 					)
 					.saveShortcutModifier { scope.launch { component.storeSceneContent() } }
-					.markdownFormatShortcuts(markdownExtension)
+					.markdownFormatShortcuts(markdownExtension, onInsertImage)
 			) {
 				EditorTopBar(
 					component = component,
@@ -212,6 +218,7 @@ fun SceneEditorUi(
 					increaseTextSize = component::increaseTextSize,
 					resetTextSize = component::resetTextSize,
 					onFindReplace = { showFindBar = true },
+					onInsertImage = onInsertImage,
 				)
 
 				AnimatedVisibility(
@@ -242,7 +249,8 @@ fun SceneEditorUi(
 						contentPadding = PaddingValues(Ui.Padding.XL),
 						enabled = hasReceivedInitialBuffer,
 						spellCheckMenuItems = spellCheckMenuItems,
-						style = rememberTextEditorStyle(
+						diagnostics = textDiagnostics,
+						style = rememberHammerEditorStyle(
 							textStyle = LocalEditorTextStyle.current.withParagraphIndent(),
 							focusedBorderColor = Color.Transparent,
 							unfocusedBorderColor = Color.Transparent,
@@ -267,7 +275,7 @@ fun SceneEditorUi(
 	}
 
 	if (state.confirmDelete) {
-		SceneDeleteDialog(state.sceneItem) { doDelete ->
+		SceneDeleteDialog(state.sceneItem, SceneKind.Scene) { doDelete ->
 			if (doDelete) {
 				component.doDelete()
 			} else {
@@ -277,7 +285,7 @@ fun SceneEditorUi(
 	}
 
 	if (state.confirmArchive) {
-		ArchiveSceneDialog(state.sceneItem) { doArchive ->
+		SceneArchiveDialog(state.sceneItem) { doArchive ->
 			if (doArchive) {
 				component.doArchive()
 			} else {

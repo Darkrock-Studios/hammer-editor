@@ -13,7 +13,6 @@ import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataUpdate
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
-import com.darkrockstudios.apps.hammer.common.data.tagindex.BuildTagIndexUseCase
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityRef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
@@ -24,16 +23,19 @@ import getProject1Def
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 
@@ -135,23 +137,14 @@ class TagIndexServiceTest : BaseTest() {
 		}
 	}
 
-	private fun makeService(): TagIndexService {
-		val buildTagIndex = BuildTagIndexUseCase(
-			encyclopediaRepository = encyclopedia,
-			notesRepository = notes,
-			timeLineRepository = timeline,
-			sceneEditorRepository = sceneEditor,
-			sceneMetadataRepository = sceneMetadata,
-		)
-		return TagIndexService(
-			projectDef = projectDef,
-			encyclopediaRepository = encyclopedia,
-			notesRepository = notes,
-			timeLineRepository = timeline,
-			sceneMetadataRepository = sceneMetadata,
-			buildTagIndex = buildTagIndex,
-		)
-	}
+	private fun makeService(): TagIndexService = TagIndexService(
+		projectDef = projectDef,
+		encyclopediaRepository = encyclopedia,
+		notesRepository = notes,
+		timeLineRepository = timeline,
+		sceneRepository = sceneEditor,
+		sceneMetadataRepository = sceneMetadata,
+	)
 
 	@Test
 	fun `initial subscription builds index across all three sources`() =
@@ -188,6 +181,21 @@ class TagIndexServiceTest : BaseTest() {
 				index.tagToEntities["gamma"],
 			)
 		}
+
+	@Test
+	fun `builtIndex waits for the first build rather than giving the empty index before it`() = runTest(mainTestDispatcher) {
+		stubNotes(note(1, "alpha"))
+		stubTimeline()
+		stubEntries()
+
+		val service = makeService()
+		val built = async { service.builtIndex() }
+		runCurrent()
+		assertFalse(built.isCompleted)
+
+		advanceUntilIdle()
+		assertEquals(setOf(TaggedEntityRef(TaggedEntityType.Note, 1)), built.await().tagToEntities["alpha"])
+	}
 
 	@Test
 	fun `getRankedTags returns tags ordered by frequency`() = runTest(mainTestDispatcher) {

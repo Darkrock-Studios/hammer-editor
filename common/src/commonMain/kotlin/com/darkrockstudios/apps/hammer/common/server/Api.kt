@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_HEADER
 import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_VERSION
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
@@ -35,6 +36,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
@@ -43,6 +45,8 @@ import kotlinx.coroutines.withContext
 import okio.IOException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
 
 abstract class Api(
 	private val httpClient: HttpClient,
@@ -236,43 +240,6 @@ abstract class Api(
 			failureHandler = failureHandler
 		)
 
-	/**
-	 * POST first, retrying once as GET when the server answers 404/405: servers that predate
-	 * the POST migration only route these endpoints as GET. A genuine 404 from a modern server
-	 * costs one redundant GET that fails the same way, so the result is still correct.
-	 */
-	// TODO Remove the GET fallback (use plain post) at the next protocol version bump.
-	protected suspend fun <T> postWithLegacyGetFallback(
-		path: String,
-		parse: suspend (HttpResponse) -> T,
-		failureHandler: FailureHandler = { defaultFailureHandler(it, strRes) },
-		builder: HttpRequestBuilder.() -> Unit = {},
-	): Result<T> {
-		val postResult = makeRequest(
-			path = path,
-			builder = builder,
-			execute = httpClient::post,
-			parse = parse,
-			failureHandler = failureHandler,
-		)
-
-		val failure = postResult.exceptionOrNull()
-		val serverLacksPostRoute = failure is HttpFailureException &&
-			(failure.statusCode == HttpStatusCode.NotFound || failure.statusCode == HttpStatusCode.MethodNotAllowed)
-
-		return if (serverLacksPostRoute) {
-			makeRequest(
-				path = path,
-				builder = builder,
-				execute = httpClient::get,
-				parse = parse,
-				failureHandler = failureHandler,
-			)
-		} else {
-			postResult
-		}
-	}
-
 	protected suspend fun get(
 		path: String,
 		failureHandler: FailureHandler = { defaultFailureHandler(it, strRes) },
@@ -357,7 +324,9 @@ abstract class Api(
 
 class HttpFailureException(
 	val statusCode: HttpStatusCode,
-	val error: HttpResponseError
+	val error: HttpResponseError,
+	/** The server's Retry-After, when it sent one in seconds: the least it asks the client to wait. */
+	val retryAfter: Duration? = null,
 ) : Exception("HTTP $statusCode ${error.error}: ${error.displayMessage}") {
 	override fun toString() = message ?: super.toString()
 }
@@ -366,6 +335,11 @@ class HttpFailureException(
 class TermsOfServiceRequiredException(
 	val challenge: TermsOfServiceChallenge
 ) : Exception("Terms of service acceptance required (version ${challenge.version})")
+
+/** The password was accepted; the server wants a second factor before it issues a token. */
+class MfaRequiredException(
+	val challenge: MfaChallenge
+) : Exception("Second factor required")
 
 typealias FailureHandler = suspend (HttpResponse) -> Throwable
 
@@ -378,7 +352,10 @@ suspend fun defaultFailureHandler(response: HttpResponse, strRes: StrRes): Throw
 		null.also { Napier.w("Error response body unable to be parsed", e) }
 	}
 
-	if (error != null) return HttpFailureException(statusCode = response.status, error = error)
+	if (error != null) {
+		val retryAfter = response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds
+		return HttpFailureException(statusCode = response.status, error = error, retryAfter = retryAfter)
+	}
 
 	// Only when the server said nothing usable. A 401 carrying "invalid email or
 	// password" must reach the user as that, not as the generic sync message.

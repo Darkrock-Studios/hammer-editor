@@ -3,20 +3,20 @@ package com.darkrockstudios.apps.hammer.common.data.drafts
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.common.data.*
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import io.github.aakira.napier.Napier
 import kotlin.time.Clock
 
 class SceneDraftRepository(
 	projectDef: ProjectDef,
-	private val sceneContentRepository: SceneContentRepository,
 	private val datasource: SceneDraftsDatasource,
 	private val clock: Clock,
 ) : ProjectScoped {
 	override val projectScope = ProjectDefScope(projectDef)
 
 	private val idAllocator: IdAllocator by projectInject()
+	private val syncJournal: SyncJournal by projectInject()
 
 	suspend fun getAllDrafts(): Set<DraftDef> = datasource.getAllDrafts()
 	fun getSceneIdsThatHaveDrafts(): List<Int> = datasource.getSceneIdsThatHaveDrafts()
@@ -31,9 +31,26 @@ class SceneDraftRepository(
 	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef =
 		datasource.insertSyncDraft(draftEntity)
 
+	/** Replaces a draft's text and marks it for sync. Returns false when the draft has no file. */
+	suspend fun updateDraftContent(draftDef: DraftDef, content: String): Boolean {
+		if (!datasource.updateDraftContent(draftDef, content)) return false
+		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(draftDef.id)) {
+			syncJournal.markEntityAsDirty(draftDef.id)
+		}
+		return true
+	}
+
+	/** Deletes a draft without telling sync, for sync's own deletions. */
 	fun deleteDraft(id: Int): Boolean = datasource.deleteDraft(id)
 
-	suspend fun saveDraft(sceneItem: SceneItem, draftName: String): DraftDef? {
+	/** Deletes a draft the writer removed, recording the deletion for sync. */
+	suspend fun removeDraft(id: Int): Boolean {
+		val deleted = datasource.deleteDraft(id)
+		if (deleted) syncJournal.recordIdDeletion(id)
+		return deleted
+	}
+
+	suspend fun saveDraft(sceneItem: SceneItem, draftName: String, content: String): DraftDef? {
 		if (!SceneDraftsDatasource.validDraftName(draftName)) {
 			Napier.w { "saveDraft failed, draftName failed validation" }
 			return null
@@ -48,10 +65,6 @@ class SceneDraftRepository(
 			draftName = draftName.trim()
 		)
 
-		val content: String = sceneContentRepository.getCurrentSceneContent(sceneItem)
-
-		datasource.storeDraft(newDef, content)
-
-		return newDef
+		return datasource.storeDraft(newDef, content)
 	}
 }

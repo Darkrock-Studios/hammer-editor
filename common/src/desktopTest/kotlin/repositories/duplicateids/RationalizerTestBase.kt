@@ -1,5 +1,6 @@
 package repositories.duplicateids
 
+import testProjectId
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdKind
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
@@ -31,6 +32,7 @@ abstract class RationalizerTestBase : BaseTest() {
 	protected lateinit var rationalizer: ProjectFileRationalizer
 
 	protected val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)
