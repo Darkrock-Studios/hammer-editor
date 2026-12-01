@@ -156,6 +156,7 @@ class AccountRoutesTest : BaseTest() {
 			single { mockk<ReleasePenNameUseCase>() }
 			single { mockk<com.darkrockstudios.apps.hammer.projects.ProbeProjectChangesUseCase>() }
 			single { bioService }
+			single { mockk<PortraitService>(relaxed = true) }
 			single { markdownRenderer }
 			single { securityRepository }
 			single { mockk<com.darkrockstudios.apps.hammer.review.ReviewRepository>(relaxed = true) }

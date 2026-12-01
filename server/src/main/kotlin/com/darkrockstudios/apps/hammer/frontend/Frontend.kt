@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
 import com.darkrockstudios.apps.hammer.account.isActive
 import com.darkrockstudios.apps.hammer.account.PasswordResetRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.account.RequestPasswordResetUseCase
 import com.darkrockstudios.apps.hammer.account.PenNameUseCase
 import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
@@ -103,6 +104,7 @@ fun Route.frontend() {
 	val penNameUseCase: PenNameUseCase by inject()
 	val releasePenName: ReleasePenNameUseCase by inject()
 	val bioService: BioService by inject()
+	val portraitService: PortraitService by inject()
 	val accountDeletionUseCase: AccountDeletionUseCase by inject()
 	val serverConfig: ServerConfig by inject()
 	val passwordResetRepository: PasswordResetRepository by inject()
@@ -173,6 +175,7 @@ fun Route.frontend() {
 		projectMemberRepository,
 		projectAccessResolver,
 		whiteListRepository,
+		portraitService,
 	)
 	storyPage(
 		storyRendererService,
@@ -201,7 +204,7 @@ fun Route.frontend() {
 		reviewSubmittedMailer = emailService?.let { com.darkrockstudios.apps.hammer.review.ReviewSubmittedMailer(it) },
 		clock = clock,
 	)
-	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig)
+	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig, portraitService)
 	publicStoryPage(
 		storyRendererService,
 		projectAccessRepository,

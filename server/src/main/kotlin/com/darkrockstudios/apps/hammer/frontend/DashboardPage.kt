@@ -5,6 +5,8 @@ import com.darkrockstudios.apps.hammer.account.AccountDeletionUseCase
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
 import com.darkrockstudios.apps.hammer.account.PenNameUseCase
+import com.darkrockstudios.apps.hammer.account.PortraitImage
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
 import com.darkrockstudios.apps.hammer.account.PenNameUseCase.PenNameResult
 import com.darkrockstudios.apps.hammer.account.isActive
@@ -32,13 +34,19 @@ import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.ktor.htmx.HxResponseHeaders
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.PartData
+import io.ktor.http.content.forEachPart
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.htmx.hx
 import io.ktor.server.mustache.MustacheContent
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.receiveMultipart
 import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -47,6 +55,9 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.sessions.clear
 import io.ktor.server.sessions.sessions
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.ceil
@@ -63,6 +74,7 @@ fun Route.dashboardPage(
 	projectMemberRepository: ProjectMemberRepository,
 	projectAccessResolver: ProjectAccessResolver,
 	whiteListRepository: WhiteListRepository,
+	portraitService: PortraitService,
 ) {
 	/** An inactive owner's membership grants nothing, so their invites are not offered. */
 	suspend fun visibleInvites(userId: Long): List<ReceivedInvite> {
@@ -105,12 +117,75 @@ fun Route.dashboardPage(
 						"projects" to projects,
 						"communityEnabled" to serverConfig.communityEnabled,
 						"communityMember" to account.community_member,
+						"portraitUrl" to ownPortraitUrl(portraitService, session.userId),
 					)
 				)
 				model.putAll(invitesModel)
 				model.putAll(sharedModel)
 
 				call.respond(MustacheContent("dashboard.mustache", model))
+			}
+
+			// The author's own portrait, for the dashboard; the public copy is on the author page.
+			get("/portrait") {
+				val session = call.sessions.requireUser()
+				val portrait = portraitService.portrait(session.userId)
+				if (portrait == null) {
+					call.respond(HttpStatusCode.NotFound)
+					return@get
+				}
+				call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
+				call.respondBytes(portrait.image, ContentType.parse(portrait.content_type))
+			}
+
+			hx.post("/portrait") {
+				val session = call.sessions.requireUser()
+				val tooLarge = call.msg("portrait_error_too_large", PortraitImage.MAX_BYTES / (1024 * 1024))
+				// Refused on its declared size before reading: a body that runs past the reader's limit
+				// fails the call from inside the parser, where it can't be answered with a message.
+				val declaredSize = call.request.contentLength()
+				if (declaredSize != null && declaredSize > MAX_PORTRAIT_REQUEST_BYTES) {
+					respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				val upload = try {
+					call.receivePortraitUpload()
+				} catch (e: CancellationException) {
+					throw e
+				} catch (_: Exception) {
+					// A body without a declared size that runs past the limit, or one that breaks off.
+					respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				if (upload == null) {
+					respondToast(call.msg("portrait_error_unsupported"), Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+
+				when (portraitService.setPortrait(session.userId, upload)) {
+					is PortraitImage.Result.Accepted -> respondTemplateWithToast(
+						templatePath = "partials/portrait-section.mustache",
+						model = call.withDefaults(mapOf("portraitUrl" to ownPortraitUrl(portraitService, session.userId))),
+						message = call.msg("portrait_toast_saved"),
+						toast = Toast.Success,
+					)
+
+					PortraitImage.Result.NotSupported ->
+						respondToast(call.msg("portrait_error_unsupported"), Toast.Error, HttpStatusCode.BadRequest)
+
+					PortraitImage.Result.TooLarge -> respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+				}
+			}
+
+			hx.delete("/portrait") {
+				val session = call.sessions.requireUser()
+				portraitService.removePortrait(session.userId)
+				respondTemplateWithToast(
+					templatePath = "partials/portrait-section.mustache",
+					model = call.withDefaults(mapOf("portraitUrl" to "")),
+					message = call.msg("portrait_toast_removed"),
+					toast = Toast.Success,
+				)
 			}
 
 			hx.get("/projects-fragment") {
@@ -603,6 +678,26 @@ private suspend fun penNameResultToMessage(call: ApplicationCall, result: PenNam
 		PenNameResult.INVALID_CHARACTERS -> call.msg("penname_validation_invalid_chars")
 		PenNameResult.NOT_AVAILABLE -> call.msg("penname_validation_taken")
 	}
+}
+
+/** The dashboard's link to the signed-in author's own portrait, or "" when there is none. */
+private suspend fun ownPortraitUrl(portraitService: PortraitService, userId: Long): String =
+	portraitService.version(userId)?.let { "/dashboard/portrait?v=$it" } ?: ""
+
+// The largest portrait plus room for the multipart wrapping around it. A file just over the portrait
+// limit still fits, so PortraitImage is what refuses it.
+private const val MAX_PORTRAIT_REQUEST_BYTES = PortraitImage.MAX_BYTES + 64L * 1024
+
+/** The uploaded portrait's bytes; null when none was sent. */
+private suspend fun ApplicationCall.receivePortraitUpload(): ByteArray? {
+	var upload: ByteArray? = null
+	receiveMultipart(formFieldLimit = MAX_PORTRAIT_REQUEST_BYTES).forEachPart { part ->
+		if (upload == null && part is PartData.FileItem && part.name == "portrait") {
+			upload = part.provider().readRemaining().readByteArray()
+		}
+		part.dispose()
+	}
+	return upload
 }
 
 /** What the bio endpoint sends back: the swapped-in content plus the toast that goes with it. */

@@ -1311,3 +1311,70 @@
 .account-security-link:hover {
 	color: var(--accent);
 }
+
+/* The account summary: email and created on the left, the author portrait to their right. */
+.account-summary {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 1.5rem;
+}
+
+.portrait-section {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.5rem;
+	text-align: center;
+	max-width: 12rem;
+}
+
+.portrait-frame {
+	width: 6rem;
+	height: 7.5rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px dashed var(--neutral-200);
+	border-radius: 0.5rem;
+	overflow: hidden;
+}
+
+.portrait-thumbnail {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.portrait-placeholder {
+	font-size: 2rem;
+	color: var(--text-secondary);
+	opacity: 0.5;
+}
+
+.portrait-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.5rem;
+}
+
+.portrait-upload {
+	cursor: pointer;
+}
+
+.portrait-hint {
+	margin: 0;
+	font-size: 0.8rem;
+	color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+	.account-summary {
+		flex-direction: column;
+	}
+
+	.portrait-section {
+		align-self: flex-start;
+	}
+}

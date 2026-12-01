@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.authorProfileJsonLd
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
@@ -22,8 +23,24 @@ fun Route.authorPage(
 	projectAccessRepository: ProjectAccessRepository,
 	markdownRenderer: MarkdownRenderer,
 	serverConfig: ServerConfig,
+	portraitService: PortraitService,
 ) {
 	route("/a/{penName}") {
+		// The author's portrait, public wherever the author page is. The page's link carries the
+		// portrait's version, so a new portrait gets a new address and an old one can be cached long.
+		get("/portrait") {
+			val account = call.parameters["penName"]?.takeIf { it.isNotBlank() }
+				?.let { name -> resolveByPenName(name) { accountsRepository.findAccountByPenName(it) } }
+				?.takeIf { it.pen_name != null }
+			val portrait = account?.let { portraitService.portrait(it.id) }
+			if (portrait == null) {
+				call.respond(HttpStatusCode.NotFound)
+				return@get
+			}
+			call.response.header(HttpHeaders.CacheControl, "public, max-age=604800")
+			call.respondBytes(portrait.image, ContentType.parse(portrait.content_type))
+		}
+
 		get {
 			val penNameParam = call.parameters["penName"]
 
@@ -49,6 +66,7 @@ fun Route.authorPage(
 
 			// Render bio markdown to sanitized HTML
 			val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
+			val portraitUrl = portraitService.version(account.id)?.let { "/a/$penNameForUrl/portrait?v=$it" }
 
 			// Format stories for the template
 			val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
@@ -84,6 +102,8 @@ fun Route.authorPage(
 					"urlPenName" to penNameForUrl,
 					"bio" to (account.bio ?: ""),
 					"bioHtml" to (bioHtml ?: ""),
+					"portraitUrl" to (portraitUrl ?: ""),
+					"showBio" to (!account.bio.isNullOrBlank() || portraitUrl != null),
 					"stories" to formattedStories,
 					"hasStories" to stories.isNotEmpty(),
 					"storyCount" to stories.size

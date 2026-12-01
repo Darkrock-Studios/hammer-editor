@@ -15,11 +15,16 @@
 				</div>
 			</header>
 
-			{{#bio}}
+			{{#showBio}}
 				<div class="author-bio about-content">
+					{{#portraitUrl}}
+						<a class="author-portrait-link" href="{{portraitUrl}}" target="_blank" rel="noopener">
+							<img class="author-portrait" src="{{portraitUrl}}" alt="{{penName}}">
+						</a>
+					{{/portraitUrl}}
 					{{{bioHtml}}}
 				</div>
-			{{/bio}}
+			{{/showBio}}
 
 			{{#hasStories}}
 				<div class="card-list">

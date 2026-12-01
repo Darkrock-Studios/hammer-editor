@@ -54,6 +54,17 @@ class UserDataPurgeDaoTest : BaseTest() {
 	}
 
 	@Test
+	fun `purgeUserData - deletes the account's portrait`() = runTest {
+		val userId = accountDao.createAccount("purge-portrait@example.com", "hash", "secret", isAdmin = false)
+		val portraitDao = AccountPortraitDao(db)
+		portraitDao.put(userId, byteArrayOf(1, 2, 3), "image/png", Clock.System.now())
+		accountDao.markDeleted(userId, Clock.System.now())
+
+		assertTrue(purgeDao.purgeUserData(userId))
+		assertNull(portraitDao.get(userId))
+	}
+
+	@Test
 	fun `purgeUserData - deletes memberships and invites on both sides`() = runTest {
 		val owner = accountDao.createAccount("purge-owner@example.com", "hash", "secret", isAdmin = false)
 		val other = accountDao.createAccount("purge-other@example.com", "hash", "secret", isAdmin = false)

@@ -1,0 +1,29 @@
+import kotlin.time.Instant;
+
+-- An author's portrait, shown on their author page. Holds the image as PortraitImage left it:
+-- checked, scaled and re-encoded. Removed with the account.
+CREATE TABLE account_portrait(
+    user_id BIGINT NOT NULL PRIMARY KEY,
+    image BYTEA NOT NULL,
+    content_type TEXT NOT NULL,
+    updated TIMESTAMPTZ AS Instant NOT NULL DEFAULT NOW(),
+    FOREIGN KEY(user_id) REFERENCES account(id) ON DELETE CASCADE
+);
+
+getByUserId:
+SELECT * FROM account_portrait WHERE user_id = ?;
+
+-- Whether there is a portrait and when it last changed, without reading the image.
+getUpdated:
+SELECT updated FROM account_portrait WHERE user_id = ?;
+
+upsert:
+INSERT INTO account_portrait(user_id, image, content_type, updated)
+VALUES (:userId, :image, :contentType, :updated)
+ON CONFLICT (user_id) DO UPDATE SET
+    image = excluded.image,
+    content_type = excluded.content_type,
+    updated = excluded.updated;
+
+deleteForUser:
+DELETE FROM account_portrait WHERE user_id = ?;

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.database
 import app.cash.sqldelight.db.SqlDriver
 import com.darkrockstudios.apps.hammer.Account
 import com.darkrockstudios.apps.hammer.Account_recovery_code
+import com.darkrockstudios.apps.hammer.Account_portrait
 import com.darkrockstudios.apps.hammer.Account_totp
 import com.darkrockstudios.apps.hammer.Api_metric_bucket
 import com.darkrockstudios.apps.hammer.Auth_token
@@ -51,6 +52,9 @@ fun buildServerDatabase(driver: SqlDriver): ServerDatabase {
 		password_reset_tokenAdapter = Password_reset_token.Adapter(
 			createdAdapter = instant,
 			expiresAdapter = instant,
+		),
+		account_portraitAdapter = Account_portrait.Adapter(
+			updatedAdapter = instant,
 		),
 		account_totpAdapter = Account_totp.Adapter(
 			createdAdapter = instant,
