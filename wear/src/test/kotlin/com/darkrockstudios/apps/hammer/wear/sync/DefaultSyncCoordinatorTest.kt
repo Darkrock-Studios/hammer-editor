@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectIdChangeListener
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.wear.SignedInSettings
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountResult
@@ -43,13 +44,7 @@ class DefaultSyncCoordinatorTest {
 	private val beta = ProjectDef(ProjectId("b"), "Beta", HPath("/projects/Beta", "Beta", false))
 	private val candidates = listOf(alpha, beta)
 
-	private val signedIn = ServerSettings(
-		url = "hammer.ink",
-		email = "writer@example.com",
-		userId = 7,
-		bearerToken = "auth",
-		refreshToken = "refresh",
-	)
+	private val signedIn = SignedInSettings
 
 	/** Runs [behaviour] against the listener, then records which candidates the filter admits. */
 	private inner class FakeAccountSync : AccountSync {

@@ -13,6 +13,10 @@ Improvements
 - Export: Word files open more reliably in other word processors
 - Writing statistics count each word you type once. Autosaves landing mid-word, fixed typos, undone deletions, moved or pasted-back text and text arriving by sync or a draft restore no longer add words. On a co-authored project, Today, Last 7 days, the streak, the heatmap, goals and words by device show your own words
 
+## [3.12.3] - 2026-11-27
+
+- Fix WearOS GooglePlay release
+
 ## [3.12.2] - 2026-11-21
 
 - Projects with several files claiming the same id now open. Identical copies are merged automatically, and a new dialog lets you choose which of the rest to keep. Sync waits until they are resolved
