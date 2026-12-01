@@ -95,6 +95,8 @@ class ClientAccountSynchronizer(
 		onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_begin)))
 
 		var syncId: String? = null
+		val ledger = BaselineLedger()
+		var legacyRenamesSeeded = false
 		return try {
 			val result = serverProjectsApi.beginProjectsSync()
 			if (result.isSuccess) {
@@ -105,7 +107,6 @@ class ClientAccountSynchronizer(
 
 				val clientSyncData = accountSyncDatasource.load()
 				val serverKnownIds = serverSyncData.knownProjectIds()
-				val ledger = BaselineLedger()
 				val localProjects = projectsRepository.getProjectTree().projects
 				val excluded = localProjects
 					.filterNot(projectsRepository::isSyncEnabled)
@@ -142,6 +143,7 @@ class ClientAccountSynchronizer(
 					clientSyncData.projectBaselines,
 				)
 				ledger.seedProjects(legacySeeds)
+				legacyRenamesSeeded = true
 				projectAttributeSyncPhase.reconcile(
 					syncId = serverSyncData.syncId,
 					serverProjects = liveServerProjects,
@@ -184,7 +186,7 @@ class ClientAccountSynchronizer(
 
 				yield()
 
-				// The legacy rename queue is cleared only here, once its seeds are safely stored. Ids
+				// The legacy rename queue is cleared only in the write that stores its seeds. Ids
 				// turned on during this run stay resumed until the next one.
 				accountSyncDatasource.update {
 					ledger.applyTo(it).copy(
@@ -218,6 +220,7 @@ class ClientAccountSynchronizer(
 			// End the session even while cancelling, or it leaks server-side and blocks the
 			// next begin until it expires.
 			syncId?.let {
+				storeSettledBaselines(ledger, legacyRenamesSeeded)
 				withContext(NonCancellable) { serverProjectsApi.endProjectsSync(it) }
 			}
 			throw e
@@ -225,6 +228,7 @@ class ClientAccountSynchronizer(
 			Napier.e("Projects sync failed", e)
 
 			syncId?.let {
+				storeSettledBaselines(ledger, legacyRenamesSeeded)
 				withContext(NonCancellable) { serverProjectsApi.endProjectsSync(it) }
 			}
 
@@ -233,6 +237,23 @@ class ClientAccountSynchronizer(
 			}
 
 			false
+		}
+	}
+
+	/**
+	 * Stores what a session that did not complete settled, since its changes are already applied on
+	 * both sides. Never throws. The resumed projects stay: the delete phase may not have run.
+	 */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun storeSettledBaselines(ledger: BaselineLedger, legacyRenamesSeeded: Boolean) {
+		try {
+			withContext(NonCancellable) {
+				accountSyncDatasource.update { data ->
+					ledger.applyTo(data).let { if (legacyRenamesSeeded) it.copy(projectsToRename = emptySet()) else it }
+				}
+			}
+		} catch (e: Exception) {
+			Napier.e("Failed to store the baselines of an incomplete sync", e)
 		}
 	}
 

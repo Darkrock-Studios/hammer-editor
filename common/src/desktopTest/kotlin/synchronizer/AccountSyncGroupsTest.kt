@@ -17,6 +17,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.GroupBaselin
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectBaseline
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectCreateResolver
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSynchronizationData
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.RenamedProject
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.sync_log_account_project_in_use
 import io.mockk.coEvery
@@ -24,11 +25,14 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.IOException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import testGroupId
 import testProjectId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -42,9 +46,9 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		coEvery { serverProjectsApi.endProjectsSync(any()) } returns Result.success("ok")
 	}
 
-	private fun synchronizer(): ClientAccountSynchronizer {
+	private fun synchronizer(syncIdeas: suspend () -> Boolean = { true }): ClientAccountSynchronizer {
 		val ideas = mockk<ClientIdeasSynchronizer>()
-		coEvery { ideas.syncIdeas(any(), any(), any(), any()) } returns true
+		coEvery { ideas.syncIdeas(any(), any(), any(), any()) } coAnswers { syncIdeas() }
 		val sessionLock = AccountSessionLock()
 		return ClientAccountSynchronizer(
 			fileSystem = ffs,
@@ -81,7 +85,8 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 
 	private suspend fun stored(data: ProjectsSynchronizationData) = accountSyncDatasource.save(data)
 
-	private suspend fun sync(): Boolean = synchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+	private suspend fun sync(syncIdeas: suspend () -> Boolean = { true }): Boolean =
+		synchronizer(syncIdeas).syncProjects(onLog = {}, onUnauthorized = {})
 
 	private suspend fun baselines() = accountSyncDatasource.load()
 
@@ -362,6 +367,79 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 			mapOf(failed.id to ProjectBaseline("Failed"), agreed.id to ProjectBaseline("Agreed")),
 			baselines().projectBaselines,
 		)
+	}
+
+	@Test
+	fun `a group rename made here after a session that failed late is pushed, not reverted`() = runTest {
+		val id = testGroupId("Draft")
+		group("Draft")
+		stored(ProjectsSynchronizationData(groupBaselines = mapOf(id to GroupBaseline("Draft"))))
+		serverState(groups = setOf(ApiGroupDefinition(id, "Final")))
+		acceptUpserts()
+		assertFalse(sync(syncIdeas = { throw IOException("disk full") }))
+		repo.renameGroup(groupNamed("Final"), "Revised")
+
+		sync()
+
+		assertEquals(listOf("Revised"), tree().groups.map { it.name })
+		coVerify { serverProjectsApi.upsertGroup(ApiGroupDefinition(id, "Revised"), "sync-1") }
+	}
+
+	@Test
+	fun `a cancelled session stores the baselines it settled and ends its server session`() = runTest {
+		val def = project("Old")
+		stored(ProjectsSynchronizationData(projectBaselines = mapOf(def.id to ProjectBaseline("Old"))))
+		serverState(projects = setOf(ApiProjectDefinition("New", def.id)))
+
+		assertFailsWith<CancellationException> {
+			sync(syncIdeas = { throw CancellationException("cancelled") })
+		}
+
+		assertEquals("New", repo.findProject(def.id)?.name)
+		assertEquals(ProjectBaseline("New"), baselines().projectBaselines[def.id])
+		coVerify { serverProjectsApi.endProjectsSync("sync-1") }
+	}
+
+	@Test
+	fun `a session that fails before the legacy renames are seeded keeps the rename queue`() = runTest {
+		val def = project("Local Name")
+		group("Unsynced")
+		val queued = RenamedProject(def.id, "Local Name")
+		stored(ProjectsSynchronizationData(projectsToRename = setOf(queued)))
+		serverState(projects = setOf(ApiProjectDefinition("Server Name", def.id)))
+		coEvery { serverProjectsApi.upsertGroup(any(), any()) } throws IllegalStateException("boom")
+
+		assertFalse(sync())
+
+		assertEquals(setOf(queued), baselines().projectsToRename)
+		assertNull(baselines().projectBaselines[def.id])
+		coVerify { serverProjectsApi.endProjectsSync("sync-1") }
+	}
+
+	@Test
+	fun `a session that fails after seeding the legacy renames stores the seeds and clears the queue`() = runTest {
+		val def = project("Local Name")
+		stored(ProjectsSynchronizationData(projectsToRename = setOf(RenamedProject(def.id, "Local Name"))))
+		serverState(projects = setOf(ApiProjectDefinition("Server Name", def.id)))
+		coEvery { serverProjectsApi.renameProject(def.id, "sync-1", "Local Name") } returns Result.failure(serverError())
+
+		assertFalse(sync(syncIdeas = { throw IOException("disk full") }))
+
+		val after = baselines()
+		assertTrue(after.projectsToRename.isEmpty())
+		assertEquals(ProjectBaseline("Server Name"), after.projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a failed session keeps the projects resumed since the last completed sync`() = runTest {
+		val def = project("Book")
+		stored(ProjectsSynchronizationData(resumedProjects = setOf(def.id)))
+		serverState(projects = setOf(ApiProjectDefinition("Book", def.id)))
+
+		assertFalse(sync(syncIdeas = { throw IOException("disk full") }))
+
+		assertEquals(setOf(def.id), baselines().resumedProjects)
+		assertEquals(ProjectBaseline("Book"), baselines().projectBaselines[def.id])
 	}
 
 	@Test
