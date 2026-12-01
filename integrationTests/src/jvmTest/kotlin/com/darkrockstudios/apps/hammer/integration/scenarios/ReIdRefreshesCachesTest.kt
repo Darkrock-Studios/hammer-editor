@@ -93,23 +93,27 @@ class ReIdRefreshesCachesTest : RoundTripTestBase() {
 
 	@Test
 	@Timeout(value = 60)
-	fun `a recount just before a re-ID doesn't keep the old id`() = runBlocking {
+	fun `a re-ID after a recount marks both caches stale again`() = runBlocking {
 		val client = syncedClient()
 		val chapter = assertNotNull(client.sceneEditor.createGroup(parent = null, groupName = "Arrival"))
 		val scene = client.createScene(chapter)
-		client.countThenTakeIdsOnServer(chapter.id)
+		val notReIdedYet = client.createScene(chapter)
+		client.countThenTakeIdsOnServer(notReIdedYet.id)
 
 		var recounted = false
-		val synced = client.sync(onLog = {
-			if (!recounted && client.savedStatistics().isDirty) {
+		client.syncCancelledWhen {
+			if (!recounted && client.sceneEditor.getSceneItemFromId(chapter.id) == null) {
 				recounted = true
 				client.scope.get<ProjectStatisticsUseCase>().load()
-				assertEquals(mapOf(chapter.id to 3), client.savedStatistics().wordsByChapter)
+				assertFalse(client.savedStatistics().isDirty || client.savedIndex().isDirty)
 			}
-		})
+			client.sceneEditor.getSceneItemFromId(scene.id) == null
+		}
 
-		assertTrue(synced && recounted)
-		assertEquals(mapOf(scene.id + 1 to 3), client.savedStatistics().wordsByChapter)
+		assertTrue(recounted)
+		assertNotNull(client.sceneEditor.getSceneItemFromId(notReIdedYet.id))
+		assertTrue(client.savedStatistics().isDirty)
+		assertTrue(client.savedIndex().isDirty)
 	}
 
 	/**

@@ -129,10 +129,6 @@ class IdConflictResolutionOperation(
 
 				val reassigned = mutableMapOf<Int, Int>()
 
-				// The cached statistics and reference index hold ids. Marked before any re-ID, so a sync
-				// cancelled partway can't leave them looking current.
-				syncStatisticsRefresher.contentChanged()
-
 				for ((ii, id) in clientSyncData.newIds.withIndex()) {
 					yield()
 					if (id in clashingIds) {
@@ -143,6 +139,10 @@ class IdConflictResolutionOperation(
 							)
 						)
 						val newId = ++serverLastId
+
+						// The cached statistics and reference index hold ids. Marked before every re-ID, so
+						// neither stopping here nor an earlier recount can leave them looking current.
+						syncStatisticsRefresher.contentChanged()
 
 						// Re-ID this currently local only Entity
 						reIdAndRecord(id, newId)?.let(changes::add)
