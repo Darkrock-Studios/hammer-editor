@@ -3,16 +3,18 @@ package com.darkrockstudios.apps.hammer.common.data.sync.ideassync
 import com.darkrockstudios.apps.hammer.base.IdeaId
 import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.ideasrepository.IdeasDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.writeSyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcherNow
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okio.FileSystem
-import okio.Path
 import org.koin.core.component.KoinComponent
 
 /**
@@ -27,6 +29,9 @@ class IdeasSyncDatasource(
 	private val projectsDirectory: ProjectsDirectory,
 ) : KoinComponent {
 	private val ioDispatcher = injectIoDispatcherNow()
+
+	// Deleting an idea records here while an ideas sync may be running.
+	private val updateLock = Mutex()
 
 	fun getSyncDataPath(): HPath {
 		val ideasDir = IdeasDatasource.getIdeasDirectory(projectsDirectory.current(), fileSystem)
@@ -56,18 +61,16 @@ class IdeasSyncDatasource(
 
 	/** Writes the sidecar, creating it if absent — after this, [hasSynced] is true. */
 	suspend fun save(data: IdeasSynchronizationData): Unit = withContext(ioDispatcher) {
-		val path: Path = getSyncDataPath().toOkioPath()
-		fileSystem.write(path) {
-			writeUtf8(json.encodeToString(IdeasSynchronizationData.serializer(), data))
-		}
+		val text = json.encodeToString(IdeasSynchronizationData.serializer(), data)
+		writeSyncJournal(getSyncDataPath().toOkioPath(), fileSystem, text)
 	}
 
 	suspend fun update(
 		action: (IdeasSynchronizationData) -> IdeasSynchronizationData,
-	): IdeasSynchronizationData {
+	): IdeasSynchronizationData = updateLock.withLock {
 		val updated = action(load())
 		save(updated)
-		return updated
+		updated
 	}
 
 	/**

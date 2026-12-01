@@ -29,6 +29,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -40,6 +41,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 class ClientIdeasSynchronizerTest : BaseTest() {
@@ -47,6 +49,7 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 	private val syncId = "sync-1"
 
 	private lateinit var ffs: FakeFileSystem
+	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var ideasDatasource: IdeasDatasource
 	private lateinit var syncDatasource: IdeasSyncDatasource
 	private lateinit var ideasRepository: IdeasRepository
@@ -75,8 +78,9 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 	override fun setup() {
 		super.setup()
 		ffs = FakeFileSystem()
-		val globalSettingsStore = mockk<GlobalSettingsStore>()
+		globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
+		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
 		setupKoin()
 
 		ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(createTomlSerializer()), projectsDirectoryOf(globalSettingsStore))
@@ -388,5 +392,45 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		coVerify(exactly = 0) { api.uploadIdea(any(), any(), any()) }
 		coVerify(exactly = 0) { api.downloadIdea(any(), any()) }
 		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `An idea deleted while the ideas phase runs stays deleted`() = runTest {
+		val doomed = idea(uuid(5), content = "delete me mid-sync")
+		val remote = idea(uuid(6), content = "from another device")
+		ideasDatasource.createIdea(doomed)
+		syncDatasource.save(
+			IdeasSynchronizationData(baselines = mapOf(doomed.id to IdeaHasher.hash(doomed)))
+		)
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		coEvery { api.getSyncState(syncId) } returns
+			Result.success(serverState(ideas = listOf(doomed, remote)))
+		var deleted = false
+		coEvery { api.downloadIdea(remote.id, syncId) } coAnswers {
+			if (!deleted) {
+				deleted = true
+				repository.deleteIdea(doomed.id)
+			}
+			Result.success(SavedIdeaDto(remote, IdeaHasher.hash(remote)))
+		}
+		coEvery { api.downloadIdea(doomed.id, syncId) } returns
+			Result.success(SavedIdeaDto(doomed, IdeaHasher.hash(doomed)))
+
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		val afterFirstSync = syncDatasource.load()
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+
+		assertEquals(setOf(doomed.id), afterFirstSync.pendingDeletes)
+		assertNull(afterFirstSync.baselines[doomed.id])
+		coVerify { api.deleteIdea(doomed.id, syncId) }
+		coVerify(exactly = 0) { api.downloadIdea(doomed.id, any()) }
+		assertFalse(ffs.exists(ideasDatasource.getIdeaPath(doomed.id).toOkioPath()))
 	}
 }
