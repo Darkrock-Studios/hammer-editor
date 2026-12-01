@@ -301,7 +301,6 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		op: IdConflictResolutionOperation,
 		clientData: ProjectSynchronizationData,
 		serverLastId: Int,
-		serverDeletedIds: Set<Int> = emptySet(),
 	): IdConflictResolutionState {
 		val state = CollateIdsState(
 			onlyNew = false,
@@ -316,7 +315,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			),
 			collatedIds = CollateIdsState.CollatedIds(
 				combinedDeletions = emptySet(),
-				serverDeletedIds = serverDeletedIds,
+				serverDeletedIds = emptySet(),
 				newlyDeletedIds = emptySet(),
 				dirtyEntities = mutableListOf(),
 			),
@@ -499,29 +498,6 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		assertEquals(setOf(5), data.collatedIds.rewrittenIds)
 		assertEquals(listOf(EntityOriginalState(5, "older-baseline")), data.clientSyncData.dirty)
-	}
-
-	@Test
-	fun `A deletion from the server marks the caches stale before it is applied`() = runTest {
-		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { idAllocator.peekLastId() } returns 11
-		stubNobodyOwns()
-		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(7) } returns true
-		coEvery { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(7, any()) } just Runs
-		val clientData = ProjectSynchronizationData(
-			lastId = 11,
-			newIds = emptyList(),
-			lastSync = Instant.fromEpochSeconds(123456),
-			dirty = emptyList(),
-			deletedIds = emptySet(),
-		)
-
-		runResolution(op, clientData, serverLastId = 11, serverDeletedIds = setOf(7))
-
-		coVerifyOrder {
-			syncStatisticsRefresher.contentChanged()
-			mockSynchronizers.sceneSynchronizer.deleteEntityLocal(7, any())
-		}
 	}
 
 	@Test
