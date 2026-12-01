@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.SaveEntityResponse
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
+import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronization
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronizationComponent
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
@@ -31,6 +32,9 @@ import utils.TestComponentContext
 import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 /** A scene conflict raised by the real scene synchronizer, shown and resolved through the sync component. */
@@ -106,10 +110,13 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 	}
 
 	/** Stubs sync to upload the scene through [sceneSynchronizer], which the server answers with a conflict. */
-	private fun stubSyncUploadingTheScene(uploaded: MutableList<ApiProjectEntity> = mutableListOf()) {
+	private fun stubSyncUploadingTheScene(
+		uploaded: MutableList<ApiProjectEntity> = mutableListOf(),
+		server: ApiProjectEntity.SceneEntity = serverScene,
+	) {
 		coEvery {
 			serverProjectApi.uploadEntity(any(), any(), any(), any(), false)
-		} returns Result.failure(EntityConflictException.SceneConflictException(serverScene))
+		} returns Result.failure(EntityConflictException.SceneConflictException(server))
 		coEvery {
 			serverProjectApi.uploadEntity(any(), any(), any(), any(), true)
 		} answers {
@@ -194,5 +201,69 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 		assertEquals(localMetadata.dismissedReferences, stored.dismissedReferences)
 		assertEquals(localMetadata.created, stored.created)
 		assertEquals(localMetadata.lastEdited, stored.lastEdited)
+	}
+
+	@Test
+	fun `The server's scene resolves with a name past the length limit`() = runTest(mainTestDispatcher) {
+		val server = serverScene.copy(name = "S".repeat(ProjectNameValidator.MAX_LENGTH + 1))
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded, server)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.serverEntity)
+		advanceUntilIdle()
+
+		assertNull(error)
+		assertEquals(server.name, assertIs<ApiProjectEntity.SceneEntity>(uploaded.single()).name)
+		assertNull(comp.state.value.entityConflict)
+	}
+
+	@Test
+	fun `A scene renamed past the length limit is refused`() = runTest(mainTestDispatcher) {
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(
+			conflict.clientEntity.copy(name = "S".repeat(ProjectNameValidator.MAX_LENGTH + 1))
+		)
+		advanceUntilIdle()
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error)
+		assertNotNull(mergeError.nameError)
+		assertTrue(uploaded.isEmpty())
+		assertNotNull(comp.state.value.entityConflict)
+	}
+
+	@Test
+	fun `An unchanged scene name no file can hold is refused`() = runTest(mainTestDispatcher) {
+		// Within the input limits, but three UTF-8 bytes a character is past what a file name holds.
+		val server = serverScene.copy(name = "中".repeat(100))
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded, server)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.serverEntity)
+		advanceUntilIdle()
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error)
+		assertNotNull(mergeError.nameError)
+		assertTrue(uploaded.isEmpty())
+		assertNotNull(comp.state.value.entityConflict)
 	}
 }

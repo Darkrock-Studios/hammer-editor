@@ -137,13 +137,9 @@ class EncyclopediaRepository(
 		tags: Set<String>,
 		aliases: List<String> = emptyList(),
 	): EntryError {
+		val nameError = validateEntryName(name)
 		return when {
-			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
-			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
-			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
-			// bare basename; only the character rules apply.
-			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
-				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			nameError != EntryError.NONE -> nameError
 			tags.any { it.length > MAX_TAG_SIZE } -> EntryError.TAG_TOO_LONG
 			aliases.any { it.trim().length > MAX_NAME_SIZE } -> EntryError.ALIAS_TOO_LONG
 			else -> EntryError.NONE
@@ -301,5 +297,16 @@ class EncyclopediaRepository(
 	companion object {
 		const val MAX_NAME_SIZE = 64
 		const val MAX_TAG_SIZE = 64
+
+		/** The name rules of [validateEntry]. */
+		fun validateEntryName(name: String): EntryError = when {
+			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
+			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
+			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
+			// bare basename; only the character rules apply.
+			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
+				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			else -> EntryError.NONE
+		}
 	}
 }

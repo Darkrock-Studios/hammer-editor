@@ -14,10 +14,16 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineEntityRules
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
+import com.darkrockstudios.apps.hammer.common.data.ClientMessage
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
+import com.darkrockstudios.apps.hammer.common.data.drafts.toDraftDef
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
@@ -26,6 +32,8 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesReposito
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ValidationFailedException
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
@@ -168,7 +176,7 @@ class ProjectSynchronizationComponent(
 	override fun resolveConflict(resolvedEntity: ApiProjectEntity): ProjectSynchronization.EntityMergeError? {
 		val error = when (resolvedEntity) {
 			is ApiProjectEntity.EncyclopediaEntryEntity -> {
-				null
+				validateEncyclopediaEntry(resolvedEntity)
 			}
 
 			is ApiProjectEntity.NoteEntity -> {
@@ -507,13 +515,60 @@ class ProjectSynchronizationComponent(
 		return StoryCalendar.rangeProblem(calendar, entity.start, entity.end)
 	}
 
+	/**
+	 * Whether [resolved] keeps the name one side of the shown conflict already has. Such a name is not
+	 * held to the input limits, since sync stores names past them; it only has to fit in a file.
+	 */
+	private inline fun <reified T : ApiProjectEntity> keepsConflictName(resolved: T, nameOf: (T) -> String): Boolean {
+		val conflict = state.value.entityConflict ?: return false
+		val server = conflict.serverEntity as? T ?: return false
+		val client = conflict.clientEntity as? T ?: return false
+		if (server.id != resolved.id) return false
+		val name = nameOf(resolved)
+		return name == nameOf(server) || name == nameOf(client)
+	}
+
+	private fun validateEncyclopediaEntry(
+		resolvedEntity: ApiProjectEntity.EncyclopediaEntryEntity,
+	): ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError? {
+		val inputError = if (keepsConflictName(resolvedEntity) { it.name }) {
+			EntryError.NONE
+		} else {
+			EncyclopediaRepository.validateEntryName(resolvedEntity.name)
+		}
+		val error = inputError.takeIf { it != EntryError.NONE }
+			?: EncyclopediaDatasource.entryNameWriteProblem(
+				resolvedEntity.id,
+				EntryType.fromString(resolvedEntity.entryType),
+				resolvedEntity.name,
+			)
+		val nameError = when (error) {
+			EntryError.NONE -> return null
+			EntryError.NAME_TOO_SHORT -> Res.string.encyclopedia_create_entry_toast_name_too_short.toMsg()
+			EntryError.NAME_TOO_LONG -> ClientMessage.Resource(
+				Res.string.encyclopedia_create_entry_toast_too_long,
+				EncyclopediaRepository.MAX_NAME_SIZE,
+			)
+			else -> Res.string.encyclopedia_create_entry_toast_invalid_name.toMsg()
+		}
+		return ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError(nameError = nameError)
+	}
+
 	private fun validateScene(resolvedEntity: ApiProjectEntity.SceneEntity): ProjectSynchronization.EntityMergeError.SceneMergeError? {
-		val result = sceneEditorRepository.validateSceneName(resolvedEntity.name)
-		return if (isSuccess(result)) {
+		if (!keepsConflictName(resolvedEntity) { it.name }) {
+			val result = sceneEditorRepository.validateSceneName(resolvedEntity.name)
+			if (!isSuccess(result)) {
+				return ProjectSynchronization.EntityMergeError.SceneMergeError(
+					nameError = result.displayMessage
+						?: (result.exception as? ValidationFailedException)?.errorMessage?.toMsg()
+				)
+			}
+		}
+		return if (SceneDatasource.canWriteSceneName(resolvedEntity.name, resolvedEntity.id, resolvedEntity.order)) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneMergeError(
-				nameError = result.displayMessage
+				nameError = Res.string.sync_conflict_scene_name_unwritable.toMsg()
 			)
 		}
 	}
@@ -529,8 +584,9 @@ class ProjectSynchronizationComponent(
 	}
 
 	private fun validateSceneDraft(resolvedEntity: ApiProjectEntity.SceneDraftEntity): ProjectSynchronization.EntityMergeError.SceneDraftMergeError? {
-		val result = SceneDraftsDatasource.validDraftName(resolvedEntity.name)
-		return if (result) {
+		val withinInputRules = keepsConflictName(resolvedEntity) { it.name } ||
+			SceneDraftsDatasource.validDraftName(resolvedEntity.name)
+		return if (withinInputRules && SceneDraftsDatasource.canWriteDraftName(resolvedEntity.toDraftDef())) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneDraftMergeError(

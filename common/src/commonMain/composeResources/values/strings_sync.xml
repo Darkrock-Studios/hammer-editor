@@ -117,6 +117,7 @@
 
 
 	<string name="sync_conflict_title_scene_field_name">Name</string>
+	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
 	<string name="sync_conflict_title_scene_field_content">Scene Content</string>
 	<string name="sync_conflict_title_scene_field_outline">Outline</string>
 	<string name="sync_conflict_title_scene_field_notes">Notes</string>
