@@ -228,7 +228,9 @@ The groups phase runs inside the account sync session, in this order:
 | `POST /api/projects/{userId}/move` | `?projectId=`, optional `?groupId=` (absent = top level) | `200` | `400` missing or malformed id; `403` `not_owner` (co-author) or `not_member`; `404` unknown project; `409` `project_sync_in_progress` |
 | `POST /api/projects/{userId}/create` | adds optional `?groupId=` | `CreateProjectResponse` gains `groupId` | as above |
 
-All of them require the session's `syncId` header, and every id is a UUID.
+All of them require the session's `syncId` header, and every id is a UUID. A `syncId` that is not the
+account's live session answers `400` with `sync_session_invalid` (see
+[Invalid session](#invalid-session-400-sync_session_invalid)).
 
 Server rules:
 
@@ -429,7 +431,8 @@ coordination.
 
 ### Endpoints
 
-All under `/api/ideas/{userId}/…`, all requiring the account session's `syncId` header:
+All under `/api/ideas/{userId}/…`, all requiring the account session's `syncId` header (`400` with
+`sync_session_invalid` when it is not the account's live session):
 
 | Endpoint | Verb | Purpose |
 | --- | --- | --- |
@@ -603,6 +606,17 @@ The install is identified server-side from the authenticated bearer token (never
   after 2 minutes without activity (sliding, refreshed each time the `syncID` is used).
 
 The client also fires `end_sync` even when its sync is cancelled, so sessions are normally released cleanly; reclaim is the safety net for the cases where that request can't be delivered.
+
+#### Invalid session (`400`, `sync_session_invalid`)
+
+A request whose `syncID` is not a live session of the right kind answers `400 Bad Request` with
+`sync_session_invalid`: the session expired, the server restarted (sessions live in memory), or the
+same install began a newer sync that replaced it. This holds for every route that takes a `syncID`:
+`upload_entity`, `download_entity`, `delete_entity` and `end_sync` here, the account routes and the
+Story Ideas routes. It is not a server fault, and the server logs it at info.
+
+The client ends a project sync at the first entity request answered this way, and the sync log says
+the server no longer has the sync's session and to sync again. It does not retry on its own.
 
 #### Busy project (`409`, `project_sync_in_progress`)
 
@@ -851,7 +865,7 @@ Note that the resolved `ApiProjectEntity` in the `force` request does not have t
 
 The stored hash column can be stale (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)), and the conflict check reads the column, not the content. So on a mismatch `ServerEntitySynchronizer.checkForConflict` loads the stored Entity and recomputes its hash; when that equals the client's `original hash`, the client saw exactly this version, the upload is accepted, and storing it rewrites the column. Only when the recomputed hash also differs is it a conflict. This keeps an Entity whose hash algorithm or shape changed (an encyclopedia entry that lost its inline image, for example) from conflicting on its first upload after the change, whether or not a download has repaired the column first.
 
-Uploads carry an `X-Entity-Type` header (the server rejects an upload without one, and answers `409` on a type mismatch, a distinct conflict from the hash conflict above). Before the conflict check, and for `force` uploads too, the type's `ServerEntitySynchronizer.validate` may reject the Entity: `400 Bad Request` for `EntityValidationException`, `413 Payload Too Large` for `EntityTooLargeException` (see [Images](#images)). An upload may also fail with `413` when the encrypted content exceeds the server's row cap, or `417 Expectation Failed` for a non-conflict save failure.
+Uploads carry an `X-Entity-Type` header (the server rejects an upload without one, and answers `409` on a type mismatch, a distinct conflict from the hash conflict above). Before the conflict check, and for `force` uploads too, the type's `ServerEntitySynchronizer.validate` may reject the Entity: `400 Bad Request` for `EntityValidationException`, `413 Payload Too Large` for `EntityTooLargeException` (see [Images](#images)). An upload may also fail with `413` when the encrypted content exceeds the server's row cap, `400` with `sync_session_invalid` when its `syncID` is no live session, or `417 Expectation Failed` for any other non-conflict save failure.
 
 ## Images
 

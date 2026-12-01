@@ -167,6 +167,9 @@ class ProjectCreateResolver(
 
 internal fun Throwable.apiErrorCode(): String? = (this as? HttpFailureException)?.error?.errorCode
 
+/** The server no longer has the sync's session, so nothing else in this sync can succeed. */
+internal fun Throwable?.isSyncSessionInvalid(): Boolean = this?.apiErrorCode() == ApiErrorCode.SYNC_SESSION_INVALID
+
 /**
  * Another account's project holds the id. The server answers `not_member` for it; `project_id_taken`
  * is left only for an insert lost to a concurrent delete.

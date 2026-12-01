@@ -47,10 +47,16 @@ object ApiErrorCode {
 	/**
 	 * Refused while another session on the same project is live: a project sync while another device
 	 * or account holds the project's session, while the caller's own account sync runs, or while the
-	 * owner syncs their account; or the owner's delete, rename or move while a co-author syncs it.
+	 * owner syncs their account; or the owner's delete, rename or move while any account, the owner
+	 * included, syncs it.
 	 * Transient: a refused project sync carries Retry-After, and the client waits and tries again.
 	 */
 	const val PROJECT_SYNC_IN_PROGRESS = "project_sync_in_progress"
+	/**
+	 * The request's sync id is not a live session of the right kind: it expired, the server restarted,
+	 * or the same install began a newer sync. Sent with 400; begin a new sync to carry on.
+	 */
+	const val SYNC_SESSION_INVALID = "sync_session_invalid"
 	/** The server holds the entity but can't decrypt or decode it, so asking again won't help. */
 	const val ENTITY_UNREADABLE = "entity_unreadable"
 	/** Upsert refused: a sibling group already has that name. Also on delete, when a child would collide. */

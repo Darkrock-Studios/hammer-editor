@@ -19,7 +19,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ProjectSyncTest : ProjectSyncTestBase() {
@@ -381,7 +380,7 @@ class ProjectSyncTest : ProjectSyncTestBase() {
 	}
 
 	@Test
-	fun `Downloading with an expired session isn't reported as an unreadable entity`(): Unit = runBlocking {
+	fun `Downloading with an expired session says the session is invalid`(): Unit = runBlocking {
 		val database = database()
 		createTestServer(SERVER_EMPTY, fileSystem, database)
 		TestDataSet1.createFullDataset(database, encryptor())
@@ -392,8 +391,8 @@ class ProjectSyncTest : ProjectSyncTestBase() {
 		client().apply {
 			val response = downloadEntityRequest(userId, authToken, "expired-sync-id", 1, null)
 
-			assertEquals(HttpStatusCode.InternalServerError, response.status)
-			assertNull(response.errorCode())
+			assertEquals(HttpStatusCode.BadRequest, response.status)
+			assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, response.errorCode())
 		}
 	}
 

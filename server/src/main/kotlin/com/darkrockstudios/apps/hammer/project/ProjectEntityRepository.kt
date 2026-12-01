@@ -124,13 +124,15 @@ class ProjectEntityRepository(
 		return if (session == null) {
 			SResult.failure(
 				"begin sync failure: existing session",
-				Msg.r("api_project_sync_begin_error_session", callerId)
+				Msg.r("api_project_sync_begin_error_session", callerId),
+				InvalidSyncIdException(),
 			)
 		} else {
 			if (session.syncId != syncId) {
 				SResult.failure(
 					"end sync failure: invalid session id",
-					Msg.r("api_project_sync_end_invalidid", callerId)
+					Msg.r("api_project_sync_end_invalidid", callerId),
+					InvalidSyncIdException(),
 				)
 			} else {
 				// Update sync data if it was sent
@@ -158,7 +160,8 @@ class ProjectEntityRepository(
 		if (validateSyncId(projectDef, syncId).not())
 			return SResult.failure(
 				"end sync failure: invalid session id",
-				Msg.r("api_project_sync_end_invalidid", callerId)
+				Msg.r("api_project_sync_end_invalidid", callerId),
+				InvalidSyncIdException(),
 			)
 
 		return if (projectEntityDatasource.checkProjectExists(owner, projectDef)) {

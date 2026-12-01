@@ -6,11 +6,11 @@ import com.darkrockstudios.apps.hammer.base.http.storyideas.IdeasSyncStateRespon
 import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
 import com.darkrockstudios.apps.hammer.plugins.USER_AUTH
 import com.darkrockstudios.apps.hammer.project.InvalidSyncIdException
-import com.darkrockstudios.apps.hammer.utilities.ERR_KEY_INVALID_SYNC_ID
 import com.darkrockstudios.apps.hammer.utilities.ERR_KEY_UNKNOWN
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import com.darkrockstudios.apps.hammer.utilities.respondBadRequest
 import com.darkrockstudios.apps.hammer.utilities.respondMissingParameter
+import com.darkrockstudios.apps.hammer.utilities.respondSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.utilities.requireSyncId
 import com.github.aymanizz.ktori18n.R
 import com.github.aymanizz.ktori18n.t
@@ -64,7 +64,7 @@ private suspend fun ApplicationCall.requireIdeaIdFromPath(): IdeaId? {
 
 private suspend fun ApplicationCall.respondIdeasFailure(exception: Throwable?) {
 	when (exception) {
-		is InvalidSyncIdException -> respondBadRequest(ERROR_GENERIC, t(R(ERR_KEY_INVALID_SYNC_ID)))
+		is InvalidSyncIdException -> respondSyncSessionInvalid()
 		is IdeaNotFound -> respond(
 			status = HttpStatusCode.NotFound,
 			HttpResponseError(error = ERROR_GENERIC, displayMessage = t(R(ERR_KEY_IDEA_NOT_FOUND))),
