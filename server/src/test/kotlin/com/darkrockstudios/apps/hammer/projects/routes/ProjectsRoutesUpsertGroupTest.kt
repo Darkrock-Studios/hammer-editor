@@ -139,7 +139,7 @@ class ProjectsRoutesUpsertGroupTest : ProjectsRoutesBaseTest() {
 
 		@JvmStatic
 		fun failures(): Stream<Arguments> = Stream.of(
-			Arguments.of(InvalidSyncIdException(), HttpStatusCode.BadRequest, null),
+			Arguments.of(InvalidSyncIdException(), HttpStatusCode.BadRequest, ApiErrorCode.SYNC_SESSION_INVALID),
 			Arguments.of(InvalidGroupName("bad~name"), HttpStatusCode.NotAcceptable, null),
 			Arguments.of(InvalidGroupDescription(5000), HttpStatusCode.NotAcceptable, null),
 			Arguments.of(GroupNameTaken("Trilogy"), HttpStatusCode.Conflict, ApiErrorCode.GROUP_NAME_TAKEN),

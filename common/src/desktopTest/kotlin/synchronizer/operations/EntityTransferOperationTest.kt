@@ -5,9 +5,11 @@ import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CancellationException
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.DeleteIdsResponse
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.LoadEntityResponse
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
@@ -17,10 +19,12 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.E
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
 import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -680,6 +684,23 @@ class EntityTransferOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result))
 		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
+	}
+
+	@Test
+	fun `download - a sync session the server no longer has stops the transfer`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery {
+			serverProjectApi.downloadEntity(any(), 4, any(), any())
+		} returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
+
+		val thrown = assertFailsWith<HttpFailureException> { op.run(singleDownloadState(4)) }
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
 	}
 
 	@Test

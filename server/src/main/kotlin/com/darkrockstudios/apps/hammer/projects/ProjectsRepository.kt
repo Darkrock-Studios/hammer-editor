@@ -113,13 +113,15 @@ class ProjectsRepository(
 		return if (session == null) {
 			SResult.failure(
 				"User $userId does not have a synchronization session",
-				Msg.r("api_project_sync_end_noid", userId)
+				Msg.r("api_project_sync_end_noid", userId),
+				InvalidSyncIdException(),
 			)
 		} else {
 			if (session.syncId != syncId) {
 				SResult.failure(
 					"Invalid sync id",
-					Msg.r("api_project_sync_end_invalidid")
+					Msg.r("api_project_sync_end_invalidid"),
+					InvalidSyncIdException(),
 				)
 			} else {
 				syncSessionManager.terminateSession(userId)

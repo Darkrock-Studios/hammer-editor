@@ -35,6 +35,7 @@ import com.darkrockstudios.apps.hammer.sync_log_entity_failed
 import com.darkrockstudios.apps.hammer.sync_log_project_sync_busy_gave_up
 import com.darkrockstudios.apps.hammer.sync_log_project_sync_busy_waiting
 import com.darkrockstudios.apps.hammer.sync_log_project_sync_disabled
+import com.darkrockstudios.apps.hammer.sync_log_session_invalid
 import io.github.aakira.napier.Napier
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.NonCancellable
@@ -245,12 +246,12 @@ class ClientProjectSynchronizer(
 		refreshNextId()
 		endSync()
 		refreshStatistics(e)
-		onLog(
-			syncLogE(
-				strRes.get(Res.string.sync_log_entity_failed, e.message ?: "---"),
-				projectDef
-			)
-		)
+		val message = if (e.isSyncSessionInvalid()) {
+			strRes.get(Res.string.sync_log_session_invalid)
+		} else {
+			strRes.get(Res.string.sync_log_entity_failed, e.message ?: "---")
+		}
+		onLog(syncLogE(message, projectDef))
 		// Under the account session lock: parking rewrites sync.json, which account sync also writes.
 		if (e.isNoLongerShared() && sessionLock.withSession { parker.park(projectDef) }) {
 			onLog(syncLogW(strRes.get(Res.string.sync_log_account_project_parked, projectDef.name), projectDef))

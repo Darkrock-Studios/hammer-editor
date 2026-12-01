@@ -21,6 +21,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncOperationState
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.isSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogW
@@ -382,6 +383,7 @@ class EntityTransferOperation(
 				}
 
 				else -> {
+					if (exception.isSyncSessionInvalid()) throw exception!!
 					val message = strRes.get(Res.string.sync_log_entity_download_failed_general, id)
 					Napier.e(message, exception)
 					onLog(syncLogE(message, projectDef))
@@ -451,7 +453,9 @@ class EntityTransferOperation(
 			onLog(syncLogI(strRes.get(Res.string.sync_log_entity_delete_success, id), projectDef))
 			true
 		} else {
-			val message = result.exceptionOrNull()?.message
+			val exception = result.exceptionOrNull()
+			if (exception.isSyncSessionInvalid()) throw exception!!
+			val message = exception?.message
 
 			onLog(
 				syncLogE(

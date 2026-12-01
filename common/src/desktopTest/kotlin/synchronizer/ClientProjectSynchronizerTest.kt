@@ -28,6 +28,7 @@ import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.sync_log_account_project_parked
 import com.darkrockstudios.apps.hammer.sync_log_project_sync_disabled
+import com.darkrockstudios.apps.hammer.sync_log_session_invalid
 import getProjectDef
 import io.ktor.http.*
 import io.mockk.MockKAnnotations
@@ -227,6 +228,27 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertFalse(syncer.syncQuietly())
 		assertTrue(Res.string.sync_log_account_project_parked in recording.requested)
 		assertFalse(Res.string.sync_log_project_sync_disabled in recording.requested)
+	}
+
+	@Test
+	fun `A sync whose session the server no longer has says so, once`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val recording = RecordingStrRes()
+		strRes = recording
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		journalWithOpenSession()
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } throws sessionGone
+		val logs = mutableListOf<SyncLogMessage>()
+
+		assertFalse(syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), {}, onUnauthorized = {}))
+
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+		assertEquals(1, recording.requested.count { it == Res.string.sync_log_session_invalid })
 	}
 
 	@Test

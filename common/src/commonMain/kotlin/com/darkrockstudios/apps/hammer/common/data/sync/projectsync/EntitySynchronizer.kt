@@ -85,6 +85,7 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 					false
 				}
 			} else {
+				if (exception.isSyncSessionInvalid()) throw exception!!
 				onLog(syncLogE("Failed to upload scene $id", projectDef))
 				false
 			}
