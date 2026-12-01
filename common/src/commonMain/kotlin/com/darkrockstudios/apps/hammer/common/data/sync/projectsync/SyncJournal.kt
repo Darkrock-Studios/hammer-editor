@@ -79,6 +79,15 @@ class SyncJournal(
 		datasource.saveSyncData(newSyncData)
 	}
 
+	/** Drops the baselines of entities about to be re-IDed, which no longer describe what has their ids. */
+	suspend fun forgetSyncedHashes(ids: Set<Int>) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		val syncData = loadSyncData()
+		if (ids.none { it in syncData.syncedHashes }) return
+		datasource.saveSyncData(syncData.copy(syncedHashes = syncData.syncedHashes - ids))
+	}
+
 	suspend fun recordNewId(claimedId: Int) {
 		if (globalSettingsStore.isServerSynchronized().not()) return
 

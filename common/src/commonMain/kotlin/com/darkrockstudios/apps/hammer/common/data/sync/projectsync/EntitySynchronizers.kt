@@ -126,6 +126,13 @@ class EntitySynchronizers(private val projectDef: ProjectDef) : ProjectScoped {
 		synchronizers[findEntityType(id)]?.deleteEntityLocal(id, onLog)
 	}
 
+	/** See [referencedIds]; empty when no local entity has [id]. */
+	suspend fun getReferencedIds(id: Int): Set<Int> = when (val type = findEntityType(id)) {
+		// An image refers to nothing, and building its entity reads the whole file.
+		null, EntityType.Image -> emptySet()
+		else -> this[type].createEntityForId(id).referencedIds()
+	}
+
 	suspend fun getLocalEntityHash(id: Int): String? {
 		val type = findEntityType(id)
 		return if (type == null) {

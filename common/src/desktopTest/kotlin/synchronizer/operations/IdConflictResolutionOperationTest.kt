@@ -3,6 +3,7 @@ package synchronizer.operations
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
@@ -15,8 +16,10 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScop
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
 import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
+import io.ktor.http.HttpStatusCode
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +36,7 @@ import synchronizer.addSynchronizers
 import utils.BaseTest
 import utils.TestStrRes
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -317,6 +321,8 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		stubNobodyOwns()
 		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(any()) } returns true
 		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) } returns emptySet()
+		coEvery { mockSynchronizers.noteSynchronizer.createEntityForId(10) } returns
+			ApiProjectEntity.NoteEntity(id = 10, content = "", created = Instant.fromEpochSeconds(0))
 		coEvery { serverProjectApi.downloadEntity(any(), 10, "uploaded-10", "sync-id") } returns
 			Result.failure(EntityNotModifiedException(10))
 
@@ -334,6 +340,26 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		assertEquals(listOf(10, 12), data.newClientIds)
 		assertEquals(listOf(10, 12), data.clientSyncData.dirty.map { it.id })
 		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) }
+	}
+
+	@Test
+	fun `A server error that isn't about the entity's content stops before any re-ID`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } returns
+			Result.failure(HttpFailureException(HttpStatusCode.InternalServerError, HttpResponseError("", "")))
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(11),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+
+		assertFailsWith<HttpFailureException> { runResolution(op, clientData, serverLastId = 11) }
+
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) }
 	}
 
 	@Test
