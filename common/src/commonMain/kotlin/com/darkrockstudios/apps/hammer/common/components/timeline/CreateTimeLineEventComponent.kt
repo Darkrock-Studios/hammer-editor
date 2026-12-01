@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.timeline
 
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -46,6 +47,7 @@ class CreateTimeLineEventComponent(
 	private val timelineService: TimelineService by projectInject()
 	private val timeLineRepository: TimeLineRepository by projectInject()
 	private val entityCatalog: EntityCatalog by projectInject()
+	override val imageInsert = imageInsertSession(ImagePickTarget.NewEventImage)
 
 	private val restored: PlacementDraft? = stateKeeper.consume(DRAFT_KEY, PlacementDraft.serializer())
 

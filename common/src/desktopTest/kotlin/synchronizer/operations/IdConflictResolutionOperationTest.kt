@@ -5,16 +5,23 @@ import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.*
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.IdConflictResolutionOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.core.context.loadKoinModules
@@ -55,17 +62,29 @@ class IdConflictResolutionOperationTest : BaseTest() {
 				scoped<ProjectDef> { projectDef }
 
 				addSynchronizers(mockSynchronizers)
+
+				// A real SyncJournal looks these up when it is created.
+				scoped<SceneIdDatasource> { mockk() }
+				scoped<NotesIdDatasource> { mockk() }
+				scoped<EncyclopediaIdDatasource> { mockk() }
+				scoped<TimeLineEventIdDatasource> { mockk() }
+				scoped<SceneDraftIdDatasource> { mockk() }
+				scoped<ImageIdDatasource> { mockk() }
 			}
 		})
 	}
 
-	private fun createOperation(projectDef: ProjectDef): IdConflictResolutionOperation {
+	private fun createOperation(
+		projectDef: ProjectDef,
+		createJournal: () -> SyncJournal = { mockk(relaxed = true) },
+	): IdConflictResolutionOperation {
 		configureKoin(projectDef)
 		return IdConflictResolutionOperation(
 			projectDef = projectDef,
 			idAllocator = idAllocator,
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			syncStatisticsRefresher = syncStatisticsRefresher,
+			syncJournal = createJournal(),
 		)
 	}
 
@@ -350,6 +369,100 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		assertEquals(setOf(5), data.collatedIds.rewrittenIds)
 		assertEquals(listOf(EntityOriginalState(5, "older-baseline")), data.clientSyncData.dirty)
+	}
+
+	@Test
+	fun `A re-ID cancelled partway is recorded before the entity moves and finished after`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+		}
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.encyclopediaSynchronizer.ownsEntity(11) } returns true
+		val moving = CompletableDeferred<Unit>()
+		val finishMove = CompletableDeferred<Unit>()
+		coEvery { mockSynchronizers.encyclopediaSynchronizer.reIdEntity(11, 12) } coAnswers {
+			moving.complete(Unit)
+			finishMove.await()
+			setOf(5)
+		}
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(11),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = listOf(EntityOriginalState(11, null)),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(5 to "synced-5"),
+		)
+		journalFile.saveSyncData(clientData)
+
+		val sync = launch { runResolution(op, clientData, serverLastId = 11) }
+		moving.await()
+		val newIdsDuringMove = journalFile.loadSyncDataOrNull()?.newIds
+		sync.cancel()
+		finishMove.complete(Unit)
+		sync.join()
+
+		// Checked only now: a failure while the uncancellable move waits would hang the test.
+		assertEquals(listOf(11, 12), newIdsDuringMove)
+		val journal = journalFile.loadSyncDataOrNull()
+		assertEquals(listOf(12), journal?.newIds)
+		assertEquals(
+			setOf(EntityOriginalState(12, null), EntityOriginalState(5, "synced-5")),
+			journal?.dirty?.toSet(),
+		)
+	}
+
+	@Test
+	fun `Cancelling stops before the next re-ID and reports the ones already made`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val told = mutableListOf<EntityIdChange>()
+		loadKoinModules(module { single<EntityIdChangeListener> { EntityIdChangeListener { _, changes -> told += changes } } })
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(or(11, 12)) } returns true
+		lateinit var sync: Job
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(any(), any()) } coAnswers {
+			sync.cancel()
+			emptySet()
+		}
+		val clientData = ProjectSynchronizationData(
+			lastId = 12,
+			newIds = listOf(11, 12),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+
+		sync = launch { runResolution(op, clientData, serverLastId = 12) }
+		sync.join()
+
+		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.reIdEntity(12, any()) }
+		assertEquals(listOf(EntityIdChange(EntityType.Scene, 11, 13)), told)
+	}
+
+	@Test
+	fun `A new ID already recorded with no entity is used only once`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(11) } returns true
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(11, 12) } returns emptySet()
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(11, 12),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(12), data.newClientIds)
 	}
 
 	@Test

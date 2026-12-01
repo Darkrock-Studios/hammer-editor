@@ -9,11 +9,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
@@ -22,13 +22,11 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMar
 import com.darkrockstudios.apps.hammer.common.compose.markdown.updateRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.rememberKoinInject
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
-import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.spellcheck.SpellCheckRepository
 import com.darkrockstudios.apps.hammer.common.utils.toEditorSpellChecker
 import com.darkrockstudios.texteditor.EditorLineLimits
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckingTextEditor
 import com.darkrockstudios.texteditor.spellcheck.rememberSpellCheckState
-import kotlinx.coroutines.launch
 
 /**
  * Drop-in markdown body editor with spell-check + format bar.
@@ -57,14 +55,13 @@ fun MarkdownEditField(
 	lineLimits: EditorLineLimits = EditorLineLimits.Fill,
 	testTag: String? = null,
 	/**
-	 * Picks an image to embed at the caret, null when the pick is cancelled. Adds the format bar's
-	 * insert image button and its shortcut; only offered inside a project, where images resolve.
+	 * Inserts images from the gallery. Adds the format bar's insert image button and its shortcut;
+	 * only offered inside a project, where images resolve.
 	 */
-	imagePicker: (suspend () -> ImageDef?)? = null,
+	imageInsert: ImageInsert? = null,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val imageProvider = LocalImageProvider.current
-	val scope = rememberCoroutineScope()
 
 	val spellCheckRepository = rememberKoinInject<SpellCheckRepository>()
 	val platformSpellChecker by spellCheckRepository.dictionaryFlow.collectAsState(initial = null)
@@ -81,16 +78,7 @@ fun MarkdownEditField(
 	)
 	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
 
-	val onInsertImage: (() -> Unit)? = if (imagePicker != null && imageProvider != null) {
-		{
-			scope.launch {
-				val image = imagePicker() ?: return@launch
-				insertImageBlock(textEditorState.textState, imageProvider, image.id)
-			}
-		}
-	} else {
-		null
-	}
+	val onInsertImage: (() -> Unit)? = if (imageInsert != null && imageProvider != null) imageInsert::pick else null
 
 	LaunchedEffect(markdownExtension) {
 		markdownExtension.importMarkdown(initialMarkdown)
@@ -100,6 +88,8 @@ fun MarkdownEditField(
 			}
 		}
 	}
+
+	if (imageInsert != null) InsertPendingImageEffect(textEditorState.textState, imageInsert)
 
 	LaunchedEffect(richTextStyles) {
 		textEditorState.textState.updateRichTextStyles(richTextStyles)

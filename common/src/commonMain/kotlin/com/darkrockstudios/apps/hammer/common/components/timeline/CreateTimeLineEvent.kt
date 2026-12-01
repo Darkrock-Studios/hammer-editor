@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogRef
@@ -49,6 +50,8 @@ interface CreateTimeLineEvent : TagSuggesting {
 	fun confirmDiscard()
 	fun cancelDiscard()
 	fun onContentChanged(newText: String)
+
+	val imageInsert: ImageInsert
 
 	data class State(
 		val projectDef: ProjectDef,

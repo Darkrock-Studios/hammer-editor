@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -39,6 +40,7 @@ class CreateNoteComponent(
 	override val noteText: Value<String> = _noteText
 
 	private val notesRepository: NotesRepository by projectInject()
+	override val imageInsert = imageInsertSession(ImagePickTarget.NewNoteImage)
 
 	private val backButtonHandler = BackCallback(isEnabled = false) {
 		confirmDiscard()

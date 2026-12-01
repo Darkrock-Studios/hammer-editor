@@ -22,6 +22,7 @@ import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostSt
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
 import com.darkrockstudios.apps.hammer.common.preview.globalSettingsPreview
@@ -199,5 +200,6 @@ private class PreviewCreateTimeLineEvent(initial: CreateTimeLineEvent.State) : C
 	override fun confirmDiscard() {}
 	override fun cancelDiscard() {}
 	override fun onContentChanged(newText: String) {}
+	override val imageInsert = FakeImageInsert()
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 }

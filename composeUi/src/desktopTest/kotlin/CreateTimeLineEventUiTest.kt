@@ -1,3 +1,12 @@
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
+import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
+import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
+import com.darkrockstudios.texteditor.richstyle.ImageProvider
 import kotlinx.coroutines.CompletableDeferred
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
 import com.darkrockstudios.apps.hammer.common.components.actions.ChordKey
@@ -111,25 +120,50 @@ class CreateTimeLineEventUiTest : BaseTest() {
 		override fun discardAndClose() {}
 		override fun confirmDiscard() {}
 		override fun cancelDiscard() {}
-		override fun onContentChanged(newText: String) {}
+		var content = ""
+		override fun onContentChanged(newText: String) {
+			content = newText
+		}
+
+		override val imageInsert = FakeImageInsert(pickedImageId = 3)
+
 		override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 	}
 
-	private fun show(component: CreateTimeLineEvent, size: DpSize? = null) {
+	/** Inside a project images resolve; an image is only offered there. */
+	private val imageProvider = object : ImageProvider {
+		override fun resolve(source: String): State<ImageBlockResource> = mutableStateOf(ImageBlockResource.Loading)
+	}
+
+	private fun show(component: CreateTimeLineEvent, size: DpSize? = null, inProject: Boolean = false) {
 		compose.setContent {
 			KoinApplicationPreview {
 				ProvideActions(registry) {
-					Box(modifier = if (size != null) Modifier.requiredSize(size).testTag(WINDOW_TAG) else Modifier) {
-						CreateTimeLineEventUi(
-							component = component,
-							scope = scope,
-							modifier = Modifier,
-							rootSnackbar = rememberRootSnackbarHostState(),
-						)
+					CompositionLocalProvider(LocalImageProvider provides imageProvider.takeIf { inProject }) {
+						Box(modifier = if (size != null) Modifier.requiredSize(size).testTag(WINDOW_TAG) else Modifier) {
+							CreateTimeLineEventUi(
+								component = component,
+								scope = scope,
+								modifier = Modifier,
+								rootSnackbar = rememberRootSnackbarHostState(),
+							)
+						}
 					}
 				}
 			}
 		}
+	}
+
+	@Test
+	fun `a new event can have an image inserted into its text`() {
+		val component = FakeCreate(CreateTimeLineEvent.State(projectDef = projectDef))
+		show(component, inProject = true)
+
+		// The format buttons scroll sideways; the image button can sit past the edge.
+		compose.onNodeWithTag(MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG, useUnmergedTree = true).performScrollTo().performClick()
+		compose.waitForIdle()
+
+		assertTrue(component.content.contains(ImageReferenceSyntax.reference(3)), component.content)
 	}
 
 	private fun datedEvent() = FakeCreate(

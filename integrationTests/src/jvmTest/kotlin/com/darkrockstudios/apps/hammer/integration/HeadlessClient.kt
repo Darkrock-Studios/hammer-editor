@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRe
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import okio.Path
 import org.koin.core.component.KoinComponent
@@ -47,12 +48,13 @@ class HeadlessClient private constructor(
 	 * which selects which version "wins". Defaults to picking the server copy.
 	 */
 	suspend fun sync(
+		onLog: OnSyncLog = { },
 		resolveConflict: (ApiProjectEntity) -> ApiProjectEntity = { it },
 	): Boolean {
 		val s = synchronizer
 		return s.sync(
 			onProgress = { _, _ -> },
-			onLog = { },
+			onLog = onLog,
 			onConflict = { conflict ->
 				// `ClientProjectSynchronizer` expects the resolved entity back via the
 				// internal channel rather than as a return value.

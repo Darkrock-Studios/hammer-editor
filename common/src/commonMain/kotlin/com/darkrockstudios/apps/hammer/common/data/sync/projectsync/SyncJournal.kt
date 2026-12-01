@@ -83,7 +83,22 @@ class SyncJournal(
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
 		val syncData = loadOrCreate(atLeastLastId = claimedId - 1)
+		// An id can be claimed again if the app stopped before its entity was saved.
+		if (claimedId in syncData.newIds) return
 		saveInvalidatingProjectHash(syncData.copy(newIds = syncData.newIds + claimedId))
+	}
+
+	/** Moves the record of new entity [oldId] to [newId], which [recordNewId] has already claimed. */
+	suspend fun recordReId(oldId: Int, newId: Int) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		val syncData = loadSyncData()
+		saveInvalidatingProjectHash(
+			syncData.copy(
+				newIds = syncData.newIds - oldId,
+				dirty = syncData.dirty.map { if (it.id == oldId) it.copy(id = newId) else it },
+			)
+		)
 	}
 
 	suspend fun recordIdDeletion(deletedId: Int) {
