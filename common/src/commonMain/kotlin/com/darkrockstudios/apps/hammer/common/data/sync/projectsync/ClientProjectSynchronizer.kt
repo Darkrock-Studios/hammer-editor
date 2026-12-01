@@ -238,14 +238,15 @@ class ClientProjectSynchronizer(
 	) {
 		Napier.e("Sync failed: ${e.message}", e)
 
+		// Ahead of the callbacks: a cancelled sync's callbacks throw, and these must still run.
 		refreshNextId()
+		endSync()
 		onLog(
 			syncLogE(
 				strRes.get(Res.string.sync_log_entity_failed, e.message ?: "---"),
 				projectDef
 			)
 		)
-		endSync()
 		// Under the account session lock: parking rewrites sync.json, which account sync also writes.
 		if (e.isNoLongerShared() && sessionLock.withSession { parker.park(projectDef) }) {
 			onLog(syncLogW(strRes.get(Res.string.sync_log_account_project_parked, projectDef.name), projectDef))
