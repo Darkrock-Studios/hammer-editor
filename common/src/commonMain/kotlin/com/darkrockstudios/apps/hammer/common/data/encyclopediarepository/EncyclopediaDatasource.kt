@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.Invalid
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -126,7 +127,7 @@ class EncyclopediaDatasource(
 		fileSystem.atomicMove(oldPath, newPath)
 		// The id inside the file is what the entry's sync entity is looked up by.
 		if (content != null) {
-			fileSystem.write(newPath) {
+			fileSystem.writeAtomically(newPath) {
 				writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
 			}
 		}
@@ -191,16 +192,20 @@ class EncyclopediaDatasource(
 	}
 
 	/** Replaces the entry at [oldEntryDef] with [entry], whose name may differ. No validation. */
+	/**
+	 * Saves [entry] over [oldEntryDef], which may have had another name or type. The entry has a file
+	 * the whole time: a renamed one is moved to its new name first, then its content is replaced
+	 * atomically, so a reader never finds it missing and a failed save keeps the old content.
+	 */
 	fun writeEntry(oldEntryDef: EntryDef, entry: EntryContent): EntryContainer {
 		val oldPath = getEntryPath(oldEntryDef.id).toOkioPath()
-		fileSystem.delete(oldPath)
-
 		val container = EntryContainer(entry)
 		val entryToml = toml.encodeToString(container)
 
 		val path = getEntryPath(entry).toOkioPath()
+		if (oldPath != path) fileSystem.atomicMove(oldPath, path)
 
-		fileSystem.write(path) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(entryToml)
 		}
 

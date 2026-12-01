@@ -51,12 +51,30 @@ class ReferenceIndexService(
 	private val matchableCacheLock = reentrantLock()
 	private var matchableCache: List<MatchableEntry>? = null
 
+	// Bumped on every invalidation, so a rebuild that raced one doesn't cache its out-of-date result.
+	private var matchableCacheGeneration = 0L
+
 	init {
 		projectScope.scope.registerCallback(this)
 		serviceScope.launch {
-			encyclopediaRepository.entryListFlow.collect {
-				matchableCacheLock.withLock { matchableCache = null }
-			}
+			encyclopediaRepository.entryListFlow.collect { invalidateMatchableCache() }
+		}
+		// Creating, renaming or deleting an entry doesn't emit on entryListFlow.
+		serviceScope.launch {
+			encyclopediaRepository.entryChangedFlow.collect { invalidateMatchableCache() }
+		}
+	}
+
+	private fun invalidateMatchableCache() {
+		matchableCacheLock.withLock {
+			matchableCache = null
+			matchableCacheGeneration++
+		}
+	}
+
+	private fun cacheMatchable(generation: Long, entries: List<MatchableEntry>) {
+		matchableCacheLock.withLock {
+			if (generation == matchableCacheGeneration) matchableCache = entries
 		}
 	}
 
@@ -208,9 +226,11 @@ class ReferenceIndexService(
 	}
 
 	private suspend fun matchableEntries(): List<MatchableEntry> {
-		matchableCacheLock.withLock { matchableCache }?.let { return it }
+		val (cached, generation) = matchableCacheLock.withLock { matchableCache to matchableCacheGeneration }
+		cached?.let { return it }
 
-		val allEntries = encyclopediaRepository.ensureEntriesLoaded()
+		// Read from disk: the repository's entry list can be behind after a create, rename or delete.
+		val allEntries = encyclopediaRepository.readEntryDefs()
 		val entries = allEntries.filter { it.type in config.enabledEntryTypes }
 		if (entries.isEmpty()) {
 			if (allEntries.isNotEmpty()) {
@@ -220,11 +240,11 @@ class ReferenceIndexService(
 						"Available types: ${allEntries.map { it.type }.toSet()}"
 				)
 			}
-			matchableCacheLock.withLock { matchableCache = emptyList() }
+			cacheMatchable(generation, emptyList())
 			return emptyList()
 		}
 
-		val rebuilt = coroutineScope {
+		val loaded = coroutineScope {
 			entries.map { entryDef ->
 				async {
 					try {
@@ -238,9 +258,11 @@ class ReferenceIndexService(
 						null
 					}
 				}
-			}.awaitAll().filterNotNull()
+			}.awaitAll()
 		}
-		matchableCacheLock.withLock { matchableCache = rebuilt }
+		val rebuilt = loaded.filterNotNull()
+		// Not cached when an entry was skipped, so the next rebuild tries it again.
+		if (rebuilt.size == loaded.size) cacheMatchable(generation, rebuilt)
 		return rebuilt
 	}
 
