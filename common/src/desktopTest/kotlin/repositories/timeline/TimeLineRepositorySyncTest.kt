@@ -116,18 +116,16 @@ class TimeLineRepositorySyncTest : BaseTest() {
 	}
 
 	@Test
-	fun `storeTimeline persists the in-memory timeline to disk`() = runTest {
+	fun `updateEventForSync saves the event to disk`() = runTest {
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		setupTimeline(projDef, fakeEvents())
 
 		val repo = initializedRepo(projDef)
-		// updateEventForSync mutates memory only; storeTimeline must flush it.
-		repo.updateEventForSync(TimeLineEvent(id = 4, order = 4, label = null, content = "Flushed"))
+		repo.updateEventForSync(TimeLineEvent(id = 4, order = 4, label = null, content = "Downloaded"))
 		advanceUntilIdle()
-		repo.storeTimeline()
 
-		assertEquals("Flushed", loadedEvents(projDef).first { it.id == 4 }.content)
+		assertEquals("Downloaded", loadedEvents(projDef).first { it.id == 4 }.content)
 	}
 
 	@Test

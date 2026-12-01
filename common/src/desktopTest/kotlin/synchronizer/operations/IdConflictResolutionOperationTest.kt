@@ -2,8 +2,11 @@ package synchronizer.operations
 
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.base.http.LoadEntityResponse
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
@@ -14,7 +17,12 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.IdConflictResolutionOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
+import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
+import io.ktor.http.HttpStatusCode
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.CompletableDeferred
@@ -31,6 +39,7 @@ import synchronizer.addSynchronizers
 import utils.BaseTest
 import utils.TestStrRes
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -41,6 +50,9 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 	@MockK(relaxed = true)
 	private lateinit var idAllocator: IdAllocator
+
+	@MockK
+	private lateinit var serverProjectApi: ServerProjectApi
 
 	private lateinit var strRes: TestStrRes
 
@@ -54,6 +66,10 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		strRes = TestStrRes()
 		mockSynchronizers = MockSynchronizers(false)
+		mockSynchronizers.synchronizers.forEach { coEvery { it.getEntityHash(any()) } returns "local-hash" }
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } answers {
+			Result.failure(EntityNotFoundException(secondArg()))
+		}
 	}
 
 	private fun configureKoin(projectDef: ProjectDef) {
@@ -85,6 +101,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			syncStatisticsRefresher = syncStatisticsRefresher,
 			syncJournal = createJournal(),
+			serverProjectApi = serverProjectApi,
 		)
 	}
 
@@ -308,6 +325,119 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		return assertIs<IdConflictResolutionState>(result.data)
 	}
+
+	@Test
+	fun `Only new ids whose server copy isn't ours are re-IDed`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(any()) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) } returns emptySet()
+		coEvery { mockSynchronizers.noteSynchronizer.createEntityForId(10) } returns
+			ApiProjectEntity.NoteEntity(id = 10, content = "", created = Instant.fromEpochSeconds(0))
+		coEvery { serverProjectApi.downloadEntity(any(), 10, "uploaded-10", "sync-id") } returns
+			Result.failure(EntityNotModifiedException(10))
+
+		val clientData = ProjectSynchronizationData(
+			lastId = 11,
+			newIds = listOf(10, 11),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = listOf(EntityOriginalState(10, null), EntityOriginalState(11, null)),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(10 to "uploaded-10"),
+		)
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(10, 12), data.newClientIds)
+		assertEquals(listOf(10, 12), data.clientSyncData.dirty.map { it.id })
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) }
+	}
+
+	@Test
+	fun `A server error that isn't about the entity's content stops before any re-ID`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } returns
+			Result.failure(HttpFailureException(HttpStatusCode.InternalServerError, HttpResponseError("", "")))
+
+		assertFailsWith<HttpFailureException> { runResolution(op, newIdsData(11), serverLastId = 11) }
+
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) }
+	}
+
+	@Test
+	fun `A server error about the entity's content re-IDs it`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(11, 12) } returns emptySet()
+		val unreadable = HttpResponseError("", "", errorCode = ApiErrorCode.ENTITY_UNREADABLE)
+		coEvery { serverProjectApi.downloadEntity(any(), 11, any(), any()) } returns
+			Result.failure(HttpFailureException(HttpStatusCode.InternalServerError, unreadable))
+
+		val data = runResolution(op, newIdsData(11), serverLastId = 11)
+
+		assertEquals(listOf(12), data.newClientIds)
+	}
+
+	@Test
+	fun `A server copy that matches the local entity keeps its id and becomes the baseline`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		val note = ApiProjectEntity.NoteEntity(id = 11, content = "Edited", created = Instant.fromEpochSeconds(0))
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.getEntityHash(11) } returns note.hash()
+		coEvery { serverProjectApi.downloadEntity(any(), 11, "first-upload", any()) } returns
+			Result.success(LoadEntityResponse(note))
+		val clientData = newIdsData(11).copy(syncedHashes = mapOf(11 to "first-upload"))
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(11), data.newClientIds)
+		assertEquals(mapOf(11 to note.hash()), data.clientSyncData.syncedHashes)
+	}
+
+	@Test
+	fun `A matching entity is re-IDed if it refers to a re-IDed one, even through others`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 13
+		stubNobodyOwns()
+		val timeline = mockSynchronizers.timelineSynchronizer
+		coEvery { timeline.ownsEntity(any()) } returns true
+		coEvery { timeline.reIdEntity(any(), any()) } returns emptySet()
+		// 10 refers to 11, which refers to 12, which isn't on the server. 13 refers to none of them.
+		for ((id, references) in mapOf(10 to setOf(11), 11 to setOf(12), 13 to emptySet())) {
+			coEvery { timeline.createEntityForId(id) } returns ApiProjectEntity.TimelineEventEntity(
+				id = id,
+				order = 0,
+				label = null,
+				content = "",
+				references = references,
+			)
+			coEvery { serverProjectApi.downloadEntity(any(), id, any(), any()) } returns
+				Result.failure(EntityNotModifiedException(id))
+		}
+		val clientData = newIdsData(10, 11, 12, 13)
+			.copy(syncedHashes = mapOf(10 to "synced-10", 11 to "synced-11", 13 to "synced-13"))
+
+		val data = runResolution(op, clientData, serverLastId = 13)
+
+		assertEquals(listOf(14, 15, 16, 13), data.newClientIds)
+		assertEquals(mapOf(13 to "synced-13"), data.clientSyncData.syncedHashes)
+	}
+
+	private fun newIdsData(vararg ids: Int) = ProjectSynchronizationData(
+		lastId = ids.max(),
+		newIds = ids.toList(),
+		lastSync = Instant.fromEpochSeconds(123456),
+		dirty = emptyList(),
+		deletedIds = emptySet(),
+	)
 
 	@Test
 	fun `Entities a re-ID rewrote become dirty with their synced baseline and are recorded`() = runTest {

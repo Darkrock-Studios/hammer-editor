@@ -15,6 +15,7 @@ import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
@@ -74,6 +75,8 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	}
 
 	private val parker = mockk<SharedProjectParker>()
+
+	private val idAllocator = mockk<IdAllocator>(relaxed = true)
 
 	@MockK
 	private lateinit var prepareForSyncOperation: PrepareForSyncOperation
@@ -152,6 +155,7 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			projectsRepository = projectsRepository,
 			parker = parker,
 			sessionLock = AccountSessionLock(),
+			idAllocator = idAllocator,
 		)
 	}
 
@@ -254,6 +258,20 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertFalse(syncer.syncQuietly())
 
 		coVerify(exactly = 0) { parker.park(any()) }
+	}
+
+	@Test
+	fun `A failed sync is still reported as over if refreshing the next id fails`() = runTest {
+		val syncer = createProjectSync(getProjectDef(PROJECT_2_NAME))
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		coEvery { idAllocator.findNextId() } throws IllegalStateException("unreadable")
+		val completions = mutableListOf<Boolean>()
+
+		assertFalse(syncer.sync({ _, _ -> }, {}, mockk(relaxed = true), { completions += it }, onUnauthorized = {}))
+
+		assertEquals(listOf(false), completions)
 	}
 
 	@Test

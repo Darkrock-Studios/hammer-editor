@@ -1,11 +1,15 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations
 
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
+import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
+import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -17,6 +21,7 @@ class IdConflictResolutionOperation(
 	private val entitySynchronizers: EntitySynchronizers,
 	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 	private val syncJournal: SyncJournal,
+	private val serverProjectApi: ServerProjectApi,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -88,6 +93,19 @@ class IdConflictResolutionOperation(
 		val lastClientIdWithoutNew = calculateLastClientIdWithoutNewIds(clientSyncData)
 		return if (serverSyncData.lastId > lastClientIdWithoutNew) {
 			if (clientSyncData.newIds.isNotEmpty()) {
+				// Checked before any re-ID, so a failed check leaves every entity where it was.
+				val checkedIds = clientSyncData.newIds.filter { it <= serverSyncData.lastId }
+				val ourHashes = mutableMapOf<Int, String>()
+				for (id in checkedIds) {
+					findOurServerHash(id, clientSyncData, serverSyncData)?.let { ourHashes[id] = it }
+				}
+				val clashingIds = withReferrers(checkedIds - ourHashes.keys, ourHashes.keys)
+				// Before the first re-ID: if the sync stops partway, a retry would keep a referrer that still
+				// matched its recorded hash, though it now points at a re-IDed entity.
+				syncJournal.forgetSyncedHashes(clashingIds)
+				val syncedHashes =
+					recordKeptHashes(clientSyncData.syncedHashes - clashingIds, ourHashes - clashingIds)
+
 				// New IDs must be assigned above both the server's last ID and any
 				// ID already present locally. If the server ever reports a lastId
 				// lower than a local entity's ID (e.g. server-side data loss),
@@ -113,7 +131,7 @@ class IdConflictResolutionOperation(
 
 				for ((ii, id) in clientSyncData.newIds.withIndex()) {
 					yield()
-					if (id <= serverSyncData.lastId) {
+					if (id in clashingIds) {
 						onLog(
 							syncLogI(
 								"ID $id already exists on server, re-assigning",
@@ -140,7 +158,7 @@ class IdConflictResolutionOperation(
 				val referrers = changes.flatMap { it.rewrittenReferrers }.map { reassigned[it] ?: it }.toSet()
 				for (referrer in referrers) {
 					if (updatedDirty.none { it.id == referrer }) {
-						updatedDirty += EntityOriginalState(referrer, clientSyncData.syncedHashes[referrer])
+						updatedDirty += EntityOriginalState(referrer, syncedHashes[referrer])
 					}
 				}
 				rewrittenIds += referrers
@@ -152,6 +170,7 @@ class IdConflictResolutionOperation(
 					newIds = updatedNewIds.distinct(),
 					lastId = updatedNewIds.max(),
 					dirty = updatedDirty,
+					syncedHashes = syncedHashes,
 				)
 			} else {
 				clientSyncData
@@ -172,6 +191,56 @@ class IdConflictResolutionOperation(
 		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
 		syncJournal.recordReId(oldId, newId)
 		change
+	}
+
+	/**
+	 * The hash of the server's copy of new entity [id] if it is this device's, uploaded by a sync that
+	 * then failed, else null. A copy matches by its recorded hash, or by the local hash when an upload's
+	 * response may have been lost. A copy that has changed since could be another device's entity, so it
+	 * doesn't count. Throws if the server can't be asked. Only for ids up to the server's last id:
+	 * another device could still upload its own entity over a later one.
+	 */
+	private suspend fun findOurServerHash(
+		id: Int,
+		clientSyncData: ProjectSynchronizationData,
+		serverSyncData: ProjectSynchronizationBegan,
+	): String? {
+		if (id in serverSyncData.deletedIds) return null
+		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id) ?: return null
+		val result = serverProjectApi.downloadEntity(projectDef.id, id, hash, serverSyncData.syncId)
+		return when (val error = result.exceptionOrNull()) {
+			null -> entitySynchronizers.getLocalEntityHash(id)?.takeIf { it == result.getOrThrow().entity.hash() }
+			is EntityNotModifiedException -> hash
+			is EntityNotFoundException -> null
+			else -> if (error.apiErrorCode() == ApiErrorCode.ENTITY_UNREADABLE) null else throw error
+		}
+	}
+
+	/**
+	 * [clashingIds], plus each of [ourIds] that refers to one of them, directly or through others.
+	 * Keeping a referrer would upload it pointing at the re-IDed entity, taking it away from the
+	 * server's. It also may not be ours: the same content can refer to another device's entity.
+	 */
+	private suspend fun withReferrers(clashingIds: Collection<Int>, ourIds: Set<Int>): Set<Int> {
+		val clashing = clashingIds.toMutableSet()
+		if (clashing.isEmpty()) return clashing
+
+		val references = ourIds.associateWith { entitySynchronizers.getReferencedIds(it) }
+		do {
+			val referrers = references.filterValues { ids -> ids.any { it in clashing } }.keys
+		} while (clashing.addAll(referrers))
+		return clashing
+	}
+
+	/** Makes [keptHashes] the conflict baselines, as a lost response can leave an older one. */
+	private suspend fun recordKeptHashes(
+		syncedHashes: Map<Int, String>,
+		keptHashes: Map<Int, String>,
+	): Map<Int, String> {
+		for ((id, hash) in keptHashes) {
+			if (syncedHashes[id] != hash) syncJournal.recordSyncedHash(id, hash)
+		}
+		return syncedHashes + keptHashes
 	}
 
 	private suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {

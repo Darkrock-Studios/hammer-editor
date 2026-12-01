@@ -51,6 +51,8 @@ object ApiErrorCode {
 	 * Transient: a refused project sync carries Retry-After, and the client waits and tries again.
 	 */
 	const val PROJECT_SYNC_IN_PROGRESS = "project_sync_in_progress"
+	/** The server holds the entity but can't decrypt or decode it, so asking again won't help. */
+	const val ENTITY_UNREADABLE = "entity_unreadable"
 	/** Upsert refused: a sibling group already has that name. Also on delete, when a child would collide. */
 	const val GROUP_NAME_TAKEN = "group_name_taken"
 	/** Upsert refused: the new parent is the group itself or one of its descendants. */

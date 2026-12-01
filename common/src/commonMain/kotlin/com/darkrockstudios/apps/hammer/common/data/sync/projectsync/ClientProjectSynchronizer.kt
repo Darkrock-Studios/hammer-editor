@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.common.data.ClientResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
@@ -59,6 +60,7 @@ class ClientProjectSynchronizer(
 	private val projectsRepository: ProjectsRepository,
 	private val parker: SharedProjectParker,
 	private val sessionLock: AccountSessionLock,
+	private val idAllocator: IdAllocator,
 ) : ProjectScoped {
 
 	override val projectScope = ProjectDefScope(projectDef)
@@ -236,6 +238,7 @@ class ClientProjectSynchronizer(
 	) {
 		Napier.e("Sync failed: ${e.message}", e)
 
+		refreshNextId()
 		onLog(
 			syncLogE(
 				strRes.get(Res.string.sync_log_entity_failed, e.message ?: "---"),
@@ -252,6 +255,19 @@ class ClientProjectSynchronizer(
 		// Check if the error is a 401 Unauthorized error
 		if (e is HttpFailureException && e.statusCode == HttpStatusCode.Unauthorized) {
 			onUnauthorized()
+		}
+	}
+
+	/**
+	 * The sync may have downloaded ids the allocator hasn't counted. Must run before the sync is
+	 * reported as over, as anything created after that could reuse one of them.
+	 */
+	@Suppress("TooGenericExceptionCaught") // The rest of the cleanup must still run.
+	private suspend fun refreshNextId() = withContext(NonCancellable) {
+		try {
+			idAllocator.findNextId()
+		} catch (e: Exception) {
+			Napier.e("Failed to refresh the next id", e)
 		}
 	}
 

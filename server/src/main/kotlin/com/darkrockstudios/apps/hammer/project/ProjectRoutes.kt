@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.koin.core.qualifier.named
 import org.koin.ktor.ext.get
+import java.security.GeneralSecurityException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Instant
 
@@ -386,12 +387,17 @@ private suspend fun RoutingContext.respondDownloadFailure(
 				status = HttpStatusCode.InternalServerError,
 				HttpResponseError(
 					error = "Download Error",
-					result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+					displayMessage = result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+					errorCode = if (e.isUnreadableContent()) ApiErrorCode.ENTITY_UNREADABLE else null,
 				),
 			)
 		}
 	}
 }
+
+/** The failures loading an entity reports for its stored content; a SerializationException is an IllegalArgumentException. */
+private fun Throwable?.isUnreadableContent(): Boolean =
+	this is IllegalArgumentException || this is GeneralSecurityException
 
 private fun Route.getWritingActivity() {
 	val repository: ServerWritingActivityRepository = get()

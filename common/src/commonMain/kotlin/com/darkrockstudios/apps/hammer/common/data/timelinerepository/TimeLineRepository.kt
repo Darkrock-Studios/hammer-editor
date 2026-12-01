@@ -196,12 +196,7 @@ class TimeLineRepository(
 			events.add(event)
 		}
 
-		val updatedTimeline = timeline.copy(
-			events = events
-		)
-
-		_timelineFlow.emit(updatedTimeline)
-		_eventContentChangedFlow.emit(Unit)
+		storeAndEmitTimeline(timeline.copy(events = events))
 	}
 
 	suspend fun storeTimeline() {
