@@ -61,7 +61,8 @@ internal fun SceneConflict(
 			scope.launch { nameError = error.nameError?.text(strRes) }
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	EntityConflict(
 		entityConflict = entityConflict,
@@ -95,6 +96,7 @@ internal fun SceneConflict(
 				client = c.clientEntity,
 				tab = selectedTab,
 				contentDiff = contentDiff,
+				remoteError = remoteError,
 				component = component,
 			)
 		},
@@ -232,6 +234,7 @@ private fun RemoteSceneBody(
 	client: ApiProjectEntity.SceneEntity,
 	tab: SceneConflictTab,
 	contentDiff: DiffResult?,
+	remoteError: ProjectSynchronization.EntityMergeError?,
 	component: ProjectSynchronization,
 ) {
 	Column(
@@ -240,6 +243,7 @@ private fun RemoteSceneBody(
 			.verticalScroll(rememberScrollState()),
 		verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 	) {
+		RemoteRefusal(remoteError)
 		when (tab) {
 			SceneConflictTab.CONTENT -> {
 				val highlighted = rememberRemoteDiffHighlight(server.content, contentDiff)

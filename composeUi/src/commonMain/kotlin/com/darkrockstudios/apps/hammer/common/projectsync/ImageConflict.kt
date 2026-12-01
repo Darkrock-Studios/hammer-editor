@@ -70,7 +70,8 @@ internal fun ImageConflict(
 			scope.launch { nameError = error.nameError?.text(strRes) }
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	var viewing by remember { mutableStateOf<ImageViewerItem?>(null) }
 	viewing?.let { item ->
@@ -131,6 +132,7 @@ internal fun ImageConflict(
 					.verticalScroll(rememberScrollState()),
 				verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 			) {
+				RemoteRefusal(remoteError)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_image_field_name.get(),
 					conflict = c.serverEntity.name != c.clientEntity.name,
