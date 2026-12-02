@@ -34,7 +34,8 @@ fun interface ImageBitmapLoader {
  * deleted) is loaded again, and its old bitmap stays on show until the new one is ready.
  *
  * At most [maxEntries] images are held, the least recently resolved dropped first. A dropped image's
- * state is no longer reloaded when it changes; resolving it again loads it afresh.
+ * load in flight still finishes, but its state is no longer reloaded when it changes; resolving it
+ * again loads it afresh.
  */
 class HammerImageProvider(
 	private val imagesService: ImagesService,
@@ -78,9 +79,8 @@ class HammerImageProvider(
 			// Re-inserted so the map's insertion order runs from least to most recently resolved.
 			val entry = entries.remove(id) ?: Entry(mutableStateOf(ImageBlockResource.Loading)).also { created = it }
 			entries[id] = entry
-			if (entries.size > maxEntries) {
-				entries.remove(entries.keys.first())?.job?.cancel()
-			}
+			// A dropped entry's load is left to finish, so the state already handed out settles.
+			if (entries.size > maxEntries) entries.remove(entries.keys.first())
 			entry
 		}
 		created?.let { load(id, it) }

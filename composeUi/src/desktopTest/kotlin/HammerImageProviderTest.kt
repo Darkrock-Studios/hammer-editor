@@ -9,6 +9,7 @@ import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -180,4 +181,38 @@ class HammerImageProviderTest {
 		assertEquals(listOf(3, 4, 5, 4), loads.map { it.first.substringAfterLast('/').substringBefore('~').toInt() })
 		provider.close()
 	}
+
+	@Test
+	fun `an image dropped while it loads still finishes loading`() = runTest {
+		val catState = resolveCatThenDropItWhileLoading(release = ImageBitmap(4, 3))
+
+		assertIs<ImageBlockResource.Loaded>(catState.value)
+	}
+
+	@Test
+	fun `an image dropped while it loads still fails when it cannot be decoded`() = runTest {
+		val catState = resolveCatThenDropItWhileLoading(release = null)
+
+		assertIs<ImageBlockResource.Failed>(catState.value)
+	}
+
+	private suspend fun TestScope.resolveCatThenDropItWhileLoading(release: ImageBitmap?) =
+		CompletableDeferred<ImageBitmap?>().let { catDecode ->
+			val provider = HammerImageProvider(
+				imagesService,
+				{ path, _ -> if ("3~Cat" in path) catDecode.await() else ImageBitmap(4, 3) },
+				StandardTestDispatcher(testScheduler),
+				maxEntries = 2,
+			)
+			val catState = provider.resolve("hammer://image/3")
+			advanceUntilIdle()
+			provider.resolve("hammer://image/4")
+			provider.resolve("hammer://image/5")
+			advanceUntilIdle()
+
+			catDecode.complete(release)
+			advanceUntilIdle()
+			provider.close()
+			catState
+		}
 }
