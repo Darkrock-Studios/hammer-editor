@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.ApplySmartPunctuation
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.LocalSmartPunctuation
@@ -32,8 +34,17 @@ val HammerMarkdownConfiguration = MarkdownConfiguration(paragraphSeparator = Par
  */
 val HammerImageBlockSize = ImageBlockSize(maxWidth = ImageLength.Fraction(0.7f), upscale = true)
 
-/** Images drawn across the full width, scaled up or down to it, for a card's preview of a note. */
-val FullWidthImageBlockSize = ImageBlockSize(maxWidth = ImageLength.Fraction(1f), upscale = true)
+/** The side of the square frame a card draws each of its images in. */
+val CardImageFrame: Dp = 160.dp
+
+/**
+ * A card's images, each fitted inside the same [CardImageFrame] box whether it is loading, loaded or
+ * failed, so a card keeps its height while its images load.
+ */
+val CardImageBlockSize = ImageBlockSize.Framed(
+	height = ImageLength.Absolute(CardImageFrame),
+	width = ImageLength.Absolute(CardImageFrame),
+)
 
 /**
  * This editor as markdown in [HammerMarkdownConfiguration], its images resolved through

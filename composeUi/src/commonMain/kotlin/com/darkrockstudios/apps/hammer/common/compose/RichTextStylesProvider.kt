@@ -42,6 +42,12 @@ val LocalRichTextStyles = compositionLocalOf { HammerRichTextStyles }
 val LocalImageProvider = staticCompositionLocalOf<ImageProvider?> { null }
 
 /**
+ * [LocalImageProvider] for a card's images, decoded no larger than a card draws them. Null where
+ * there is none, and cards fall back to [LocalImageProvider].
+ */
+val LocalCardImageProvider = staticCompositionLocalOf<ImageProvider?> { null }
+
+/**
  * The current name of the project image with an id, or null when the id names none. Names nothing
  * outside an open project.
  */

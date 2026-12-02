@@ -14,12 +14,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
-import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
 import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockSize
-import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.texteditor.RichTextView
+import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.texteditor.state.rememberTextEditorState
 
 /**
@@ -27,8 +27,8 @@ import com.darkrockstudios.texteditor.state.rememberTextEditorState
  * inline styling (bold, italic, headers, links, strikethrough) renders through the same
  * pipeline as the editor — no surface, no scrollbar, height wraps to content.
  *
- * The raw [markdown] is exposed via semantics so test matchers (`onNodeWithText`,
- * `assertTextSatisfies`) can read it; the Canvas-based render itself has no semantic text.
+ * [semanticsText], the raw [markdown] by default, is exposed via semantics so test matchers
+ * (`onNodeWithText`, `assertTextSatisfies`) and screen readers can read it.
  *
  * [importDuringComposition] parses the first text in composition instead of a frame later,
  * so the view has its real height on the first frame. A lazy list cannot scroll past a row
@@ -37,6 +37,8 @@ import com.darkrockstudios.texteditor.state.rememberTextEditorState
  * [isSelectable] lets the user select and copy text.
  *
  * [paragraphIndent] indents each paragraph's first line, as prose is set.
+ *
+ * [imageSize] sizes the images the [markdown] embeds.
  */
 @Composable
 fun MarkdownView(
@@ -47,6 +49,7 @@ fun MarkdownView(
 	isSelectable: Boolean = false,
 	paragraphIndent: Boolean = true,
 	imageSize: ImageBlockSize = HammerImageBlockSize,
+	semanticsText: String = markdown,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val state = rememberTextEditorState()
@@ -62,7 +65,7 @@ fun MarkdownView(
 	}
 	RichTextView(
 		state = state,
-		modifier = modifier.semantics { text = AnnotatedString(markdown) },
+		modifier = modifier.semantics { text = AnnotatedString(semanticsText) },
 		contentPadding = contentPadding,
 		isSelectable = isSelectable,
 		style = rememberHammerEditorStyle(

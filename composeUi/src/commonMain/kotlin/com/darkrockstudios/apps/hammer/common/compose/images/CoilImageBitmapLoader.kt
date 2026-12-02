@@ -6,11 +6,12 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.size.Precision
 
 /**
  * Decodes through Coil, keyed in its memory cache as [rememberImageRequest] keys a file, so evicting
  * a replaced file drops these decodes too. Large images are decoded down to [maxSize] on their
- * longer side: the editor never draws one wider than the page.
+ * longer side: the editor never draws one wider than the page. Small ones keep their own size.
  */
 class CoilImageBitmapLoader(
 	private val imageLoader: ImageLoader,
@@ -22,6 +23,7 @@ class CoilImageBitmapLoader(
 			.data(path)
 			.memoryCacheKeyExtras(mapOf("version" to version))
 			.size(maxSize)
+			.precision(Precision.INEXACT)
 			.build()
 		val result = imageLoader.execute(request) as? SuccessResult ?: return null
 		return result.image.toImageBitmap()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.HorizontalDivider
@@ -18,14 +19,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.rememberMarkdownPreview
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
-import com.darkrockstudios.apps.hammer.common.compose.markdown.FullWidthImageBlockSize
-import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockSize
+import com.darkrockstudios.apps.hammer.common.compose.images.rememberCardImageProvider
+import com.darkrockstudios.apps.hammer.common.compose.markdown.CardImageBlockSize
+import com.darkrockstudios.apps.hammer.common.compose.markdown.CardImageFrame
 
 /**
  * The text-blob card of a browse grid (Notes, Story Ideas): mono meta masthead over a hairline
@@ -45,8 +62,10 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockS
  * knowing about transition scopes. [surfaceModifier] is applied after the background and border
  * so the whole painted card participates in the transition.
  *
- * [showImages] draws the images the [markdown] embeds across the card's width; otherwise each image is
- * named in its place. It needs the project's images ([LocalImageProvider]).
+ * [showImages] draws the first [CARD_IMAGES] image lines the [markdown] holds where they are, each in
+ * a [CardImageFrame] square, and names every other image in its place; otherwise every image is named.
+ * It needs the project's images ([LocalImageProvider]). Such a card is also bounded: its preview is cut
+ * at [CARD_TEXT_LIMIT] characters, and the card at [CardMaxHeight], the preview fading out at the cut.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,6 +85,7 @@ fun HdMarkdownCard(
 	showImages: Boolean = false,
 ) {
 	val sortedTags = remember(tags) { tags.sorted() }
+	val bounded = if (showImages) Modifier.heightIn(max = CardMaxHeight) else Modifier
 	// `wrapContentHeight()` is defensive — staggered grid items already give children unbounded
 	// height, but this guarantees the card sizes to its content even when a sibling modifier
 	// propagates a max.
@@ -73,12 +93,19 @@ fun HdMarkdownCard(
 		modifier = modifier
 			.fillMaxWidth()
 			.wrapContentHeight()
+			.then(bounded)
 			.hdCard()
 			.then(surfaceModifier)
 			.clickable(onClick = onClick),
 	) {
 		val tonal = LocalHdGrouping.current.isTonal
-		val previewMarkdown = if (showImages) remember(markdown) { markdown.trim() } else rememberMarkdownPreview(markdown)
+		val maxLength = if (showImages) CARD_TEXT_LIMIT else null
+		val namedPreview = rememberMarkdownPreview(markdown, maxLength)
+		val previewMarkdown = if (showImages) {
+			rememberMarkdownPreview(markdown, maxLength, keepImages = CARD_IMAGES)
+		} else {
+			namedPreview
+		}
 
 		Row(
 			modifier = Modifier
@@ -103,17 +130,36 @@ fun HdMarkdownCard(
 
 		header?.invoke(this)
 
-		MarkdownView(
-			markdown = previewMarkdown,
-			imageSize = if (showImages) FullWidthImageBlockSize else HammerImageBlockSize,
-			modifier = Modifier
-				.fillMaxWidth()
-				.padding(
-					horizontal = Ui.Padding.XL,
-					vertical = Ui.Padding.L,
+		if (showImages) {
+			CompositionLocalProvider(LocalImageProvider provides rememberCardImageProvider(CardImageFrame)) {
+				MarkdownView(
+					markdown = previewMarkdown,
+					semanticsText = namedPreview,
+					imageSize = CardImageBlockSize,
+					modifier = Modifier
+						// Takes what the bounded card has left once its other rows are measured.
+						.weight(1f, fill = false)
+						.fillMaxWidth()
+						.padding(
+							horizontal = Ui.Padding.XL,
+							vertical = Ui.Padding.L,
+						)
+						.then(markdownModifier)
+						.fadeOverflow(CardFade),
 				)
-				.then(markdownModifier),
-		)
+			}
+		} else {
+			MarkdownView(
+				markdown = previewMarkdown,
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(
+						horizontal = Ui.Padding.XL,
+						vertical = Ui.Padding.L,
+					)
+					.then(markdownModifier),
+			)
+		}
 
 		if (tags.isNotEmpty()) {
 			FlowRow(
@@ -138,6 +184,72 @@ fun HdMarkdownCard(
 					}
 				}
 			}
+		}
+	}
+}
+
+/** The most images a card that shows them draws; the rest are named. */
+const val CARD_IMAGES = 3
+
+/** The longest preview, in characters, a card that shows images draws. */
+const val CARD_TEXT_LIMIT = 2000
+
+/** The tallest a card that shows images grows. */
+val CardMaxHeight = 480.dp
+
+private val CardFade = 48.dp
+
+/**
+ * Measures the content at its full height but takes no more than it is given, clipping the rest and
+ * fading out the bottom [fade] when it overflows.
+ */
+private fun Modifier.fadeOverflow(fade: Dp): Modifier = this then FadeOverflowElement(fade)
+
+private data class FadeOverflowElement(val fade: Dp) : ModifierNodeElement<FadeOverflowNode>() {
+	override fun create() = FadeOverflowNode(fade)
+
+	override fun update(node: FadeOverflowNode) {
+		node.fade = fade
+		node.invalidateDraw()
+	}
+}
+
+private class FadeOverflowNode(var fade: Dp) : Modifier.Node(), LayoutModifierNode, DrawModifierNode {
+	/** The height shown, while the content is taller; null while it fits. */
+	private var shownHeight: Int? = null
+
+	override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+		val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+		val height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+		val shown = height.takeIf { placeable.height > it }
+		if (shown != shownHeight) {
+			shownHeight = shown
+			invalidateDraw()
+		}
+		return layout(placeable.width, height) { placeable.place(0, 0) }
+	}
+
+	// The draw scope here is the size of the content, not of this node, so the cut comes from measure.
+	override fun ContentDrawScope.draw() {
+		val shown = shownHeight?.toFloat()
+		if (shown == null) {
+			drawContent()
+			return
+		}
+		val content = this
+		clipRect(bottom = shown) {
+			drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, shown), Paint())
+			content.drawContent()
+			drawRect(
+				brush = Brush.verticalGradient(
+					0f to Color.Black,
+					1f to Color.Transparent,
+					startY = shown - fade.toPx(),
+					endY = shown,
+				),
+				blendMode = BlendMode.DstIn,
+			)
+			drawContext.canvas.restore()
 		}
 	}
 }
