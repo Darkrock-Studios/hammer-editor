@@ -19,6 +19,7 @@ import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineContainer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import getProject1Def
 import io.mockk.coEvery
 import io.mockk.every
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
@@ -38,6 +40,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class TagIndexServiceTest : BaseTest() {
 
@@ -103,7 +107,7 @@ class TagIndexServiceTest : BaseTest() {
 
 	private fun stubEntries(vararg entry: EntryContent) {
 		val defs = entry.map { it.toDef(projectDef) }
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns defs
+		coEvery { encyclopedia.readEntryDefs() } returns defs
 		for (e in entry) {
 			every { encyclopedia.loadEntry(e.toDef(projectDef)) } returns EntryContainer(e)
 		}
@@ -136,6 +140,15 @@ class TagIndexServiceTest : BaseTest() {
 			coEvery { sceneMetadata.loadSceneMetadata(id) } returns SceneMetadata(tags = tags)
 		}
 	}
+
+	private val ffs = FakeFileSystem()
+
+	private fun useRealEncyclopedia() {
+		encyclopedia = realEncyclopediaRepository(projectDef, ffs)
+	}
+
+	private suspend fun createEntry(id: Int, name: String, vararg tags: String) =
+		encyclopedia.createPerson(projectDef, id, name, tags = tags.toSet())
 
 	private fun makeService(): TagIndexService = TagIndexService(
 		projectDef = projectDef,
@@ -405,4 +418,65 @@ class TagIndexServiceTest : BaseTest() {
 			advanceUntilIdle()
 			assertEquals(2, service.tagIndex.value.tagToEntities["alpha"]?.size)
 		}
+
+	@Test
+	fun `a renamed entry's tags are indexed`() = runTest(mainTestDispatcher) {
+		stubNotes()
+		stubTimeline()
+		useRealEncyclopedia()
+		val bob = createEntry(1, "Bob", "alpha")
+		val service = makeService()
+		advanceUntilIdle()
+
+		encyclopedia.updateEntry(
+			oldEntryDef = bob,
+			name = "Robert",
+			text = "",
+			tags = setOf("beta"),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+		advanceUntilIdle()
+
+		assertEquals(setOf(TaggedEntityRef(TaggedEntityType.Encyclopedia, 1)), service.getEntitiesWithTag("beta"))
+		assertEquals(emptySet(), service.getEntitiesWithTag("alpha"))
+	}
+
+	@Test
+	fun `a created entry's tags are indexed`() = runTest(mainTestDispatcher) {
+		stubNotes()
+		stubTimeline()
+		useRealEncyclopedia()
+		createEntry(1, "Bob", "alpha")
+		val service = makeService()
+		advanceUntilIdle()
+
+		createEntry(2, "Carol", "alpha")
+		advanceUntilIdle()
+
+		assertEquals(
+			setOf(
+				TaggedEntityRef(TaggedEntityType.Encyclopedia, 1),
+				TaggedEntityRef(TaggedEntityType.Encyclopedia, 2),
+			),
+			service.getEntitiesWithTag("alpha"),
+		)
+	}
+
+	@Test
+	fun `an unreadable entry is left out and the rest are indexed`() = runTest(mainTestDispatcher) {
+		stubNotes()
+		stubTimeline()
+		useRealEncyclopedia()
+		createEntry(1, "Bob", "alpha")
+		createEntry(2, "Carol", "alpha")
+		ffs.write(projectDef.path.toOkioPath() / "encyclopedia" / "person" / "person~2~Carol.toml") {
+			writeUtf8("not [[ toml")
+		}
+
+		val service = makeService()
+		advanceUntilIdle()
+
+		assertEquals(setOf(TaggedEntityRef(TaggedEntityType.Encyclopedia, 1)), service.getEntitiesWithTag("alpha"))
+	}
 }

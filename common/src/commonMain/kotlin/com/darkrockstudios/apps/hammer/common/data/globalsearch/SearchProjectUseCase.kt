@@ -193,7 +193,7 @@ class SearchProjectUseCase(
 		)
 	}
 
-	private suspend fun collectEntryDefs(): List<EntryDef> = encyclopedia.ensureEntriesLoaded()
+	private suspend fun collectEntryDefs(): List<EntryDef> = encyclopedia.readEntryDefs()
 
 	private suspend fun searchScenes(parsed: ParsedQuery): List<SearchResult> =
 		projectors.borrow { projector ->
