@@ -20,7 +20,7 @@ import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesDataso
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityOriginalState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.readProjectSyncData
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.writeProjectSyncData
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.updateProjectSyncData
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.github.aakira.napier.Napier
@@ -211,19 +211,20 @@ class EntryImagePromoter(
 	 */
 	private fun recordInSyncJournal(projectDef: ProjectDef, promotion: Promotion) {
 		if (promotion.imageIds.isEmpty()) return
-		val sync = readProjectSyncData(projectDef, fileSystem, json) ?: return
+		updateProjectSyncData(projectDef, fileSystem, json) { sync ->
+			if (sync == null) return@updateProjectSyncData null
 
-		val dirtyIds = sync.dirty.mapTo(mutableSetOf()) { it.id }
-		val cleanEntries = promotion.baselines.filterKeys { it !in dirtyIds }
-		val syncedHashes = sync.syncedHashes + cleanEntries.filterKeys { it in sync.syncedHashes }
-		val newlyDirty = cleanEntries.keys.map { EntityOriginalState(it, syncedHashes[it]) }
-		val updated = sync.copy(
-			newIds = sync.newIds + promotion.imageIds.filter { it !in sync.newIds },
-			dirty = sync.dirty + newlyDirty,
-			syncedHashes = syncedHashes,
-			cachedProjectHash = null,
-		)
-		writeProjectSyncData(projectDef, fileSystem, json, updated)
+			val dirtyIds = sync.dirty.mapTo(mutableSetOf()) { it.id }
+			val cleanEntries = promotion.baselines.filterKeys { it !in dirtyIds }
+			val syncedHashes = sync.syncedHashes + cleanEntries.filterKeys { it in sync.syncedHashes }
+			val newlyDirty = cleanEntries.keys.map { EntityOriginalState(it, syncedHashes[it]) }
+			sync.copy(
+				newIds = sync.newIds + promotion.imageIds.filter { it !in sync.newIds },
+				dirty = sync.dirty + newlyDirty,
+				syncedHashes = syncedHashes,
+				cachedProjectHash = null,
+			)
+		}
 	}
 
 	private fun hashOf(entry: EntryContent): String = entry.toApiEntity().hash()

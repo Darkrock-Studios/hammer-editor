@@ -3,7 +3,14 @@ package synchronizer.operations
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
+import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.EncyclopediaIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.ImageIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.NotesIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneDraftIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.TimeLineEventIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.FetchLocalDataOperation
@@ -11,13 +18,16 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.S
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import getProjectDef
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
@@ -28,6 +38,7 @@ import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -55,25 +66,102 @@ class FetchLocalDataOperationTest : BaseTest() {
 				scoped<ProjectDef> { projectDef }
 
 				addSynchronizers(mockSynchronizers)
+
+				scoped<SceneIdDatasource> { mockk() }
+				scoped<NotesIdDatasource> { mockk() }
+				scoped<EncyclopediaIdDatasource> { mockk() }
+				scoped<TimeLineEventIdDatasource> { mockk() }
+				scoped<SceneDraftIdDatasource> { mockk() }
+				scoped<ImageIdDatasource> { mockk() }
 			}
 		})
 	}
 
-	private fun createOperation(projectDef: ProjectDef): FetchLocalDataOperation {
+	private fun createOperation(
+		projectDef: ProjectDef,
+		journal: () -> SyncJournal = { syncJournal },
+	): FetchLocalDataOperation {
 		configureKoin(projectDef)
 		return FetchLocalDataOperation(
 			projectDef = projectDef,
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			strRes = strRes,
-			syncJournal = syncJournal,
+			syncJournal = journal(),
 		)
+	}
+
+	@Test
+	fun `Backfilling keeps what was journaled while the entities were hashed`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		lateinit var journal: SyncJournal
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+				.also { journal = it }
+		}
+		val stored = ProjectSynchronizationData(
+			lastId = 4,
+			newIds = emptyList(),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(1 to "hash-1"),
+		)
+		journalFile.saveSyncData(stored)
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			when (synchronizer) {
+				is ClientSceneSynchronizer -> coEvery { synchronizer.hashEntities(any()) } coAnswers {
+					journal.markEntityAsDirty(1)
+					journal.recordNewId(5)
+					journal.recordSyncedHash(4, "recorded-4")
+					produceEntityHashSet(1, 2, 3, 4)
+				}
+
+				else -> coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			}
+		}
+
+		val result = op.execute(
+			state = InitialSyncOperationState(false),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+
+		assertTrue(isSuccess(result))
+		val journaled = assertNotNull(journalFile.loadSyncDataOrNull())
+		assertEquals(listOf(EntityOriginalState(1, "hash-1")), journaled.dirty)
+		assertEquals(listOf(5), journaled.newIds)
+		assertEquals(
+			mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "recorded-4"),
+			journaled.syncedHashes,
+		)
+		val data = assertIs<FetchLocalDataState>(result.data)
+		assertEquals(
+			stored.copy(syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "hash-4")),
+			data.clientSyncData,
+		)
+	}
+
+	/** The journal as the operation leaves it, starting from [loaded]. */
+	private fun journaledFrom(loaded: ProjectSynchronizationData): () -> ProjectSynchronizationData {
+		var stored = loaded
+		coEvery { syncJournal.loadSyncData() } returns loaded
+		coEvery { syncJournal.update(any()) } coAnswers {
+			stored = firstArg<(ProjectSynchronizationData) -> ProjectSynchronizationData>()(stored)
+			stored
+		}
+		return { stored }
 	}
 
 	@Test
 	fun `Golden Path`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 
-		coEvery { syncJournal.loadSyncData() } returns projectData
+		val journal = journaledFrom(projectData)
 
 		mockSynchronizers.synchronizers.forEach { synchronizer ->
 			when (synchronizer) {
@@ -136,7 +224,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 			data.entityState
 		)
 		// The backfilled baselines must be persisted, not just held in memory.
-		coVerify { syncJournal.saveSyncData(expectedSyncData) }
+		assertEquals(expectedSyncData, journal())
 	}
 
 	@Test
@@ -208,7 +296,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 			syncedHashes = mapOf(1 to "confirmed-1", 2 to "confirmed-2"),
 			verifyAllEntities = true,
 		)
-		coEvery { syncJournal.loadSyncData() } returns restored
+		val journal = journaledFrom(restored)
 		stubSceneHashes(1, 2, 3, 4)
 
 		val result = op.execute(
@@ -240,7 +328,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 			),
 		)
 		assertEquals(expected, data.clientSyncData)
-		coVerify { syncJournal.saveSyncData(expected) }
+		assertEquals(expected, journal())
 	}
 
 	@Test
@@ -271,7 +359,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 		val data = result.data
 		assertIs<FetchLocalDataState>(data)
 		assertEquals(restored, data.clientSyncData)
-		coVerify(exactly = 0) { syncJournal.saveSyncData(any()) }
+		coVerify(exactly = 0) { syncJournal.update(any()) }
 	}
 
 	@Test
