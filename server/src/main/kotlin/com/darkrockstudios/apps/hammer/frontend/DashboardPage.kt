@@ -181,8 +181,13 @@ fun Route.dashboardPage(
 				val model = call.withDefaults(call.invitesModel(visibleInvites(session.userId), hasPenName = true))
 				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
 				model["sharedProjectsOob"] = true
+				// The empty-stories message depends on there being no shared stories either.
+				model["projects"] = projectsPage(call, projectsRepository, session.userId)
+				model["projectsOob"] = true
 				respondHtmlWithToast(
-					content = renderTemplate(INVITES_FRAGMENT, model) + renderTemplate(SHARED_PROJECTS_FRAGMENT, model),
+					content = renderTemplate(INVITES_FRAGMENT, model) +
+						renderTemplate(SHARED_PROJECTS_FRAGMENT, model) +
+						renderTemplate(PROJECTS_LIST_FRAGMENT, model),
 					message = call.msg("dashboard_invite_accepted", invite.projectName),
 				)
 			}
@@ -533,6 +538,7 @@ private suspend fun projectsPage(
 
 private const val INVITES_FRAGMENT = "partials/coauthor-invites.mustache"
 private const val SHARED_PROJECTS_FRAGMENT = "partials/shared-projects.mustache"
+private const val PROJECTS_LIST_FRAGMENT = "partials/projects-list.mustache"
 
 private suspend fun hasPenName(accountsRepository: AccountsRepository, userId: Long): Boolean =
 	!accountsRepository.getAccount(userId).pen_name.isNullOrBlank()

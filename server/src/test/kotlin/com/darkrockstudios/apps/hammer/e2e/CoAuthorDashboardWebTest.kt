@@ -140,7 +140,11 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 				"penName=${URLEncoder.encode("New Pen", "UTF-8")}",
 			)
 			assertEquals(HttpStatusCode.OK, accepted.status)
-			assertContains(accepted.bodyAsText(), "toast-success")
+			val acceptedBody = accepted.bodyAsText()
+			assertContains(acceptedBody, "toast-success")
+			// The invitee has no stories of their own, so the redrawn list must drop its empty message.
+			assertContains(acceptedBody, "id=\"projects-list-container\" hx-swap-oob=\"true\"")
+			assertFalse(acceptedBody.contains("empty-state"))
 			assertTrue(isMember())
 			assertEquals(
 				"New Pen",
