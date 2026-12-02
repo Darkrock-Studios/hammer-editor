@@ -23,6 +23,7 @@ fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: Buf
 	val temp = directory / ".${Random.nextLong().toULong().toString(16)}.tmp"
 	val source = movingFrom?.takeIf { it != path }
 	var restoreTo: Path? = null
+	var replaced = false
 	try {
 		write(temp) { writer() }
 		if (source != null) {
@@ -30,19 +31,23 @@ fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: Buf
 			restoreTo = source
 		}
 		atomicMove(temp, path)
-	} catch (e: Throwable) {
-		if (restoreTo != null) {
-			try {
-				atomicMove(path, restoreTo)
-			} catch (restore: IOException) {
-				Napier.e("Failed to move $path back to $restoreTo", restore)
-			}
-		}
+		replaced = true
+	} finally {
+		if (!replaced) undoWrite(path, temp, restoreTo)
+	}
+}
+
+private fun FileSystem.undoWrite(path: Path, temp: Path, restoreTo: Path?) {
+	if (restoreTo != null) {
 		try {
-			delete(temp, mustExist = false)
-		} catch (cleanup: IOException) {
-			Napier.w("Failed to delete temp file $temp", cleanup)
+			atomicMove(path, restoreTo)
+		} catch (e: IOException) {
+			Napier.e("Failed to move $path back to $restoreTo", e)
 		}
-		throw e
+	}
+	try {
+		delete(temp, mustExist = false)
+	} catch (e: IOException) {
+		Napier.w("Failed to delete temp file $temp", e)
 	}
 }
