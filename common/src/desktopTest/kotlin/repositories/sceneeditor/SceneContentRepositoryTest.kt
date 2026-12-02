@@ -23,6 +23,8 @@ import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
@@ -302,11 +304,13 @@ class SceneContentRepositoryTest : BaseTest() {
 	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
+		val sceneWritten = CountDownLatch(1)
 		var saveMidWrite: (() -> Unit)? = null
 		val racing = object : ForwardingFileSystem(ffs) {
 			override fun atomicMove(source: Path, target: Path) {
 				if (target.parent?.name == SceneDatasource.BUFFER_DIRECTORY) saveMidWrite?.also { saveMidWrite = null }?.invoke()
 				super.atomicMove(source, target)
+				if (SceneDatasource.validateSceneFilename(target.name) && SceneDatasource.getSceneIdFromFilename(target.name) == 3) sceneWritten.countDown()
 			}
 		}
 		createStack(projDef, fileSystem = racing)
@@ -316,8 +320,16 @@ class SceneContentRepositoryTest : BaseTest() {
 		var saver: Thread? = null
 		saveMidWrite = {
 			val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
-			saver = Thread { runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) } }
-				.apply { start(); join(500) }
+			val thread = Thread { runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) } }
+			saver = thread
+			thread.start()
+			// Holds the temp write open until the save has cleared the temp file or is waiting to.
+			assertTrue(sceneWritten.await(10, TimeUnit.SECONDS))
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state !in setOf(Thread.State.WAITING, Thread.State.BLOCKED, Thread.State.TERMINATED)) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
 		}
 
 		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved while its temp save writes"), UpdateSource.Editor)
