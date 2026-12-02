@@ -4,16 +4,15 @@
 
 <main class="page">
 	<div class="tabbed-layout">
+		<div class="page-header">
+			<div class="page-header__content">
+				<h1 class="page-header__title">{{msg.admin_mon_logs_title}}</h1>
+				<p class="page-header__subtitle">{{msg.admin_mon_logs_subtitle}}</p>
+			</div>
+		</div>
 		{{> partials/admin-nav}}
 
 		<div class="tabbed-layout__content">
-			<div class="page-header">
-				<div class="page-header__content">
-					<h1 class="page-header__title">{{msg.admin_mon_logs_title}}</h1>
-					<p class="page-header__subtitle">{{msg.admin_mon_logs_subtitle}}</p>
-				</div>
-			</div>
-
 			{{> partials/monitoring-nav}}
 
 			<section class="paper-section">

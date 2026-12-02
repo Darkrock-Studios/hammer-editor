@@ -1322,21 +1322,32 @@ a:focus-visible {
    Side Tabs (sidebar navigation between sibling pages)
    ---------------------------------------- */
 
+/* The header comes first in the markup so it can sit above the tabs in narrow view. */
 .tabbed-layout {
-	display: flex;
-	gap: 2rem;
+	display: grid;
+	grid-template-columns: 240px minmax(0, 1fr);
+	column-gap: 2rem;
+	align-items: start;
 	max-width: 1200px;
 	margin: 0 auto;
 }
 
+/* The tabs narrow the header, so its actions wrap below the title rather than squeezing it. */
+.tabbed-layout > .page-header {
+	grid-column: 2;
+	grid-row: 1;
+	flex-wrap: wrap;
+	gap: 1.5rem;
+}
+
 .tabbed-layout__content {
-	flex: 1;
-	min-width: 0;
+	grid-column: 2;
+	grid-row: 2;
 }
 
 .side-tabs {
-	flex-shrink: 0;
-	width: 240px;
+	grid-column: 1;
+	grid-row: 1 / span 2;
 	position: sticky;
 	top: 100px;
 	height: fit-content;
@@ -1387,12 +1398,6 @@ a:focus-visible {
 	font-size: 1.125rem;
 	width: 1.5rem;
 	text-align: center;
-}
-
-/* The tabs narrow the header, so its actions wrap below the title rather than squeezing it. */
-.tabbed-layout__content .page-header {
-	flex-wrap: wrap;
-	gap: 1.5rem;
 }
 
 .logout-form {
@@ -1923,13 +1928,21 @@ a:focus-visible {
 
 @media only screen and (max-width: 900px) {
 	.tabbed-layout {
-		flex-direction: column;
-		gap: 1.5rem;
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.tabbed-layout > .page-header,
+	.tabbed-layout__content {
+		grid-column: 1;
+		grid-row: auto;
 	}
 
 	.side-tabs {
+		grid-column: 1;
+		grid-row: auto;
 		width: 100%;
 		position: static;
+		margin-bottom: 1.5rem;
 	}
 
 	.side-tabs__list {
