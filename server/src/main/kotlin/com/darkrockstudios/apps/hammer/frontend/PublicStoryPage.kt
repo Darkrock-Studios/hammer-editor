@@ -93,7 +93,7 @@ fun Route.publicStoryPage(
 			// password unlocks the share first (below), so the password isn't lost on the way.
 			val unlockingWithLink = password != null && result is PublicProjectResult.Success
 			if (result !is PublicProjectResult.NotFound && !unlockingWithLink &&
-				matureWarningGate.mustWarn(call, account.id, lookup.projectUuid)
+				matureWarningGate.mustWarn(call, lookup.gatedOwnerId, lookup.gatedProjectUuid)
 			) {
 				call.respondAgeWarning(
 					lookup = lookup,
@@ -386,13 +386,19 @@ fun Route.publicStoryPage(
 				return@post
 			}
 			val page = requestedPage(call.receiveParameters()["page"])
-			val lookup = call.lookUpStory(accountsRepository, projectsRepository, projectAccessRepository, password = null)
+			val lookup = call.lookUpStory(
+				accountsRepository,
+				projectsRepository,
+				projectAccessRepository,
+				password = null,
+				unlockedShares = call.unlockedShares(clock.now()),
+			)
 			if (lookup == null || lookup.result is PublicProjectResult.NotFound) {
 				call.respond(HttpStatusCode.NotFound)
 				return@post
 			}
-			if (matureWarningGate.isOn(lookup.account.id, lookup.projectUuid)) {
-				matureWarningGate.accept(call, lookup.projectUuid)
+			if (matureWarningGate.isOn(lookup.gatedOwnerId, lookup.gatedProjectUuid)) {
+				matureWarningGate.accept(call, lookup.gatedProjectUuid)
 			}
 			call.response.header(HttpHeaders.Location, storyLocation(lookup.penNameSegment, lookup.projectSegment, page))
 			call.respond(HttpStatusCode.SeeOther)

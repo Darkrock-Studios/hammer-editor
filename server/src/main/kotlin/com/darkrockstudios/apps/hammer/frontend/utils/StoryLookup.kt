@@ -11,8 +11,8 @@ import io.ktor.server.application.ApplicationCall
 data class StoryLookup(
 	val account: Account,
 	val projectName: String,
-	/** Known even when [result] asks for a password. */
-	val projectUuid: ProjectId,
+	/** [result] is read by name, so after a rename it can serve a different project than the URL names. */
+	private val urlProjectUuid: ProjectId,
 	val result: PublicProjectResult,
 	/**
 	 * The incoming route segments, for self-referential links. Both are percent-decoded, so encode
@@ -20,7 +20,15 @@ data class StoryLookup(
 	 */
 	val penNameSegment: String,
 	val projectSegment: String,
-)
+) {
+	private val served get() = result as? PublicProjectResult.Success
+
+	/** Owner of the story the mature warning is decided for: the one [result] serves, else the one the URL names. */
+	val gatedOwnerId: Long get() = served?.userId ?: account.id
+
+	/** The story the mature warning is decided for; see [gatedOwnerId]. */
+	val gatedProjectUuid: ProjectId get() = served?.projectUuid ?: urlProjectUuid
+}
 
 /**
  * Resolves the `{penName}/{projectName}` route parameters of a public story URL to the access
@@ -49,7 +57,7 @@ suspend fun ApplicationCall.lookUpStory(
 	return StoryLookup(
 		account = account,
 		projectName = projectName,
-		projectUuid = ProjectId(project.uuid),
+		urlProjectUuid = ProjectId(project.uuid),
 		result = projectAccessRepository.findAccessibleProject(penName, projectName, password, unlockedShares),
 		penNameSegment = penNameParam,
 		projectSegment = projectNameParam,

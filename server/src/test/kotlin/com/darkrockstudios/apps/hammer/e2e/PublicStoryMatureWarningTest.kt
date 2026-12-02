@@ -38,6 +38,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
@@ -50,7 +51,20 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 	override val serverConfig = ServerConfig(communityEnabled = true)
 
 	private val testClock = TestClock(Clock.System)
-	override val clock: Clock = testClock
+
+	/** Runs once, the next time the private share lookup reads the clock: just before it reads the shares by name. */
+	private var beforeShareRead: (() -> Unit)? = null
+
+	override val clock: Clock = object : Clock {
+		override fun now(): Instant {
+			val hook = beforeShareRead
+			if (hook != null && Thread.currentThread().stackTrace.any { it.methodName == "findUnlockedShare" }) {
+				beforeShareRead = null
+				hook()
+			}
+			return testClock.now()
+		}
+	}
 
 	private val email = "jane@test.com"
 	private val coAuthorEmail = "co@test.com"
@@ -582,6 +596,57 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 			reader.acceptWarning("page=1")
 			assertEquals(HttpStatusCode.OK, reader.get(image).status)
 			assertTrue(reader.get(storyPath("?page=1")).page().contains(proseText))
+		}
+	}
+
+	@Test
+	fun `the warning follows the story served when a rename lands between the two lookups`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = "tame-share")
+		val flaggedName = "Other Story"
+		val flaggedUuid = Uuid.random()
+		val flaggedProse = "Only the flagged story says this."
+		E2eTestData.createProject(TestProject(name = flaggedName, uuid = flaggedUuid, userId = userId()), database())
+		E2eTestData.insertEntity(
+			userId(),
+			projectRowId(flaggedName),
+			ApiProjectEntity.SceneEntity(
+				id = 1,
+				sceneType = ApiSceneType.Scene,
+				order = 0,
+				name = "Elsewhere",
+				path = listOf(0),
+				content = flaggedProse,
+			),
+			database(),
+			encryptor(),
+		)
+		grantAccess(password = sharePassword, projectId = projectRowId(flaggedName))
+		setMature(flaggedName)
+
+		HttpClient {
+			install(HttpCookies)
+			followRedirects = false
+		}.use { reader ->
+			// The reader holds the flagged story's share, but hasn't accepted its warning.
+			reader.post(route("a/$penName/${ProjectName.projectSegment(flaggedName, flaggedUuid.toString())}")) {
+				header("HX-Request", "true")
+				contentType(ContentType.Application.FormUrlEncoded)
+				setBody("password=$sharePassword&page=1")
+			}
+
+			// The URL names the unflagged story; by the time its name is looked up, the flagged one has it.
+			val projects = database().serverDatabase.projectQueries
+			beforeShareRead = {
+				projects.updateProjectName(name = "$projectNameText Old", userId = userId(), uuid = projectUuid.toString())
+				projects.updateProjectName(name = projectNameText, userId = userId(), uuid = flaggedUuid.toString())
+			}
+			val page = reader.get(storyPath("?page=1")).page()
+
+			assertNull(beforeShareRead)
+			assertFalse(page.contains(flaggedProse))
+			assertTrue(isWarning(page), page)
 		}
 	}
 

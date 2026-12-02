@@ -1,4 +1,4 @@
--- Migration 14 -> 15: the per-story mature content warning. Mirrors StoryMatureWarning.sq.
+-- Migration 15 -> 16: the per-story mature content warning. Mirrors StoryMatureWarning.sq.
 
 CREATE TABLE story_mature_warning (
     project_id BIGINT NOT NULL PRIMARY KEY,
