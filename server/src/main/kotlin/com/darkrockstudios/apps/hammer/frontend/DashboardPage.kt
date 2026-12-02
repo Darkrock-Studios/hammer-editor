@@ -84,6 +84,7 @@ fun Route.dashboardPage(
 				val model = call.withDefaults(
 					mapOf(
 						"page_stylesheet" to "/assets/css/dashboard.css",
+						"title" to call.msg("dashboard_nav_stories"),
 						"activeStories" to true,
 						"username" to session.username,
 						"isAdmin" to session.isAdmin,
@@ -107,7 +108,7 @@ fun Route.dashboardPage(
 						"page_stylesheet" to "/assets/css/dashboard.css",
 						"page_script" to "/assets/js/dashboard.js",
 						"page_pre_script" to "/assets/js/pen-name-logic.js",
-						"title" to call.msg("dashboard_account_title"),
+						"title" to call.msg("dashboard_nav_account"),
 						"activeAccount" to true,
 						"username" to session.username,
 						"email" to account.email,

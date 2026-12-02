@@ -1,32 +1,32 @@
 <nav class="side-tabs">
 	<ul class="side-tabs__list">
 		<li class="side-tabs__item">
-			<a href="/admin" class="side-tabs__link {{#activeSettings}}side-tabs__link--active{{/activeSettings}}">
+			<a href="/admin" class="side-tabs__link {{#activeSettings}}side-tabs__link--active{{/activeSettings}}"{{#activeSettings}} aria-current="page"{{/activeSettings}}>
 				<i class="fa-solid fa-gear"></i>
 				<span>{{msg.admin_nav_settings}}</span>
 			</a>
 		</li>
 		<li class="side-tabs__item">
-			<a href="/admin/allowed-users" class="side-tabs__link {{#activeAllowedUsers}}side-tabs__link--active{{/activeAllowedUsers}}">
+			<a href="/admin/allowed-users" class="side-tabs__link {{#activeAllowedUsers}}side-tabs__link--active{{/activeAllowedUsers}}"{{#activeAllowedUsers}} aria-current="page"{{/activeAllowedUsers}}>
 				<i class="fa-solid fa-list-check"></i>
 				<span>{{msg.admin_nav_allowedusers}}</span>
 			</a>
 		</li>
 		<li class="side-tabs__item">
-			<a href="/admin/users" class="side-tabs__link {{#activeUsers}}side-tabs__link--active{{/activeUsers}}">
+			<a href="/admin/users" class="side-tabs__link {{#activeUsers}}side-tabs__link--active{{/activeUsers}}"{{#activeUsers}} aria-current="page"{{/activeUsers}}>
 				<i class="fa-solid fa-users"></i>
 				<span>{{msg.admin_nav_users}}</span>
 			</a>
 		</li>
 		<li class="side-tabs__item">
-			<a href="/admin/monitoring" class="side-tabs__link {{#activeMonitoring}}side-tabs__link--active{{/activeMonitoring}}">
+			<a href="/admin/monitoring" class="side-tabs__link {{#activeMonitoring}}side-tabs__link--active{{/activeMonitoring}}"{{#activeMonitoring}} aria-current="page"{{/activeMonitoring}}>
 				<i class="fa-solid fa-chart-line"></i>
 				<span>{{msg.admin_nav_monitoring}}</span>
 			</a>
 		</li>
 		{{#languageToolFeatureEnabled}}
 			<li class="side-tabs__item">
-				<a href="/admin/grammar" class="side-tabs__link {{#activeGrammar}}side-tabs__link--active{{/activeGrammar}}">
+				<a href="/admin/grammar" class="side-tabs__link {{#activeGrammar}}side-tabs__link--active{{/activeGrammar}}"{{#activeGrammar}} aria-current="page"{{/activeGrammar}}>
 					<i class="fa-solid fa-spell-check"></i>
 					<span>{{msg.admin_nav_grammar}}</span>
 				</a>
@@ -34,7 +34,7 @@
 		{{/languageToolFeatureEnabled}}
 		{{#pluginNavEntries}}
 			<li class="side-tabs__item">
-				<a href="{{href}}" class="side-tabs__link {{#active}}side-tabs__link--active{{/active}}">
+				<a href="{{href}}" class="side-tabs__link {{#active}}side-tabs__link--active{{/active}}"{{#active}} aria-current="page"{{/active}}>
 					<i class="{{icon}}"></i>
 					<span>{{label}}</span>
 				</a>
@@ -42,7 +42,7 @@
 		{{/pluginNavEntries}}
 		{{#emailFeatureEnabled}}
 			<li class="side-tabs__item">
-				<a href="/admin/email" class="side-tabs__link {{#activeEmail}}side-tabs__link--active{{/activeEmail}}">
+				<a href="/admin/email" class="side-tabs__link {{#activeEmail}}side-tabs__link--active{{/activeEmail}}"{{#activeEmail}} aria-current="page"{{/activeEmail}}>
 					<i class="fa-solid fa-envelope"></i>
 					<span>{{msg.admin_nav_email}}</span>
 				</a>
