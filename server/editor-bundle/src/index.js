@@ -13,7 +13,10 @@ import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { $prose } from '@milkdown/kit/utils';
 
-import { FORMATS, fixFor } from '../../src/main/resources/assets/js/markdown-format-logic.js';
+// The format table lives in assets/js/markdown-format-logic.js, which the page loads before this bundle.
+function fixFor(format, typeName, attrs) {
+	return window.MarkdownFormatLogic.fixFor(format, typeName, attrs);
+}
 
 const FORMATTING = ['formatting', ['bold', 'italic', 'strikethrough', 'code']];
 const LIST = ['list', ['bullet-list', 'ordered-list']];
@@ -274,8 +277,10 @@ function enableKeyboardTopBar(host) {
 }
 
 async function mount(host, options) {
+	const logic = window.MarkdownFormatLogic;
+	if (!logic) throw new Error('markdown-format-logic.js must load before the markdown editor');
 	const format = options.format;
-	if (!FORMATS[format]) throw new Error('Unknown markdown format: ' + format);
+	if (!logic.FORMATS[format]) throw new Error('Unknown markdown format: ' + format);
 	const labels = options.labels || {};
 
 	const crepe = new CrepeBuilder({ root: host, defaultValue: options.value || '' });

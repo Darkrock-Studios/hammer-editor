@@ -1,3 +1,4 @@
+// Regenerate the vendored editor files with: cd server/editor-bundle && npm ci && npm run build
 import { build } from 'esbuild';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
