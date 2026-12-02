@@ -12,34 +12,34 @@
 				</div>
 				<div class="account-container">
 					<div class="account-info">
-						<div class="account-summary">
-							<div class="account-summary__details">
-								<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
-								<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+						<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
+						<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+					</div>
+					<div class="pen-name-section" id="pen-name-section"
+						 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"
+						 data-label="{{msg.penname_label}}">
+						<div class="pen-name-section__body">
+							<div class="pen-name-section__details">
+								<p class="pen-name-header"><strong>{{msg.penname_label}}</strong></p>
+								{{> penname-display}}
+								{{> penname-edit}}
+								{{> penname-release}}
 							</div>
-							<div class="account-summary__portrait" id="portrait-container"
+							<div class="pen-name-section__portrait" id="portrait-container"
 								 {{^penName}}style="display:none;"{{/penName}}>
 								{{> partials/portrait-section}}
 							</div>
 						</div>
-						<div class="pen-name-section" id="pen-name-section"
-							 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"
-							 data-label="{{msg.penname_label}}">
-							<p class="pen-name-header"><strong>{{msg.penname_label}}</strong></p>
-							{{> penname-display}}
-							{{> penname-edit}}
-							{{> penname-release}}
-						</div>
-						<div class="bio-section" id="bio-section" {{^penName}}style="display:none;"{{/penName}}>
-							{{> partials/bio-section}}
-						</div>
-						{{#communityEnabled}}
-							<div class="community-section" id="community-section"
-								 {{^penName}}style="display:none;"{{/penName}}>
-								{{> partials/community-section}}
-							</div>
-						{{/communityEnabled}}
 					</div>
+					<div class="bio-section" id="bio-section" {{^penName}}style="display:none;"{{/penName}}>
+						{{> partials/bio-section}}
+					</div>
+					{{#communityEnabled}}
+						<div class="community-section" id="community-section"
+							 {{^penName}}style="display:none;"{{/penName}}>
+							{{> partials/community-section}}
+						</div>
+					{{/communityEnabled}}
 				</div>
 
 				<!-- Danger Zone (admin accounts cannot be deleted) -->
