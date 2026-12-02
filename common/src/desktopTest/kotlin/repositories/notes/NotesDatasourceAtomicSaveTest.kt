@@ -109,6 +109,17 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 	}
 
 	@Test
+	fun `re-running a re-id that was interrupted after the move finishes it`() = runTest {
+		datasource.storeNote(NoteContainer(note))
+		ffs.atomicMove(notePath(note.id), notePath(9))
+
+		datasource.reIdNote(oldId = note.id, newId = 9)
+
+		assertEquals(note.copy(id = 9), readNote(9))
+		assertEquals(listOf(notePath(9)), noteFiles())
+	}
+
+	@Test
 	fun `a failed create leaves no note file behind`() = runTest {
 		failWrites = true
 
