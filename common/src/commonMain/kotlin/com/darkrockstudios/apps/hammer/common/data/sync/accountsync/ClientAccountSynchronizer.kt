@@ -231,12 +231,14 @@ class ClientAccountSynchronizer(
 			throw e
 		} catch (e: Exception) {
 			Napier.e("Projects sync failed", e)
-			if (e.isSyncSessionInvalid()) onLog(syncAccLogE(strRes.get(Res.string.sync_log_session_invalid)))
 
+			// Ahead of the callbacks: a cancelled caller's log callback throws.
 			syncId?.let {
 				storeSettledBaselines(ledger, legacyRenamesSeeded)
 				withContext(NonCancellable) { serverProjectsApi.endProjectsSync(it) }
 			}
+
+			if (e.isSyncSessionInvalid()) onLog(syncAccLogE(strRes.get(Res.string.sync_log_session_invalid)))
 
 			if (e.isAuthenticationFailure()) {
 				onUnauthorized()

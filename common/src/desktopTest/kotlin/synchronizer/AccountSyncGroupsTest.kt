@@ -576,6 +576,28 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 	}
 
 	@Test
+	fun `a dead session reported to a cancelled caller still keeps the groups it settled`() = runTest {
+		val shelf = group("Shelf")
+		group("Inner", shelf)
+		stored(ProjectsSynchronizationData())
+		serverState()
+		coEvery { serverProjectsApi.upsertGroup(match { it.name == "Shelf" }, "sync-1") } returns
+			Result.success(UpsertGroupResponse(testGroupId("Shelf"), alreadyExisted = false))
+		coEvery { serverProjectsApi.upsertGroup(match { it.name == "Inner" }, "sync-1") } returns
+			Result.failure(sessionGone())
+
+		assertFailsWith<CancellationException> {
+			synchronizer().syncProjects(
+				onLog = { if (it.level == SyncLogLevel.ERROR) throw CancellationException("cancelled") },
+				onUnauthorized = {},
+			)
+		}
+
+		coVerify(exactly = 1) { serverProjectsApi.endProjectsSync("sync-1") }
+		assertEquals(setOf(testGroupId("Shelf")), baselines().groupBaselines.keys)
+	}
+
+	@Test
 	fun `a dead session in the attribute phase stops the sync and keeps the baselines settled before it`() = runTest {
 		group("Shelf")
 		val def = project("Renamed")
