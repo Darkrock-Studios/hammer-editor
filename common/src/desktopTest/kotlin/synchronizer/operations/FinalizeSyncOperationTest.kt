@@ -489,6 +489,30 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertNull(saved.cachedProjectHash)
 	}
 
+	@Test
+	fun `An entity the server skipped that was edited during the sync stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
+			leftDirty = produceEntityStateList(3),
+			sceneHashes = mapOf(3 to "edited-3"),
+		)
+
+		assertEquals(listOf(EntityOriginalState(3, "hash-3")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity the server skipped that is unchanged is clean`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
+			leftDirty = produceEntityStateList(3),
+			sceneHashes = mapOf(3 to "hash-3"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
+	}
+
 	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */
 	private fun markDirtyAsAnEditorWould(id: Int) {
 		syncJournalDatasource.update { journal ->

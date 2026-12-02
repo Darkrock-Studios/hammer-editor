@@ -81,6 +81,9 @@ class FinalizeSyncOperation(
 					val snapshot = state.clientSyncData
 					val leftDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
 					val uploaded = snapshot.dirty.map { it.id }.filter { it !in leftDirtyIds }
+					// What a full sync clears without visiting: the server held what it was hashed as at the start.
+					val startHashes = state.entityState?.entities?.associate { it.id to it.hash }.orEmpty()
+					val skipped = if (state.onlyNew) emptyMap() else startHashes.filterKeys { it in leftDirtyIds }
 
 					// After a full sync, any dirty entities left were not processed because the server felt
 					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
@@ -120,7 +123,7 @@ class FinalizeSyncOperation(
 					}
 
 					// After the write that cleared their marks: an edit from here on marks the entity itself.
-					markEditedSinceUpload(uploaded)
+					markEditedSinceSync(uploaded, skipped)
 				}
 
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
@@ -147,24 +150,26 @@ class FinalizeSyncOperation(
 	}
 
 	/**
-	 * Marks the entities among [uploaded] edited since their upload. They were already dirty, so the
-	 * edit recorded no mark. One that can't be hashed has nothing local left to upload.
+	 * Marks the dirty entities this sync settled that were edited since: [uploaded], against what they
+	 * uploaded, and [skipped], against the hash the server held for them. They were already dirty, so
+	 * the edit recorded no mark. One that can't be hashed has nothing local left to upload.
 	 */
 	@Suppress("TooGenericExceptionCaught")
-	private suspend fun markEditedSinceUpload(uploaded: List<Int>) {
-		if (uploaded.isEmpty()) return
+	private suspend fun markEditedSinceSync(uploaded: List<Int>, skipped: Map<Int, String>) {
+		if (uploaded.isEmpty() && skipped.isEmpty()) return
 		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
-		val edited = uploaded.filter { id ->
-			val uploadedHash = syncedHashes[id] ?: return@filter false
+		val serverHashes = uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } }.toMap() + skipped
+		val edited = serverHashes.keys.filter { id ->
+			val serverHash = serverHashes.getValue(id)
 			val localHash = try {
 				entitySynchronizers.getLocalEntityHash(id)
 			} catch (e: CancellationException) {
 				throw e
 			} catch (e: Exception) {
-				Napier.w("Failed to hash entity $id after its upload", e)
+				Napier.w("Failed to hash entity $id after the sync", e)
 				null
 			}
-			localHash != null && localHash != uploadedHash
+			localHash != null && localHash != serverHash
 		}
 		if (edited.isEmpty()) return
 		syncJournalDatasource.update { current ->
