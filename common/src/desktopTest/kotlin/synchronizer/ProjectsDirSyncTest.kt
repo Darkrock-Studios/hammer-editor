@@ -1,6 +1,7 @@
 package synchronizer
 
 import com.darkrockstudios.apps.hammer.base.GroupId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiGroupDefinition
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.UpsertGroupResponse
@@ -101,6 +102,11 @@ abstract class ProjectsDirSyncTest : BaseTest() {
 	protected fun conflict(errorCode: String) = HttpFailureException(
 		statusCode = HttpStatusCode.Conflict,
 		error = HttpResponseError(error = "Conflict", displayMessage = "nope", errorCode = errorCode),
+	)
+
+	protected fun sessionGone() = HttpFailureException(
+		statusCode = HttpStatusCode.BadRequest,
+		error = HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
 	)
 
 	protected fun serverError() = HttpFailureException(

@@ -15,6 +15,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectBaseline
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogI
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.throwIfSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectsApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
@@ -106,6 +107,7 @@ class ProjectAttributeSyncPhase(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_rename_server_success, name)))
 			return true
 		}
+		error.throwIfSyncSessionInvalid()
 		Napier.e("Failed to rename project on server: ${id.id}", error)
 		onLog(syncAccLogE(strRes.get(Res.string.sync_log_account_project_rename_server_failure, name)))
 		if (error.isAuthenticationFailure()) onUnauthorized()
@@ -139,6 +141,7 @@ class ProjectAttributeSyncPhase(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_move_server_success, def.name)))
 			return true
 		}
+		error.throwIfSyncSessionInvalid()
 		Napier.e("Failed to move project on server: ${def.name}", error)
 		onLog(syncAccLogE(strRes.get(Res.string.sync_log_account_project_move_server_failure, def.name)))
 		if (error.isAuthenticationFailure()) onUnauthorized()
