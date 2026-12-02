@@ -7,6 +7,7 @@ import { table } from '@milkdown/crepe/feature/table';
 import { topBar } from '@milkdown/crepe/feature/top-bar';
 import { editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
 import { indentPlugin } from '@milkdown/kit/plugin/indent';
+import { paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
 import { customInputRulesKey } from '@milkdown/kit/prose';
 import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
@@ -214,6 +215,18 @@ function userChangePlugin(onChange) {
 	}));
 }
 
+// An empty paragraph (Enter twice) is left out of the markdown instead of adding blank lines.
+function skipEmptyParagraphs(ctx) {
+	ctx.update(paragraphSchema.key, (prev) => (innerCtx) => {
+		const spec = prev(innerCtx);
+		const { match, runner } = spec.toMarkdown;
+		return {
+			...spec,
+			toMarkdown: { match, runner: (state, node) => (node.content.size === 0 ? undefined : runner(state, node)) },
+		};
+	});
+}
+
 function buildTopBar(format, addedKeys) {
 	return (builder) => {
 		const defaults = new Map();
@@ -287,10 +300,13 @@ async function mount(host, options) {
 	if (options.labelledBy) attributes['aria-labelledby'] = options.labelledBy;
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes })))
+		.config(skipEmptyParagraphs)
 		.use(formatLimitPlugin(format));
 	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
 	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
 	await crepe.editor.remove(indentPlugin);
+	// Without this, empty paragraphs save as a literal <br />, which these fields display as text.
+	await crepe.editor.remove(remarkPreserveEmptyLinePlugin);
 
 	await crepe.create();
 
