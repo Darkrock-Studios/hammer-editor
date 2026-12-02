@@ -1,0 +1,13 @@
+{
+  "name": "hammer-markdown-editor-bundle",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@milkdown/crepe": "7.23.1",
+    "@milkdown/kit": "7.23.1",
+    "esbuild": "0.28.2"
+  }
+}
