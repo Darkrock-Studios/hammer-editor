@@ -1,6 +1,7 @@
 package synchronizer
 
 import com.darkrockstudios.apps.hammer.base.IdeaId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.storyideas.IdeaConflictDto
@@ -38,6 +39,7 @@ import utils.projectsDirectoryOf
 import utils.BaseTest
 import utils.TestStrRes
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -119,6 +121,28 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		coVerify { api.uploadIdea(local, null, syncId) }
 		assertTrue(syncDatasource.hasSynced())
 		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `A dead session stops the pass and keeps what it settled`() = runTest {
+		val acked = IdeaId(uuid(3))
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData(pendingDeletes = setOf(acked)))
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
+
+		val thrown = assertFailsWith<HttpFailureException> { sync() }
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		coVerify(exactly = 0) { api.downloadIdea(any(), any()) }
+		assertTrue(syncDatasource.load().pendingDeletes.isEmpty())
 	}
 
 	@Test

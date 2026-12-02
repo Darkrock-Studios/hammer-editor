@@ -176,12 +176,17 @@ class ClientAccountSynchronizer(
 
 				// Ideas phase rides the same session. Its outcome is reported to the caller but
 				// does not gate project sync — the manuscript is more important than the ideas.
-				val ideasSuccess = ideasSynchronizer.syncIdeas(
-					syncId = syncId,
-					onLog = onLog,
-					resolveConflict = onIdeaConflict,
-					serverIdeasStateHash = serverSyncData.ideasStateHash,
-				)
+				val ideasSuccess = try {
+					ideasSynchronizer.syncIdeas(
+						syncId = syncId,
+						onLog = onLog,
+						resolveConflict = onIdeaConflict,
+						serverIdeasStateHash = serverSyncData.ideasStateHash,
+					)
+				} catch (e: HttpFailureException) {
+					if (e.isSyncSessionInvalid()) onIdeasSyncResult(false)
+					throw e
+				}
 				onIdeasSyncResult(ideasSuccess)
 
 				yield()
@@ -226,6 +231,7 @@ class ClientAccountSynchronizer(
 			throw e
 		} catch (e: Exception) {
 			Napier.e("Projects sync failed", e)
+			if (e.isSyncSessionInvalid()) onLog(syncAccLogE(strRes.get(Res.string.sync_log_session_invalid)))
 
 			syncId?.let {
 				storeSettledBaselines(ledger, legacyRenamesSeeded)
@@ -526,6 +532,7 @@ class ClientAccountSynchronizer(
 				}
 			} else {
 				val exception = result.exceptionOrNull()
+				exception.throwIfSyncSessionInvalid()
 				Napier.e("Failed to delete project: $projectId", exception)
 
 				onLog(
@@ -850,6 +857,7 @@ class ClientAccountSynchronizer(
 				ServerCreateOutcome.SharedProject -> Napier.w("'$projectName' is shared with this account, not created")
 
 				is ServerCreateOutcome.Failed -> {
+					outcome.error.throwIfSyncSessionInvalid()
 					Napier.e("Failed to create project on server: $projectName", outcome.error)
 					onLog(
 						syncAccLogE(

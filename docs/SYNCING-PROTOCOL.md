@@ -615,8 +615,10 @@ same install began a newer sync that replaced it. This holds for every route tha
 `upload_entity`, `download_entity`, `delete_entity` and `end_sync` here, the account routes and the
 Story Ideas routes. It is not a server fault, and the server logs it at info.
 
-The client ends a project sync at the first entity request answered this way, and the sync log says
-the server no longer has the sync's session and to sync again. It does not retry on its own.
+The client ends a project sync at the first entity request answered this way, and an account sync,
+Story Ideas phase included, at the first account or ideas request. The sync log says once that the
+server no longer has the sync's session and to sync again. What the stopped sync had already settled
+is stored and anything still pending stays queued; the client does not retry on its own.
 
 #### Busy project (`409`, `project_sync_in_progress`)
 
