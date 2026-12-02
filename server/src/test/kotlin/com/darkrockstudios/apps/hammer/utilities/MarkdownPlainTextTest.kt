@@ -55,9 +55,35 @@ class MarkdownPlainTextTest {
 	}
 
 	@Test
-	fun `raw html and entities are kept verbatim`() {
+	fun `raw html is kept verbatim`() {
 		assertEquals("I like <b>x</b>", plain("I like <b>x</b>"))
-		assertEquals("Fish &amp; chips", plain("Fish &amp; chips"))
+	}
+
+	@Test
+	fun `entities are decoded`() {
+		assertEquals("Fish & chips", plain("Fish &amp; chips"))
+		assertEquals("it's a b", plain("it&#39;s a&#x20;b"))
+	}
+
+	@Test
+	fun `an escaped ampersand keeps the entity text`() {
+		assertEquals("&amp;", plain("\\&amp;"))
+	}
+
+	@Test
+	fun `entities stay literal in code`() {
+		assertEquals("&amp;", plain("`&amp;`"))
+	}
+
+	@Test
+	fun `autolinks lose their angle brackets`() {
+		assertEquals("Visit https://x.test today", plain("Visit <https://x.test> today"))
+		assertEquals("Mail me@x.test now", plain("Mail <me@x.test> now"))
+	}
+
+	@Test
+	fun `a bare url is kept as written`() {
+		assertEquals("Go https://x.test now", plain("Go https://x.test now"))
 	}
 
 	@Test

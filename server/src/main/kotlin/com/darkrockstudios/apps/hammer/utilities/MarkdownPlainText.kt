@@ -10,10 +10,11 @@ import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.parser.MarkdownParser
+import org.owasp.html.Encoding
 
 /**
  * Markdown reduced to the text a reader sees, for places that cannot render it (meta tags, card
- * previews). Raw HTML and entities are kept verbatim; callers escape on output.
+ * previews). Raw HTML is kept verbatim and entities are decoded; callers escape on output.
  */
 object MarkdownPlainText {
 	private val parser = MarkdownParser(GFMFlavourDescriptor())
@@ -39,7 +40,7 @@ object MarkdownPlainText {
 
 			// A reference link is kept as written: nothing resolves its label, so `[c]` is usually just text.
 			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK ->
-				out.append(node.getTextInNode(text).unescaped())
+				out.append(node.getTextInNode(text).decoded())
 
 			node.children.isEmpty() -> {
 				val raw = node.getTextInNode(text)
@@ -47,7 +48,7 @@ object MarkdownPlainText {
 					type == MarkdownTokenTypes.HARD_LINE_BREAK -> out.append('\n')
 					type in SKIPPED_LEAVES -> Unit
 					inCode || type in LITERAL_LEAVES -> out.append(raw)
-					else -> out.append(raw.unescaped())
+					else -> out.append(raw.decoded())
 				}
 				if (type == GFMTokenTypes.CELL) out.append(' ')
 			}
@@ -55,8 +56,10 @@ object MarkdownPlainText {
 			else -> {
 				val markers = MARKERS_BY_PARENT[type]
 				val childInCode = inCode || type == MarkdownElementTypes.CODE_SPAN
-				node.children.forEach { child ->
-					if (markers == null || child.type !in markers) walk(child, text, out, childInCode)
+				node.children.forEachIndexed { i, child ->
+					if (markers != null && child.type in markers) return@forEachIndexed
+					if (child.isEmailAutolinkBracket(node.children, i)) return@forEachIndexed
+					walk(child, text, out, childInCode)
 				}
 				when (type) {
 					in BLOCKS, GFMElementTypes.ROW, GFMElementTypes.HEADER -> out.append('\n')
@@ -65,10 +68,20 @@ object MarkdownPlainText {
 		}
 	}
 
-	// A backslash before ASCII punctuation is an escape; elsewhere it is literal.
-	private fun CharSequence.unescaped(): String = replace(ESCAPE, "$1")
+	// The parser puts an email autolink's brackets beside it rather than inside an AUTOLINK node.
+	private fun ASTNode.isEmailAutolinkBracket(siblings: List<ASTNode>, index: Int): Boolean = when (type) {
+		MarkdownTokenTypes.LT -> siblings.getOrNull(index + 1)?.type == MarkdownTokenTypes.EMAIL_AUTOLINK
+		MarkdownTokenTypes.GT -> siblings.getOrNull(index - 1)?.type == MarkdownTokenTypes.EMAIL_AUTOLINK
+		else -> false
+	}
 
-	private val ESCAPE = Regex("\\\\([!-/:-@\\[-`{-~])")
+	// A backslash before ASCII punctuation is an escape; elsewhere it is literal. One pass, so an escaped `&` stays literal.
+	private fun CharSequence.decoded(): String = replace(ESCAPE_OR_ENTITY) { match ->
+		match.groups[1]?.value ?: Encoding.decodeHtml(match.value, false)
+	}
+
+	private val ESCAPE_OR_ENTITY =
+		Regex("\\\\([!-/:-@\\[-`{-~])|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 
 	private val LITERAL_LEAVES: Set<IElementType> = setOf(
 		MarkdownTokenTypes.HTML_TAG,
@@ -108,6 +121,7 @@ object MarkdownPlainText {
 		MarkdownElementTypes.EMPH to setOf(MarkdownTokenTypes.EMPH),
 		MarkdownElementTypes.STRONG to setOf(MarkdownTokenTypes.EMPH),
 		MarkdownElementTypes.CODE_SPAN to setOf(MarkdownTokenTypes.BACKTICK),
+		MarkdownElementTypes.AUTOLINK to setOf(MarkdownTokenTypes.LT, MarkdownTokenTypes.GT),
 		GFMElementTypes.STRIKETHROUGH to setOf(GFMTokenTypes.TILDE),
 	)
 }

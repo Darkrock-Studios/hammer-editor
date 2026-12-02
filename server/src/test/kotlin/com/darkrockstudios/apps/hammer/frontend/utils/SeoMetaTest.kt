@@ -58,4 +58,9 @@ class SeoMetaTest {
 	fun `meta description unescapes markdown escapes and hard breaks`() {
 		assertEquals("snake_case a b", metaDescription("snake\\_case a\\\nb"))
 	}
+
+	@Test
+	fun `meta description can skip markdown stripping`() {
+		assertEquals("1. The Start by *Night* Owl", metaDescription("1. The Start by *Night* Owl", markdown = false))
+	}
 }

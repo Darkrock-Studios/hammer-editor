@@ -19,13 +19,18 @@ internal fun buildCanonicalUrl(base: String, path: String): String {
 }
 
 /**
- * A plain-text `<meta name="description">` value from free-form markdown [source] (e.g. an author
- * bio): markdown syntax removed, [firstLine] keeps only the first non-blank line, whitespace
- * collapsed, then truncated to [maxLength] on a word boundary with an ellipsis.
+ * A plain-text `<meta name="description">` value from free-form [source] (e.g. an author bio):
+ * markdown syntax removed unless [markdown] is false, [firstLine] keeps only the first non-blank
+ * line, whitespace collapsed, then truncated to [maxLength] on a word boundary with an ellipsis.
  * Returns null when [source] is null/blank so the tag is omitted rather than rendered empty.
  */
-internal fun metaDescription(source: String?, maxLength: Int = 160, firstLine: Boolean = false): String? {
-	val plain = MarkdownPlainText.toPlainText(source.orEmpty())
+internal fun metaDescription(
+	source: String?,
+	maxLength: Int = 160,
+	firstLine: Boolean = false,
+	markdown: Boolean = true,
+): String? {
+	val plain = if (markdown) MarkdownPlainText.toPlainText(source.orEmpty()) else source.orEmpty()
 	val text = if (firstLine) plain.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty() else plain
 	val collapsed = text.replace(Regex("\\s+"), " ").trim()
 	if (collapsed.isEmpty()) return null
