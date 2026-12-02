@@ -291,9 +291,11 @@ class SceneDraftsDatasource(
 		 */
 		fun canWriteDraftName(draftDef: DraftDef): Boolean {
 			val filename = getFilename(draftDef)
+			// A re-ID can widen the ids.
+			val widestFilename = getFilename(draftDef.copy(sceneId = Int.MAX_VALUE, id = Int.MAX_VALUE))
 			return draftDef.draftName.none { it.isISOControl() } &&
 				DRAFT_FILENAME_PATTERN.matches(filename) &&
-				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+				widestFilename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 
 		private fun matchDraftFileName(filename: String): MatchResult? =

@@ -188,6 +188,17 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 	}
 
 	@Test
+	fun `a draft name that fits only while its ids are short is refused`() = runTest {
+		// "1~500~<name>~1000.md" is exactly 255 bytes; a re-ID can widen the ids.
+		val shortIdFit = "n".repeat(255 - "1~500~~1000.md".length)
+
+		val stored = newSynchronizer().storeEntity(draftEntity(shortIdFit), syncId = "sync", onLog = {})
+
+		assertFalse(stored)
+		assertEquals(null, repository.getDraftDef(500))
+	}
+
+	@Test
 	fun `storing a downloaded draft does not mark it for upload`() = runTest {
 		every { syncJournal.isServerSynchronized() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
