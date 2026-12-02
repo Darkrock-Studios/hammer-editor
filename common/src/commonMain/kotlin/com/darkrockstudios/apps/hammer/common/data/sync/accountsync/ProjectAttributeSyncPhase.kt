@@ -116,7 +116,7 @@ class ProjectAttributeSyncPhase(
 
 	/** The renamed project, or null when it could not be renamed. */
 	private suspend fun renameLocally(def: ProjectDef, name: String, onLog: OnSyncLog): ProjectDef? {
-		val result = projectsRepository.renameProject(def, name)
+		val result = projectsRepository.renameProject(def, name, limitEncodedBytes = false)
 		if (isSuccess(result)) {
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_rename_client_from_server_success, name)))
 			return result.data

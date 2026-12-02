@@ -174,7 +174,7 @@ class ImagesRepository(
 
 	suspend fun rename(id: Int, newName: String): ImageAddOutcome {
 		val cleanName = newName.trim()
-		if (!ImageFormat.isValidName(cleanName)) return ImageAddOutcome(ImageAddResult.NameInvalid)
+		if (!ImageFormat.isValidName(cleanName, limitEncodedBytes = true)) return ImageAddOutcome(ImageAddResult.NameInvalid)
 		val existing = imagesDatasource.findImage(id) ?: return ImageAddOutcome(ImageAddResult.ReadFailed)
 		if (existing.name == cleanName) return ImageAddOutcome(ImageAddResult.Ok, existing)
 

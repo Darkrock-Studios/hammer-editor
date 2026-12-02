@@ -574,7 +574,8 @@ class ProjectSynchronizationComponent(
 	}
 
 	private fun validateImage(resolvedEntity: ApiProjectEntity.ImageEntity): ProjectSynchronization.EntityMergeError.ImageMergeError? {
-		return if (ImageFormat.isValidName(resolvedEntity.name)) {
+		val limitEncodedBytes = !keepsConflictName(resolvedEntity) { it.name }
+		return if (ImageFormat.isValidName(resolvedEntity.name, limitEncodedBytes)) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.ImageMergeError(
