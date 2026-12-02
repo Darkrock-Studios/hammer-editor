@@ -19,7 +19,9 @@ import com.darkrockstudios.apps.hammer.sync_log_account_project_deleted_elsewher
 import com.darkrockstudios.apps.hammer.sync_log_account_project_needs_account_sync
 import com.darkrockstudios.apps.hammer.sync_log_server_data_loaded
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 
 class FetchServerDataOperation(
@@ -81,11 +83,21 @@ class FetchServerDataOperation(
 		}
 	}
 
+	// Ending the session is cleanup; whatever stopped the journal is rethrown.
+	@Suppress("TooGenericExceptionCaught")
 	private suspend fun beginSync(state: FetchLocalDataState): Result<ProjectSynchronizationBegan> =
 		serverProjectApi.beginProjectSync(userId(), projectDef.id, state.entityState, state.onlyNew).onSuccess { began ->
 			// Journaled before anything can stop the sync, so its failure handling can end this session.
 			state.clientSyncData = state.clientSyncData.copy(currentSyncId = began.syncId)
-			syncJournal.update { it.copy(currentSyncId = began.syncId) }
+			try {
+				syncJournal.update { it.copy(currentSyncId = began.syncId) }
+			} catch (e: Exception) {
+				// The failure handling ends the session the journal names, which is not this one.
+				withContext(NonCancellable) {
+					serverProjectApi.endProjectSync(userId(), projectDef.id, began.syncId, null, null)
+				}
+				throw e
+			}
 		}
 
 	private suspend fun userId(): Long {
