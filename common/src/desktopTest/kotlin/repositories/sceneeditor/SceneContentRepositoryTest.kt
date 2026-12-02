@@ -22,9 +22,17 @@ import getProject1Def
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.AbstractQueuedSynchronizer
+import java.util.concurrent.locks.LockSupport
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
+import okio.ForwardingFileSystem
 import okio.Path
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -86,9 +94,13 @@ class SceneContentRepositoryTest : BaseTest() {
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 	}
 
-	private fun createStack(projectDef: ProjectDef, tracker: WritingSessionTracker = mockk(relaxed = true)) {
+	private fun createStack(
+		projectDef: ProjectDef,
+		tracker: WritingSessionTracker = mockk(relaxed = true),
+		fileSystem: FileSystem = ffs,
+	) {
 		sceneMetadataDatasource = SceneMetadataDatasource(ffs, toml, projectDef)
-		sceneDatasource = SceneDatasource(projectDef, ffs)
+		sceneDatasource = SceneDatasource(projectDef, fileSystem)
 		contentRepo = SceneContentRepository(projectDef, sceneDatasource)
 		val sceneMetadataRepository = SceneMetadataRepository(
 			projectDef = projectDef,
@@ -289,6 +301,124 @@ class SceneContentRepositoryTest : BaseTest() {
 
 		assertEquals("Saved text and more", contentRepo.getSceneBuffer(3)?.content?.markdown)
 		assertTrue(contentRepo.hasDirtyBuffer(3))
+	}
+
+	@Test
+	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val sceneWritten = CountDownLatch(1)
+		var tempLanded = false
+		var saveMidWrite: (() -> Unit)? = null
+		val racing = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				val toBuffers = target.parent?.name == SceneDatasource.BUFFER_DIRECTORY
+				if (toBuffers) saveMidWrite?.also { saveMidWrite = null }?.invoke()
+				super.atomicMove(source, target)
+				if (toBuffers) tempLanded = true
+				if (SceneDatasource.validateSceneFilename(target.name) && SceneDatasource.getSceneIdFromFilename(target.name) == 3) sceneWritten.countDown()
+			}
+		}
+		createStack(projDef, fileSystem = racing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		val saved = AtomicBoolean(false)
+		var saver: Thread? = null
+		saveMidWrite = {
+			val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+			val thread = Thread { saved.set(runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) }) }
+			saver = thread
+			thread.start()
+			// Holds the temp write open until the save has cleared the temp file or is waiting on a lock to.
+			assertTrue(sceneWritten.await(10, TimeUnit.SECONDS))
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("persistBuffer")) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
+		}
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved while its temp save writes"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertNotNull(saver).join()
+
+		assertTrue(tempLanded)
+		assertTrue(saved.get())
+		assertFalse(contentRepo.hasDirtyBuffer(3))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
+	}
+
+	@Test
+	fun `Restoring unsaved edits while they are being rewritten restores the rewrite`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midRewrite: (() -> Unit)? = null
+		val racing = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				if (target.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midRewrite?.also { midRewrite = null }?.invoke()
+				super.atomicMove(source, target)
+			}
+		}
+		createStack(projDef, fileSystem = racing)
+		writeTempBuffer(3)
+		service.initialize(restoreUnsavedEdits = false)
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		var restorer: Thread? = null
+		midRewrite = {
+			val thread = Thread { contentRepo.restoreTempBuffers() }
+			restorer = thread
+			thread.start()
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("restoreTempBuffers")) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
+		}
+
+		assertTrue(contentRepo.updateUnrestoredEdits(sceneItem) { "Rewritten" })
+		assertNotNull(restorer).join()
+
+		assertEquals("Rewritten", contentRepo.getSceneBuffer(3)?.content?.markdown)
+	}
+
+	private fun Thread.isWaitingOnLockIn(method: String): Boolean =
+		state == Thread.State.WAITING &&
+			LockSupport.getBlocker(this) is AbstractQueuedSynchronizer &&
+			stackTrace.any { it.methodName == method }
+
+	@Test
+	fun `Dropping a buffer does not wait for its temp save to finish writing`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midWrite: (() -> Unit)? = null
+		val stalling = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): okio.Sink {
+				if (file.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midWrite?.also { midWrite = null }?.invoke()
+				return super.sink(file, mustCreate)
+			}
+		}
+		createStack(projDef, fileSystem = stalling)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		var dropper: Thread? = null
+		var droppedMidWrite = false
+		midWrite = {
+			val thread = Thread { contentRepo.dropBuffer(sceneItem) }
+			dropper = thread
+			thread.start()
+			thread.join(2000)
+			droppedMidWrite = !thread.isAlive
+		}
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Dropped while its temp save writes"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertNotNull(dropper).join()
+
+		assertTrue(droppedMidWrite)
+		assertNull(contentRepo.getSceneBuffer(3))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
 	}
 
 	@Test
