@@ -456,8 +456,9 @@ class SceneContentRepository(
 	}
 
 	/** Loads temp (unsaved) buffers from disk as dirty buffers. Only the first call does anything. */
-	fun restoreTempBuffers() {
-		if (!tempBuffersRestored.compareAndSet(expect = false, update = true)) return
+	fun restoreTempBuffers() = tempFileLock.withLock {
+		// Under the lock, so a rewrite of unrestored edits lands either before this reads them or not at all.
+		if (!tempBuffersRestored.compareAndSet(expect = false, update = true)) return@withLock
 		for (content in sceneDatasource.getSceneTempBufferContents()) {
 			sceneBuffersLock.withLock {
 				val revision = lastRevision.incrementAndGet()

@@ -53,7 +53,10 @@ internal abstract class DuplicateIdHandler(
 	/** Writes [rewritten] to [target] and drops [from], or just moves [from] when null. */
 	protected fun rewriteOrMove(from: HPath, target: HPath, rewritten: String?) {
 		if (rewritten == null) return move(from, target)
-		fileSystem.writeAtomically(target.toOkioPath(), movingFrom = from.toOkioPath()) { writeUtf8(rewritten) }
+		// Not movingFrom: interrupted between its two moves, the new name would hold the old content.
+		// Left as two copies instead, the next scan finds the duplicate again.
+		fileSystem.writeAtomically(target.toOkioPath()) { writeUtf8(rewritten) }
+		if (target != from) fileSystem.delete(from.toOkioPath())
 	}
 
 	protected fun readBytes(path: Path): ByteString = fileSystem.read(path) { readByteString() }

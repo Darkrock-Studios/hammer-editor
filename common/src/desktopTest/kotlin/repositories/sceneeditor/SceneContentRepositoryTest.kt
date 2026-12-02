@@ -349,6 +349,39 @@ class SceneContentRepositoryTest : BaseTest() {
 		assertFalse(ffs.exists(getTempBufferPath(3)))
 	}
 
+	@Test
+	fun `Restoring unsaved edits while they are being rewritten restores the rewrite`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midRewrite: (() -> Unit)? = null
+		val racing = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				if (target.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midRewrite?.also { midRewrite = null }?.invoke()
+				super.atomicMove(source, target)
+			}
+		}
+		createStack(projDef, fileSystem = racing)
+		writeTempBuffer(3)
+		service.initialize(restoreUnsavedEdits = false)
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		var restorer: Thread? = null
+		midRewrite = {
+			val thread = Thread { contentRepo.restoreTempBuffers() }
+			restorer = thread
+			thread.start()
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("restoreTempBuffers")) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
+		}
+
+		assertTrue(contentRepo.updateUnrestoredEdits(sceneItem) { "Rewritten" })
+		assertNotNull(restorer).join()
+
+		assertEquals("Rewritten", contentRepo.getSceneBuffer(3)?.content?.markdown)
+	}
+
 	private fun Thread.isWaitingOnLockIn(method: String): Boolean =
 		state == Thread.State.WAITING &&
 			LockSupport.getBlocker(this) is AbstractQueuedSynchronizer &&
