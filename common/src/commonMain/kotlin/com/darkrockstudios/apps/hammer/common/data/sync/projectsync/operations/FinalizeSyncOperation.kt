@@ -82,32 +82,35 @@ class FinalizeSyncOperation(
 					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
 					if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
 
-					// syncedHashes are written to disk per-entity during transfer; reload them here
-					// so this final write (built from the sync-start snapshot) doesn't clobber them.
-					// dirty/newIds come from the in-memory state, which holds the id-conflict
-					// remapping. Prune deleted ids (incl. server-driven deletions that bypass
-					// recordIdDeletion) so stale baselines can't mis-fire if an id is reused.
-					val persistedSyncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes.orEmpty() -
-						state.collatedIds.combinedDeletions
 					// Cache the project-wide hash of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
 					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash(state.onlyNew) else null
-					val finalSyncData = state.clientSyncData.copy(
-						currentSyncId = null,
-						lastId = newLastId,
-						lastSync = syncFinishedAt,
-						dirty = state.collatedIds.dirtyEntities,
-						newIds = emptyList(),
-						deletedIds = state.collatedIds.combinedDeletions,
-						syncedHashes = persistedSyncedHashes,
-						cachedProjectHash = projectHash,
-						hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
-						// A full sync has just verified every entity; a lite sync leaves that to the next.
-						verifyAllEntities = state.onlyNew && state.clientSyncData.verifyAllEntities,
-					)
-					syncJournalDatasource.saveSyncData(finalSyncData)
+					val snapshot = state.clientSyncData
+					syncJournalDatasource.update { current ->
+						// Entities created or deleted locally while the sync ran wait for the next sync. The
+						// sync's own records are in the snapshot's new ids or this sync's deletions.
+						val createdSince = current?.newIds.orEmpty() - snapshot.newIds.toSet()
+						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
+						snapshot.copy(
+							currentSyncId = null,
+							lastId = newLastId,
+							lastSync = syncFinishedAt,
+							// dirty comes from the in-memory state, which holds the id-conflict remapping.
+							dirty = state.collatedIds.dirtyEntities,
+							newIds = createdSince,
+							deletedIds = state.collatedIds.combinedDeletions + deletedSince,
+							// syncedHashes are written per entity during transfer, so the journal's are current.
+							// Deleted ids are pruned (incl. server-driven deletions that bypass recordIdDeletion)
+							// so stale baselines can't mis-fire if an id is reused.
+							syncedHashes = current?.syncedHashes.orEmpty() - state.collatedIds.combinedDeletions,
+							cachedProjectHash = projectHash.takeIf { createdSince.isEmpty() && deletedSince.isEmpty() },
+							hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
+							// A full sync has just verified every entity; a lite sync leaves that to the next.
+							verifyAllEntities = state.onlyNew && snapshot.verifyAllEntities,
+						)
+					}
 				}
 
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
