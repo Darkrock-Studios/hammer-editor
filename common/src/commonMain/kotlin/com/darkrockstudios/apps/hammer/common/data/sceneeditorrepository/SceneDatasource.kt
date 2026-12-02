@@ -509,9 +509,11 @@ class SceneDatasource(
 		 */
 		fun canWriteSceneName(name: String, id: Int, order: Int): Boolean {
 			val filename = buildSceneFileName(order.toString(), name, id)
+			// Order padding widens with the directory and a re-ID can widen the id.
+			val widestFilename = buildSceneFileName(Int.MAX_VALUE.toString(), name, Int.MAX_VALUE)
 			return name.none { it.isISOControl() } &&
 				SCENE_FILENAME_PATTERN.matches(filename) &&
-				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+				widestFilename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 
 		fun buildArchivedSceneFileName(name: String, id: Int): String {

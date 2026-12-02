@@ -62,6 +62,9 @@ class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
 			sceneEditorRepository.getArchivedScenes().associate { it.id to it.name }
 	}
 
+	private fun sceneFileNamesOnDisk(): List<String> =
+		ffs.listRecursively(sceneDatasource.getSceneDirectory().toOkioPath()).map { it.name }.toList()
+
 	@Test
 	fun `a new scene named beyond the input limits is created as the server names it`() = runTest {
 		val sync = newSynchronizer()
@@ -124,6 +127,20 @@ class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
 	}
 
 	@Test
+	fun `a scene name that fits only while its order is unpadded is refused`() = runTest {
+		val sync = newSynchronizer()
+		// "5~<name>~50.md" is exactly 255 bytes; ten siblings pad the order to "05".
+		val unpaddedFit = "n".repeat(MAX_FILENAME_BYTES - "5~~50.md".length)
+
+		val stored = sync.storeEntity(serverScene(id = 50, name = unpaddedFit, order = 5), "sync", {})
+		(51..55).forEach { id -> sync.storeEntity(serverScene(id = id, name = "Scene $id", order = id - 45), "sync", {}) }
+		sync.finalizeSync()
+
+		assertFalse(stored)
+		assertEquals(emptyList(), sceneFileNamesOnDisk().filter { it.encodeToByteArray().size > MAX_FILENAME_BYTES })
+	}
+
+	@Test
 	fun `an existing scene renamed to a name no file can hold is refused and keeps its name`() = runTest {
 		val sync = newSynchronizer()
 		val oldName = sceneEditorRepository.getSceneItemFromId(1)?.name
@@ -153,5 +170,6 @@ class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
 
 	private companion object {
 		val OVER_LIMIT_NAME = "n".repeat(ProjectNameValidator.MAX_LENGTH + 1)
+		const val MAX_FILENAME_BYTES = 255
 	}
 }

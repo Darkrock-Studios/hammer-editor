@@ -387,6 +387,19 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeEntity refuses a new entry whose name fits only while its id is short`() = runTest {
+		val sync = newSynchronizer()
+		// "person~50~<name>.toml" is exactly 255 bytes; a re-ID can widen the id.
+		val shortIdFit = "n".repeat(255 - "person~50~.toml".length)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = shortIdFit, entryType = EntryType.PERSON.text)
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertFalse(stored)
+		assertNull(repository.findEntryDef(50))
+	}
+
+	@Test
 	fun `storeEntity reports a new entry whose name no file system accepts and creates nothing`() = runTest {
 		val sync = newSynchronizer()
 		val unwritableNames = listOf("Bad\u0000Name", "名".repeat(90))
