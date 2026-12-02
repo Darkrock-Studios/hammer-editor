@@ -256,7 +256,7 @@ private suspend fun ApplicationCall.putCommunityModel(
 			"penInitial" to ProjectName.penInitial(author.penName),
 			"penNameUrl" to penNameUrl,
 			"portraitUrl" to (portraitVersions[author.id]?.let { authorPortraitUrl(penNameUrl, it) } ?: ""),
-			"bio" to metaDescription(author.bio?.lineSequence()?.firstOrNull(), BIO_PREVIEW_LENGTH).orEmpty(),
+			"bio" to metaDescription(author.bio, BIO_PREVIEW_LENGTH, firstLine = true).orEmpty(),
 		)
 	}
 	model["stories"] = stories

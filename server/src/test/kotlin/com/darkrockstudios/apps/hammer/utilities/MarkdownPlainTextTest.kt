@@ -1,0 +1,72 @@
+package com.darkrockstudios.apps.hammer.utilities
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+class MarkdownPlainTextTest {
+
+	private fun plain(markdown: String) = MarkdownPlainText.toPlainText(markdown)
+
+	@Test
+	fun `inline emphasis markers are removed`() {
+		assertEquals("bold and it and gone", plain("**bold** and *it* and ~~gone~~"))
+	}
+
+	@Test
+	fun `a link keeps its text and drops the url`() {
+		assertEquals("See my site.", plain("See [my site](https://example.com)."))
+	}
+
+	@Test
+	fun `an image keeps its alt text`() {
+		assertEquals("a cat", plain("![a cat](https://example.com/c.png)"))
+	}
+
+	@Test
+	fun `blocks are separated by a newline`() {
+		assertEquals("Title\nBody text", plain("# Title\n\nBody text"))
+	}
+
+	@Test
+	fun `list markers are removed`() {
+		assertEquals("one\ntwo", plain("- one\n- two"))
+		assertEquals("one\ntwo", plain("1. one\n2. two"))
+	}
+
+	@Test
+	fun `a quote marker is removed`() {
+		assertEquals("quoted", plain("> quoted"))
+	}
+
+	@Test
+	fun `code span and fenced code contents are kept`() {
+		assertEquals("Use code here", plain("Use `code` here"))
+		assertEquals("val x = 1", plain("```kotlin\nval x = 1\n```"))
+	}
+
+	@Test
+	fun `table cells are joined by spaces`() {
+		val result = plain("| a | b |\n|---|---|\n| 1 | 2 |")
+		for (cell in listOf("a", "b", "1", "2")) assertContains(result, cell)
+		assertFalse(result.contains("|"))
+		assertFalse(result.contains("---"))
+	}
+
+	@Test
+	fun `raw html and entities are kept verbatim`() {
+		assertEquals("I like <b>x</b>", plain("I like <b>x</b>"))
+		assertEquals("Fish &amp; chips", plain("Fish &amp; chips"))
+	}
+
+	@Test
+	fun `parentheses and brackets in prose survive`() {
+		assertEquals("a (b) [c]", plain("a (b) [c]"))
+	}
+
+	@Test
+	fun `empty input gives empty output`() {
+		assertEquals("", plain(""))
+	}
+}

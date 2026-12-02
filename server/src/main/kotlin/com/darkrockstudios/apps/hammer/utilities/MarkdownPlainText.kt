@@ -1,0 +1,94 @@
+package com.darkrockstudios.apps.hammer.utilities
+
+import com.darkrockstudios.apps.hammer.base.markdown.ProseHtml
+import org.intellij.markdown.IElementType
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.getTextInNode
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.MarkdownParser
+
+/**
+ * Markdown reduced to the text a reader sees, for places that cannot render it (meta tags, card
+ * previews). Raw HTML and entities are kept verbatim; callers escape on output.
+ */
+object MarkdownPlainText {
+	private val parser = MarkdownParser(GFMFlavourDescriptor())
+
+	fun toPlainText(markdown: String): String {
+		if (markdown.isBlank()) return ""
+		val source = ProseHtml.normalizeLineEndings(markdown)
+		val out = StringBuilder()
+		walk(parser.buildMarkdownTreeFromString(source), source, out)
+		return out.toString()
+			.replace(Regex("[ \t]*\n[ \t\n]*"), "\n")
+			.trim()
+	}
+
+	private fun walk(node: ASTNode, text: String, out: StringBuilder) {
+		val type = node.type
+		when {
+			type == MarkdownElementTypes.INLINE_LINK -> {
+				// Drop the brackets around the text, and the destination and title entirely.
+				node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
+					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, out) }
+			}
+
+			// A reference link is kept as written: nothing resolves its label, so `[c]` is usually just text.
+			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK ->
+				out.append(node.getTextInNode(text))
+
+			node.children.isEmpty() -> {
+				if (type !in SKIPPED_LEAVES) out.append(node.getTextInNode(text))
+				if (type == GFMTokenTypes.CELL) out.append(' ')
+			}
+
+			else -> {
+				val markers = MARKERS_BY_PARENT[type]
+				node.children.forEach { child ->
+					if (markers == null || child.type !in markers) walk(child, text, out)
+				}
+				when (type) {
+					in BLOCKS, GFMElementTypes.ROW, GFMElementTypes.HEADER -> out.append('\n')
+				}
+			}
+		}
+	}
+
+	private val BLOCKS = setOf(
+		MarkdownElementTypes.PARAGRAPH,
+		MarkdownElementTypes.ATX_1, MarkdownElementTypes.ATX_2, MarkdownElementTypes.ATX_3,
+		MarkdownElementTypes.ATX_4, MarkdownElementTypes.ATX_5, MarkdownElementTypes.ATX_6,
+		MarkdownElementTypes.SETEXT_1, MarkdownElementTypes.SETEXT_2,
+		MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK,
+		MarkdownElementTypes.HTML_BLOCK, MarkdownElementTypes.BLOCK_QUOTE,
+		MarkdownElementTypes.LIST_ITEM,
+	)
+
+	private val SKIPPED_LEAVES: Set<IElementType> = setOf(
+		MarkdownTokenTypes.ATX_HEADER,
+		MarkdownTokenTypes.SETEXT_1,
+		MarkdownTokenTypes.SETEXT_2,
+		MarkdownTokenTypes.LIST_BULLET,
+		MarkdownTokenTypes.LIST_NUMBER,
+		MarkdownTokenTypes.BLOCK_QUOTE,
+		MarkdownTokenTypes.CODE_FENCE_START,
+		MarkdownTokenTypes.CODE_FENCE_END,
+		MarkdownTokenTypes.FENCE_LANG,
+		MarkdownTokenTypes.HORIZONTAL_RULE,
+		MarkdownTokenTypes.EXCLAMATION_MARK,
+		GFMTokenTypes.TABLE_SEPARATOR,
+		GFMTokenTypes.CHECK_BOX,
+	)
+
+	// Delimiters sit directly under the node they delimit.
+	private val MARKERS_BY_PARENT: Map<IElementType, Set<IElementType>> = mapOf(
+		MarkdownElementTypes.EMPH to setOf(MarkdownTokenTypes.EMPH),
+		MarkdownElementTypes.STRONG to setOf(MarkdownTokenTypes.EMPH),
+		MarkdownElementTypes.CODE_SPAN to setOf(MarkdownTokenTypes.BACKTICK),
+		GFMElementTypes.STRIKETHROUGH to setOf(GFMTokenTypes.TILDE),
+	)
+}
