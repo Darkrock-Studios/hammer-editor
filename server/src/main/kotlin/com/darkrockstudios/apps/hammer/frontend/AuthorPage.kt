@@ -70,7 +70,7 @@ fun Route.authorPage(
 			val mature = storyMatureWarningRepository.flaggedAmong(stories.map { it.projectUuid })
 
 			// Render bio markdown to sanitized HTML
-			val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
+			val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it, escapeHtml = true) }
 			val portraitUrl = portraitService.version(account.id)?.let { authorPortraitUrl(penNameForUrl, it) }
 
 			// Format stories for the template

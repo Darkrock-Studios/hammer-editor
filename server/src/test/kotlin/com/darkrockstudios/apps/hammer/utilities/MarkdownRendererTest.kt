@@ -543,4 +543,53 @@ class MarkdownRendererTest {
 
 		assertFalse(result.contains("evil"), result)
 	}
+
+	private fun renderEscaped(markdown: String) = markdownRenderer.markdownToSafeHtml(markdown, escapeHtml = true)
+
+	@Test
+	fun `escapeHtml shows inline HTML as text`() {
+		val result = renderEscaped("Hi <b>there</b>")
+
+		assertTrue(result.contains("&lt;b&gt;there&lt;/b&gt;"), result)
+		assertFalse(result.contains("<b>"), result)
+	}
+
+	@Test
+	fun `escapeHtml shows an HTML block as text`() {
+		val result = renderEscaped("<div>\nblock\n</div>")
+
+		assertTrue(result.contains("&lt;div&gt;"), result)
+		assertFalse(result.contains("<div"), result)
+	}
+
+	@Test
+	fun `escapeHtml keeps markdown formatting`() {
+		val result = renderEscaped("**bold** [x](https://example.com)")
+
+		assertTrue(result.contains("<strong>bold</strong>"), result)
+		assertTrue(result.contains("href=\"https://example.com\""), result)
+	}
+
+	@Test
+	fun `escapeHtml cannot smuggle a script`() {
+		val result = renderEscaped("<script>alert(1)</script>")
+
+		assertFalse(result.contains("<script"), result)
+		assertTrue(result.contains("&lt;script&gt;"), result)
+	}
+
+	@Test
+	fun `escapeHtml leaves entities alone`() {
+		val result = renderEscaped("Fish &amp; chips")
+
+		assertTrue(result.contains("Fish &amp; chips"), result)
+		assertFalse(result.contains("&amp;amp;"), result)
+	}
+
+	@Test
+	fun `default rendering still passes allowlisted HTML`() {
+		val result = markdownRenderer.markdownToSafeHtml("<b>x</b>")
+
+		assertTrue(result.contains("<b>x</b>"), result)
+	}
 }

@@ -28,7 +28,7 @@ fun Route.aboutPage(
 				return@get
 			}
 
-			val aboutHtml = markdownRenderer.markdownToSafeHtml(aboutMarkdown)
+			val aboutHtml = markdownRenderer.markdownToSafeHtml(aboutMarkdown, escapeHtml = true)
 
 			val model = call.withDefaults()
 			model["page_stylesheet"] = "/assets/css/about.css"
@@ -36,7 +36,8 @@ fun Route.aboutPage(
 
 			// The whitelist half of the band belongs with the signup CTA on the home page.
 			val serverMessageHtml = markdownRenderer.markdownToSafeHtml(
-				configRepository.get(AdminServerConfig.SERVER_MESSAGE)
+				configRepository.get(AdminServerConfig.SERVER_MESSAGE),
+				escapeHtml = true
 			)
 			model["serverMessageHtml"] = serverMessageHtml
 			model["hasInstanceNotice"] = serverMessageHtml.isNotBlank()

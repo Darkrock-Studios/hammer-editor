@@ -107,7 +107,7 @@ fun Route.dashboardPage(
 				val session = call.sessions.requireUser()
 				val account = accountsRepository.getAccount(session.userId)
 				val penNameUrl = account.pen_name?.let { ProjectName.penNameForUrl(it) }
-				val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
+				val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it, escapeHtml = true) }
 
 				val model = call.dashboardTabModel(
 					DashboardTab.ACCOUNT,
@@ -402,7 +402,7 @@ fun Route.dashboardPage(
 					BioService.BioResult.VALID -> {
 						// Re-render the bio section with updated data
 						val updatedAccount = accountsRepository.getAccount(session.userId)
-						val bioHtml = updatedAccount.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
+						val bioHtml = updatedAccount.bio?.let { markdownRenderer.markdownToSafeHtml(it, escapeHtml = true) }
 
 						val model = call.withDefaults(
 							mapOf(

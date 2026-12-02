@@ -138,8 +138,19 @@ class HomePageTest : BaseTest() {
 
 		val body = getHome().bodyAsText()
 
-		assertFalse(body.contains("alert"), "Script content never reaches the page")
+		assertFalse(body.contains("<script>alert"), "Script markup never reaches the page")
 		assertFalse(body.contains("javascript:"), "Unsafe link protocols are stripped")
+	}
+
+	@Test
+	fun `server message HTML renders as text`() = testApplication {
+		mockPageModelDependencies("Hello <b>all</b>")
+		configureApp()
+
+		val body = getHome().bodyAsText()
+
+		assertContains(body, "&lt;b&gt;all&lt;/b&gt;")
+		assertFalse(body.contains("<b>all</b>"))
 	}
 
 	@Test
@@ -154,7 +165,7 @@ class HomePageTest : BaseTest() {
 
 	@Test
 	fun `GET renders no notice band when the whole message sanitizes away`() = testApplication {
-		mockPageModelDependencies("<script>alert('xss')</script>")
+		mockPageModelDependencies("[x]: https://example.com")
 		configureApp()
 
 		val body = getHome().bodyAsText()
@@ -351,6 +362,19 @@ class HomePageTest : BaseTest() {
 		assertContains(body, "class=\"club-author__portrait\" src=\"/a/Mara-Quill/portrait?v=1234\"")
 		assertContains(body, "<span class=\"club-author__initial\" aria-hidden=\"true\">O</span>")
 		assertFalse(body.contains("aria-hidden=\"true\">M</span>"))
+	}
+
+	@Test
+	fun `community About HTML renders as text`() = testApplication {
+		mockPageModelDependencies("")
+		coEvery { configRepository.get(AdminServerConfig.ABOUT_SERVER) } returns "We are <i>friendly</i>."
+		mockCommunity(stories = emptyList(), authors = emptyList())
+		configureApp(mode = HomeMode.COMMUNITY)
+
+		val body = getHome().bodyAsText()
+
+		assertContains(body, "&lt;i&gt;friendly&lt;/i&gt;")
+		assertFalse(body.contains("<i>friendly</i>"))
 	}
 
 	@Test

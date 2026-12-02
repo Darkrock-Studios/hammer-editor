@@ -157,7 +157,8 @@ private suspend fun ApplicationCall.putInstanceNotice(
 	markdownRenderer: MarkdownRenderer,
 ) {
 	val serverMessageHtml = markdownRenderer.markdownToSafeHtml(
-		configRepository.get(AdminServerConfig.SERVER_MESSAGE)
+		configRepository.get(AdminServerConfig.SERVER_MESSAGE),
+		escapeHtml = true
 	)
 	val contactEmail = configRepository.get(AdminServerConfig.CONTACT_EMAIL)
 	val bannerNotice = putAllowedUsersNotice(
@@ -266,7 +267,7 @@ private suspend fun ApplicationCall.putCommunityModel(
 
 	// withDefaults already read the About text to decide whether the page exists.
 	if (model["hasAboutPage"] == true) {
-		val aboutHtml = markdownRenderer.markdownToSafeHtml(configRepository.get(AdminServerConfig.ABOUT_SERVER))
+		val aboutHtml = markdownRenderer.markdownToSafeHtml(configRepository.get(AdminServerConfig.ABOUT_SERVER), escapeHtml = true)
 		if (aboutHtml.isNotBlank()) model["aboutHtml"] = aboutHtml
 	}
 }
