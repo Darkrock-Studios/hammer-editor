@@ -132,6 +132,23 @@ class PortraitImageTest {
 	}
 
 	@Test
+	fun `a PNG's compressed text chunks are skipped, not inflated`() {
+		// Inflated, a few hundred bytes of zTXt or iTXt can each become 256 KB of retained text. A payload
+		// that is not a deflate stream at all would fail the read if the reader tried.
+		val notDeflate = "not a deflate stream".toByteArray()
+		val zTxt = chunk("zTXt", "Comment".toByteArray() + byteArrayOf(0, 0) + notDeflate)
+		val iTxt = chunk("iTXt", "Comment".toByteArray() + byteArrayOf(0, 1, 0, 0, 0) + notDeflate)
+
+		for (colorType in listOf(PNG_GREY, PNG_PALETTE)) {
+			val png = blankPng(30, 20, colorType = colorType, extraChunks = listOf(zTxt, iTxt))
+
+			val result = assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(png))
+
+			assertEquals(30 to 20, dimensions(result.bytes))
+		}
+	}
+
+	@Test
 	fun `a file over the size limit is refused before it is decoded`() {
 		assertIs<PortraitImage.Result.TooLarge>(PortraitImage.process(ByteArray(PortraitImage.MAX_BYTES + 1)))
 	}
@@ -263,14 +280,24 @@ class PortraitImageTest {
 		}
 	}
 
-	/** A real, decodable PNG with every sample zero, so it compresses to almost nothing. */
-	private fun blankPng(width: Int, height: Int, bitDepth: Int = 8, colorType: Int = PNG_GREY): ByteArray {
-		fun chunk(type: String, data: ByteArray): ByteArray {
-			val typeBytes = type.toByteArray()
-			val crc = CRC32().apply { update(typeBytes); update(data) }.value.toInt()
-			return ByteBuffer.allocate(4).putInt(data.size).array() + typeBytes + data +
-				ByteBuffer.allocate(4).putInt(crc).array()
-		}
+	private fun chunk(type: String, data: ByteArray): ByteArray {
+		val typeBytes = type.toByteArray()
+		val crc = CRC32().apply { update(typeBytes); update(data) }.value.toInt()
+		return ByteBuffer.allocate(4).putInt(data.size).array() + typeBytes + data +
+			ByteBuffer.allocate(4).putInt(crc).array()
+	}
+
+	/**
+	 * A real, decodable PNG with every sample zero, so it compresses to almost nothing. [extraChunks] go
+	 * between the header and the image data.
+	 */
+	private fun blankPng(
+		width: Int,
+		height: Int,
+		bitDepth: Int = 8,
+		colorType: Int = PNG_GREY,
+		extraChunks: List<ByteArray> = emptyList(),
+	): ByteArray {
 		val channels = if (colorType == PNG_RGBA) 4 else 1
 		val header = ByteBuffer.allocate(13).putInt(width).putInt(height)
 			.put(bitDepth.toByte()).put(colorType.toByte()).put(0).put(0).put(0).array()
@@ -278,12 +305,16 @@ class PortraitImageTest {
 		val row = ByteArray(1 + width * channels * bitDepth / 8)
 		val compressed = ByteArrayOutputStream()
 		DeflaterOutputStream(compressed, Deflater(Deflater.BEST_SPEED)).use { deflate -> repeat(height) { deflate.write(row) } }
+		// A single black entry, which every zero index points at.
+		val palette = if (colorType == PNG_PALETTE) chunk("PLTE", ByteArray(3)) else ByteArray(0)
 		return byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) +
-			chunk("IHDR", header) + chunk("IDAT", compressed.toByteArray()) + chunk("IEND", ByteArray(0))
+			chunk("IHDR", header) + palette + extraChunks.fold(ByteArray(0)) { all, c -> all + c } +
+			chunk("IDAT", compressed.toByteArray()) + chunk("IEND", ByteArray(0))
 	}
 
 	private companion object {
 		const val PNG_GREY = 0
+		const val PNG_PALETTE = 3
 		const val PNG_RGBA = 6
 	}
 }

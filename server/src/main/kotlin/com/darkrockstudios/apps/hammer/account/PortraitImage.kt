@@ -72,7 +72,9 @@ object PortraitImage {
 		val reader = ImageIO.getImageReadersByFormatName(format.imageIoName).next()
 		return try {
 			ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { input ->
-				reader.input = input
+				// Reading metadata would inflate every PNG zTXt/iTXt chunk and keep the text, unbounded in total.
+				// EXIF orientation comes from ExifOrientation, not from here.
+				reader.setInput(input, false, true)
 				val width = reader.getWidth(0)
 				val height = reader.getHeight(0)
 				when {
