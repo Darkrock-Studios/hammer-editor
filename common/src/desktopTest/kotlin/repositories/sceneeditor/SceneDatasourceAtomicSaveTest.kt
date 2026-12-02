@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isLeftoverAtomicWrite
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
@@ -41,6 +42,9 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 	/** Runs after each directory listing. */
 	private var afterList: ((Path) -> Unit)? = null
 
+	/** Runs as a temp file is opened, before its content is written. */
+	private var onTempWrite: (() -> Unit)? = null
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
@@ -50,6 +54,7 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 			override fun list(dir: Path): List<Path> = super.list(dir).also { afterList?.invoke(dir) }
 
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				if (file.name.endsWith(".tmp")) onTempWrite?.also { onTempWrite = null }?.invoke()
 				val sink = super.sink(file, mustCreate)
 				if (!failWrites) return sink
 				return object : ForwardingSink(sink) {
@@ -92,6 +97,16 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 
 		assertEquals(original, read(scenePath))
 		assertEquals(siblings, ffs.list(scenePath.parent!!))
+	}
+
+	@Test
+	fun `a save does not bring back a scene deleted while it was writing`() = runTest {
+		onTempWrite = { ffs.delete(scenePath) }
+
+		assertFalse(datasource.storeSceneBuffer(buffer("Saved as it was deleted"), datasource.resolveScenePathFromFilesystem(3)!!))
+
+		assertFalse(ffs.exists(scenePath))
+		assertEquals(emptyList(), ffs.list(scenePath.parent!!).filter { isLeftoverAtomicWrite(it) })
 	}
 
 	@Test

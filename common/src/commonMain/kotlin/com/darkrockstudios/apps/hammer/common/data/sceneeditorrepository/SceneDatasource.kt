@@ -359,16 +359,24 @@ class SceneDatasource(
 		}
 	}
 
+	/** Saves over the scene's existing file; false, writing nothing, when the file is gone, so a deleted scene stays deleted. */
 	suspend fun storeSceneBuffer(buffer: SceneBuffer, scenePath: HPath): Boolean {
-
+		val path = scenePath.toOkioPath()
 		return try {
 			val markdown = buffer.content.coerceMarkdown()
 
-			fileSystem.writeAtomically(scenePath.toOkioPath()) {
+			var stored = false
+			fileSystem.writeAtomically(path, commit = { replace ->
+				if (fileSystem.exists(path)) {
+					replace()
+					stored = true
+				}
+			}) {
 				writeUtf8(markdown)
 			}
 
-			true
+			if (!stored) Napier.w("Not saving scene ${buffer.content.scene.id}, its file is gone: $path")
+			stored
 		} catch (e: IOException) {
 			Napier.e("Failed to store scene: (${buffer.content.scene.name}) with error: ${e.message}")
 			false
