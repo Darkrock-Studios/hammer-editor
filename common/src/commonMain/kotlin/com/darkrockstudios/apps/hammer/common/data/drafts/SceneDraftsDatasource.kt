@@ -176,7 +176,10 @@ class SceneDraftsDatasource(
 			return null
 		}
 
-		fileSystem.writeAtomically(path) {
+		fileSystem.writeAtomically(path, commit = { replace ->
+			if (fileSystem.exists(path)) throw IOException("Draft file already exists: $path")
+			replace()
+		}) {
 			writeUtf8(content)
 		}
 

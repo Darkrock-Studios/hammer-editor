@@ -341,6 +341,40 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `Dropping a buffer does not wait for its temp save to finish writing`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midWrite: (() -> Unit)? = null
+		val stalling = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): okio.Sink {
+				if (file.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midWrite?.also { midWrite = null }?.invoke()
+				return super.sink(file, mustCreate)
+			}
+		}
+		createStack(projDef, fileSystem = stalling)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		var dropper: Thread? = null
+		var droppedMidWrite = false
+		midWrite = {
+			val thread = Thread { contentRepo.dropBuffer(sceneItem) }
+			dropper = thread
+			thread.start()
+			thread.join(2000)
+			droppedMidWrite = !thread.isAlive
+		}
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Dropped while its temp save writes"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertNotNull(dropper).join()
+
+		assertTrue(droppedMidWrite)
+		assertNull(contentRepo.getSceneBuffer(3))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
+	}
+
+	@Test
 	fun `Rewriting scene text keeps edits still in the debounce`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)

@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import net.peanuuutz.tomlkt.Toml
@@ -52,8 +53,7 @@ internal abstract class DuplicateIdHandler(
 	/** Writes [rewritten] to [target] and drops [from], or just moves [from] when null. */
 	protected fun rewriteOrMove(from: HPath, target: HPath, rewritten: String?) {
 		if (rewritten == null) return move(from, target)
-		fileSystem.write(target.toOkioPath()) { writeUtf8(rewritten) }
-		if (target != from) fileSystem.delete(from.toOkioPath())
+		fileSystem.writeAtomically(target.toOkioPath(), movingFrom = from.toOkioPath()) { writeUtf8(rewritten) }
 	}
 
 	protected fun readBytes(path: Path): ByteString = fileSystem.read(path) { readByteString() }

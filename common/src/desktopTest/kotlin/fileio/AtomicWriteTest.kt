@@ -1,6 +1,7 @@
 package fileio
 
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isLeftoverAtomicWrite
 import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import okio.ForwardingFileSystem
 import okio.IOException
@@ -159,5 +160,47 @@ class AtomicWriteTest {
 
 		assertEquals("old", ffs.read(old) { readUtf8() })
 		assertEquals(listOf(old), ffs.list(dir))
+	}
+
+	@Test
+	fun `every temp file it writes is recognized as a leftover`() {
+		val temps = mutableListOf<Path>()
+		val recording = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				if (file != this@AtomicWriteTest.file) temps += file
+				return super.sink(file, mustCreate)
+			}
+		}
+
+		repeat(500) { recording.writeAtomically(file) { writeUtf8("x") } }
+
+		assertEquals(500, temps.size)
+		assertTrue(temps.all { isLeftoverAtomicWrite(it) })
+		assertFalse(isLeftoverAtomicWrite(file))
+	}
+
+	@Test
+	fun `a commit that does not replace keeps the old content and cleans up`() {
+		ffs.write(file) { writeUtf8("old") }
+
+		ffs.writeAtomically(file, commit = { }) { writeUtf8("new") }
+
+		assertEquals("old", ffs.read(file) { readUtf8() })
+		assertEquals(listOf(file), ffs.list(dir))
+	}
+
+	@Test
+	fun `a commit that replaces writes the new content`() {
+		ffs.write(file) { writeUtf8("old") }
+		var tempSeenBeforeReplace = false
+
+		ffs.writeAtomically(file, commit = { replace ->
+			tempSeenBeforeReplace = ffs.list(dir).size == 2
+			replace()
+		}) { writeUtf8("new") }
+
+		assertTrue(tempSeenBeforeReplace)
+		assertEquals("new", ffs.read(file) { readUtf8() })
+		assertEquals(listOf(file), ffs.list(dir))
 	}
 }

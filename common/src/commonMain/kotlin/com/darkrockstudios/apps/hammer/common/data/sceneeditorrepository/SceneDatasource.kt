@@ -244,13 +244,18 @@ class SceneDatasource(
 	 * Rewrites the scene's temp buffer file through [transform]. Returns true when the file existed
 	 * and its text changed; an unchanged result is not written.
 	 */
-	fun updateTempSceneBuffer(sceneItem: SceneItem, transform: (String) -> String): Boolean {
+	fun updateTempSceneBuffer(
+		sceneItem: SceneItem,
+		commit: (replace: () -> Unit) -> Unit = { it() },
+		transform: (String) -> String,
+	): Boolean {
 		val path = getSceneBufferTempPath(sceneItem).toOkioPath()
 		val current = loadTempSceneBuffer(sceneItem) ?: return false
 		val updated = transform(current)
 		if (updated == current) return false
-		fileSystem.writeAtomically(path) { writeUtf8(updated) }
-		return true
+		var stored = false
+		fileSystem.writeAtomically(path, commit = { replace -> commit { replace(); stored = true } }) { writeUtf8(updated) }
+		return stored
 	}
 
 	fun clearTempScene(sceneItem: SceneItem) {
@@ -332,20 +337,22 @@ class SceneDatasource(
 	 */
 	fun countScenes(parentPath: HPath): Int = countScenePathsIn(parentPath) - 1
 
-	fun storeTempSceneBuffer(buffer: SceneBuffer): Boolean {
+	/** [commit] is passed to [writeAtomically]; returns false when it declines to replace the file. */
+	fun storeTempSceneBuffer(buffer: SceneBuffer, commit: (replace: () -> Unit) -> Unit = { it() }): Boolean {
 		val scenePath = getSceneBufferTempPath(buffer.content.scene).toOkioPath()
 
 		return try {
 			val markdown = buffer.content.coerceMarkdown()
 			getSceneBufferDirectory()
 
-			fileSystem.writeAtomically(scenePath) {
+			var stored = false
+			fileSystem.writeAtomically(scenePath, commit = { replace -> commit { replace(); stored = true } }) {
 				writeUtf8(markdown)
 			}
 
-			Napier.d("Stored temp scene: (${buffer.content.scene.name})")
+			if (stored) Napier.d("Stored temp scene: (${buffer.content.scene.name})")
 
-			true
+			stored
 		} catch (e: IOException) {
 			Napier.e("Failed to store temp scene: (${buffer.content.scene.name}) with error: ${e.message}")
 			false
@@ -414,6 +421,8 @@ class SceneDatasource(
 				Napier.w("Tried to delete Group, but was not empty")
 				false
 			} else {
+				// A write into the group still in progress loses its temp file and fails, as it would
+				// have anyway with the group gone.
 				fileSystem.list(scenePath).forEach { fileSystem.delete(it) }
 				fileSystem.delete(scenePath)
 				invalidateScenePathCache()

@@ -34,6 +34,9 @@ class SceneDraftsDatasourceAtomicSaveTest : BaseTest() {
 	/** When set, every write gets partway through and then fails. */
 	private var failWrites = false
 
+	/** Runs as a temp file is opened, before its content is written. */
+	private var onTempWrite: (() -> Unit)? = null
+
 	private val projectDef = ProjectDef(
 		id = testProjectId("Test Project"),
 		name = "Test Project",
@@ -49,6 +52,7 @@ class SceneDraftsDatasourceAtomicSaveTest : BaseTest() {
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		val failing = object : ForwardingFileSystem(ffs) {
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				if (file.name.endsWith(".tmp")) onTempWrite?.invoke()
 				val sink = super.sink(file, mustCreate)
 				if (!failWrites) return sink
 				return object : ForwardingSink(sink) {
@@ -132,5 +136,14 @@ class SceneDraftsDatasourceAtomicSaveTest : BaseTest() {
 		ffs.write(draftPath().parent!! / ".0123456789abcdef.tmp") { writeUtf8("partial") }
 
 		assertEquals(listOf(draft), datasource.findDrafts(draft.sceneId))
+	}
+
+	@Test
+	fun `a draft created elsewhere while one is being written is kept`() = runTest {
+		onTempWrite = { ffs.write(draftPath()) { writeUtf8("Created elsewhere") } }
+
+		assertFailsWith<IOException> { datasource.storeDraft(draft, "Never written") }
+
+		assertOnlyDraft("Created elsewhere")
 	}
 }
