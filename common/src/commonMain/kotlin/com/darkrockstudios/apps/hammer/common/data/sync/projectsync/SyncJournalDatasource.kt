@@ -43,10 +43,15 @@ class SyncJournalDatasource(
 
 	private fun getSyncDataPath(): Path = projectDef.path.toOkioPath() / SYNC_FILE_NAME
 
+	/** Replaces the whole journal, for a caller that owns the file at that moment. Changes go through [update]. */
 	fun saveSyncData(data: ProjectSynchronizationData) {
 		val text = json.encodeToString(data)
 		journalFileLock.withLock { writeSyncJournal(getSyncDataPath(), fileSystem, text) }
 	}
+
+	/** See [updateProjectSyncData]. */
+	fun update(transform: (ProjectSynchronizationData?) -> ProjectSynchronizationData?): ProjectSynchronizationData? =
+		updateProjectSyncData(projectDef, fileSystem, json, transform = transform)
 
 	/**
 	 * Clears the cached project-wide hash so the next pre-sync probe can't skip a project whose
@@ -54,9 +59,7 @@ class SyncJournalDatasource(
 	 * so it never creates a journal for a not-yet-synchronized project.
 	 */
 	suspend fun invalidateProjectHash() {
-		val current = loadSyncDataOrNull() ?: return
-		if (current.cachedProjectHash == null) return
-		saveSyncData(current.copy(cachedProjectHash = null))
+		update { current -> current?.copy(cachedProjectHash = null) }
 	}
 
 	/** See [clearProjectSyncBaseline]. */
@@ -104,6 +107,44 @@ fun writeProjectSyncData(
 }
 
 /**
+ * Reads, changes and writes a project's `sync.json` with no other access to any journal in between,
+ * so concurrent changes can't overwrite each other. [transform] gets the stored journal, null when it
+ * is missing or corrupt, and returns the journal to store, or null to leave the file as it is. It
+ * runs under a blocking lock, so it must be quick and must not wait on anything. A corrupt journal is
+ * deleted before [transform] runs when [deleteCorrupt].
+ *
+ * Returns the journal as it is stored afterwards.
+ */
+// Corrupt sync data recovers by being rebuilt; not an error to surface.
+@Suppress("SwallowedException")
+fun updateProjectSyncData(
+	projectDef: ProjectDef,
+	fileSystem: FileSystem,
+	json: Json,
+	deleteCorrupt: Boolean = false,
+	transform: (ProjectSynchronizationData?) -> ProjectSynchronizationData?,
+): ProjectSynchronizationData? {
+	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
+	return journalFileLock.withLock {
+		val current = if (fileSystem.exists(path)) {
+			try {
+				fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+			} catch (e: SerializationException) {
+				if (deleteCorrupt) fileSystem.delete(path)
+				null
+			}
+		} else {
+			null
+		}
+		val updated = transform(current)
+		if (updated != null && updated != current) {
+			writeSyncJournal(path, fileSystem, json.encodeToString(updated))
+		}
+		updated ?: current
+	}
+}
+
+/**
  * Writes a journal through a sibling temp file moved over it, so a write cut short leaves the
  * previous journal intact: a corrupt one would be rebuilt as a guess.
  */
@@ -139,33 +180,18 @@ internal fun writeSyncJournal(path: Path, fileSystem: FileSystem, text: String) 
  * No-op when the journal doesn't exist. A corrupt journal is deleted so [SyncJournal] rebuilds
  * it from local state.
  */
-// Corrupt sync data recovers by deleting it; not an error to surface.
-@Suppress("SwallowedException")
 fun clearProjectSyncBaseline(projectDef: ProjectDef, fileSystem: FileSystem, json: Json) {
-	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-	val current = journalFileLock.withLock {
-		if (!fileSystem.exists(path)) return
-		try {
-			fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
-		} catch (e: SerializationException) {
-			fileSystem.delete(path)
-			return
-		}
+	updateProjectSyncData(projectDef, fileSystem, json, deleteCorrupt = true) { current ->
+		val keepBaselines = current?.verifyAllEntities ?: return@updateProjectSyncData null
+		current.copy(
+			currentSyncId = null,
+			lastSync = Instant.DISTANT_PAST,
+			dirty = if (keepBaselines) current.dirty else current.dirty.map { it.copy(originalHash = null) },
+			syncedHashes = if (keepBaselines) current.syncedHashes else emptyMap(),
+			cachedProjectHash = null,
+			hashAlgoVersion = 0,
+		)
 	}
-
-	val keepBaselines = current.verifyAllEntities
-	val cleared = current.copy(
-		currentSyncId = null,
-		lastSync = Instant.DISTANT_PAST,
-		dirty = if (keepBaselines) current.dirty else current.dirty.map { it.copy(originalHash = null) },
-		syncedHashes = if (keepBaselines) current.syncedHashes else emptyMap(),
-		cachedProjectHash = null,
-		hashAlgoVersion = 0,
-	)
-	if (cleared == current) return
-
-	val text = json.encodeToString(cleared)
-	journalFileLock.withLock { writeSyncJournal(path, fileSystem, text) }
 }
 
 /**
@@ -180,50 +206,32 @@ fun clearProjectSyncBaseline(projectDef: ProjectDef, fileSystem: FileSystem, jso
  * the restored one. An empty flagged journal is written instead, baselining every entity on its
  * local hash.
  */
-// Corrupt sync data recovers by deleting it; not an error to surface.
-@Suppress("SwallowedException")
 fun markProjectRestored(
 	projectDef: ProjectDef,
 	fileSystem: FileSystem,
 	json: Json,
 	serverKnowsProject: Boolean,
 ) {
-	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-
-	val existing = journalFileLock.withLock {
-		if (fileSystem.exists(path)) {
-			try {
-				fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
-			} catch (e: SerializationException) {
-				fileSystem.delete(path)
-				null
+	updateProjectSyncData(projectDef, fileSystem, json, deleteCorrupt = true) { existing ->
+		val current = existing
+			?: if (serverKnowsProject) {
+				ProjectSynchronizationData(
+					lastId = 0,
+					newIds = emptyList(),
+					lastSync = Instant.DISTANT_PAST,
+					dirty = emptyList(),
+					deletedIds = emptySet(),
+				)
+			} else {
+				return@updateProjectSyncData null
 			}
-		} else {
-			null
-		}
+
+		current.copy(
+			currentSyncId = null,
+			cachedProjectHash = null,
+			verifyAllEntities = true,
+		)
 	}
-	val current = existing
-		?: if (serverKnowsProject) {
-			ProjectSynchronizationData(
-				lastId = 0,
-				newIds = emptyList(),
-				lastSync = Instant.DISTANT_PAST,
-				dirty = emptyList(),
-				deletedIds = emptySet(),
-			)
-		} else {
-			return
-		}
-
-	val marked = current.copy(
-		currentSyncId = null,
-		cachedProjectHash = null,
-		verifyAllEntities = true,
-	)
-	if (marked == existing) return
-
-	val text = json.encodeToString(marked)
-	journalFileLock.withLock { writeSyncJournal(path, fileSystem, text) }
 }
 
 /**

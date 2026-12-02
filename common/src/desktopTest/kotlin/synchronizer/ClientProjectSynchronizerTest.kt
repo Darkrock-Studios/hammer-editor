@@ -509,9 +509,12 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		assertEquals(listOf(true, false), waiting)
 	}
 
+	/** What [journalWithOpenSession] holds. */
+	private lateinit var journalData: ProjectSynchronizationData
+
 	/** A journal holding a begun session, kept in memory as the real one keeps it on disk. */
 	private fun journalWithOpenSession(currentSyncId: String? = "sync-id"): () -> ProjectSynchronizationData {
-		var data = ProjectSynchronizationData(
+		journalData = ProjectSynchronizationData(
 			currentSyncId = currentSyncId,
 			lastId = 1,
 			newIds = emptyList(),
@@ -519,10 +522,13 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			dirty = emptyList(),
 			deletedIds = emptySet(),
 		)
-		coEvery { syncJournal.loadSyncData() } answers { data }
-		every { syncJournal.saveSyncData(any()) } answers { data = firstArg() }
+		coEvery { syncJournal.loadSyncData() } answers { journalData }
+		coEvery { syncJournal.update(any()) } answers {
+			journalData = firstArg<(ProjectSynchronizationData) -> ProjectSynchronizationData>()(journalData)
+			journalData
+		}
 		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) } returns Result.success("ok")
-		return { data }
+		return { journalData }
 	}
 
 	@Test
@@ -836,8 +842,10 @@ class ClientProjectSynchronizerTest : BaseTest() {
 
 	/** Finalize's journal datasource, over the same in-memory journal as [journalWithOpenSession]. */
 	private fun sharedJournalDatasource(): SyncJournalDatasource = mockk(relaxed = true) {
-		coEvery { loadSyncDataOrNull() } coAnswers { syncJournal.loadSyncData() }
-		every { saveSyncData(any()) } answers { syncJournal.saveSyncData(firstArg()) }
+		every { update(any()) } answers {
+			val change = firstArg<(ProjectSynchronizationData?) -> ProjectSynchronizationData?>()
+			change(journalData)?.also { journalData = it } ?: journalData
+		}
 	}
 
 	private fun assertFinishedJournal(journal: ProjectSynchronizationData) {

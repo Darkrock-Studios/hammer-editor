@@ -1213,7 +1213,10 @@ A journal that is missing or unreadable is rebuilt from the Entities on disk and
 way. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
 gap would delete an Entity on the server. A gap the server still holds downloads again, so an
 Entity whose deletion was lost with the journal comes back once. The journal is written to a temp
-file moved over `sync.json`, so a write cut short leaves the previous journal intact.
+file moved over `sync.json`, so a write cut short leaves the previous journal intact. Every change
+reads, changes and rewrites the journal under one lock, so two changes can't overwrite each other;
+a sync's own writes change only the fields they own, and its final write keeps the ids of Entities
+created or deleted locally while it ran in `newIds` and `deletedIds` for the next sync.
 
 **Owner**
 The account that created a project on the server (`project.user_id`). The project's storage,
