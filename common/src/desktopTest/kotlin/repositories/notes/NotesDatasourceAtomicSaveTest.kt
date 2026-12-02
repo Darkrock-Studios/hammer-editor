@@ -1,5 +1,6 @@
 package repositories.notes
 
+import com.darkrockstudios.apps.hammer.base.http.readToml
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
@@ -23,7 +24,6 @@ import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.time.Instant
 
 /** A failed or interrupted save must leave a note's file as it was. */
@@ -31,6 +31,7 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var datasource: NotesDatasource
+	private val toml = createTomlSerializer()
 
 	/** When set, every write gets partway through and then fails. */
 	private var failWrites = false
@@ -60,7 +61,7 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 				}
 			}
 		}
-		datasource = NotesDatasource(projectDef, failing, createTomlSerializer())
+		datasource = NotesDatasource(projectDef, failing, toml)
 	}
 
 	@AfterEach
@@ -71,10 +72,13 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 	private fun notePath(id: Int) = datasource.getNotePath(id).toOkioPath()
 
-	private fun readNote(id: Int): NoteContent =
-		createTomlSerializer().decodeFromString(NoteContainer.serializer(), ffs.read(notePath(id)) { readUtf8() }).note
-
 	private fun noteFiles() = ffs.list(notePath(note.id).parent!!)
+
+	/** [expected] is the only note on disk, in its own id's file. */
+	private fun assertOnlyNote(expected: NoteContent) {
+		assertEquals(expected, ffs.readToml<NoteContainer>(notePath(expected.id), toml).note)
+		assertEquals(listOf(notePath(expected.id)), noteFiles())
+	}
 
 	@Test
 	fun `a failed update keeps the note's old content`() = runTest {
@@ -83,8 +87,7 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		assertFailsWith<IOException> { datasource.updateNote(note.copy(content = "An edit that never lands")) }
 
-		assertEquals(note, readNote(note.id))
-		assertEquals(listOf(notePath(note.id)), noteFiles())
+		assertOnlyNote(note)
 	}
 
 	@Test
@@ -94,8 +97,7 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		assertFailsWith<IOException> { datasource.reIdNote(oldId = note.id, newId = 9) }
 
-		assertEquals(note, readNote(note.id))
-		assertEquals(listOf(notePath(note.id)), noteFiles())
+		assertOnlyNote(note)
 	}
 
 	@Test
@@ -104,8 +106,7 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		datasource.reIdNote(oldId = note.id, newId = 9)
 
-		assertEquals(note.copy(id = 9), readNote(9))
-		assertEquals(listOf(notePath(9)), noteFiles())
+		assertOnlyNote(note.copy(id = 9))
 	}
 
 	@Test
@@ -115,8 +116,28 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		datasource.reIdNote(oldId = note.id, newId = 9)
 
-		assertEquals(note.copy(id = 9), readNote(9))
-		assertEquals(listOf(notePath(9)), noteFiles())
+		assertOnlyNote(note.copy(id = 9))
+	}
+
+	@Test
+	fun `an update after an interrupted re-id keeps the note in one file`() = runTest {
+		datasource.storeNote(NoteContainer(note))
+		ffs.atomicMove(notePath(note.id), notePath(9))
+		val edited = note.copy(content = "Edited mid re-id")
+
+		datasource.updateNote(edited)
+
+		assertOnlyNote(edited)
+	}
+
+	@Test
+	fun `a delete after an interrupted re-id removes the note`() = runTest {
+		datasource.storeNote(NoteContainer(note))
+		ffs.atomicMove(notePath(note.id), notePath(9))
+
+		datasource.deleteNote(note.id)
+
+		assertEquals(emptyList(), noteFiles())
 	}
 
 	@Test
@@ -125,7 +146,6 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		assertFailsWith<IOException> { datasource.storeNote(NoteContainer(note)) }
 
-		assertFalse(ffs.exists(notePath(note.id)))
 		assertEquals(emptyList(), noteFiles())
 	}
 
@@ -135,7 +155,6 @@ class NotesDatasourceAtomicSaveTest : BaseTest() {
 
 		assertFailsWith<IOException> { datasource.storeNote(NoteContainer(note.copy(content = "A duplicate"))) }
 
-		assertEquals(note, readNote(note.id))
-		assertEquals(listOf(notePath(note.id)), noteFiles())
+		assertOnlyNote(note)
 	}
 }
