@@ -1,29 +1,32 @@
-<!-- Author portrait: shown on the author page beside the bio. Swapped whole after an upload or removal. -->
+<!-- Author portrait: shown as the author's avatar. Swapped whole after an upload or removal. -->
 <div class="portrait-section" id="portrait-section">
-	<div class="portrait-frame">
+	<div class="portrait-section__frame">
 		{{#portraitUrl}}
-			<img class="portrait-thumbnail" src="{{portraitUrl}}" alt="{{msg.portrait_alt}}">
+			<img class="portrait-section__image" src="{{portraitUrl}}" alt="{{msg.portrait_alt}}">
 		{{/portraitUrl}}
 		{{^portraitUrl}}
-			<i class="fa-solid fa-user portrait-placeholder" aria-hidden="true"></i>
+			<i class="fa-solid fa-user portrait-section__placeholder" aria-hidden="true"></i>
 		{{/portraitUrl}}
 	</div>
-	<div class="portrait-actions">
-		<form hx-post="/dashboard/portrait" hx-encoding="multipart/form-data" hx-trigger="change"
-			  hx-target="#portrait-section" hx-swap="outerHTML">
-			<label class="edit-bio-btn portrait-upload">
-				<i class="fa-solid fa-image"></i>
+	<div class="portrait-section__actions">
+		<!-- Reset after every request, so choosing the same file again after an error still fires change. -->
+		<form class="portrait-section__form" hx-post="/dashboard/portrait" hx-encoding="multipart/form-data"
+			  hx-trigger="change" hx-target="#portrait-section" hx-swap="outerHTML"
+			  hx-on::after-request="this.reset()">
+			<input class="portrait-section__input" id="portrait-input" type="file" name="portrait"
+				   accept="image/jpeg,image/png">
+			<label class="btn btn--ghost portrait-section__button" for="portrait-input">
+				<i class="fa-solid fa-image" aria-hidden="true"></i>
 				{{msg.portrait_upload}}
-				<input type="file" name="portrait" accept="image/jpeg,image/png" hidden>
 			</label>
 		</form>
 		{{#portraitUrl}}
-			<button type="button" class="clear-bio-btn" hx-delete="/dashboard/portrait"
+			<button type="button" class="btn btn--danger portrait-section__button" hx-delete="/dashboard/portrait"
 					hx-target="#portrait-section" hx-swap="outerHTML" hx-confirm="{{msg.portrait_remove_confirm}}">
-				<i class="fa-solid fa-trash"></i>
+				<i class="fa-solid fa-trash" aria-hidden="true"></i>
 				{{msg.portrait_remove}}
 			</button>
 		{{/portraitUrl}}
 	</div>
-	<p class="portrait-hint">{{msg.portrait_hint}}</p>
+	<span class="portrait-section__hint">{{msg.portrait_hint}}</span>
 </div>

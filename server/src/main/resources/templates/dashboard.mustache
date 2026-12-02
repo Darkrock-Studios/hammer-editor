@@ -43,7 +43,7 @@
 			<div class="account-container">
 				<div class="account-info">
 					<div class="account-summary">
-						<div class="account-details">
+						<div class="account-summary__details">
 							<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
 							<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
 							<p>
@@ -53,7 +53,10 @@
 								</a>
 							</p>
 						</div>
-						{{> partials/portrait-section}}
+						<div class="account-summary__portrait" id="portrait-container"
+							 {{^penName}}style="display:none;"{{/penName}}>
+							{{> partials/portrait-section}}
+						</div>
 					</div>
 					<div class="pen-name-section" id="pen-name-section"
 						 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"

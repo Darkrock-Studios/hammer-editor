@@ -29,7 +29,12 @@
 						<a href="/a/{{penNameUrl}}" class="author-card">
 							<div class="author-card__pin"></div>
 							<div class="author-card__avatar">
-								<span class="author-card__initial">{{penInitial}}</span>
+								{{#portraitUrl}}
+									<img class="author-card__portrait" src="{{portraitUrl}}" alt="" loading="lazy">
+								{{/portraitUrl}}
+								{{^portraitUrl}}
+									<span class="author-card__initial">{{penInitial}}</span>
+								{{/portraitUrl}}
 							</div>
 							<h2 class="author-card__name">{{penName}}</h2>
 							{{#hasBio}}

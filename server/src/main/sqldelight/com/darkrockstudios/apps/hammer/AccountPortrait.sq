@@ -17,6 +17,9 @@ SELECT * FROM account_portrait WHERE user_id = ?;
 getUpdated:
 SELECT updated FROM account_portrait WHERE user_id = ?;
 
+getUpdatedForUsers:
+SELECT user_id, updated FROM account_portrait WHERE user_id IN ?;
+
 upsert:
 INSERT INTO account_portrait(user_id, image, content_type, updated)
 VALUES (:userId, :image, :contentType, :updated)

@@ -1,5 +1,8 @@
 package com.darkrockstudios.apps.hammer.e2e
 
+import com.darkrockstudios.apps.hammer.EncryptionConfig
+import com.darkrockstudios.apps.hammer.EncryptionMode
+import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.PortraitImage
 import com.darkrockstudios.apps.hammer.e2e.util.WebEndToEndTest
 import io.ktor.client.HttpClient
@@ -8,6 +11,8 @@ import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
@@ -29,12 +34,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
- * An author sets a portrait on the dashboard; their author page shows it beside the bio, and anyone
- * can load it from the page's link. Driven over a real engine, through the login form.
+ * An author sets a portrait on the dashboard; it then stands in for the pen-name initial in their
+ * avatar, and anyone can load it from the avatar's link. Driven over a real engine, through the login
+ * form.
  */
 class AuthorPortraitTest : WebEndToEndTest() {
+
+	override val serverConfig = ServerConfig(
+		encryption = EncryptionConfig(EncryptionMode.AES),
+		communityEnabled = true,
+	)
 
 	private val email = "author@test.com"
 	private val password = "password123!@#"
@@ -58,9 +70,14 @@ class AuthorPortraitTest : WebEndToEndTest() {
 			if (htmx) header("HX-Request", "true")
 		}
 
+	private fun accountId() = database().serverDatabase.accountQueries.findAccount(email).executeAsOne().id
+
 	private fun storedPortrait() = database().serverDatabase.accountPortraitQueries
-		.getByUserId(database().serverDatabase.accountQueries.findAccount(email).executeAsOne().id)
+		.getByUserId(accountId())
 		.executeAsOneOrNull()
+
+	private fun joinCommunity() =
+		database().serverDatabase.accountQueries.updateCommunityMember(community_member = true, id = accountId())
 
 	private val portraitLink = Regex("""/a/Test-Author/portrait\?v=\d+""")
 
@@ -69,8 +86,10 @@ class AuthorPortraitTest : WebEndToEndTest() {
 
 	private suspend fun authorPage(): String = client().get(route("a/Test-Author")).bodyAsText().decodedAttributes()
 
+	private suspend fun portraitPath(): String = assertNotNull(portraitLink.find(authorPage())).value.removePrefix("/")
+
 	@Test
-	fun `a portrait uploaded on the dashboard is shown on the author page`(): Unit = runBlocking {
+	fun `a portrait uploaded on the dashboard replaces the initial in the author's avatar`(): Unit = runBlocking {
 		doStartServer()
 		seedWhitelistedAccount(email, password, penName = "Test Author")
 		val authed = login(email, password)
@@ -80,10 +99,10 @@ class AuthorPortraitTest : WebEndToEndTest() {
 		assertEquals(HttpStatusCode.OK, upload.status)
 		assertContains(upload.bodyAsText(), "toast-success")
 		val page = authorPage()
-		assertContains(page, "author-portrait")
-		val link = assertNotNull(portraitLink.find(page)).value
+		assertContains(page, """<img class="author-avatar__image" src="${portraitLink.find(page)?.value}" alt="Portrait of Test Author">""")
+		assertFalse(page.contains("avatar-letter"))
 
-		val image = client().get(route(link.removePrefix("/")))
+		val image = client().get(route(portraitPath()))
 		assertEquals(HttpStatusCode.OK, image.status)
 		assertEquals(ContentType.Image.JPEG, image.contentType()?.withoutParameters())
 		val decoded = ImageIO.read(ByteArrayInputStream(image.readRawBytes()))
@@ -91,29 +110,94 @@ class AuthorPortraitTest : WebEndToEndTest() {
 	}
 
 	@Test
-	fun `an author with a portrait but no bio still has it shown`(): Unit = runBlocking {
+	fun `the portrait is shown once, in the avatar, not again beside the bio`(): Unit = runBlocking {
 		doStartServer()
 		seedWhitelistedAccount(email, password, penName = "Test Author")
-		check(database().serverDatabase.accountQueries.findAccount(email).executeAsOne().bio.isNullOrBlank())
+		database().serverDatabase.accountQueries.updateBio("A short bio.", accountId())
 		login(email, password).uploadPortrait(jpeg())
 
 		val page = authorPage()
 
-		assertContains(page, "author-bio")
-		assertNotNull(portraitLink.find(page))
+		assertContains(page, "A short bio.")
+		assertEquals(1, portraitLink.findAll(page).count())
 	}
 
 	@Test
-	fun `an author without a portrait has none on their page, and no portrait link`(): Unit = runBlocking {
+	fun `an author without a portrait keeps the initial, and has no portrait link`(): Unit = runBlocking {
 		doStartServer()
 		seedWhitelistedAccount(email, password, penName = "Test Author")
 
-		assertFalse(authorPage().contains("author-portrait"))
+		val page = authorPage()
+
+		assertContains(page, """<span class="avatar-letter">T</span>""")
+		assertFalse(page.contains("author-avatar__image"))
 		assertEquals(HttpStatusCode.NotFound, client().get(route("a/Test-Author/portrait")).status)
 	}
 
 	@Test
-	fun `removing the portrait takes it off the author page`(): Unit = runBlocking {
+	fun `the authors directory shows a community author's portrait in their card`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		joinCommunity()
+		login(email, password).uploadPortrait(jpeg())
+
+		val directory = client().get(route("community/authors")).bodyAsText().decodedAttributes()
+
+		val link = assertNotNull(portraitLink.find(directory)).value
+		assertContains(directory, """<img class="author-card__portrait" src="$link" alt="" loading="lazy">""")
+		assertFalse(directory.contains("author-card__initial"))
+	}
+
+	@Test
+	fun `the portrait is revalidated on every use and answered 304 while unchanged`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		login(email, password).uploadPortrait(jpeg())
+		val path = portraitPath()
+
+		val first = client().get(route(path))
+		val etag = assertNotNull(first.headers[HttpHeaders.ETag])
+		assertEquals("private, no-cache", first.headers[HttpHeaders.CacheControl])
+
+		val again = client().get(route(path)) { header(HttpHeaders.IfNoneMatch, etag) }
+
+		assertEquals(HttpStatusCode.NotModified, again.status)
+		assertEquals(0, again.readRawBytes().size)
+	}
+
+	@Test
+	fun `a replaced portrait no longer matches the old validator`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		val authed = login(email, password)
+		authed.uploadPortrait(jpeg())
+		val path = portraitPath()
+		val etag = assertNotNull(client().get(route(path)).headers[HttpHeaders.ETag])
+
+		authed.uploadPortrait(jpeg(width = 100, height = 100))
+		val after = client().get(route(path)) { header(HttpHeaders.IfNoneMatch, etag) }
+
+		assertEquals(HttpStatusCode.OK, after.status)
+		assertEquals(100, ImageIO.read(ByteArrayInputStream(after.readRawBytes())).width)
+	}
+
+	@Test
+	fun `the portrait of an author outside the community is kept out of search engines`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		login(email, password).uploadPortrait(jpeg())
+		val path = portraitPath()
+
+		val outside = client().get(route(path))
+		joinCommunity()
+		val member = client().get(route(path))
+
+		assertEquals("noindex, nofollow", outside.headers["X-Robots-Tag"])
+		assertNull(member.headers["X-Robots-Tag"])
+	}
+
+	@Test
+	fun `removing the portrait brings back the initial`(): Unit = runBlocking {
 		doStartServer()
 		seedWhitelistedAccount(email, password, penName = "Test Author")
 		val authed = login(email, password)
@@ -123,8 +207,21 @@ class AuthorPortraitTest : WebEndToEndTest() {
 
 		assertEquals(HttpStatusCode.OK, removed.status)
 		assertNull(storedPortrait())
-		assertFalse(authorPage().contains("author-portrait"))
+		assertContains(authorPage(), "avatar-letter")
 		assertEquals(HttpStatusCode.NotFound, client().get(route("a/Test-Author/portrait")).status)
+	}
+
+	@Test
+	fun `a portrait needs a pen name, as a bio does`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password)
+		val authed = login(email, password)
+
+		val upload = authed.uploadPortrait(jpeg())
+
+		assertEquals(HttpStatusCode.BadRequest, upload.status)
+		assertContains(upload.bodyAsText(), "set a pen name")
+		assertNull(storedPortrait())
 	}
 
 	@Test
@@ -136,6 +233,21 @@ class AuthorPortraitTest : WebEndToEndTest() {
 		val upload = authed.uploadPortrait("<svg onload=alert(1)>".toByteArray())
 
 		assertContains(upload.bodyAsText(), "toast-error")
+		assertContains(upload.bodyAsText(), "JPEG or PNG")
+		assertNull(storedPortrait())
+	}
+
+	@Test
+	fun `a damaged JPEG is reported as unreadable, not as the wrong kind of file`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		val authed = login(email, password)
+
+		val upload = authed.uploadPortrait(jpeg().copyOfRange(0, 200))
+
+		val body = upload.bodyAsText()
+		assertContains(body, "could not be read")
+		assertFalse(body.contains("JPEG or PNG"))
 		assertNull(storedPortrait())
 	}
 
@@ -147,7 +259,7 @@ class AuthorPortraitTest : WebEndToEndTest() {
 
 		val upload = authed.uploadPortrait(jpeg() + ByteArray(PortraitImage.MAX_BYTES))
 
-		assertContains(upload.bodyAsText(), "toast-error")
+		assertContains(upload.bodyAsText(), "too large")
 		assertNull(storedPortrait())
 	}
 
@@ -159,7 +271,27 @@ class AuthorPortraitTest : WebEndToEndTest() {
 
 		val upload = authed.uploadPortrait(jpeg() + ByteArray(10 * 1024 * 1024))
 
-		assertContains(upload.bodyAsText(), "toast-error")
+		assertContains(upload.bodyAsText(), "too large")
+		assertNull(storedPortrait())
+	}
+
+	@Test
+	fun `a broken multipart body is not reported as too large`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		val authed = login(email, password)
+
+		val upload = authed.post(route("dashboard/portrait")) {
+			header("HX-Request", "true")
+			contentType(ContentType.MultiPart.FormData.withParameter("boundary", "edge"))
+			// Part headers that never end.
+			setBody("--edge\r\nContent-Disposition: form-data; name=\"portrait\"; filename=\"a.jpg\"")
+		}
+
+		val body = upload.bodyAsText()
+		assertEquals(HttpStatusCode.BadRequest, upload.status)
+		assertContains(body, "did not come through")
+		assertFalse(body.contains("too large"))
 		assertNull(storedPortrait())
 	}
 
@@ -187,6 +319,7 @@ class AuthorPortraitTest : WebEndToEndTest() {
 
 		val own = authed.get(route(thumbnail.removePrefix("/")))
 		assertEquals(ContentType.Image.JPEG, own.contentType()?.withoutParameters())
+		assertTrue(own.headers[HttpHeaders.CacheControl].orEmpty().contains("no-cache"))
 		// Someone not signed in is sent to the login page, not given the image.
 		val stranger = client().get(route(thumbnail.removePrefix("/")))
 		assertNotEquals(ContentType.Image.JPEG, stranger.contentType()?.withoutParameters())

@@ -4,6 +4,7 @@ import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -12,37 +13,52 @@ import kotlin.math.roundToInt
 
 /**
  * Turns an uploaded author portrait into one that is safe to store and serve. Only JPEG and PNG are
- * accepted, recognised by their signature rather than a claimed type. The picture is decoded, turned
- * upright when a JPEG's EXIF orientation says so, scaled down to fit [MAX_SIDE] square, and encoded
- * afresh, so nothing that was in the file besides the pixels (metadata, comments, anything appended)
- * survives.
+ * accepted, recognised by their signature rather than a claimed type. The picture is decoded (only
+ * every nth pixel of a large one), turned upright when a JPEG's EXIF orientation says so, scaled down
+ * to fit [MAX_SIDE] square, and encoded afresh, so nothing that was in the file besides the pixels
+ * (metadata, comments, anything appended) survives.
  */
 object PortraitImage {
 	const val MAX_BYTES = 8 * 1024 * 1024
 	const val MAX_SIDE = 2000
+	const val MAX_MEGAPIXELS = 50
 
 	// Checked against the header before decoding: a small file can declare a picture far too large to hold.
-	private const val MAX_PIXELS = 50_000_000L
+	private const val MAX_PIXELS = MAX_MEGAPIXELS * 1_000_000L
+	// Decoded no larger than this on the long side, so the raster stays small whatever the file declares.
+	// Twice MAX_SIDE leaves the final scale real pixels to smooth over.
+	private const val MAX_DECODED_SIDE = 2 * MAX_SIDE
 	private const val JPEG_QUALITY = 0.9f
 
 	sealed interface Result {
 		class Accepted(val bytes: ByteArray, val contentType: String) : Result
+		/** Not a JPEG or PNG. */
 		data object NotSupported : Result
+		/** A JPEG or PNG by its signature, but not one that could be decoded. */
+		data object Unreadable : Result
 		data object TooLarge : Result
+		data object TooManyPixels : Result
 	}
 
-	private enum class Format(val imageIoName: String, val contentType: String) {
+	internal enum class Format(val imageIoName: String, val contentType: String) {
 		JPEG("jpeg", "image/jpeg"),
 		PNG("png", "image/png"),
 	}
 
+	internal sealed interface Decoded {
+		class Picture(val image: BufferedImage, val format: Format) : Decoded
+		class Refused(val result: Result) : Decoded
+	}
+
 	fun process(bytes: ByteArray): Result {
 		if (bytes.size > MAX_BYTES) return Result.TooLarge
-		val format = formatOf(bytes) ?: return Result.NotSupported
-		val decoded = decode(bytes, format) ?: return Result.NotSupported
-		val scaled = scaledToFit(decoded)
-		val upright = if (format == Format.JPEG) upright(scaled, ExifOrientation.read(bytes)) else scaled
-		return Result.Accepted(encode(upright, format), format.contentType)
+		val picture = when (val decoded = decode(bytes)) {
+			is Decoded.Refused -> return decoded.result
+			is Decoded.Picture -> decoded
+		}
+		val scaled = scaledToFit(picture.image)
+		val upright = if (picture.format == Format.JPEG) upright(scaled, ExifOrientation.read(bytes)) else scaled
+		return Result.Accepted(encode(upright, picture.format), picture.format.contentType)
 	}
 
 	private fun formatOf(bytes: ByteArray): Format? = when {
@@ -51,20 +67,35 @@ object PortraitImage {
 		else -> null
 	}
 
-	private fun decode(bytes: ByteArray, format: Format): BufferedImage? = runCatching {
+	internal fun decode(bytes: ByteArray): Decoded {
+		val format = formatOf(bytes) ?: return Decoded.Refused(Result.NotSupported)
 		val reader = ImageIO.getImageReadersByFormatName(format.imageIoName).next()
-		ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { input ->
-			try {
+		return try {
+			ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { input ->
 				reader.input = input
 				val width = reader.getWidth(0)
 				val height = reader.getHeight(0)
-				if (width <= 0 || height <= 0 || width.toLong() * height > MAX_PIXELS) return null
-				reader.read(0)
-			} finally {
-				reader.dispose()
+				when {
+					width <= 0 || height <= 0 -> Decoded.Refused(Result.Unreadable)
+					width.toLong() * height > MAX_PIXELS -> Decoded.Refused(Result.TooManyPixels)
+					else -> {
+						val step = subsamplingStep(max(width, height))
+						val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
+						Decoded.Picture(reader.read(0, param), format)
+					}
+				}
 			}
+		} catch (_: IOException) {
+			Decoded.Refused(Result.Unreadable)
+		} catch (_: RuntimeException) {
+			// ImageIO's decoders throw assorted runtime exceptions on malformed input.
+			Decoded.Refused(Result.Unreadable)
+		} finally {
+			reader.dispose()
 		}
-	}.getOrNull()
+	}
+
+	private fun subsamplingStep(longest: Int): Int = (longest + MAX_DECODED_SIDE - 1) / MAX_DECODED_SIDE
 
 	private fun scaledToFit(image: BufferedImage): BufferedImage {
 		val longest = max(image.width, image.height)

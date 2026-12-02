@@ -22,6 +22,14 @@ class AccountPortraitDao(
 		queries.getUpdated(userId).executeAsOneOrNull()
 	}
 
+	/** When each of [userIds] that has a portrait last changed it. */
+	suspend fun updated(userIds: Collection<Long>): Map<Long, Instant> {
+		if (userIds.isEmpty()) return emptyMap()
+		return withContext(ioDispatcher) {
+			queries.getUpdatedForUsers(userIds).executeAsList().associate { it.user_id to it.updated }
+		}
+	}
+
 	suspend fun put(userId: Long, image: ByteArray, contentType: String, updated: Instant) = withContext(ioDispatcher) {
 		queries.upsert(userId = userId, image = image, contentType = contentType, updated = updated)
 	}

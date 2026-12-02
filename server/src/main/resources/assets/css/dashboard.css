@@ -1324,48 +1324,79 @@
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 0.5rem;
+	gap: 0.75rem;
 	text-align: center;
-	max-width: 12rem;
+	max-width: 14rem;
 }
 
-.portrait-frame {
+/* Round, as the portrait is shown on the author's pages. */
+.portrait-section__frame {
 	width: 6rem;
-	height: 7.5rem;
+	height: 6rem;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	border: 1px dashed var(--neutral-200);
-	border-radius: 0.5rem;
+	border: 2px dashed var(--neutral-300);
+	border-radius: 50%;
 	overflow: hidden;
+	background: var(--neutral-50);
 }
 
-.portrait-thumbnail {
+.portrait-section__image {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 }
 
-.portrait-placeholder {
+.portrait-section__placeholder {
 	font-size: 2rem;
 	color: var(--text-secondary);
 	opacity: 0.5;
 }
 
-.portrait-actions {
+.portrait-section__actions {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
 	gap: 0.5rem;
 }
 
-.portrait-upload {
-	cursor: pointer;
+.portrait-section__form {
+	position: relative;
 }
 
-.portrait-hint {
-	margin: 0;
+/* Hidden from sight but not from the keyboard: the label is what shows, and it shows the focus. */
+.portrait-section__input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+.portrait-section__input:focus-visible + .portrait-section__button {
+	outline: 2px solid var(--accent);
+	outline-offset: 3px;
+}
+
+.portrait-section__button {
+	padding: 0.4rem 0.9rem;
+	font-size: 0.875rem;
+}
+
+.portrait-section__form.htmx-request .portrait-section__button {
+	opacity: 0.6;
+	pointer-events: none;
+}
+
+.portrait-section__hint {
+	display: block;
 	font-size: 0.8rem;
+	line-height: 1.4;
 	color: var(--text-secondary);
 }
 
@@ -1374,7 +1405,7 @@
 		flex-direction: column;
 	}
 
-	.portrait-section {
+	.account-summary__portrait {
 		align-self: flex-start;
 	}
 }

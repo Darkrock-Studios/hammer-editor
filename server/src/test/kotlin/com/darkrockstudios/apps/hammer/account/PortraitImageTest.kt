@@ -70,18 +70,65 @@ class PortraitImageTest {
 		assertIs<PortraitImage.Result.NotSupported>(PortraitImage.process("not an image at all".toByteArray()))
 		assertIs<PortraitImage.Result.NotSupported>(PortraitImage.process(encode("gif", 20, 20)))
 		assertIs<PortraitImage.Result.NotSupported>(PortraitImage.process(ByteArray(0)))
-		// The right signature, then nothing a decoder can read.
+	}
+
+	@Test
+	fun `a JPEG or PNG signature followed by nothing decodable is unreadable`() {
 		val brokenJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) + ByteArray(100)
-		assertIs<PortraitImage.Result.NotSupported>(PortraitImage.process(brokenJpeg))
+		val truncatedPng = encode("png", 50, 50).let { it.copyOfRange(0, it.size / 2) }
+
+		assertIs<PortraitImage.Result.Unreadable>(PortraitImage.process(brokenJpeg))
+		assertIs<PortraitImage.Result.Unreadable>(PortraitImage.process(truncatedPng))
 	}
 
 	@Test
 	fun `a small file holding an enormous picture is refused without decoding it`() {
 		val side = 12_000
-		val png = blankGreyPng(side, side)
+		val png = blankPng(side, side)
 		check(png.size < PortraitImage.MAX_BYTES) { "The test file should be small: ${png.size} bytes" }
 
-		assertIs<PortraitImage.Result.NotSupported>(PortraitImage.process(png))
+		assertIs<PortraitImage.Result.TooManyPixels>(PortraitImage.process(png))
+	}
+
+	@Test
+	fun `a large picture is decoded at a fraction of its size, not in full`() {
+		val png = blankPng(7000, 5000)
+
+		val decoded = assertIs<PortraitImage.Decoded.Picture>(PortraitImage.decode(png)).image
+
+		val longest = maxOf(decoded.width, decoded.height)
+		assertTrue(longest <= 2 * PortraitImage.MAX_SIDE)
+		assertTrue(longest >= PortraitImage.MAX_SIDE)
+		assertEquals(7000.0 / 5000, decoded.width.toDouble() / decoded.height, 0.01)
+	}
+
+	@Test
+	fun `a small file holding a large 16-bit picture is scaled to fit`() {
+		// Decoded in full this would be a 7000 x 7000 raster at 8 bytes a pixel, about 390 MB.
+		val png = blankPng(7000, 7000, bitDepth = 16, colorType = PNG_RGBA)
+		check(png.size < PortraitImage.MAX_BYTES)
+
+		val result = assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(png))
+
+		assertEquals(PortraitImage.MAX_SIDE to PortraitImage.MAX_SIDE, dimensions(result.bytes))
+	}
+
+	@Test
+	fun `a subsampled JPEG still comes out upright`() {
+		val wide = BufferedImage(6000, 3000, BufferedImage.TYPE_INT_RGB)
+		wide.createGraphics().apply {
+			color = Color.RED; fillRect(0, 0, 3000, 3000)
+			color = Color.BLUE; fillRect(3000, 0, 3000, 3000)
+			dispose()
+		}
+		val jpeg = ByteArrayOutputStream().also { ImageIO.write(wide, "jpg", it) }.toByteArray()
+
+		val result = assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(withSegment(jpeg, exifSegment(6))))
+
+		val image = decode(result.bytes)
+		assertEquals(PortraitImage.MAX_SIDE / 2 to PortraitImage.MAX_SIDE, image.width to image.height)
+		assertTrue(image.isRedAt(500, 200))
+		assertTrue(image.isBlueAt(500, 1800))
 	}
 
 	@Test
@@ -199,21 +246,27 @@ class PortraitImageTest {
 		}
 	}
 
-	/** A real, decodable PNG: 8-bit greyscale, every pixel black, so it compresses to almost nothing. */
-	private fun blankGreyPng(width: Int, height: Int): ByteArray {
+	/** A real, decodable PNG with every sample zero, so it compresses to almost nothing. */
+	private fun blankPng(width: Int, height: Int, bitDepth: Int = 8, colorType: Int = PNG_GREY): ByteArray {
 		fun chunk(type: String, data: ByteArray): ByteArray {
 			val typeBytes = type.toByteArray()
 			val crc = CRC32().apply { update(typeBytes); update(data) }.value.toInt()
 			return ByteBuffer.allocate(4).putInt(data.size).array() + typeBytes + data +
 				ByteBuffer.allocate(4).putInt(crc).array()
 		}
+		val channels = if (colorType == PNG_RGBA) 4 else 1
 		val header = ByteBuffer.allocate(13).putInt(width).putInt(height)
-			.put(8).put(0).put(0).put(0).put(0).array()
-		// Each row is a filter byte (0) followed by the row's pixels, all zero.
-		val row = ByteArray(width + 1)
+			.put(bitDepth.toByte()).put(colorType.toByte()).put(0).put(0).put(0).array()
+		// Each row is a filter byte (0) followed by the row's samples, all zero.
+		val row = ByteArray(1 + width * channels * bitDepth / 8)
 		val compressed = ByteArrayOutputStream()
-		DeflaterOutputStream(compressed, Deflater(9)).use { deflate -> repeat(height) { deflate.write(row) } }
+		DeflaterOutputStream(compressed, Deflater(Deflater.BEST_SPEED)).use { deflate -> repeat(height) { deflate.write(row) } }
 		return byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) +
 			chunk("IHDR", header) + chunk("IDAT", compressed.toByteArray()) + chunk("IEND", ByteArray(0))
+	}
+
+	private companion object {
+		const val PNG_GREY = 0
+		const val PNG_RGBA = 6
 	}
 }

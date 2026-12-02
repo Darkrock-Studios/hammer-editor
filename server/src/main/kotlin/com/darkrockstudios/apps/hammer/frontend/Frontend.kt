@@ -147,7 +147,10 @@ fun Route.frontend() {
 	robotsRoutes()
 	sitemapRoutes(serverConfig, accountsRepository, projectAccessRepository, configRepository)
 	setupPage(serverConfig)
-	homePage(serverConfig, configRepository, markdownRenderer, blogFeedRepository, accountsRepository, projectAccessRepository)
+	homePage(
+		serverConfig, configRepository, markdownRenderer, blogFeedRepository,
+		accountsRepository, projectAccessRepository, portraitService,
+	)
 	aboutPage(configRepository, serverConfig, accountsRepository, projectAccessRepository, markdownRenderer)
 	termsOfServicePage()
 	privacyPolicyPage()
@@ -248,7 +251,7 @@ fun Route.frontend() {
 		projectSyncManager,
 		clock,
 	)
-	communityPage(projectAccessRepository, accountsRepository, serverConfig)
+	communityPage(projectAccessRepository, accountsRepository, portraitService, serverConfig)
 }
 
 const val COOKIE_USER_SESSION = "user_session"

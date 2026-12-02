@@ -927,6 +927,15 @@
 	box-shadow: var(--shadow-sm);
 }
 
+.club-author__portrait {
+	flex: none;
+	width: 2.4rem;
+	height: 2.4rem;
+	border-radius: 50%;
+	object-fit: cover;
+	box-shadow: var(--shadow-sm);
+}
+
 .club-author__name {
 	display: block;
 	font-weight: 600;

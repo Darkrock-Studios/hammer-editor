@@ -34,10 +34,8 @@ import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.ktor.htmx.HxResponseHeaders
 import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.PartData
-import io.ktor.http.content.forEachPart
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.htmx.hx
 import io.ktor.server.mustache.MustacheContent
@@ -46,7 +44,6 @@ import io.ktor.server.request.receiveMultipart
 import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -129,52 +126,57 @@ fun Route.dashboardPage(
 			// The author's own portrait, for the dashboard; the public copy is on the author page.
 			get("/portrait") {
 				val session = call.sessions.requireUser()
-				val portrait = portraitService.portrait(session.userId)
-				if (portrait == null) {
-					call.respond(HttpStatusCode.NotFound)
-					return@get
-				}
-				call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
-				call.respondBytes(portrait.image, ContentType.parse(portrait.content_type))
+				call.respondPortrait(portraitService, session.userId)
 			}
 
 			hx.post("/portrait") {
 				val session = call.sessions.requireUser()
+				if (accountsRepository.getAccount(session.userId).pen_name == null) {
+					respondToast(call.msg("portrait_error_no_penname"), Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
 				val tooLarge = call.msg("portrait_error_too_large", PortraitImage.MAX_BYTES / (1024 * 1024))
-				// Refused on its declared size before reading: a body that runs past the reader's limit
-				// fails the call from inside the parser, where it can't be answered with a message.
 				val declaredSize = call.request.contentLength()
 				if (declaredSize != null && declaredSize > MAX_PORTRAIT_REQUEST_BYTES) {
 					respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
 					return@post
 				}
-				val upload = try {
-					call.receivePortraitUpload()
-				} catch (e: CancellationException) {
-					throw e
-				} catch (_: Exception) {
-					// A body without a declared size that runs past the limit, or one that breaks off.
-					respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
-					return@post
-				}
-				if (upload == null) {
-					respondToast(call.msg("portrait_error_unsupported"), Toast.Error, HttpStatusCode.BadRequest)
-					return@post
-				}
-
-				when (portraitService.setPortrait(session.userId, upload)) {
-					is PortraitImage.Result.Accepted -> respondTemplateWithToast(
-						templatePath = "partials/portrait-section.mustache",
-						model = call.withDefaults(mapOf("portraitUrl" to ownPortraitUrl(portraitService, session.userId))),
-						message = call.msg("portrait_toast_saved"),
-						toast = Toast.Success,
-					)
-
-					PortraitImage.Result.NotSupported ->
+				val upload = when (val received = call.receivePortraitUpload()) {
+					is PortraitUpload.Received -> received.bytes
+					PortraitUpload.Missing -> {
 						respondToast(call.msg("portrait_error_unsupported"), Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
 
-					PortraitImage.Result.TooLarge -> respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+					PortraitUpload.TooLarge -> {
+						respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
+
+					PortraitUpload.Malformed -> {
+						respondToast(call.msg("portrait_error_upload_failed"), Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
 				}
+
+				val error = when (portraitService.setPortrait(session.userId, upload)) {
+					is PortraitImage.Result.Accepted -> null
+					PortraitImage.Result.NotSupported -> call.msg("portrait_error_unsupported")
+					PortraitImage.Result.Unreadable -> call.msg("portrait_error_unreadable")
+					PortraitImage.Result.TooLarge -> tooLarge
+					PortraitImage.Result.TooManyPixels ->
+						call.msg("portrait_error_too_many_pixels", PortraitImage.MAX_MEGAPIXELS)
+				}
+				if (error != null) {
+					respondToast(error, Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				respondTemplateWithToast(
+					templatePath = "partials/portrait-section.mustache",
+					model = call.withDefaults(mapOf("portraitUrl" to ownPortraitUrl(portraitService, session.userId))),
+					message = call.msg("portrait_toast_saved"),
+					toast = Toast.Success,
+				)
 			}
 
 			hx.delete("/portrait") {
@@ -685,19 +687,37 @@ private suspend fun ownPortraitUrl(portraitService: PortraitService, userId: Lon
 	portraitService.version(userId)?.let { "/dashboard/portrait?v=$it" } ?: ""
 
 // The largest portrait plus room for the multipart wrapping around it. A file just over the portrait
-// limit still fits, so PortraitImage is what refuses it.
+// limit still fits, so the upload reader is what refuses it.
 private const val MAX_PORTRAIT_REQUEST_BYTES = PortraitImage.MAX_BYTES + 64L * 1024
 
-/** The uploaded portrait's bytes; null when none was sent. */
-private suspend fun ApplicationCall.receivePortraitUpload(): ByteArray? {
-	var upload: ByteArray? = null
-	receiveMultipart(formFieldLimit = MAX_PORTRAIT_REQUEST_BYTES).forEachPart { part ->
-		if (upload == null && part is PartData.FileItem && part.name == "portrait") {
-			upload = part.provider().readRemaining().readByteArray()
+private sealed interface PortraitUpload {
+	class Received(val bytes: ByteArray) : PortraitUpload
+	data object Missing : PortraitUpload
+	data object TooLarge : PortraitUpload
+	data object Malformed : PortraitUpload
+}
+
+/** Reads the "portrait" file part, stopping as soon as it runs past [PortraitImage.MAX_BYTES]. */
+private suspend fun ApplicationCall.receivePortraitUpload(): PortraitUpload = try {
+	// Ktor's own limit sits above ours, so it only trips on a body that isn't a portrait upload.
+	val multipart = receiveMultipart(formFieldLimit = 2 * MAX_PORTRAIT_REQUEST_BYTES)
+	var upload: PortraitUpload = PortraitUpload.Missing
+	while (upload == PortraitUpload.Missing) {
+		val part = multipart.readPart() ?: break
+		try {
+			if (part is PartData.FileItem && part.name == "portrait") {
+				val bytes = part.provider().readRemaining(PortraitImage.MAX_BYTES + 1L).readByteArray()
+				upload = if (bytes.size > PortraitImage.MAX_BYTES) PortraitUpload.TooLarge else PortraitUpload.Received(bytes)
+			}
+		} finally {
+			part.dispose()
 		}
-		part.dispose()
 	}
-	return upload
+	upload
+} catch (e: CancellationException) {
+	throw e
+} catch (_: Exception) {
+	PortraitUpload.Malformed
 }
 
 /** What the bio endpoint sends back: the swapped-in content plus the toast that goes with it. */
