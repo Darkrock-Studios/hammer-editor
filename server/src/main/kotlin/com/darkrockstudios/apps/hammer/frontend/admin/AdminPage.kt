@@ -96,6 +96,15 @@ private fun Route.adminSettingsPage(
 		val mon = configRepository.get(AdminServerConfig.MONITORING_CONFIG)
 		val model = mapOf(
 			"page_stylesheet" to "/assets/css/admin.css",
+			"page_stylesheets" to listOf(
+				"/assets/css/vendor/hammer-markdown-editor.css",
+				"/assets/css/markdown-editor.css",
+			),
+			"page_pre_scripts" to listOf(
+				"/assets/js/markdown-format-logic.js",
+				"/assets/js/vendor/hammer-markdown-editor.js",
+				"/assets/js/markdown-editor.js",
+			),
 			"activeSettings" to true,
 			"activeAllowedUsers" to false,
 			"activeUsers" to false,

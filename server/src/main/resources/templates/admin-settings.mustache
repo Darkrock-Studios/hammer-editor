@@ -61,23 +61,30 @@
 					</div>
 
 					<div class="form-group">
-						<label for="message"
+						<label for="message" id="message-label"
 							   class="form-field__label">{{msg.admin_serversettings_message_label}}</label>
 						<p class="form-field__help">{{msg.admin_serversettings_message_help}}</p>
 						<div class="form-input-group">
 							<textarea id="message" name="message" rows="4"
+									  data-markdown-editor="message" data-auto-mount
+									  data-labelled-by="message-label"
 									  class="form-textarea">{{serverMessage}}</textarea>
 						</div>
 					</div>
 
 					<div class="form-group">
-						<label for="about"
+						<label for="about" id="about-label"
 							   class="form-field__label">{{msg.admin_serversettings_about_label}}</label>
 						<p class="form-field__help">{{msg.admin_serversettings_about_help}}</p>
 						<div class="form-input-group">
-							<textarea id="about" name="about" rows="10" maxlength="4096"
+							<textarea id="about" name="about" rows="10"
+									  data-markdown-editor="about" data-auto-mount
+									  data-max-length="4096" data-counter="about-char-count"
+									  data-labelled-by="about-label"
+									  oninput="updateMarkdownCounter(this)"
 									  class="form-textarea">{{aboutServer}}</textarea>
 						</div>
+						<span class="char-count char-count--field" id="about-char-count">0/4096</span>
 					</div>
 
 					<hr class="settings-divider"/>
@@ -197,4 +204,27 @@
 </main>
 
 <div id="result"></div>
+<script>
+	window.Messages = {
+		markdownEditor: {
+			bold: '{{msg.markdown_editor_bold}}',
+			italic: '{{msg.markdown_editor_italic}}',
+			strikethrough: '{{msg.markdown_editor_strikethrough}}',
+			code: '{{msg.markdown_editor_code}}',
+			link: '{{msg.markdown_editor_link}}',
+			bulletList: '{{msg.markdown_editor_bullet_list}}',
+			orderedList: '{{msg.markdown_editor_ordered_list}}',
+			quote: '{{msg.markdown_editor_quote}}',
+			codeBlock: '{{msg.markdown_editor_code_block}}',
+			hr: '{{msg.markdown_editor_hr}}',
+			table: '{{msg.markdown_editor_table}}',
+			paragraph: '{{msg.markdown_editor_paragraph}}',
+			heading1: '{{msg.markdown_editor_heading1}}',
+			heading2: '{{msg.markdown_editor_heading2}}',
+			heading3: '{{msg.markdown_editor_heading3}}',
+			linkPlaceholder: '{{msg.markdown_editor_link_placeholder}}'
+		}
+	};
+</script>
+
 {{> footer}}
