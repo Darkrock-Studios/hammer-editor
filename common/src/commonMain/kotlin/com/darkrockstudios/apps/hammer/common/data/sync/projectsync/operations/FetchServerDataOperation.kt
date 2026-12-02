@@ -85,20 +85,26 @@ class FetchServerDataOperation(
 
 	// Ending the session is cleanup; whatever stopped the journal is rethrown.
 	@Suppress("TooGenericExceptionCaught")
-	private suspend fun beginSync(state: FetchLocalDataState): Result<ProjectSynchronizationBegan> =
-		serverProjectApi.beginProjectSync(userId(), projectDef.id, state.entityState, state.onlyNew).onSuccess { began ->
+	private suspend fun beginSync(state: FetchLocalDataState): Result<ProjectSynchronizationBegan> {
+		val userId = userId()
+		return serverProjectApi.beginProjectSync(userId, projectDef.id, state.entityState, state.onlyNew).onSuccess { began ->
 			// Journaled before anything can stop the sync, so its failure handling can end this session.
 			state.clientSyncData = state.clientSyncData.copy(currentSyncId = began.syncId)
 			try {
 				syncJournal.update { it.copy(currentSyncId = began.syncId) }
 			} catch (e: Exception) {
 				// The failure handling ends the session the journal names, which is not this one.
-				withContext(NonCancellable) {
-					serverProjectApi.endProjectSync(userId(), projectDef.id, began.syncId, null, null)
+				try {
+					withContext(NonCancellable) {
+						serverProjectApi.endProjectSync(userId, projectDef.id, began.syncId, null, null)
+					}
+				} catch (cleanup: Exception) {
+					e.addSuppressed(cleanup)
 				}
 				throw e
 			}
 		}
+	}
 
 	private suspend fun userId(): Long {
 		return globalSettingsStore.serverSettingsUpdates.first()?.userId
