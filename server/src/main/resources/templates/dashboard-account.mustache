@@ -42,18 +42,20 @@
 					{{/communityEnabled}}
 				</div>
 
-				<!-- Danger Zone (admin accounts cannot be deleted) -->
-				{{^isAdmin}}
-					<div class="account-danger-zone">
-						<div class="danger-zone">
-							<div class="danger-zone-header">
-								<span class="danger-icon">&#9888;</span>
-								<h3>{{msg.account_delete_title}}</h3>
-							</div>
-							<div class="danger-zone-content">
-								<p class="danger-warning">{{msg.account_delete_warning}}</p>
-							</div>
-							<div class="danger-zone-actions">
+				<div class="account-danger-zone">
+					<div class="danger-zone">
+						<div class="danger-zone-header">
+							<span class="danger-icon">&#9888;</span>
+							<h3>{{msg.account_delete_title}}</h3>
+						</div>
+						<div class="danger-zone-content">
+							<p class="danger-warning">{{msg.account_delete_warning}}</p>
+							{{#isAdmin}}
+								<p class="account-admin-delete-note" id="admin-delete-note">{{msg.account_delete_error_admin}}</p>
+							{{/isAdmin}}
+						</div>
+						<div class="danger-zone-actions">
+							{{^isAdmin}}
 								<button type="button"
 										class="btn btn--danger"
 										hx-get="/dashboard/delete-account-dialog"
@@ -61,13 +63,17 @@
 										hx-swap="innerHTML">
 									{{msg.account_delete_button}}
 								</button>
-							</div>
+							{{/isAdmin}}
+							{{#isAdmin}}
+								<button type="button" class="btn btn--danger" disabled aria-describedby="admin-delete-note">
+									{{msg.account_delete_button}}
+								</button>
+							{{/isAdmin}}
 						</div>
 					</div>
+				</div>
+				{{^isAdmin}}
 					<div id="delete-account-dialog-container"></div>
-				{{/isAdmin}}
-				{{#isAdmin}}
-					<p class="account-admin-delete-note">{{msg.account_delete_error_admin}}</p>
 				{{/isAdmin}}
 			</section>
 		</div>

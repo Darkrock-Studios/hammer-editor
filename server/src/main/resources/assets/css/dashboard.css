@@ -571,11 +571,11 @@
 }
 
 .account-admin-delete-note {
-	margin-top: 1.5rem;
+	margin: 0 0 0.75rem 0;
 	font-family: 'Lora', Georgia, serif;
 	font-size: 0.9375rem;
 	font-style: italic;
-	color: var(--neutral-500);
+	color: #7f1d1d;
 }
 
 /* Projects and Account containers */
