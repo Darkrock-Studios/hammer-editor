@@ -9,12 +9,14 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispat
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import org.koin.core.component.KoinComponent
 
@@ -53,8 +55,9 @@ class NotesDatasource(
 
 	suspend fun storeNote(newNote: NoteContainer) = withContext(ioDispatcher) {
 		val path = getNotePath(newNote.note.id).toOkioPath()
+		if (fileSystem.exists(path)) throw IOException("Note file already exists: $path")
 		val noteToml = toml.encodeToString(newNote)
-		fileSystem.write(path, mustCreate = true) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(noteToml)
 		}
 	}
@@ -70,7 +73,7 @@ class NotesDatasource(
 
 		val noteToml = toml.encodeToString(noteContainer)
 
-		fileSystem.write(path, mustCreate = false) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(noteToml)
 		}
 	}
@@ -78,12 +81,8 @@ class NotesDatasource(
 	suspend fun reIdNote(oldId: Int, newId: Int): NoteContent = withContext(ioDispatcher) {
 		val oldPath = findNotePath(oldId)
 		val newPath = getNotePath(newId).toOkioPath()
-		fileSystem.atomicMove(oldPath, newPath)
-
-		// Rewrite the file because the ID is contained in there
-		val noteContainer = loadNote(newPath)
-		val newNote = noteContainer.note.copy(id = newId)
-		fileSystem.write(newPath, mustCreate = false) {
+		val newNote = loadNote(oldPath).note.copy(id = newId)
+		fileSystem.writeAtomically(newPath, movingFrom = oldPath) {
 			writeUtf8(toml.encodeToString(NoteContainer(newNote)))
 		}
 
