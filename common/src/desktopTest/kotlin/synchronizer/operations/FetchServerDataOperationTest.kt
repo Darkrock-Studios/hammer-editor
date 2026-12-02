@@ -634,4 +634,18 @@ class FetchServerDataOperationTest : BaseTest() {
 
 		coVerify { serverProjectApi.endProjectSync(1L, projId, beganResponse.syncId, null, null) }
 	}
+
+	@Test
+	fun `A session the journal can't record fails with the journal's error even if ending it fails`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val op = createOperation(projectDef)
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.success(beganResponse)
+		coEvery { syncJournal.update(any()) } throws IOException("disk full")
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) } throws IllegalStateException("offline")
+
+		val thrown = assertFailsWith<IOException> { execute(op) }
+
+		assertEquals("disk full", thrown.message)
+	}
 }
