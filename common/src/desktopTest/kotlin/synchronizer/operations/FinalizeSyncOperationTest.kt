@@ -318,8 +318,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 		onDisk: ProjectSynchronizationData,
 		storedProjectData: StoredProjectData = StoredProjectData(),
 		hashFails: Boolean = false,
+		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
+		sceneHashes: Map<Int, String> = emptyMap(),
 	): ProjectSynchronizationData {
-		val result = executeFullSync(onDisk, storedProjectData, hashFails)
+		val result = executeFullSync(onDisk, storedProjectData, hashFails, leftDirty = leftDirty, sceneHashes = sceneHashes)
 		assertTrue(isSuccess(result))
 
 		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
@@ -330,6 +332,9 @@ class FinalizeSyncOperationTest : BaseTest() {
 		storedProjectData: StoredProjectData = StoredProjectData(),
 		hashFails: Boolean = false,
 		endSync: Result<String> = Result.success("ok"),
+		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
+		/** The local hashes of the scenes on disk, by id. */
+		sceneHashes: Map<Int, String> = emptyMap(),
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -342,7 +347,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 			} else {
 				coEvery { synchronizer.hashEntities(any()) } returns emptySet()
 			}
+			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers { firstArg<Int>() in sceneHashes }
+		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(any()) } answers { sceneHashes[firstArg()] }
 		coEvery { projectDataDatasource.load() } returns storedProjectData
 		syncJournalDatasource.saveSyncData(onDisk)
 		coEvery {
@@ -355,7 +363,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 				clientSyncData = projectData,
 				entityState = entityState,
 				serverSyncData = beganResponse,
-				collatedIds = collatedIds,
+				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
 				maxId = 12,
 				newClientIds = listOf(12),
 				allSuccess = true,
@@ -429,5 +437,29 @@ class FinalizeSyncOperationTest : BaseTest() {
 		val result = executeFullSync(projectData, endSync = Result.failure(sessionGone))
 
 		assertTrue(assertIs<ClientResult.Failure<*>>(result).exception.isSyncSessionInvalid())
+	}
+
+	@Test
+	fun `An entity edited after its upload stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "edited-1"),
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An uploaded entity left as uploaded is clean`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
 	}
 }
