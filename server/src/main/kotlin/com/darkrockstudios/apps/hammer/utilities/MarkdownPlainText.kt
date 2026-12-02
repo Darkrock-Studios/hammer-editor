@@ -22,34 +22,41 @@ object MarkdownPlainText {
 		if (markdown.isBlank()) return ""
 		val source = ProseHtml.normalizeLineEndings(markdown)
 		val out = StringBuilder()
-		walk(parser.buildMarkdownTreeFromString(source), source, out)
+		walk(parser.buildMarkdownTreeFromString(source), source, out, inCode = false)
 		return out.toString()
 			.replace(Regex("[ \t]*\n[ \t\n]*"), "\n")
 			.trim()
 	}
 
-	private fun walk(node: ASTNode, text: String, out: StringBuilder) {
+	private fun walk(node: ASTNode, text: String, out: StringBuilder, inCode: Boolean) {
 		val type = node.type
 		when {
 			type == MarkdownElementTypes.INLINE_LINK -> {
 				// Drop the brackets around the text, and the destination and title entirely.
 				node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
-					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, out) }
+					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, out, inCode) }
 			}
 
 			// A reference link is kept as written: nothing resolves its label, so `[c]` is usually just text.
 			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK ->
-				out.append(node.getTextInNode(text))
+				out.append(node.getTextInNode(text).unescaped())
 
 			node.children.isEmpty() -> {
-				if (type !in SKIPPED_LEAVES) out.append(node.getTextInNode(text))
+				val raw = node.getTextInNode(text)
+				when {
+					type == MarkdownTokenTypes.HARD_LINE_BREAK -> out.append('\n')
+					type in SKIPPED_LEAVES -> Unit
+					inCode || type in LITERAL_LEAVES -> out.append(raw)
+					else -> out.append(raw.unescaped())
+				}
 				if (type == GFMTokenTypes.CELL) out.append(' ')
 			}
 
 			else -> {
 				val markers = MARKERS_BY_PARENT[type]
+				val childInCode = inCode || type == MarkdownElementTypes.CODE_SPAN
 				node.children.forEach { child ->
-					if (markers == null || child.type !in markers) walk(child, text, out)
+					if (markers == null || child.type !in markers) walk(child, text, out, childInCode)
 				}
 				when (type) {
 					in BLOCKS, GFMElementTypes.ROW, GFMElementTypes.HEADER -> out.append('\n')
@@ -57,6 +64,18 @@ object MarkdownPlainText {
 			}
 		}
 	}
+
+	// A backslash before ASCII punctuation is an escape; elsewhere it is literal.
+	private fun CharSequence.unescaped(): String = replace(ESCAPE, "$1")
+
+	private val ESCAPE = Regex("\\\\([!-/:-@\\[-`{-~])")
+
+	private val LITERAL_LEAVES: Set<IElementType> = setOf(
+		MarkdownTokenTypes.HTML_TAG,
+		MarkdownTokenTypes.HTML_BLOCK_CONTENT,
+		MarkdownTokenTypes.CODE_FENCE_CONTENT,
+		MarkdownTokenTypes.CODE_LINE,
+	)
 
 	private val BLOCKS = setOf(
 		MarkdownElementTypes.PARAGRAPH,

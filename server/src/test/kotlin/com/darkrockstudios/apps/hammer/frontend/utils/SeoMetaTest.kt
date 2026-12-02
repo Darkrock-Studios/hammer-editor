@@ -53,4 +53,9 @@ class SeoMetaTest {
 		assertEquals("Head", metaDescription("# Head\n\nRest", firstLine = true))
 		assertEquals("First line", metaDescription("\n\n**First** line\nsecond", firstLine = true))
 	}
+
+	@Test
+	fun `meta description unescapes markdown escapes and hard breaks`() {
+		assertEquals("snake_case a b", metaDescription("snake\\_case a\\\nb"))
+	}
 }

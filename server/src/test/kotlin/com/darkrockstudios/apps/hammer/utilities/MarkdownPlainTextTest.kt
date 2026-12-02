@@ -69,4 +69,29 @@ class MarkdownPlainTextTest {
 	fun `empty input gives empty output`() {
 		assertEquals("", plain(""))
 	}
+
+	@Test
+	fun `backslash escapes show the escaped character`() {
+		assertEquals("2*3*4", plain("2\\*3\\*4"))
+		assertEquals("snake_case", plain("snake\\_case"))
+		assertEquals("#hashtag", plain("\\#hashtag"))
+		assertEquals("[x]", plain("\\[x\\]"))
+	}
+
+	@Test
+	fun `backslashes stay literal in code`() {
+		assertEquals("a\\*b", plain("`a\\*b`"))
+		assertEquals("a\\*b", plain("```\na\\*b\n```"))
+	}
+
+	@Test
+	fun `a backslash before a letter is kept`() {
+		assertEquals("C:\\dir", plain("C:\\dir"))
+	}
+
+	@Test
+	fun `hard line breaks leave no marker`() {
+		assertEquals("a\nb", plain("a\\\nb"))
+		assertEquals("a\nb", plain("a  \nb"))
+	}
 }
