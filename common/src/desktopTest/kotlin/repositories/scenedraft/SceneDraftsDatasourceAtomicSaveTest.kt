@@ -22,6 +22,7 @@ import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Instant
 
@@ -145,5 +146,15 @@ class SceneDraftsDatasourceAtomicSaveTest : BaseTest() {
 		assertFailsWith<IOException> { datasource.storeDraft(draft, "Never written") }
 
 		assertOnlyDraft("Created elsewhere")
+	}
+
+	@Test
+	fun `an update does not bring back a draft deleted while it was writing`() = runTest {
+		datasource.storeDraft(draft, "The original draft")
+		onTempWrite = { ffs.delete(draftPath()) }
+
+		assertFalse(datasource.updateDraftContent(draft, "Updated as it was deleted"))
+
+		assertEquals(emptyList(), draftFiles())
 	}
 }
