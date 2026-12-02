@@ -414,10 +414,24 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 	@Test
 	fun `An entity edited during the sync stays dirty`() = runTest {
-		val saved = finalizeFullSync(projectData.copy(dirty = projectData.dirty + produceEntityState(5)))
+		val saved = finalizeFullSync(
+			projectData.copy(dirty = projectData.dirty + produceEntityState(5), syncedHashes = mapOf(5 to "old-hash-5")),
+			sceneHashes = mapOf(5 to "edited-5"),
+		)
 
 		assertEquals(listOf(produceEntityState(5)), saved.dirty)
 		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A mark the sync made storing a download is cleared`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(dirty = projectData.dirty + EntityOriginalState(5, null), syncedHashes = mapOf(5 to "server-5")),
+			sceneHashes = mapOf(5 to "server-5"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
 	}
 
 	@Test

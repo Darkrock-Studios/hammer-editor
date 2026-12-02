@@ -94,21 +94,24 @@ class FinalizeSyncOperation(
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
 					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
+					var markedSince = emptyList<Int>()
 					syncJournalDatasource.update { current ->
-						// Entities created, edited or deleted locally while the sync ran wait for the next
-						// sync. The sync's own records are in the snapshot or this sync's deletions.
+						// Entities created or deleted locally while the sync ran wait for the next sync. The
+						// sync's own records are in the snapshot or this sync's deletions.
 						val createdSince = current?.newIds.orEmpty() - snapshot.newIds.toSet()
+						// Marks made while the sync ran are checked once this write has cleared them: storing
+						// a download can mark the entity it stores.
 						val snapshotDirtyIds = snapshot.dirty.mapTo(HashSet()) { it.id }
 						val keptDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
-						val editedSince = current?.dirty.orEmpty()
-							.filter { it.id !in snapshotDirtyIds && it.id !in keptDirtyIds }
+						markedSince = current?.dirty.orEmpty().map { it.id }
+							.filter { it !in snapshotDirtyIds && it !in keptDirtyIds }
 						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
-						val nothingSince = createdSince.isEmpty() && editedSince.isEmpty() && deletedSince.isEmpty()
+						val nothingSince = createdSince.isEmpty() && deletedSince.isEmpty()
 						snapshot.copy(
 							currentSyncId = null,
 							lastId = newLastId,
 							lastSync = syncFinishedAt,
-							dirty = state.collatedIds.dirtyEntities + editedSince,
+							dirty = state.collatedIds.dirtyEntities,
 							newIds = createdSince,
 							deletedIds = state.collatedIds.combinedDeletions + deletedSince,
 							// syncedHashes are written per entity during transfer, so the journal's are current.
@@ -123,7 +126,7 @@ class FinalizeSyncOperation(
 					}
 
 					// After the write that cleared their marks: an edit from here on marks the entity itself.
-					markEditedSinceSync(uploaded, skipped)
+					markEditedSinceSync(uploaded, skipped, markedSince)
 				}
 
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
@@ -150,15 +153,16 @@ class FinalizeSyncOperation(
 	}
 
 	/**
-	 * Marks the dirty entities this sync settled that were edited since: [uploaded], against what they
-	 * uploaded, and [skipped], against the hash the server held for them, which becomes their baseline.
-	 * They were already dirty, so the edit recorded no mark. One that can't be hashed has nothing local
-	 * left to upload.
+	 * Marks the entities this sync cleared that differ from what the server holds: [uploaded], against
+	 * what they uploaded, [skipped], against the hash the server held for them, which becomes their
+	 * baseline, and [markedSince], marked while the sync ran, against their baseline. An edit to one
+	 * already marked recorded no mark of its own. One that can't be hashed has nothing local to upload.
 	 */
-	private suspend fun markEditedSinceSync(uploaded: List<Int>, skipped: Map<Int, String>) {
-		if (uploaded.isEmpty() && skipped.isEmpty()) return
+	private suspend fun markEditedSinceSync(uploaded: List<Int>, skipped: Map<Int, String>, markedSince: List<Int>) {
+		if (uploaded.isEmpty() && skipped.isEmpty() && markedSince.isEmpty()) return
 		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
-		val serverHashes = uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } }.toMap() + skipped
+		val serverHashes: Map<Int, String?> = markedSince.associateWith { syncedHashes[it] } +
+			uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } } + skipped
 		val localHashes = serverHashes.keys.mapNotNull { id -> localEntityHash(id)?.let { id to it } }.toMap()
 		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys
 		val confirmed = skipped.filterKeys { it in localHashes }
