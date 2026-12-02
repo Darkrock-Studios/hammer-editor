@@ -7,9 +7,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class DashboardTabsTest : WebEndToEndTest() {
 
@@ -35,17 +35,17 @@ class DashboardTabsTest : WebEndToEndTest() {
 
 		val stories = authed.page("dashboard")
 		assertEquals(listOf("/dashboard"), activeTabs(stories))
-		assertTrue(stories.contains("id=\"projects-list-container\""))
+		assertContains(stories, "id=\"projects-list-container\"")
 		assertFalse(stories.contains("id=\"pen-name-section\""))
 
 		val account = authed.page("dashboard/account")
 		assertEquals(listOf("/dashboard/account"), activeTabs(account))
-		assertTrue(account.contains("id=\"pen-name-section\""))
-		assertTrue(account.contains("Tab Author"))
+		assertContains(account, "id=\"pen-name-section\"")
+		assertContains(account, "Tab Author")
 		assertFalse(account.contains("id=\"projects-list-container\""))
 
 		val security = authed.page("dashboard/security")
 		assertEquals(listOf("/dashboard/security"), activeTabs(security))
-		assertTrue(security.contains("id=\"security-factors\""))
+		assertContains(security, "id=\"security-factors\"")
 	}
 }

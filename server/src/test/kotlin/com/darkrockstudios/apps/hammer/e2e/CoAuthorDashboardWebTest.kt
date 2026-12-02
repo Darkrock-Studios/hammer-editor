@@ -139,8 +139,8 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 				"dashboard/invites/$id/accept",
 				"penName=${URLEncoder.encode("New Pen", "UTF-8")}",
 			)
-			assertEquals(HttpStatusCode.NoContent, accepted.status)
-			assertEquals("true", accepted.headers["HX-Refresh"])
+			assertEquals(HttpStatusCode.OK, accepted.status)
+			assertContains(accepted.bodyAsText(), "toast-success")
 			assertTrue(isMember())
 			assertEquals(
 				"New Pen",

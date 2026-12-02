@@ -1,22 +1,12 @@
 <nav class="side-tabs">
 	<ul class="side-tabs__list">
-		<li class="side-tabs__item">
-			<a href="/dashboard" class="side-tabs__link {{#activeStories}}side-tabs__link--active{{/activeStories}}"{{#activeStories}} aria-current="page"{{/activeStories}}>
-				<i class="fa-solid fa-book-open"></i>
-				<span>{{msg.dashboard_nav_stories}}</span>
-			</a>
-		</li>
-		<li class="side-tabs__item">
-			<a href="/dashboard/account" class="side-tabs__link {{#activeAccount}}side-tabs__link--active{{/activeAccount}}"{{#activeAccount}} aria-current="page"{{/activeAccount}}>
-				<i class="fa-solid fa-user"></i>
-				<span>{{msg.dashboard_nav_account}}</span>
-			</a>
-		</li>
-		<li class="side-tabs__item">
-			<a href="/dashboard/security" class="side-tabs__link {{#activeSecurity}}side-tabs__link--active{{/activeSecurity}}"{{#activeSecurity}} aria-current="page"{{/activeSecurity}}>
-				<i class="fa-solid fa-shield-halved"></i>
-				<span>{{msg.dashboard_nav_security}}</span>
-			</a>
-		</li>
+		{{#dashboardTabs}}
+			<li class="side-tabs__item">
+				<a href="{{href}}" class="side-tabs__link"{{#active}} aria-current="page"{{/active}}>
+					<i class="{{icon}}"></i>
+					<span>{{label}}</span>
+				</a>
+			</li>
+		{{/dashboardTabs}}
 	</ul>
 </nav>
