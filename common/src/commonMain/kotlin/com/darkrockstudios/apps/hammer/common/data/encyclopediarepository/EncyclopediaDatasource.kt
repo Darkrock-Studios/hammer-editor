@@ -262,7 +262,9 @@ class EncyclopediaDatasource(
 				ProjectsRepository.encodeForFilename(trimmed).isEmpty() -> EntryError.NAME_TOO_SHORT
 				trimmed.any { it.isISOControl() } || !ENTRY_FILENAME_PATTERN.matches(filename) ->
 					EntryError.NAME_INVALID_CHARACTERS
-				filename.encodeToByteArray().size > MAX_FILENAME_BYTES -> EntryError.NAME_TOO_LONG
+				// A re-ID can widen the id.
+				getEntryFilename(Int.MAX_VALUE, type, trimmed).encodeToByteArray().size > MAX_FILENAME_BYTES ->
+					EntryError.NAME_TOO_LONG
 				else -> EntryError.NONE
 			}
 		}
