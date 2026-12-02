@@ -320,8 +320,16 @@ class FinalizeSyncOperationTest : BaseTest() {
 		hashFails: Boolean = false,
 		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
 		sceneHashes: Map<Int, String> = emptyMap(),
+		onHashed: suspend (Int) -> Unit = {},
 	): ProjectSynchronizationData {
-		val result = executeFullSync(onDisk, storedProjectData, hashFails, leftDirty = leftDirty, sceneHashes = sceneHashes)
+		val result = executeFullSync(
+			onDisk,
+			storedProjectData,
+			hashFails,
+			leftDirty = leftDirty,
+			sceneHashes = sceneHashes,
+			onHashed = onHashed,
+		)
 		assertTrue(isSuccess(result))
 
 		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
@@ -335,6 +343,8 @@ class FinalizeSyncOperationTest : BaseTest() {
 		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
 		/** The local hashes of the scenes on disk, by id. */
 		sceneHashes: Map<Int, String> = emptyMap(),
+		/** Runs after a scene is hashed, before finalize sees the hash. */
+		onHashed: suspend (Int) -> Unit = {},
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -350,7 +360,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers { firstArg<Int>() in sceneHashes }
-		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(any()) } answers { sceneHashes[firstArg()] }
+		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(any()) } coAnswers {
+			val id = firstArg<Int>()
+			sceneHashes[id].also { onHashed(id) }
+		}
 		coEvery { projectDataDatasource.load() } returns storedProjectData
 		syncJournalDatasource.saveSyncData(onDisk)
 		coEvery {
@@ -461,5 +474,27 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(emptyList(), saved.dirty)
 		assertNotNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity edited while finalize checks its upload stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+			onHashed = { id -> markDirtyAsAnEditorWould(id) },
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */
+	private fun markDirtyAsAnEditorWould(id: Int) {
+		syncJournalDatasource.update { journal ->
+			journal?.takeIf { current -> current.dirty.none { it.id == id } }
+				?.let { it.copy(dirty = it.dirty + EntityOriginalState(id, it.syncedHashes[id]), cachedProjectHash = null) }
+				?: journal
+		}
 	}
 }
