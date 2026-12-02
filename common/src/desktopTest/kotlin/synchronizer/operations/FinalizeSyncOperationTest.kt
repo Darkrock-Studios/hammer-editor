@@ -513,6 +513,19 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertNotNull(saved.cachedProjectHash)
 	}
 
+	@Test
+	fun `A skipped entity's baseline becomes what the server held`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "older-3")),
+			leftDirty = produceEntityStateList(3),
+			sceneHashes = mapOf(3 to "edited-3"),
+		)
+
+		// The next sync uploads the edit against what the server holds, so it does not conflict.
+		assertEquals("hash-3", saved.syncedHashes[3])
+		assertEquals(listOf(EntityOriginalState(3, "hash-3")), saved.dirty)
+	}
+
 	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */
 	private fun markDirtyAsAnEditorWould(id: Int) {
 		syncJournalDatasource.update { journal ->

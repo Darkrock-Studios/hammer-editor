@@ -154,34 +154,41 @@ class FinalizeSyncOperation(
 
 	/**
 	 * Marks the dirty entities this sync settled that were edited since: [uploaded], against what they
-	 * uploaded, and [skipped], against the hash the server held for them. They were already dirty, so
-	 * the edit recorded no mark. One that can't be hashed has nothing local left to upload.
+	 * uploaded, and [skipped], against the hash the server held for them, which becomes their baseline.
+	 * They were already dirty, so the edit recorded no mark. One that can't be hashed has nothing local
+	 * left to upload.
 	 */
-	@Suppress("TooGenericExceptionCaught")
 	private suspend fun markEditedSinceSync(uploaded: List<Int>, skipped: Map<Int, String>) {
 		if (uploaded.isEmpty() && skipped.isEmpty()) return
 		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
 		val serverHashes = uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } }.toMap() + skipped
-		val edited = serverHashes.keys.filter { id ->
-			val serverHash = serverHashes.getValue(id)
-			val localHash = try {
-				entitySynchronizers.getLocalEntityHash(id)
-			} catch (e: CancellationException) {
-				throw e
-			} catch (e: Exception) {
-				Napier.w("Failed to hash entity $id after the sync", e)
-				null
-			}
-			localHash != null && localHash != serverHash
-		}
-		if (edited.isEmpty()) return
+		val localHashes = serverHashes.keys.mapNotNull { id -> localEntityHash(id)?.let { id to it } }.toMap()
+		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys
+		val confirmed = skipped.filterKeys { it in localHashes }
+		if (edited.isEmpty() && confirmed.all { (id, hash) -> syncedHashes[id] == hash }) return
+
 		syncJournalDatasource.update { current ->
 			current?.let {
+				val baselines = it.syncedHashes + confirmed
 				val dirtyIds = it.dirty.mapTo(HashSet()) { entry -> entry.id }
-				val marks = edited.filter { id -> id !in dirtyIds }.map { id -> EntityOriginalState(id, it.syncedHashes[id]) }
-				it.copy(dirty = it.dirty + marks, cachedProjectHash = null)
+				val marks = edited.filter { id -> id !in dirtyIds }.map { id -> EntityOriginalState(id, baselines[id]) }
+				it.copy(
+					dirty = it.dirty + marks,
+					syncedHashes = baselines,
+					cachedProjectHash = if (edited.isEmpty()) it.cachedProjectHash else null,
+				)
 			}
 		}
+	}
+
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun localEntityHash(id: Int): String? = try {
+		entitySynchronizers.getLocalEntityHash(id)
+	} catch (e: CancellationException) {
+		throw e
+	} catch (e: Exception) {
+		Napier.w("Failed to hash entity $id after the sync", e)
+		null
 	}
 
 	/** Null when it can't be computed: the cache is optional, and the sync is already over on the server. */
