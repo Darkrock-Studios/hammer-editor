@@ -13,18 +13,31 @@ import kotlin.random.Random
  * leaves the old content in place. The temp name starts with "." so listings of the directory skip it.
  *
  * With [movingFrom], that file is moved to [path] once the new content is written and just before it
- * replaces it, so a rename never leaves the file missing or in two places, and a failed write leaves it
- * at [movingFrom] untouched.
+ * replaces it, so a rename never leaves the file missing or in two places, and a failed write or replace
+ * leaves it at [movingFrom] untouched.
  */
 fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: BufferedSink.() -> Unit) {
 	val directory = requireNotNull(path.parent) { "No directory to write $path in" }
 	// Unique, so overlapping writers never move each other's half-written file into place. Short and
 	// without the target's name, which may already be near the filename length limit.
 	val temp = directory / ".${Random.nextLong().toULong().toString(16)}.tmp"
+	var moved = false
 	try {
 		write(temp) { writer() }
-		if (movingFrom != null && movingFrom != path) atomicMove(movingFrom, path)
+		if (movingFrom != null && movingFrom != path) {
+			atomicMove(movingFrom, path)
+			moved = true
+		}
 		atomicMove(temp, path)
+	} catch (e: Throwable) {
+		if (moved) {
+			try {
+				atomicMove(path, movingFrom!!)
+			} catch (restore: IOException) {
+				Napier.e("Failed to move $path back to $movingFrom", restore)
+			}
+		}
+		throw e
 	} finally {
 		try {
 			delete(temp, mustExist = false)

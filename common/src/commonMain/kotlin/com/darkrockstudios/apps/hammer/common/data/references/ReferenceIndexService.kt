@@ -56,11 +56,12 @@ class ReferenceIndexService(
 
 	init {
 		projectScope.scope.registerCallback(this)
-		serviceScope.launch {
+		// Undispatched, so both subscribe before any rebuild can cache entries.
+		serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
 			encyclopediaRepository.entryListFlow.collect { invalidateMatchableCache() }
 		}
 		// Creating, renaming or deleting an entry doesn't emit on entryListFlow.
-		serviceScope.launch {
+		serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
 			encyclopediaRepository.entryChangedFlow.collect { invalidateMatchableCache() }
 		}
 	}

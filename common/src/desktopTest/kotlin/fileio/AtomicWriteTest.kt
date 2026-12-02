@@ -141,4 +141,23 @@ class AtomicWriteTest {
 		assertEquals("old", ffs.read(old) { readUtf8() })
 		assertEquals(listOf(old), ffs.list(dir))
 	}
+
+	@Test
+	fun `a failed replace while moving puts the source back`() {
+		val old = dir / "old.toml"
+		ffs.write(old) { writeUtf8("old") }
+		val failsOnTempMove = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				if (source.name.endsWith(".tmp")) throw IOException("rename refused")
+				super.atomicMove(source, target)
+			}
+		}
+
+		assertFailsWith<IOException> {
+			failsOnTempMove.writeAtomically(file, movingFrom = old) { writeUtf8("new") }
+		}
+
+		assertEquals("old", ffs.read(old) { readUtf8() })
+		assertEquals(listOf(old), ffs.list(dir))
+	}
 }
