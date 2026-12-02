@@ -124,12 +124,13 @@ class EncyclopediaDatasource(
 			Napier.w("Re-id of entry $oldId moves it without updating its unreadable content", e)
 			null
 		}
-		fileSystem.atomicMove(oldPath, newPath)
 		// The id inside the file is what the entry's sync entity is looked up by.
 		if (content != null) {
-			fileSystem.writeAtomically(newPath) {
+			fileSystem.writeAtomically(newPath, movingFrom = oldPath) {
 				writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
 			}
+		} else {
+			fileSystem.atomicMove(oldPath, newPath)
 		}
 	}
 
@@ -191,21 +192,19 @@ class EncyclopediaDatasource(
 		return writeEntry(oldEntryDef, entry)
 	}
 
-	/** Replaces the entry at [oldEntryDef] with [entry], whose name may differ. No validation. */
 	/**
-	 * Saves [entry] over [oldEntryDef], which may have had another name or type. The entry has a file
-	 * the whole time: a renamed one is moved to its new name first, then its content is replaced
-	 * atomically, so a reader never finds it missing and a failed save keeps the old content.
+	 * Saves [entry] over [oldEntryDef], which may have had another name or type, at its current-format
+	 * path in its type's directory. No validation. The entry has exactly one file the whole time, so a
+	 * reader never finds it missing or doubled, and a failed save keeps the old file as it was.
 	 */
 	fun writeEntry(oldEntryDef: EntryDef, entry: EntryContent): EntryContainer {
 		val oldPath = getEntryPath(oldEntryDef.id).toOkioPath()
 		val container = EntryContainer(entry)
 		val entryToml = toml.encodeToString(container)
 
-		val path = getEntryPath(entry).toOkioPath()
-		if (oldPath != path) fileSystem.atomicMove(oldPath, path)
-
-		fileSystem.writeAtomically(path) {
+		// Not resolveEntryPath: that finds a legacy-named or misplaced file, which a save should move.
+		val path = getTypeDirectory(entry.type).toOkioPath() / getEntryFilename(entry)
+		fileSystem.writeAtomically(path, movingFrom = oldPath) {
 			writeUtf8(entryToml)
 		}
 

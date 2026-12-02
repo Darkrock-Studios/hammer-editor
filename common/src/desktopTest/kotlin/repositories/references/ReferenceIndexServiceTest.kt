@@ -1,6 +1,7 @@
 package repositories.references
 
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
@@ -11,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.data.references.*
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.tree.ImmutableTree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeValue
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
@@ -230,15 +232,38 @@ class ReferenceIndexServiceTest : BaseTest() {
 		assertEquals(listOf(1), suggestions.map { it.entryId })
 	}
 
+	private fun useRealEncyclopedia() {
+		encyclopedia = EncyclopediaRepository(
+			projectDef = projectDef,
+			idAllocator = mockk(relaxed = true),
+			datasource = EncyclopediaDatasource(projectDef, createTomlSerializer(), ffs),
+			syncJournal = mockk<SyncJournal>(relaxed = true),
+		)
+	}
+
 	@Test
-	fun `a renamed entry is matched under its new name, not the list's stale one`() = runTest(mainTestDispatcher) {
-		val renamed = person(1, "Robert")
-		stubEntries(listOf(renamed))
-		// The repository's loaded list still has the old name; only the disk has the new one.
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(person(1, "Bob").toDef(projectDef))
+	fun `a renamed entry is matched under its new name`() = runTest(mainTestDispatcher) {
+		useRealEncyclopedia()
+		val bob = encyclopedia.createEntry(
+			name = "Bob", type = EntryType.PERSON, text = "", tags = emptySet(), forceId = 1,
+		).instance!!.entry.toDef(projectDef)
+		encyclopedia.loadEntriesImperative()
 		val service = makeService()
+		advanceUntilIdle()
+		assertEquals(listOf(1), service.suggest("Bob arrived."))
+
+		encyclopedia.updateEntry(
+			oldEntryDef = bob,
+			name = "Robert",
+			text = "",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+		advanceUntilIdle()
 
 		assertEquals(listOf(1), service.suggest("Robert arrived."))
+		assertEquals(emptyList(), service.suggest("Bob arrived."))
 	}
 
 	@Test
@@ -257,18 +282,24 @@ class ReferenceIndexServiceTest : BaseTest() {
 	}
 
 	@Test
-	fun `a rebuild that skipped an entry isn't kept, so the next one tries it again`() = runTest(mainTestDispatcher) {
+	fun `a rebuild that skipped an unreadable entry is kept until an entry changes`() = runTest(mainTestDispatcher) {
 		val bob = person(1, "Bob")
 		val carol = person(2, "Carol")
 		stubEntries(listOf(bob, carol))
-		// Mid-save the first time it is read, readable after.
 		every { encyclopedia.loadEntry(carol.toDef(projectDef)) } throws
-			EntryLoadError(HPath("/carol.toml", "carol.toml", true), IOException("missing")) andThen
+			EntryLoadError(HPath("/carol.toml", "carol.toml", true), IOException("corrupt")) andThen
 			EntryContainer(carol)
 		val service = makeService()
-
+		advanceUntilIdle()
 		assertEquals(listOf(1), service.suggest("Bob met Carol."))
-		assertEquals(listOf(1, 2), service.suggest("Bob met Carol.").sorted())
+
+		val beforeChange = service.suggest("Bob met Carol.")
+		entryChanged.emit(carol.id)
+		advanceUntilIdle()
+		val afterChange = service.suggest("Bob met Carol.")
+
+		assertEquals(listOf(1), beforeChange)
+		assertEquals(listOf(1, 2), afterChange.sorted())
 	}
 
 	@Test

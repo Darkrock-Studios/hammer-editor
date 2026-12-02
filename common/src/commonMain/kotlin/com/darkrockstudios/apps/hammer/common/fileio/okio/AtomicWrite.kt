@@ -5,17 +5,25 @@ import okio.BufferedSink
 import okio.FileSystem
 import okio.IOException
 import okio.Path
+import kotlin.random.Random
 
 /**
  * Writes [path] through a hidden temp file in the same directory, which then atomically replaces it. A
  * reader sees the old content or the new, never a missing or half-written file, and a failed write
  * leaves the old content in place. The temp name starts with "." so listings of the directory skip it.
+ *
+ * With [movingFrom], that file is moved to [path] once the new content is written and just before it
+ * replaces it, so a rename never leaves the file missing or in two places, and a failed write leaves it
+ * at [movingFrom] untouched.
  */
-fun FileSystem.writeAtomically(path: Path, writer: BufferedSink.() -> Unit) {
+fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: BufferedSink.() -> Unit) {
 	val directory = requireNotNull(path.parent) { "No directory to write $path in" }
-	val temp = directory / ".${path.name}.tmp"
+	// Unique, so overlapping writers never move each other's half-written file into place. Short and
+	// without the target's name, which may already be near the filename length limit.
+	val temp = directory / ".${Random.nextLong().toULong().toString(16)}.tmp"
 	try {
 		write(temp) { writer() }
+		if (movingFrom != null && movingFrom != path) atomicMove(movingFrom, path)
 		atomicMove(temp, path)
 	} finally {
 		try {

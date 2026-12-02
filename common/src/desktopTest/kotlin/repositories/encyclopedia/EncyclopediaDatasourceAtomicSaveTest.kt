@@ -33,8 +33,8 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var personDir: Path
 
-	/** After every delete and move, whether entry 5 still had a file. */
-	private val hadFileAfterEachChange = mutableListOf<Boolean>()
+	/** After every delete and move, how many files entry 5 had. */
+	private val filesAfterEachChange = mutableListOf<Int>()
 
 	/** Fails the next write of a file whose name ends with this, when set. */
 	private var failWritesEndingWith: String? = null
@@ -47,19 +47,19 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 
 	private val bob = EntryContent(id = 5, name = "Bob", type = EntryType.PERSON, text = "The real Bob", tags = emptySet())
 
-	private fun entryHasFile(): Boolean =
-		ffs.list(personDir).any { it.name.startsWith("person~5~") && it.name.endsWith(".toml") }
+	private fun entryFileCount(): Int =
+		ffs.list(personDir).count { it.name.startsWith("person~5~") && it.name.endsWith(".toml") }
 
 	private val watched by lazy {
 		object : ForwardingFileSystem(ffs) {
 			override fun delete(path: Path, mustExist: Boolean) {
 				super.delete(path, mustExist)
-				hadFileAfterEachChange += entryHasFile()
+				filesAfterEachChange += entryFileCount()
 			}
 
 			override fun atomicMove(source: Path, target: Path) {
 				super.atomicMove(source, target)
-				hadFileAfterEachChange += entryHasFile()
+				filesAfterEachChange += entryFileCount()
 			}
 
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
@@ -105,29 +105,29 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 		save(name = "Bob", text = "Bob, edited")
 
 		assertEquals("Bob, edited", storedText())
-		assertTrue(hadFileAfterEachChange.isNotEmpty())
-		assertTrue(hadFileAfterEachChange.all { it }, "the entry had no file during the save")
+		assertTrue(filesAfterEachChange.isNotEmpty())
+		assertTrue(filesAfterEachChange.all { it == 1 }, "the entry didn't have exactly one file during the save")
 	}
 
 	@Test
-	fun `a renamed entry has a file the whole time and ends up only under its new name`() = runTest {
+	fun `a renamed entry has one file the whole time and ends up only under its new name`() = runTest {
 		datasource.createEntry(EntryContainer(bob))
 
 		save(name = "Robert", text = "Bob, renamed")
 
-		assertTrue(hadFileAfterEachChange.all { it }, "the entry had no file during the save")
+		assertTrue(filesAfterEachChange.all { it == 1 }, "the entry didn't have exactly one file during the save")
 		assertEquals(listOf("person~5~Robert.toml"), ffs.list(personDir).map { it.name })
 		assertEquals("Bob, renamed", storedText())
 	}
 
 	@Test
-	fun `a save that fails to write keeps the old content and leaves no temp file`() = runTest {
+	fun `a rename that fails to write keeps the old name and content and leaves no temp file`() = runTest {
 		datasource.createEntry(EntryContainer(bob))
 		failWritesEndingWith = ".tmp"
 
 		assertFailsWith<IOException> { save(name = "Robert", text = "never written") }
 
 		assertEquals("The real Bob", storedText())
-		assertEquals(listOf("person~5~Robert.toml"), ffs.list(personDir).map { it.name })
+		assertEquals(listOf("person~5~Bob.toml"), ffs.list(personDir).map { it.name })
 	}
 }

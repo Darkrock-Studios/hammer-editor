@@ -244,7 +244,7 @@ class ReferenceIndexService(
 			return emptyList()
 		}
 
-		val loaded = coroutineScope {
+		val rebuilt = coroutineScope {
 			entries.map { entryDef ->
 				async {
 					try {
@@ -258,11 +258,9 @@ class ReferenceIndexService(
 						null
 					}
 				}
-			}.awaitAll()
+			}.awaitAll().filterNotNull()
 		}
-		val rebuilt = loaded.filterNotNull()
-		// Not cached when an entry was skipped, so the next rebuild tries it again.
-		if (rebuilt.size == loaded.size) cacheMatchable(generation, rebuilt)
+		cacheMatchable(generation, rebuilt)
 		return rebuilt
 	}
 

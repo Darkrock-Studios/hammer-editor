@@ -196,4 +196,65 @@ class EncyclopediaEntryNameTest : BaseTest() {
 		assertFalse(fileSystem.exists(legacyPath))
 		assertTrue(fileSystem.exists(typeDir / "person~78~Old Timer, Esq.toml"))
 	}
+
+	@Test
+	fun `saving a legacy-named entry moves it to the current filename`() = runTest {
+		val repo = createRepository()
+		val typeDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
+			.toOkioPath()
+		val legacyPath = typeDir / "person-79-Old Timer.toml"
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(79, "Old Timer", "PERSON")) }
+
+		val result = repo.updateEntry(
+			oldEntryDef = repo.getEntryDef(79),
+			name = "Old Timer",
+			text = "edited",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+
+		assertEquals(EntryError.NONE, result.error)
+		assertFalse(fileSystem.exists(legacyPath))
+		assertTrue(fileSystem.exists(typeDir / "person~79~Old Timer.toml"))
+		assertEquals("edited", repo.loadEntry(79).entry.text)
+	}
+
+	@Test
+	fun `saving an entry in another type's directory moves it to its own`() = runTest {
+		val repo = createRepository()
+		val placeDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PLACE, fileSystem)
+			.toOkioPath()
+		val personDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
+			.toOkioPath()
+		val misplacedPath = placeDir / "person~80~Wanderer.toml"
+		fileSystem.write(misplacedPath) { writeUtf8(entryToml(80, "Wanderer", "PERSON")) }
+
+		val result = repo.updateEntry(
+			oldEntryDef = repo.getEntryDef(80),
+			name = "Wanderer",
+			text = "edited",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+
+		assertEquals(EntryError.NONE, result.error)
+		assertFalse(fileSystem.exists(misplacedPath))
+		assertTrue(fileSystem.exists(personDir / "person~80~Wanderer.toml"))
+		assertEquals("edited", repo.loadEntry(80).entry.text)
+	}
+
+	private fun entryToml(id: Int, name: String, type: String) =
+		"""
+		[entry]
+		id = $id
+		name = "$name"
+		type = "$type"
+		text = "legacy"
+		tags = []
+		""".trimIndent()
 }

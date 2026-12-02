@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
@@ -25,13 +26,16 @@ import com.darkrockstudios.apps.hammer.common.data.search.MarkdownProjector
 import com.darkrockstudios.apps.hammer.common.data.search.markdownContains
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineContainer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.util.ScanBuffers
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import testProjectId
@@ -74,7 +78,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 		coEvery { sceneMetadataRepository.loadSceneMetadata(any()) } returns SceneMetadata()
 		every { notes.getNotes() } returns emptyList()
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(emptyList())
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns emptyList()
+		coEvery { encyclopedia.readEntryDefs() } returns emptyList()
 	}
 
 	private fun createUseCase() = SearchProjectUseCase(
@@ -240,7 +244,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `search matches encyclopedia entry name`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 11, type = EntryType.PERSON, name = "Aragorn")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 
 		val results = createUseCase().search("aragorn", GlobalSearchFilter.All)
 			.filterIsInstance<SearchResult.EncyclopediaEntry>()
@@ -249,10 +253,59 @@ class SearchProjectUseCaseTest : BaseTest() {
 		assertEquals(11, results.first().entryDef.id)
 	}
 
+	private fun useRealEncyclopedia() {
+		encyclopedia = EncyclopediaRepository(
+			projectDef = projectDef,
+			idAllocator = mockk(relaxed = true),
+			datasource = EncyclopediaDatasource(projectDef, createTomlSerializer(), FakeFileSystem()),
+			syncJournal = mockk<SyncJournal>(relaxed = true),
+		)
+	}
+
+	private suspend fun createPerson(id: Int, name: String, text: String = "") =
+		encyclopedia.createEntry(
+			name = name, type = EntryType.PERSON, text = text, tags = emptySet(), forceId = id,
+		).instance!!.entry.toDef(projectDef)
+
+	@Test
+	fun `search finds a renamed entry under its new name`() = runTest {
+		useRealEncyclopedia()
+		val bob = createPerson(11, "Bob")
+		val useCase = createUseCase()
+		useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+
+		encyclopedia.updateEntry(
+			oldEntryDef = bob,
+			name = "Robert",
+			text = "",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+		val results = useCase.search("Robert", GlobalSearchFilter.Encyclopedia)
+			.filterIsInstance<SearchResult.EncyclopediaEntry>()
+
+		assertEquals(listOf("Robert"), results.map { it.entryDef.name })
+	}
+
+	@Test
+	fun `search finds an entry created after the list loaded`() = runTest {
+		useRealEncyclopedia()
+		createPerson(11, "Bob")
+		val useCase = createUseCase()
+		useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+
+		createPerson(12, "Carol", text = "Bob's sister")
+		val results = useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+			.filterIsInstance<SearchResult.EncyclopediaEntry>()
+
+		assertEquals(setOf(11, 12), results.map { it.entryDef.id }.toSet())
+	}
+
 	@Test
 	fun `search matches encyclopedia entry body when name does not`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 12, type = EntryType.PLACE, name = "Mordor")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 12,
@@ -793,7 +846,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag-only search returns an encyclopedia entry with no body text`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 13, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 13,
@@ -832,7 +885,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search combined with free text matches an encyclopedia entry name`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 14, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 14,
@@ -854,7 +907,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search with free text falls through to the encyclopedia entry body`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 15, type = EntryType.PLACE, name = "Mordor")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 15,
@@ -875,7 +928,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search drops an encyclopedia entry when the free text matches neither name nor body`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 16, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 16,

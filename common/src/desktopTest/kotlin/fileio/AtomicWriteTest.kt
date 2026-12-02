@@ -1,9 +1,11 @@
 package fileio
 
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import okio.ForwardingFileSystem
 import okio.IOException
 import okio.Path
+import okio.Sink
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.AfterEach
@@ -11,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AtomicWriteTest {
 
@@ -78,6 +82,63 @@ class AtomicWriteTest {
 
 		assertEquals("disk full", error.message)
 		assertEquals("old", ffs.read(file) { readUtf8() })
-		ffs.delete(dir / ".entry.toml.tmp")
+		ffs.list(dir).filter { it != file }.forEach { ffs.delete(it) }
+	}
+
+	@Test
+	fun `overlapping writes of one file don't share a temp file`() {
+		ffs.writeAtomically(file) {
+			writeUtf8("outer")
+			ffs.writeAtomically(file) { writeUtf8("inner") }
+		}
+
+		assertEquals("outer", ffs.read(file) { readUtf8() })
+		assertEquals(listOf(file), ffs.list(dir))
+	}
+
+	@Test
+	fun `the temp file is short, hidden and never an entry filename`() {
+		val tempNames = mutableListOf<String>()
+		val recording = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				tempNames += file.name
+				return super.sink(file, mustCreate)
+			}
+		}
+		val longName = dir / "person~5~${"n".repeat(240)}.toml"
+
+		recording.writeAtomically(longName) { writeUtf8("hello") }
+
+		val temp = tempNames.single()
+		assertTrue(temp.startsWith("."))
+		assertTrue(temp.length <= 32)
+		assertFalse(EncyclopediaDatasource.isEntryFilename(temp))
+	}
+
+	@Test
+	fun `moving from another file leaves only the target, with the new content`() {
+		val old = dir / "old.toml"
+		ffs.write(old) { writeUtf8("old") }
+
+		ffs.writeAtomically(file, movingFrom = old) { writeUtf8("new") }
+
+		assertEquals("new", ffs.read(file) { readUtf8() })
+		assertEquals(listOf(file), ffs.list(dir))
+	}
+
+	@Test
+	fun `a failed write while moving leaves the source where it was`() {
+		val old = dir / "old.toml"
+		ffs.write(old) { writeUtf8("old") }
+
+		assertFailsWith<IOException> {
+			ffs.writeAtomically(file, movingFrom = old) {
+				writeUtf8("half")
+				throw IOException("disk full")
+			}
+		}
+
+		assertEquals("old", ffs.read(old) { readUtf8() })
+		assertEquals(listOf(old), ffs.list(dir))
 	}
 }

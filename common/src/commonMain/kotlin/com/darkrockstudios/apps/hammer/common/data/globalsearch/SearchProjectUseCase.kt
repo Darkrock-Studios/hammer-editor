@@ -193,7 +193,8 @@ class SearchProjectUseCase(
 		)
 	}
 
-	private suspend fun collectEntryDefs(): List<EntryDef> = encyclopedia.ensureEntriesLoaded()
+	// Read from disk: the repository's entry list can be behind after a create, rename or delete.
+	private suspend fun collectEntryDefs(): List<EntryDef> = encyclopedia.readEntryDefs()
 
 	private suspend fun searchScenes(parsed: ParsedQuery): List<SearchResult> =
 		projectors.borrow { projector ->
