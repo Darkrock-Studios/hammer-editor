@@ -168,7 +168,8 @@ class ProjectCreateResolver(
 internal fun Throwable.apiErrorCode(): String? = (this as? HttpFailureException)?.error?.errorCode
 
 /** The server no longer has the sync's session, so nothing else in this sync can succeed. */
-internal fun Throwable?.isSyncSessionInvalid(): Boolean = this?.apiErrorCode() == ApiErrorCode.SYNC_SESSION_INVALID
+internal fun Throwable?.isSyncSessionInvalid(): Boolean =
+	generateSequence(this) { it.cause }.any { it.apiErrorCode() == ApiErrorCode.SYNC_SESSION_INVALID }
 
 /** Rethrows a dead-session failure, so the sync it belongs to stops at it instead of failing each request in turn. */
 internal fun Throwable?.throwIfSyncSessionInvalid() {

@@ -3,6 +3,13 @@ package synchronizer.operations
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.data.CResult
+import com.darkrockstudios.apps.hammer.common.data.ClientResult
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
+import io.ktor.http.HttpStatusCode
+import okio.IOException
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
@@ -307,22 +314,42 @@ class FinalizeSyncOperationTest : BaseTest() {
 	}
 
 	/** Finalizes a full sync that began from [projectData] while [onDisk] is what the journal holds by then. */
-	private suspend fun finalizeFullSync(onDisk: ProjectSynchronizationData): ProjectSynchronizationData {
+	private suspend fun finalizeFullSync(
+		onDisk: ProjectSynchronizationData,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+		hashFails: Boolean = false,
+	): ProjectSynchronizationData {
+		val result = executeFullSync(onDisk, storedProjectData, hashFails)
+		assertTrue(isSuccess(result))
+
+		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+	}
+
+	private suspend fun executeFullSync(
+		onDisk: ProjectSynchronizationData,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+		hashFails: Boolean = false,
+		endSync: Result<String> = Result.success("ok"),
+	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
 			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
 		}
 		mockSynchronizers.synchronizers.forEach { synchronizer ->
 			coEvery { synchronizer.finalizeSync() } just Runs
-			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			if (hashFails) {
+				coEvery { synchronizer.hashEntities(any()) } throws IOException("unreadable")
+			} else {
+				coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			}
 		}
-		coEvery { projectDataDatasource.load() } returns StoredProjectData()
+		coEvery { projectDataDatasource.load() } returns storedProjectData
 		syncJournalDatasource.saveSyncData(onDisk)
 		coEvery {
 			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
-		} returns Result.success("ok")
+		} returns endSync
 
-		val result = op.execute(
+		return op.execute(
 			state = EntityTransferState(
 				onlyNew = false,
 				clientSyncData = projectData,
@@ -338,9 +365,6 @@ class FinalizeSyncOperationTest : BaseTest() {
 			onConflict = mockk(relaxed = true),
 			onComplete = mockk(relaxed = true),
 		)
-		assertTrue(isSuccess(result))
-
-		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
 	}
 
 	@Test
@@ -365,5 +389,45 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(setOf(7, 8, 9), saved.deletedIds)
 		assertEquals(ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())), saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity edited during the sync stays dirty`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(dirty = projectData.dirty + produceEntityState(5)))
+
+		assertEquals(listOf(produceEntityState(5)), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A full sync that leaves project data unsynced caches no project hash`() = runTest {
+		val saved = finalizeFullSync(
+			projectData,
+			storedProjectData = StoredProjectData(ProjectData(authorName = "Local Edit"), lastSyncedHash = "synced-hash"),
+		)
+
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A project hash that can't be computed still records the finished sync`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(currentSyncId = beganResponse.syncId), hashFails = true)
+
+		assertNull(saved.currentSyncId)
+		assertEquals(12, saved.lastId)
+		assertEquals(clock.now(), saved.lastSync)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A session the server refuses to end fails the sync as an invalid session`() = runTest {
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+
+		val result = executeFullSync(projectData, endSync = Result.failure(sessionGone))
+
+		assertTrue(assertIs<ClientResult.Failure<*>>(result).exception.isSyncSessionInvalid())
 	}
 }
