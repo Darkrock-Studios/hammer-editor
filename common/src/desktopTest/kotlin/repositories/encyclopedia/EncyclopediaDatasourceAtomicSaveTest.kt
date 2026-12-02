@@ -36,7 +36,7 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 	/** After every delete and move, how many files entry 5 had. */
 	private val filesAfterEachChange = mutableListOf<Int>()
 
-	/** Fails the next write of a file whose name ends with this, when set. */
+	/** When set, writing a temp file fails. */
 	private var failTempWrites = false
 
 	private val projectDef = ProjectDef(
