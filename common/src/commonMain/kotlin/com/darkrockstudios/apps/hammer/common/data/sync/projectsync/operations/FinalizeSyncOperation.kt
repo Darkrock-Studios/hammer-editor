@@ -83,7 +83,7 @@ class FinalizeSyncOperation(
 				withContext(NonCancellable) {
 					val snapshot = state.clientSyncData
 					val leftDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
-					val editedAfterUpload = editedSinceUpload(snapshot.dirty.map { it.id }.filter { it !in leftDirtyIds })
+					val uploaded = snapshot.dirty.map { it.id }.filter { it !in leftDirtyIds }
 
 					// After a full sync, any dirty entities left were not processed because the server felt
 					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
@@ -93,11 +93,7 @@ class FinalizeSyncOperation(
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
-					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty() && editedAfterUpload.isEmpty()) {
-						computeProjectHash()
-					} else {
-						null
-					}
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
 					syncJournalDatasource.update { current ->
 						// Entities created, edited or deleted locally while the sync ran wait for the next
 						// sync. The sync's own records are in the snapshot or this sync's deletions.
@@ -105,8 +101,7 @@ class FinalizeSyncOperation(
 						val snapshotDirtyIds = snapshot.dirty.mapTo(HashSet()) { it.id }
 						val keptDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
 						val editedSince = current?.dirty.orEmpty()
-							.filter { it.id !in snapshotDirtyIds && it.id !in keptDirtyIds } +
-							editedAfterUpload.map { EntityOriginalState(it, current?.syncedHashes?.get(it)) }
+							.filter { it.id !in snapshotDirtyIds && it.id !in keptDirtyIds }
 						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
 						val nothingSince = createdSince.isEmpty() && editedSince.isEmpty() && deletedSince.isEmpty()
 						snapshot.copy(
@@ -126,6 +121,9 @@ class FinalizeSyncOperation(
 							verifyAllEntities = state.onlyNew && snapshot.verifyAllEntities,
 						)
 					}
+
+					// After the write that cleared their marks: an edit from here on marks the entity itself.
+					markEditedSinceUpload(uploaded)
 				}
 
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
@@ -152,14 +150,14 @@ class FinalizeSyncOperation(
 	}
 
 	/**
-	 * The entities among [uploaded] edited since their upload. They were already dirty, so the edit
-	 * recorded no mark. One that can't be hashed has nothing local left to upload.
+	 * Marks the entities among [uploaded] edited since their upload. They were already dirty, so the
+	 * edit recorded no mark. One that can't be hashed has nothing local left to upload.
 	 */
 	@Suppress("TooGenericExceptionCaught")
-	private suspend fun editedSinceUpload(uploaded: List<Int>): List<Int> {
-		if (uploaded.isEmpty()) return emptyList()
-		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return emptyList()
-		return uploaded.filter { id ->
+	private suspend fun markEditedSinceUpload(uploaded: List<Int>) {
+		if (uploaded.isEmpty()) return
+		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
+		val edited = uploaded.filter { id ->
 			val uploadedHash = syncedHashes[id] ?: return@filter false
 			val localHash = try {
 				entitySynchronizers.getLocalEntityHash(id)
@@ -170,6 +168,14 @@ class FinalizeSyncOperation(
 				null
 			}
 			localHash != null && localHash != uploadedHash
+		}
+		if (edited.isEmpty()) return
+		syncJournalDatasource.update { current ->
+			current?.let {
+				val dirtyIds = it.dirty.mapTo(HashSet()) { entry -> entry.id }
+				val marks = edited.filter { id -> id !in dirtyIds }.map { id -> EntityOriginalState(id, it.syncedHashes[id]) }
+				it.copy(dirty = it.dirty + marks, cachedProjectHash = null)
+			}
 		}
 	}
 
