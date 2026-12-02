@@ -76,6 +76,10 @@ suspend fun KoinComponent.temporaryProjectTask(projectDef: ProjectDef, block: su
 fun isProjectOpen(projectDef: ProjectDef): Boolean =
 	getKoin().getScopeOrNull(ProjectDefScope(projectDef).scopeId) != null
 
+/** Whether an editor has [projectDef] open; temporary tasks do not count. */
+fun isProjectOpenForEditing(projectDef: ProjectDef): Boolean =
+	ProjectDefScope(projectDef).scopeId in editorScopes.value
+
 fun createProjectScope(projectDef: ProjectDef): Scope {
 	val alreadyCreated = getKoin().getScopeOrNull(ProjectDefScope(projectDef).scopeId) != null
 	if (alreadyCreated) error("Scope was already created")
