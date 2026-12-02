@@ -1,5 +1,11 @@
 /* Dashboard Page Styles - Page-specific overrides */
 
+/* The side tabs narrow the header, so its actions wrap below the title rather than squeezing it. */
+.page-header {
+	flex-wrap: wrap;
+	gap: 1.5rem;
+}
+
 /* Dashboard-specific header buttons */
 .logout-form {
 	margin: 0;
@@ -16,6 +22,7 @@
 	cursor: pointer;
 	transition: all var(--transition-base);
 	box-shadow: var(--shadow-sm);
+	white-space: nowrap;
 }
 
 .logout-button:hover {
@@ -41,6 +48,7 @@
 	transition: all var(--transition-base);
 	box-shadow: var(--shadow-sm);
 	text-decoration: none;
+	white-space: nowrap;
 }
 
 .manage-server-button:hover {
@@ -1297,17 +1305,4 @@
 	.community-toggle-container {
 		padding: 0.875rem;
 	}
-}
-
-.account-security-link {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-	font-family: 'Kingthings Typewriter', monospace;
-	color: var(--primary);
-	text-decoration: none;
-}
-
-.account-security-link:hover {
-	color: var(--accent);
 }

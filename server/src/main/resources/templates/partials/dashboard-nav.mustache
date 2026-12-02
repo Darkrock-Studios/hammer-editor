@@ -1,0 +1,22 @@
+<nav class="side-tabs">
+	<ul class="side-tabs__list">
+		<li class="side-tabs__item">
+			<a href="/dashboard" class="side-tabs__link {{#activeStories}}side-tabs__link--active{{/activeStories}}">
+				<i class="fa-solid fa-book-open"></i>
+				<span>{{msg.dashboard_nav_stories}}</span>
+			</a>
+		</li>
+		<li class="side-tabs__item">
+			<a href="/dashboard/account" class="side-tabs__link {{#activeAccount}}side-tabs__link--active{{/activeAccount}}">
+				<i class="fa-solid fa-user"></i>
+				<span>{{msg.dashboard_nav_account}}</span>
+			</a>
+		</li>
+		<li class="side-tabs__item">
+			<a href="/dashboard/security" class="side-tabs__link {{#activeSecurity}}side-tabs__link--active{{/activeSecurity}}">
+				<i class="fa-solid fa-shield-halved"></i>
+				<span>{{msg.dashboard_nav_security}}</span>
+			</a>
+		</li>
+	</ul>
+</nav>

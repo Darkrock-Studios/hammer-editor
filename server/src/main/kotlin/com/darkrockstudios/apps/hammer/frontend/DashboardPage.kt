@@ -77,16 +77,29 @@ fun Route.dashboardPage(
 		route("/dashboard") {
 			get {
 				val session = call.sessions.requireUser()
-				val account = accountsRepository.getAccount(session.userId)
 				val projectsModel = getProjectsModel(call, projectsRepository, session.userId)
 				val projects = projectsModel["projects"] ?: error("Projects model not found")
-				val hasPenName = !account.pen_name.isNullOrBlank()
-				val invitesModel = call.invitesModel(visibleInvites(session.userId), hasPenName)
-				val sharedModel = call.sharedProjectsModel(projectAccessResolver, session.userId)
+				val hasPenName = hasPenName(accountsRepository, session.userId)
 
+				val model = call.withDefaults(
+					mapOf(
+						"page_stylesheet" to "/assets/css/dashboard.css",
+						"activeStories" to true,
+						"username" to session.username,
+						"isAdmin" to session.isAdmin,
+						"projects" to projects,
+					)
+				)
+				model.putAll(call.invitesModel(visibleInvites(session.userId), hasPenName))
+				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
+
+				call.respond(MustacheContent("dashboard.mustache", model))
+			}
+
+			get("/account") {
+				val session = call.sessions.requireUser()
+				val account = accountsRepository.getAccount(session.userId)
 				val penNameUrl = account.pen_name?.let { ProjectName.penNameForUrl(it) }
-
-				// Parse bio markdown to sanitized HTML
 				val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
 
 				val model = call.withDefaults(
@@ -94,6 +107,8 @@ fun Route.dashboardPage(
 						"page_stylesheet" to "/assets/css/dashboard.css",
 						"page_script" to "/assets/js/dashboard.js",
 						"page_pre_script" to "/assets/js/pen-name-logic.js",
+						"title" to call.msg("dashboard_account_title"),
+						"activeAccount" to true,
 						"username" to session.username,
 						"email" to account.email,
 						"penName" to (account.pen_name ?: ""),
@@ -102,15 +117,12 @@ fun Route.dashboardPage(
 						"bioHtml" to (bioHtml ?: ""),
 						"accountCreated" to formatSyncDate(account.created),
 						"isAdmin" to session.isAdmin,
-						"projects" to projects,
 						"communityEnabled" to serverConfig.communityEnabled,
 						"communityMember" to account.community_member,
 					)
 				)
-				model.putAll(invitesModel)
-				model.putAll(sharedModel)
 
-				call.respond(MustacheContent("dashboard.mustache", model))
+				call.respond(MustacheContent("dashboard-account.mustache", model))
 			}
 
 			hx.get("/projects-fragment") {
@@ -158,7 +170,7 @@ fun Route.dashboardPage(
 				}
 
 				val accepted = projectMemberRepository.acceptInvite(session.userId, invite.id)
-				// A new pen name shows across the page (account section, bio, community), so reload it.
+				// Setting a pen name changes every invite's form, so reload.
 				if (setPenName) {
 					call.response.header(HxResponseHeaders.Refresh, "true")
 					call.respond(HttpStatusCode.NoContent)

@@ -40,11 +40,14 @@ fun Route.securityPage(
 	authenticatedOnly {
 		route("/dashboard/security") {
 			get {
-				val userId = call.sessions.requireUser().userId
-				val model = factorsModel(call, mfaRepository, userId)
-				model["page_stylesheet"] = "/assets/css/security.css"
+				val session = call.sessions.requireUser()
+				val model = factorsModel(call, mfaRepository, session.userId)
+				model["page_stylesheets"] = listOf("/assets/css/dashboard.css", "/assets/css/security.css")
 				model["page_script"] = "/assets/js/security.js"
 				model["title"] = call.msg("security_page_title")
+				model["activeSecurity"] = true
+				model["username"] = session.username
+				model["isAdmin"] = session.isAdmin
 				call.respond(MustacheContent("security.mustache", model))
 			}
 

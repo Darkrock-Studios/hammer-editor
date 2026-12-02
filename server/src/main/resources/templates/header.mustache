@@ -54,6 +54,9 @@
 	{{#page_stylesheet}}
 		<link rel="stylesheet" href="{{page_stylesheet}}?v={{version}}">
 	{{/page_stylesheet}}
+	{{#page_stylesheets}}
+		<link rel="stylesheet" href="{{.}}?v={{version}}">
+	{{/page_stylesheets}}
 	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;1,400&amp;display=swap">
 
 	<!-- Font Awesome is decorative: fetched at print media so it can't block render, then switched
