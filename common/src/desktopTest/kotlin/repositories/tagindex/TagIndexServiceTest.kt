@@ -1,7 +1,6 @@
 package repositories.tagindex
 
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
@@ -14,14 +13,12 @@ import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataUpdate
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityRef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineContainer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import getProject1Def
 import io.mockk.coEvery
@@ -43,6 +40,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class TagIndexServiceTest : BaseTest() {
 
@@ -145,18 +144,11 @@ class TagIndexServiceTest : BaseTest() {
 	private val ffs = FakeFileSystem()
 
 	private fun useRealEncyclopedia() {
-		encyclopedia = EncyclopediaRepository(
-			projectDef = projectDef,
-			idAllocator = mockk(relaxed = true),
-			datasource = EncyclopediaDatasource(projectDef, createTomlSerializer(), ffs),
-			syncJournal = mockk<SyncJournal>(relaxed = true),
-		)
+		encyclopedia = realEncyclopediaRepository(projectDef, ffs)
 	}
 
 	private suspend fun createEntry(id: Int, name: String, vararg tags: String) =
-		encyclopedia.createEntry(
-			name = name, type = EntryType.PERSON, text = "", tags = tags.toSet(), forceId = id,
-		).instance!!.entry.toDef(projectDef)
+		encyclopedia.createPerson(projectDef, id, name, tags = tags.toSet())
 
 	private fun makeService(): TagIndexService = TagIndexService(
 		projectDef = projectDef,

@@ -142,18 +142,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
 			.toOkioPath()
 		val legacyPath = typeDir / "person-77-Old Timer.toml"
-		fileSystem.write(legacyPath) {
-			writeUtf8(
-				"""
-				[entry]
-				id = 77
-				name = "Old Timer"
-				type = "PERSON"
-				text = "legacy"
-				tags = []
-				""".trimIndent()
-			)
-		}
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(77, "Old Timer", "PERSON")) }
 
 		val def = repo.getEntryDef(77)
 		assertEquals("Old Timer", def.name)
@@ -170,18 +159,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
 			.toOkioPath()
 		val legacyPath = typeDir / "person-78-Old Timer.toml"
-		fileSystem.write(legacyPath) {
-			writeUtf8(
-				"""
-				[entry]
-				id = 78
-				name = "Old Timer"
-				type = "PERSON"
-				text = "legacy"
-				tags = []
-				""".trimIndent()
-			)
-		}
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(78, "Old Timer", "PERSON")) }
 
 		val result = repo.updateEntry(
 			oldEntryDef = repo.getEntryDef(78),

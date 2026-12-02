@@ -1,7 +1,6 @@
 package repositories.references
 
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
@@ -12,7 +11,6 @@ import com.darkrockstudios.apps.hammer.common.data.references.*
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.tree.ImmutableTree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeValue
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
@@ -37,6 +35,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class ReferenceIndexServiceTest : BaseTest() {
 
@@ -233,21 +233,13 @@ class ReferenceIndexServiceTest : BaseTest() {
 	}
 
 	private fun useRealEncyclopedia() {
-		encyclopedia = EncyclopediaRepository(
-			projectDef = projectDef,
-			idAllocator = mockk(relaxed = true),
-			datasource = EncyclopediaDatasource(projectDef, createTomlSerializer(), ffs),
-			syncJournal = mockk<SyncJournal>(relaxed = true),
-		)
+		encyclopedia = realEncyclopediaRepository(projectDef, ffs)
 	}
 
 	@Test
 	fun `a renamed entry is matched under its new name`() = runTest(mainTestDispatcher) {
 		useRealEncyclopedia()
-		val bob = encyclopedia.createEntry(
-			name = "Bob", type = EntryType.PERSON, text = "", tags = emptySet(), forceId = 1,
-		).instance!!.entry.toDef(projectDef)
-		encyclopedia.loadEntriesImperative()
+		val bob = encyclopedia.createPerson(projectDef, 1, "Bob")
 		val service = makeService()
 		advanceUntilIdle()
 		assertEquals(listOf(1), service.suggest("Bob arrived."))
@@ -293,13 +285,28 @@ class ReferenceIndexServiceTest : BaseTest() {
 		advanceUntilIdle()
 		assertEquals(listOf(1), service.suggest("Bob met Carol."))
 
-		val beforeChange = service.suggest("Bob met Carol.")
+		assertEquals(listOf(1), service.suggest("Bob met Carol."))
+
 		entryChanged.emit(carol.id)
 		advanceUntilIdle()
-		val afterChange = service.suggest("Bob met Carol.")
+		assertEquals(listOf(1, 2), service.suggest("Bob met Carol.").sorted())
+	}
 
-		assertEquals(listOf(1), beforeChange)
-		assertEquals(listOf(1, 2), afterChange.sorted())
+	@Test
+	fun `an entry renamed during a rebuild is matched under its new name`() = runTest(mainTestDispatcher) {
+		val bob = person(1, "Bob")
+		val robert = person(1, "Robert")
+		stubEntries(listOf(bob))
+		every { encyclopedia.loadEntry(bob.toDef(projectDef)) } answers {
+			coEvery { encyclopedia.readEntryDefs() } returns listOf(robert.toDef(projectDef))
+			every { encyclopedia.loadEntry(robert.toDef(projectDef)) } returns EntryContainer(robert)
+			entryChanged.tryEmit(robert.id)
+			EntryContainer(bob)
+		}
+		val service = makeService()
+		advanceUntilIdle()
+
+		assertEquals(listOf(1), service.suggest("Robert arrived."))
 	}
 
 	@Test

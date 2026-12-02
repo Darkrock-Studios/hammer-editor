@@ -137,7 +137,6 @@ class TagIndexService(
 			}
 		}
 
-		// Read from disk: the repository's entry list can be behind after a create, rename or delete.
 		val entryDefs = encyclopediaRepository.readEntryDefs()
 		val entries = coroutineScope {
 			entryDefs.map { def ->

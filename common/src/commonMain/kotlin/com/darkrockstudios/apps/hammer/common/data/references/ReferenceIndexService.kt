@@ -73,11 +73,11 @@ class ReferenceIndexService(
 		}
 	}
 
-	private fun cacheMatchable(generation: Long, entries: List<MatchableEntry>) {
+	/** Caches [entries] if nothing invalidated the cache since [generation]; returns whether it did. */
+	private fun cacheMatchable(generation: Long, entries: List<MatchableEntry>): Boolean =
 		matchableCacheLock.withLock {
-			if (generation == matchableCacheGeneration) matchableCache = entries
+			(generation == matchableCacheGeneration).also { current -> if (current) matchableCache = entries }
 		}
-	}
 
 	suspend fun loadIndex(): ReferenceIndex {
 		val cached = repository.loadIndex()
@@ -227,10 +227,19 @@ class ReferenceIndexService(
 	}
 
 	private suspend fun matchableEntries(): List<MatchableEntry> {
-		val (cached, generation) = matchableCacheLock.withLock { matchableCache to matchableCacheGeneration }
-		cached?.let { return it }
+		var rebuilds = 0
+		while (true) {
+			val (cached, generation) = matchableCacheLock.withLock { matchableCache to matchableCacheGeneration }
+			cached?.let { return it }
 
-		// Read from disk: the repository's entry list can be behind after a create, rename or delete.
+			val rebuilt = rebuildMatchable()
+			// An entry changed mid-rebuild, so rebuild rather than match old names. Under constant churn, settle
+			// for the latest rebuild.
+			if (cacheMatchable(generation, rebuilt) || ++rebuilds >= MAX_MATCHABLE_REBUILDS) return rebuilt
+		}
+	}
+
+	private suspend fun rebuildMatchable(): List<MatchableEntry> {
 		val allEntries = encyclopediaRepository.readEntryDefs()
 		val entries = allEntries.filter { it.type in config.enabledEntryTypes }
 		if (entries.isEmpty()) {
@@ -241,11 +250,10 @@ class ReferenceIndexService(
 						"Available types: ${allEntries.map { it.type }.toSet()}"
 				)
 			}
-			cacheMatchable(generation, emptyList())
 			return emptyList()
 		}
 
-		val rebuilt = coroutineScope {
+		return coroutineScope {
 			entries.map { entryDef ->
 				async {
 					try {
@@ -261,8 +269,6 @@ class ReferenceIndexService(
 				}
 			}.awaitAll().filterNotNull()
 		}
-		cacheMatchable(generation, rebuilt)
-		return rebuilt
 	}
 
 	private fun accumulate(map: MutableMap<Int, MutableSet<Int>>, sceneId: Int, entryIds: Set<Int>) {
@@ -273,5 +279,9 @@ class ReferenceIndexService(
 
 	override fun onScopeClose(scope: Scope) {
 		serviceScope.cancel("ReferenceIndexService Closed")
+	}
+
+	private companion object {
+		const val MAX_MATCHABLE_REBUILDS = 3
 	}
 }

@@ -21,28 +21,28 @@ fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: Buf
 	// Unique, so overlapping writers never move each other's half-written file into place. Short and
 	// without the target's name, which may already be near the filename length limit.
 	val temp = directory / ".${Random.nextLong().toULong().toString(16)}.tmp"
-	var moved = false
+	val source = movingFrom?.takeIf { it != path }
+	var restoreTo: Path? = null
 	try {
 		write(temp) { writer() }
-		if (movingFrom != null && movingFrom != path) {
-			atomicMove(movingFrom, path)
-			moved = true
+		if (source != null) {
+			atomicMove(source, path)
+			restoreTo = source
 		}
 		atomicMove(temp, path)
 	} catch (e: Throwable) {
-		if (moved) {
+		if (restoreTo != null) {
 			try {
-				atomicMove(path, movingFrom!!)
+				atomicMove(path, restoreTo)
 			} catch (restore: IOException) {
-				Napier.e("Failed to move $path back to $movingFrom", restore)
+				Napier.e("Failed to move $path back to $restoreTo", restore)
 			}
 		}
-		throw e
-	} finally {
 		try {
 			delete(temp, mustExist = false)
-		} catch (e: IOException) {
-			Napier.w("Failed to delete temp file $temp", e)
+		} catch (cleanup: IOException) {
+			Napier.w("Failed to delete temp file $temp", cleanup)
 		}
+		throw e
 	}
 }

@@ -7,7 +7,6 @@ import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
@@ -26,9 +25,7 @@ import com.darkrockstudios.apps.hammer.common.data.search.MarkdownProjector
 import com.darkrockstudios.apps.hammer.common.data.search.markdownContains
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineContainer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.util.ScanBuffers
 import io.mockk.coEvery
@@ -45,6 +42,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class SearchProjectUseCaseTest : BaseTest() {
 
@@ -254,18 +253,11 @@ class SearchProjectUseCaseTest : BaseTest() {
 	}
 
 	private fun useRealEncyclopedia() {
-		encyclopedia = EncyclopediaRepository(
-			projectDef = projectDef,
-			idAllocator = mockk(relaxed = true),
-			datasource = EncyclopediaDatasource(projectDef, createTomlSerializer(), FakeFileSystem()),
-			syncJournal = mockk<SyncJournal>(relaxed = true),
-		)
+		encyclopedia = realEncyclopediaRepository(projectDef, FakeFileSystem())
 	}
 
 	private suspend fun createPerson(id: Int, name: String, text: String = "") =
-		encyclopedia.createEntry(
-			name = name, type = EntryType.PERSON, text = text, tags = emptySet(), forceId = id,
-		).instance!!.entry.toDef(projectDef)
+		encyclopedia.createPerson(projectDef, id, name, text)
 
 	@Test
 	fun `search finds a renamed entry under its new name`() = runTest {

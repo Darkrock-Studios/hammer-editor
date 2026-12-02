@@ -37,7 +37,7 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 	private val filesAfterEachChange = mutableListOf<Int>()
 
 	/** Fails the next write of a file whose name ends with this, when set. */
-	private var failWritesEndingWith: String? = null
+	private var failTempWrites = false
 
 	private val projectDef = ProjectDef(
 		id = testProjectId("Test Project"),
@@ -63,7 +63,7 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 			}
 
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
-				failWritesEndingWith?.let { if (file.name.endsWith(it)) throw IOException("disk full") }
+				if (failTempWrites && file.name.endsWith(".tmp")) throw IOException("disk full")
 				return super.sink(file, mustCreate)
 			}
 		}
@@ -123,7 +123,7 @@ class EncyclopediaDatasourceAtomicSaveTest : BaseTest() {
 	@Test
 	fun `a rename that fails to write keeps the old name and content and leaves no temp file`() = runTest {
 		datasource.createEntry(EntryContainer(bob))
-		failWritesEndingWith = ".tmp"
+		failTempWrites = true
 
 		assertFailsWith<IOException> { save(name = "Robert", text = "never written") }
 

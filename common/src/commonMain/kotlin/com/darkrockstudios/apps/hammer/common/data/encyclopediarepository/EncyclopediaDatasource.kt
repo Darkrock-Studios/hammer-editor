@@ -43,9 +43,12 @@ class EncyclopediaDatasource(
 	 * that, in another type's. Falls back to the current format so callers writing a new file
 	 * always produce it.
 	 */
+	private fun currentEntryPath(id: Int, type: EntryType, name: String): Path =
+		getTypeDirectory(type).toOkioPath() / getEntryFilename(id, type, name)
+
 	private fun resolveEntryPath(id: Int, type: EntryType, name: String): Path {
 		val dir = getTypeDirectory(type).toOkioPath()
-		val current = dir / getEntryFilename(id, type, name)
+		val current = currentEntryPath(id, type, name)
 		if (fileSystem.exists(current)) return current
 
 		val legacy = dir / getLegacyEntryFilename(id, type, name)
@@ -194,8 +197,7 @@ class EncyclopediaDatasource(
 
 	/**
 	 * Saves [entry] over [oldEntryDef], which may have had another name or type, at its current-format
-	 * path in its type's directory. No validation. The entry has exactly one file the whole time, so a
-	 * reader never finds it missing or doubled, and a failed save keeps the old file as it was.
+	 * path in its type's directory, via [writeAtomically]. No validation.
 	 */
 	fun writeEntry(oldEntryDef: EntryDef, entry: EntryContent): EntryContainer {
 		val oldPath = getEntryPath(oldEntryDef.id).toOkioPath()
@@ -203,7 +205,7 @@ class EncyclopediaDatasource(
 		val entryToml = toml.encodeToString(container)
 
 		// Not resolveEntryPath: that finds a legacy-named or misplaced file, which a save should move.
-		val path = getTypeDirectory(entry.type).toOkioPath() / getEntryFilename(entry)
+		val path = currentEntryPath(entry.id, entry.type, entry.name)
 		fileSystem.writeAtomically(path, movingFrom = oldPath) {
 			writeUtf8(entryToml)
 		}
