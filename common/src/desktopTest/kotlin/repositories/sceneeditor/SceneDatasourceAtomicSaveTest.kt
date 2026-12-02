@@ -38,12 +38,17 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 	/** When set, every write gets partway through and then fails. */
 	private var failWrites = false
 
+	/** Runs after each directory listing. */
+	private var afterList: ((Path) -> Unit)? = null
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
 		ffs = FakeFileSystem()
 		createProject(ffs, PROJECT_1_NAME)
 		val failing = object : ForwardingFileSystem(ffs) {
+			override fun list(dir: Path): List<Path> = super.list(dir).also { afterList?.invoke(dir) }
+
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
 				val sink = super.sink(file, mustCreate)
 				if (!failWrites) return sink
@@ -162,6 +167,24 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 		assertFalse(datasource.deleteGroup(group))
 
 		assertTrue(ffs.exists(groupPath / "notes.txt"))
+	}
+
+	@Test
+	fun `a file added to a group while it is being deleted is kept`() = runTest {
+		val groupPath = datasource.getSceneDirectory().toOkioPath() / "9~Emptied~20"
+		datasource.createNewScene(groupPath.toHPath())
+		ffs.write(groupPath / ".0123456789abcdef.tmp") { writeUtf8("partial") }
+		val group = SceneItem(scene.projectDef, SceneItem.Type.Group, id = 20, name = "Emptied", order = 9)
+		afterList = { dir ->
+			if (dir == groupPath) {
+				afterList = null
+				ffs.write(groupPath / "1~Arrived~21.md") { writeUtf8("A scene synced in") }
+			}
+		}
+
+		assertFalse(datasource.deleteGroup(group))
+
+		assertEquals("A scene synced in", read(groupPath / "1~Arrived~21.md"))
 	}
 
 	@Test

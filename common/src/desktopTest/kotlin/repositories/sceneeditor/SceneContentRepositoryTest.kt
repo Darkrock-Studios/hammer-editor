@@ -24,6 +24,9 @@ import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.AbstractQueuedSynchronizer
+import java.util.concurrent.locks.LockSupport
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -305,11 +308,14 @@ class SceneContentRepositoryTest : BaseTest() {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
 		val sceneWritten = CountDownLatch(1)
+		var tempLanded = false
 		var saveMidWrite: (() -> Unit)? = null
 		val racing = object : ForwardingFileSystem(ffs) {
 			override fun atomicMove(source: Path, target: Path) {
-				if (target.parent?.name == SceneDatasource.BUFFER_DIRECTORY) saveMidWrite?.also { saveMidWrite = null }?.invoke()
+				val toBuffers = target.parent?.name == SceneDatasource.BUFFER_DIRECTORY
+				if (toBuffers) saveMidWrite?.also { saveMidWrite = null }?.invoke()
 				super.atomicMove(source, target)
+				if (toBuffers) tempLanded = true
 				if (SceneDatasource.validateSceneFilename(target.name) && SceneDatasource.getSceneIdFromFilename(target.name) == 3) sceneWritten.countDown()
 			}
 		}
@@ -317,16 +323,17 @@ class SceneContentRepositoryTest : BaseTest() {
 		service.initialize()
 		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
 		service.loadSceneBuffer(sceneItem)
+		val saved = AtomicBoolean(false)
 		var saver: Thread? = null
 		saveMidWrite = {
 			val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
-			val thread = Thread { runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) } }
+			val thread = Thread { saved.set(runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) }) }
 			saver = thread
 			thread.start()
-			// Holds the temp write open until the save has cleared the temp file or is waiting to.
+			// Holds the temp write open until the save has cleared the temp file or is waiting on a lock to.
 			assertTrue(sceneWritten.await(10, TimeUnit.SECONDS))
 			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-			while (thread.state !in setOf(Thread.State.WAITING, Thread.State.BLOCKED, Thread.State.TERMINATED)) {
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("persistBuffer")) {
 				assertTrue(System.nanoTime() < deadline)
 				Thread.onSpinWait()
 			}
@@ -336,9 +343,16 @@ class SceneContentRepositoryTest : BaseTest() {
 		advanceUntilIdle()
 		assertNotNull(saver).join()
 
+		assertTrue(tempLanded)
+		assertTrue(saved.get())
 		assertFalse(contentRepo.hasDirtyBuffer(3))
 		assertFalse(ffs.exists(getTempBufferPath(3)))
 	}
+
+	private fun Thread.isWaitingOnLockIn(method: String): Boolean =
+		state == Thread.State.WAITING &&
+			LockSupport.getBlocker(this) is AbstractQueuedSynchronizer &&
+			stackTrace.any { it.methodName == method }
 
 	@Test
 	fun `Dropping a buffer does not wait for its temp save to finish writing`() = runTest(mainTestDispatcher) {

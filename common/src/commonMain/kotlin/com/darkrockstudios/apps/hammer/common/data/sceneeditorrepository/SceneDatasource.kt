@@ -422,8 +422,8 @@ class SceneDatasource(
 				false
 			} else {
 				// A write into the group still in progress loses its temp file and fails, as it would
-				// have anyway with the group gone.
-				fileSystem.list(scenePath).forEach { fileSystem.delete(it) }
+				// have anyway with the group gone. Anything else that arrived since keeps the group.
+				fileSystem.list(scenePath).filter(::isLeftoverAtomicWrite).forEach { fileSystem.delete(it) }
 				fileSystem.delete(scenePath)
 				invalidateScenePathCache()
 				true
