@@ -125,7 +125,7 @@ object PortraitImage {
 		val swapsSides = orientation >= 5
 		val outW = if (swapsSides) h else w
 		val outH = if (swapsSides) w else h
-		val source = image.getRGB(0, 0, w, h, null, 0, w)
+		val source = inSrgb(image).getRGB(0, 0, w, h, null, 0, w)
 		val target = IntArray(source.size)
 		for (y in 0 until h) {
 			for (x in 0 until w) {
@@ -142,6 +142,14 @@ object PortraitImage {
 			}
 		}
 		return BufferedImage(outW, outH, typeFor(image)).also { it.setRGB(0, 0, outW, outH, target, 0, outW) }
+	}
+
+	// getRGB on a decoded greyscale JPEG converts its linear grey to sRGB and lightens it; drawImage copies the level.
+	private fun inSrgb(image: BufferedImage): BufferedImage {
+		if (image.colorModel.colorSpace.isCS_sRGB) return image
+		return BufferedImage(image.width, image.height, typeFor(image)).also { rgb ->
+			rgb.createGraphics().apply { drawImage(image, 0, 0, null); dispose() }
+		}
 	}
 
 	private fun typeFor(image: BufferedImage): Int =

@@ -199,6 +199,23 @@ class PortraitImageTest {
 	}
 
 	@Test
+	fun `a turned greyscale JPEG keeps its grey level`() {
+		val grey = 100
+		val image = BufferedImage(40, 20, BufferedImage.TYPE_BYTE_GRAY)
+		image.raster.apply { for (x in 0 until 40) for (y in 0 until 20) setSample(x, y, 0, grey) }
+		val jpeg = ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
+
+		val result = assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(withSegment(jpeg, exifSegment(6))))
+
+		val out = decode(result.bytes)
+		assertEquals(20 to 40, out.width to out.height)
+		val pixel = Color(out.getRGB(10, 20))
+		for (channel in listOf(pixel.red, pixel.green, pixel.blue)) {
+			assertTrue(channel in grey - 4..grey + 4)
+		}
+	}
+
+	@Test
 	fun `an upright or missing orientation leaves the picture as it is`() {
 		for (jpeg in listOf(halvesJpeg(), withSegment(halvesJpeg(), exifSegment(1)))) {
 			val image = decode(assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(jpeg)).bytes)
