@@ -166,6 +166,7 @@ fun Route.dashboardPage(
 					PortraitImage.Result.TooLarge -> tooLarge
 					PortraitImage.Result.TooManyPixels ->
 						call.msg("portrait_error_too_many_pixels", PortraitImage.MAX_MEGAPIXELS)
+					PortraitImage.Result.TooLong -> call.msg("portrait_error_too_long", PortraitImage.MAX_SOURCE_SIDE)
 				}
 				if (error != null) {
 					respondToast(error, Toast.Error, HttpStatusCode.BadRequest)

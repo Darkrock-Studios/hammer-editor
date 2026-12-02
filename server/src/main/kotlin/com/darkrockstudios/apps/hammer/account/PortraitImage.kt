@@ -22,6 +22,8 @@ object PortraitImage {
 	const val MAX_BYTES = 8 * 1024 * 1024
 	const val MAX_SIDE = 2000
 	const val MAX_MEGAPIXELS = 50
+	// The decoder holds whole source rows before subsampling, so a long side bounds memory as the pixel count can't.
+	const val MAX_SOURCE_SIDE = 20_000
 
 	// Checked against the header before decoding: a small file can declare a picture far too large to hold.
 	private const val MAX_PIXELS = MAX_MEGAPIXELS * 1_000_000L
@@ -38,6 +40,7 @@ object PortraitImage {
 		data object Unreadable : Result
 		data object TooLarge : Result
 		data object TooManyPixels : Result
+		data object TooLong : Result
 	}
 
 	internal enum class Format(val imageIoName: String, val contentType: String) {
@@ -80,6 +83,7 @@ object PortraitImage {
 				when {
 					width <= 0 || height <= 0 -> Decoded.Refused(Result.Unreadable)
 					width.toLong() * height > MAX_PIXELS -> Decoded.Refused(Result.TooManyPixels)
+					max(width, height) > MAX_SOURCE_SIDE -> Decoded.Refused(Result.TooLong)
 					else -> {
 						val step = subsamplingStep(max(width, height))
 						val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }

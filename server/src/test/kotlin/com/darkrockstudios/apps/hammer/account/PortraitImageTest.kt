@@ -91,6 +91,20 @@ class PortraitImageTest {
 	}
 
 	@Test
+	fun `a picture too long on one side is refused, though its pixel count is allowed`() {
+		val png = blankPng(PortraitImage.MAX_SOURCE_SIDE + 1, 1)
+
+		assertIs<PortraitImage.Result.TooLong>(PortraitImage.process(png))
+	}
+
+	@Test
+	fun `a picture at the longest allowed side is accepted`() {
+		val png = blankPng(PortraitImage.MAX_SOURCE_SIDE, 2)
+
+		assertIs<PortraitImage.Result.Accepted>(PortraitImage.process(png))
+	}
+
+	@Test
 	fun `a large picture is decoded at a fraction of its size, not in full`() {
 		val png = blankPng(7000, 5000)
 
