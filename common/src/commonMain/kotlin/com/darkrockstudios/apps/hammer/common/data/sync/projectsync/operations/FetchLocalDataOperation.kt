@@ -45,22 +45,22 @@ class FetchLocalDataOperation(
 					loadedSyncData
 				}
 				val backfilled = backfillSyncedHashes(verified, entityState)
-				if (backfilled !== loadedSyncData) {
+				val journaled = if (backfilled !== loadedSyncData) {
 					// Only what was added: the journal may have changed since it was loaded.
 					val addedDirty = backfilled.dirty - loadedSyncData.dirty.toSet()
 					val addedHashes = backfilled.syncedHashes - loadedSyncData.syncedHashes.keys
-					val journaled = syncJournal.update { current ->
+					syncJournal.update { current ->
 						val dirtyIds = current.dirty.mapTo(HashSet()) { it.id }
 						current.copy(
 							dirty = current.dirty + addedDirty.filter { it.id !in dirtyIds },
 							syncedHashes = addedHashes + current.syncedHashes,
 						)
 					}
-					// An edit saved while the entities were hashed is uploaded by this sync too.
-					backfilled.copy(dirty = journaled.dirty)
 				} else {
-					backfilled
+					syncJournal.loadSyncData()
 				}
+				// An edit saved while the entities were hashed is uploaded by this sync, not downloaded over.
+				backfilled.copy(dirty = journaled.dirty)
 			} else {
 				loadedSyncData
 			}
