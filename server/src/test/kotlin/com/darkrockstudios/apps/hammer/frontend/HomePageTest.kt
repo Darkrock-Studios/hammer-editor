@@ -16,6 +16,7 @@ import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeed
 import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRepository
 import com.darkrockstudios.apps.hammer.services.blogfeed.BlogPost
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.utilities.MarkdownRenderer
 import com.darkrockstudios.apps.hammer.utils.BaseTest
 import com.darkrockstudios.apps.hammer.utils.setupKtorTestKoin
@@ -44,6 +45,9 @@ class HomePageTest : BaseTest() {
 	private val configRepository: ConfigRepository = mockk()
 	private val accountsRepository: AccountsRepository = mockk()
 	private val projectAccessRepository: ProjectAccessRepository = mockk()
+	private val storyMatureWarningRepository: StoryMatureWarningRepository = mockk {
+		coEvery { flaggedAmong(any()) } returns emptySet()
+	}
 
 	private fun ApplicationTestBuilder.configureApp(
 		feed: BlogFeed? = null,
@@ -73,7 +77,7 @@ class HomePageTest : BaseTest() {
 			routing {
 				homePage(
 					serverConfig, configRepository, MarkdownRenderer(), blogFeedRepository,
-					accountsRepository, projectAccessRepository,
+					accountsRepository, projectAccessRepository, storyMatureWarningRepository,
 				)
 			}
 		}
@@ -301,6 +305,28 @@ class HomePageTest : BaseTest() {
 		assertContains(body, "<strong>friendly</strong>")
 		assertFalse(body.contains("id=\"features\""))
 		assertContains(body, "data-platform=\"linux\"")
+	}
+
+	@Test
+	fun `community home marks only the recent stories with a mature warning`() = testApplication {
+		mockPageModelDependencies("")
+		mockCommunity(
+			stories = listOf(
+				CommunityFeedStory("UUID-MATURE", "The Salt Road", "Mara Quill", published),
+				CommunityFeedStory("uuid-tame", "Gardening", "Mara Quill", published),
+			),
+			authors = emptyList(),
+		)
+		coEvery { storyMatureWarningRepository.flaggedAmong(listOf("UUID-MATURE", "uuid-tame")) } returns setOf("uuid-mature")
+		configureApp(mode = HomeMode.COMMUNITY)
+
+		val body = getHome().bodyAsText()
+		val entries = Regex("""<li class="club-story">.*?</li>""", RegexOption.DOT_MATCHES_ALL)
+			.findAll(body).map { it.value }.toList()
+
+		assertEquals(2, entries.size)
+		assertContains(entries.single { it.contains("The Salt Road") }, "class=\"mature-badge\"")
+		assertFalse(entries.single { it.contains("Gardening") }.contains("mature-badge"))
 	}
 
 	@Test

@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.frontend.utils.StoryLookup
 import com.darkrockstudios.apps.hammer.frontend.utils.applyRevalidationHeaders
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
 import com.darkrockstudios.apps.hammer.frontend.utils.getLocale
+import com.darkrockstudios.apps.hammer.frontend.utils.isSameOriginPost
 import com.darkrockstudios.apps.hammer.frontend.utils.lookUpStory
 import com.darkrockstudios.apps.hammer.frontend.utils.matchesETag
 import com.darkrockstudios.apps.hammer.frontend.utils.metaDescription
@@ -378,15 +379,21 @@ fun Route.publicStoryPage(
 		// story at the page the reader asked for. The target is built from the story's own path and a
 		// whole page number, so this can't redirect anywhere else. A fragment on the address survives:
 		// the warning page's script puts it on the form's action, and a Location without one keeps it.
+		// Only the warning page itself may post here, so another site can't accept it for a visitor.
 		post("/age-ok") {
+			if (!call.isSameOriginPost()) {
+				call.respond(HttpStatusCode.Forbidden)
+				return@post
+			}
 			val page = requestedPage(call.receiveParameters()["page"])
 			val lookup = call.lookUpStory(accountsRepository, projectsRepository, projectAccessRepository, password = null)
 			if (lookup == null || lookup.result is PublicProjectResult.NotFound) {
 				call.respond(HttpStatusCode.NotFound)
 				return@post
 			}
-			matureWarningGate.flaggedProjectRowId(lookup.account.id, lookup.projectUuid)
-				?.let { call.rememberMatureAccepted(it) }
+			if (matureWarningGate.isOn(lookup.account.id, lookup.projectUuid)) {
+				matureWarningGate.accept(call, lookup.projectUuid)
+			}
 			call.response.header(HttpHeaders.Location, storyLocation(lookup.penNameSegment, lookup.projectSegment, page))
 			call.respond(HttpStatusCode.SeeOther)
 		}

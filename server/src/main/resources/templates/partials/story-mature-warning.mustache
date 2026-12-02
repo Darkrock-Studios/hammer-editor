@@ -1,8 +1,8 @@
 {{! The owner's mature content warning, shown to readers of the published story and its private
     shares before anything of it. Swaps itself on change. }}
 <div class="settings-section story-mature-warning" id="mature-warning-setting">
-	<label class="kudos-panel__toggle publish-toggle" for="mature-warning-input">
-		<span class="kudos-panel__toggle-text">{{msg.story_mature_warning_label}}</span>
+	<label class="story-mature-warning__toggle publish-toggle" for="mature-warning-input">
+		<span class="story-mature-warning__label">{{msg.story_mature_warning_label}}</span>
 		<input type="checkbox"
 			   class="publish-toggle-checkbox"
 			   id="mature-warning-input"
@@ -15,5 +15,5 @@
 			   hx-swap="outerHTML">
 		<span class="publish-toggle-track"><span class="publish-toggle-thumb"></span></span>
 	</label>
-	<p class="kudos-panel__note">{{msg.story_mature_warning_hint}}</p>
+	<p class="story-mature-warning__note">{{msg.story_mature_warning_hint}}</p>
 </div>

@@ -1,23 +1,28 @@
 package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.base.ProjectId
-import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
+import com.darkrockstudios.apps.hammer.frontend.data.AcceptedMatureStory
+import com.darkrockstudios.apps.hammer.frontend.data.MatureAcceptedSession
 import com.darkrockstudios.apps.hammer.frontend.data.UserSession
 import com.darkrockstudios.apps.hammer.project.ProjectAccessResolver
 import com.darkrockstudios.apps.hammer.project.ProjectAccessResult
-import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
-import io.ktor.http.Cookie
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import io.ktor.server.application.ApplicationCall
-import io.ktor.server.plugins.origin
 import io.ktor.server.sessions.get
 import io.ktor.server.sessions.sessions
+import io.ktor.server.sessions.set
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
-
-/** Set on a browser whose reader said they are 18 or over, for one story: the name ends in its project row id. */
-const val MATURE_ACCEPTED_COOKIE_PREFIX = "hammer_mature_"
+import kotlin.time.Instant
 
 /** How long one browser's "I'm 18 or over" lasts for a story before it asks again. */
-private val MATURE_ACCEPTED_MAX_AGE = 30.days
+val MATURE_ACCEPTED_LIFETIME = 30.days
+
+/**
+ * The most accepted stories one browser keeps; the oldest goes first. Keeps the encrypted cookie
+ * well inside the browsers' 4 KB limit.
+ */
+const val MAX_MATURE_ACCEPTED = 12
 
 /**
  * The mature content warning. A story the author marked as mature is answered with the warning page
@@ -25,44 +30,40 @@ private val MATURE_ACCEPTED_MAX_AGE = 30.days
  * it. The owner and the story's co-authors never see it. The warning asks; it doesn't verify.
  */
 class MatureWarningGate(
-	private val storyMatureWarningDao: StoryMatureWarningDao,
-	private val projectsRepository: ProjectsRepository,
+	private val storyMatureWarningRepository: StoryMatureWarningRepository,
 	private val projectAccessResolver: ProjectAccessResolver,
+	private val clock: Clock,
 ) {
-	suspend fun isOn(projectRowId: Long): Boolean = storyMatureWarningDao.isOn(projectRowId)
-
-	/** The story's project row id when the author turned the warning on for it, otherwise null. */
-	suspend fun flaggedProjectRowId(ownerId: Long, projectUuid: ProjectId): Long? {
-		val rowId = projectsRepository.findProjectRowId(ownerId, projectUuid) ?: return null
-		return rowId.takeIf { isOn(it) }
-	}
+	suspend fun isOn(ownerId: Long, projectUuid: ProjectId): Boolean =
+		storyMatureWarningRepository.isOn(ownerId, projectUuid)
 
 	/** Whether this request must get the warning instead of the story owned by [ownerId]. */
 	suspend fun mustWarn(call: ApplicationCall, ownerId: Long, projectUuid: ProjectId): Boolean {
-		val rowId = flaggedProjectRowId(ownerId, projectUuid) ?: return false
-		if (call.request.cookies[MATURE_ACCEPTED_COOKIE_PREFIX + rowId] == ACCEPTED) return false
+		if (!isOn(ownerId, projectUuid)) return false
+		if (call.hasAcceptedMature(projectUuid, clock.now())) return false
 		val viewerId = call.sessions.get<UserSession>()?.userId ?: return true
 		if (viewerId == ownerId) return false
 		return projectAccessResolver.resolve(viewerId, projectUuid) !is ProjectAccessResult.Granted
 	}
+
+	/** Remembers in this browser, for [MATURE_ACCEPTED_LIFETIME], that the reader accepted this story's warning. */
+	fun accept(call: ApplicationCall, projectUuid: ProjectId) {
+		call.rememberMatureAccepted(projectUuid, clock.now())
+	}
 }
 
-private const val ACCEPTED = "1"
+private fun ApplicationCall.hasAcceptedMature(projectUuid: ProjectId, now: Instant): Boolean {
+	val key = projectUuid.id.lowercase()
+	val nowMillis = now.toEpochMilliseconds()
+	return sessions.get<MatureAcceptedSession>()?.stories.orEmpty()
+		.any { it.projectUuid == key && it.expires > nowMillis }
+}
 
-/** Remembers in this browser, for 30 days, that the reader said they are 18 or over for this story. */
-fun ApplicationCall.rememberMatureAccepted(projectRowId: Long) {
-	response.cookies.append(
-		Cookie(
-			name = MATURE_ACCEPTED_COOKIE_PREFIX + projectRowId,
-			value = ACCEPTED,
-			maxAge = MATURE_ACCEPTED_MAX_AGE.inWholeSeconds.toInt(),
-			// Every public story route is under /a/.
-			path = "/a/",
-			// Behind a TLS-terminating proxy the scheme is right only when the server trusts the
-			// proxy's X-Forwarded-Proto.
-			secure = request.origin.scheme == "https",
-			httpOnly = true,
-			extensions = mapOf("SameSite" to "Lax"),
-		)
-	)
+private fun ApplicationCall.rememberMatureAccepted(projectUuid: ProjectId, now: Instant) {
+	val key = projectUuid.id.lowercase()
+	val nowMillis = now.toEpochMilliseconds()
+	val kept = sessions.get<MatureAcceptedSession>()?.stories.orEmpty()
+		.filter { it.projectUuid != key && it.expires > nowMillis }
+	val entry = AcceptedMatureStory(projectUuid = key, expires = (now + MATURE_ACCEPTED_LIFETIME).toEpochMilliseconds())
+	sessions.set(MatureAcceptedSession(stories = (kept + entry).takeLast(MAX_MATURE_ACCEPTED)))
 }

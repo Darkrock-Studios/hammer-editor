@@ -85,6 +85,7 @@ import com.darkrockstudios.apps.hammer.frontend.og.OgImageRenderer
 import com.darkrockstudios.apps.hammer.frontend.og.OgImageService
 import com.darkrockstudios.apps.hammer.health.HealthService
 import com.darkrockstudios.apps.hammer.kudos.StoryKudosRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
 import com.darkrockstudios.apps.hammer.monitoring.MetricsCollector
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
@@ -265,6 +266,7 @@ fun mainModule(
 	single<StoryReaderRepository>()
 	single<ReviewStatsRepository>()
 	single<StoryKudosRepository>()
+	single<StoryMatureWarningRepository>()
 	single { MonitoringState() }
 	single { RecurringTaskRegistry() }
 	// Explicit ctor: timeSource has a default that injection must not replace.

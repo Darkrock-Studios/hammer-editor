@@ -2,13 +2,13 @@ package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
-import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.authorProfileJsonLd
 import com.darkrockstudios.apps.hammer.frontend.utils.canonicalUrl
 import com.darkrockstudios.apps.hammer.frontend.utils.metaDescription
 import com.darkrockstudios.apps.hammer.frontend.utils.resolveByPenName
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.utilities.MarkdownRenderer
 import io.ktor.http.*
 import io.ktor.server.mustache.*
@@ -23,7 +23,7 @@ fun Route.authorPage(
 	projectAccessRepository: ProjectAccessRepository,
 	markdownRenderer: MarkdownRenderer,
 	serverConfig: ServerConfig,
-	storyMatureWarningDao: StoryMatureWarningDao,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
 ) {
 	route("/a/{penName}") {
 		get {
@@ -48,7 +48,7 @@ fun Route.authorPage(
 
 			// Get published stories for this author
 			val stories = projectAccessRepository.getPublishedStoriesByPenName(penName)
-			val mature = storyMatureWarningDao.flaggedAmong(stories.map { it.projectUuid })
+			val mature = storyMatureWarningRepository.flaggedAmong(stories.map { it.projectUuid })
 
 			// Render bio markdown to sanitized HTML
 			val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }

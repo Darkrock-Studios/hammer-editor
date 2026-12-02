@@ -1,10 +1,10 @@
 package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
-import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.msg
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import io.ktor.http.*
 import io.ktor.server.mustache.*
 import io.ktor.server.response.*
@@ -17,7 +17,7 @@ import kotlin.time.toJavaInstant
 fun Route.feedPage(
 	projectAccessRepository: ProjectAccessRepository,
 	serverConfig: ServerConfig,
-	storyMatureWarningDao: StoryMatureWarningDao,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
 ) {
 	route("/feed") {
 		get {
@@ -35,7 +35,7 @@ fun Route.feedPage(
 			val currentPage = if (totalPages > 0) queryPage.coerceIn(0, totalPages - 1) else 0
 
 			val stories = projectAccessRepository.getCommunityFeedStories(currentPage, pageSize)
-			val mature = storyMatureWarningDao.flaggedAmong(stories.map { it.projectUuid })
+			val mature = storyMatureWarningRepository.flaggedAmong(stories.map { it.projectUuid })
 
 			val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 			val storiesForTemplate = stories.map { story ->

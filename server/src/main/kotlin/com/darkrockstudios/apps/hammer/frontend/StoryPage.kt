@@ -3,7 +3,6 @@ package com.darkrockstudios.apps.hammer.frontend
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.database.ReaderDay
-import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.Toast
 import com.darkrockstudios.apps.hammer.frontend.utils.applyRevalidationHeaders
@@ -32,6 +31,7 @@ import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
 import com.darkrockstudios.apps.hammer.story.StoryImageLinks
 import com.darkrockstudios.apps.hammer.story.StoryImageService
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.story.StoryRendererService
 import com.darkrockstudios.apps.hammer.story.StoryResult
 import com.darkrockstudios.apps.hammer.utilities.ServerResult
@@ -72,7 +72,7 @@ fun Route.storyPage(
 	projectMemberRepository: ProjectMemberRepository,
 	projectAccessResolver: ProjectAccessResolver,
 	clock: kotlin.time.Clock,
-	storyMatureWarningDao: StoryMatureWarningDao,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
 ) {
 	authenticatedOnly {
 		route("/story/{projectName}") {
@@ -181,7 +181,7 @@ fun Route.storyPage(
 					)
 					if (numericProjectId != null) {
 						model.putAll(call.kudosPanelModel(storyKudosRepository, numericProjectId, isPublished, model))
-						model["matureWarningSetting"] = storyMatureWarningDao.isOn(numericProjectId)
+						model["matureWarningSetting"] = storyMatureWarningRepository.isOn(numericProjectId)
 					}
 				} else {
 					model["sharedBy"] = localizedMsg(
@@ -346,12 +346,12 @@ fun Route.storyPage(
 					return@post
 				}
 
-				storyMatureWarningDao.setOn(numericProjectId, call.receiveParameters()["mature"] == "true")
+				storyMatureWarningRepository.setOn(numericProjectId, call.receiveParameters()["mature"] == "true")
 
 				val model = call.withDefaults(
 					mapOf(
 						"projectNameForUrl" to ProjectName.projectSegment(project.name, project.uuid),
-						"matureWarningSetting" to storyMatureWarningDao.isOn(numericProjectId),
+						"matureWarningSetting" to storyMatureWarningRepository.isOn(numericProjectId),
 					)
 				)
 				call.respond(MustacheContent("partials/story-mature-warning.mustache", model))

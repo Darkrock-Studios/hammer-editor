@@ -6,11 +6,14 @@ import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData
 import com.darkrockstudios.apps.hammer.e2e.util.TestProject
 import com.darkrockstudios.apps.hammer.e2e.util.WebEndToEndTest
-import com.darkrockstudios.apps.hammer.frontend.MATURE_ACCEPTED_COOKIE_PREFIX
+import com.darkrockstudios.apps.hammer.frontend.COOKIE_MATURE_ACCEPTED_SESSION
+import com.darkrockstudios.apps.hammer.frontend.MAX_MATURE_ACCEPTED
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderCollector
+import com.darkrockstudios.apps.hammer.utils.TestClock
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.client.plugins.cookies.cookies
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -34,6 +37,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 
 /**
@@ -44,6 +48,9 @@ import kotlin.uuid.Uuid
 class PublicStoryMatureWarningTest : WebEndToEndTest() {
 
 	override val serverConfig = ServerConfig(communityEnabled = true)
+
+	private val testClock = TestClock(Clock.System)
+	override val clock: Clock = testClock
 
 	private val email = "jane@test.com"
 	private val coAuthorEmail = "co@test.com"
@@ -117,14 +124,19 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 
 	private fun isMature(): Boolean = warnings.isOn(projectRowId()).executeAsOne()
 
-	private fun setMature() {
-		warnings.setOn(projectRowId())
+	private fun setMature(name: String = projectNameText) {
+		warnings.setOn(projectRowId(name))
 	}
 
-	private fun cookieName(): String = MATURE_ACCEPTED_COOKIE_PREFIX + projectRowId()
+	/** The cookie header a browser holds after accepting the warning on [path]. */
+	private suspend fun acceptedCookie(path: String = storyPath()): String {
+		val response = noRedirects().use { it.acceptWarning(path = path) }
+		val cookie = assertNotNull(response.setCookie().singleOrNull { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+		return "${cookie.name}=${cookie.value}"
+	}
 
-	private fun HttpRequestBuilder.accepted() {
-		header(HttpHeaders.Cookie, "${cookieName()}=1")
+	private fun HttpRequestBuilder.withCookie(cookie: String) {
+		header(HttpHeaders.Cookie, cookie)
 	}
 
 	/** The page with Mustache's attribute escaping undone, so links read as written. */
@@ -144,10 +156,15 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 		return route(src.groupValues[1].removePrefix("/"))
 	}
 
-	private suspend fun HttpClient.acceptWarning(form: String = "", path: String = storyPath()): HttpResponse =
+	private suspend fun HttpClient.acceptWarning(
+		form: String = "",
+		path: String = storyPath(),
+		headers: HttpRequestBuilder.() -> Unit = {},
+	): HttpResponse =
 		post("$path/age-ok") {
 			contentType(ContentType.Application.FormUrlEncoded)
 			setBody(form)
+			headers()
 		}
 
 	// The warning page
@@ -252,13 +269,14 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 		assertEquals(HttpStatusCode.NotFound, send.status)
 
 		// With it
-		assertEquals(HttpStatusCode.OK, client().get(proseImage) { accepted() }.status)
-		assertEquals(HttpStatusCode.OK, client().get(cover) { accepted() }.status)
-		client().post(storyPath("/read")) { accepted() }
+		val cookie = acceptedCookie()
+		assertEquals(HttpStatusCode.OK, client().get(proseImage) { withCookie(cookie) }.status)
+		assertEquals(HttpStatusCode.OK, client().get(cover) { withCookie(cookie) }.status)
+		client().post(storyPath("/read")) { withCookie(cookie) }
 		assertEquals(1, recordedReads().size)
 		val unlocked = client().get(storyPath("/kudos")) {
 			header("HX-Request", "true")
-			accepted()
+			withCookie(cookie)
 		}
 		assertEquals(HttpStatusCode.OK, unlocked.status)
 	}
@@ -276,16 +294,16 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 
 		assertEquals(HttpStatusCode.SeeOther, response.status)
 		assertEquals("/a/$penName/$segment?page=1", response.headers[HttpHeaders.Location])
-		val cookie = assertNotNull(response.setCookie().singleOrNull { it.name == cookieName() })
-		assertEquals("1", cookie.value)
+		val cookie = assertNotNull(response.setCookie().singleOrNull { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
 		assertEquals(30 * 24 * 60 * 60, cookie.maxAge)
 		assertEquals("/a/", cookie.path)
 		assertTrue(cookie.httpOnly)
-		assertFalse(cookie.secure, "the test server is plain http")
-		val header = response.headers.getAll(HttpHeaders.SetCookie).orEmpty().single { it.startsWith(cookieName()) }
-		assertTrue(header.contains("SameSite=Lax"), header)
+		val header = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+			.single { it.startsWith("$COOKIE_MATURE_ACCEPTED_SESSION=") }
+		assertTrue(header.contains("SameSite=Lax", ignoreCase = true), header)
+		assertFalse(cookie.value.contains(projectUuid.toString()), "the cookie is opaque")
 
-		val page = client().get(storyPath("?page=1")) { accepted() }.page()
+		val page = client().get(storyPath("?page=1")) { withCookie("${cookie.name}=${cookie.value}") }.page()
 		assertFalse(isWarning(page))
 		assertTrue(page.contains(proseText), page)
 	}
@@ -325,7 +343,7 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 
 			val missing = client.acceptWarning(path = route("a/$penName/${ProjectName.projectSegment("Nope", Uuid.random().toString())}"))
 			assertEquals(HttpStatusCode.NotFound, missing.status)
-			assertTrue(missing.setCookie().none { it.name.startsWith(MATURE_ACCEPTED_COOKIE_PREFIX) })
+			assertTrue(missing.setCookie().none { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
 		}
 	}
 
@@ -335,10 +353,113 @@ class PublicStoryMatureWarningTest : WebEndToEndTest() {
 		seedStory()
 		grantAccess(password = null)
 		setMature()
+		val otherUuid = Uuid.random()
+		val otherName = "Other Story"
+		E2eTestData.createProject(TestProject(name = otherName, uuid = otherUuid, userId = userId()), database())
+		grantAccess(password = null, projectId = projectRowId(otherName))
+		setMature(otherName)
 
-		val other = projectRowId() + 1000
-		val page = client().get(storyPath()) { header(HttpHeaders.Cookie, "$MATURE_ACCEPTED_COOKIE_PREFIX$other=1") }.page()
+		val otherCookie = acceptedCookie(route("a/$penName/${ProjectName.projectSegment(otherName, otherUuid.toString())}"))
+		val page = client().get(storyPath()) { withCookie(otherCookie) }.page()
 		assertTrue(isWarning(page))
+	}
+
+	@Test
+	fun `a forged cookie opens nothing`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = null)
+		setMature()
+
+		val page = client().get(storyPath()) { withCookie("$COOKIE_MATURE_ACCEPTED_SESSION=00ff00ff/00ff00ff") }.page()
+		assertTrue(isWarning(page))
+	}
+
+	@Test
+	fun `an acceptance lapses after 30 days`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = null)
+		setMature()
+		val cookie = acceptedCookie()
+
+		testClock.advanceTime(29.days)
+		assertFalse(isWarning(client().get(storyPath()) { withCookie(cookie) }.page()))
+		testClock.advanceTime(2.days)
+		assertTrue(isWarning(client().get(storyPath()) { withCookie(cookie) }.page()))
+	}
+
+	@Test
+	fun `the cookie keeps the newest acceptances inside the browsers' size limit`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = null)
+		setMature()
+		val stories = (1..MAX_MATURE_ACCEPTED).map { n ->
+			val uuid = Uuid.random()
+			val name = "Story $n"
+			E2eTestData.createProject(TestProject(name = name, uuid = uuid, userId = userId()), database())
+			grantAccess(password = null, projectId = projectRowId(name))
+			setMature(name)
+			route("a/$penName/${ProjectName.projectSegment(name, uuid.toString())}")
+		}
+
+		HttpClient {
+			install(HttpCookies)
+			followRedirects = false
+		}.use { reader ->
+			reader.acceptWarning()
+			stories.forEach { reader.acceptWarning(path = it) }
+
+			val cookie = assertNotNull(reader.cookies(storyPath()).singleOrNull { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+			assertTrue(cookie.value.length < 4000, "mature cookie is ${cookie.value.length} bytes")
+			assertTrue(isWarning(reader.get(storyPath()).page()), "the oldest went first")
+			stories.forEach { assertFalse(isWarning(reader.get(it).page()), it) }
+		}
+	}
+
+	// Cross-site posts
+
+	@Test
+	fun `another site can't accept the warning for a visitor`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = null)
+		setMature()
+
+		noRedirects().use { client ->
+			val crossSite = client.acceptWarning { header("Sec-Fetch-Site", "cross-site") }
+			assertEquals(HttpStatusCode.Forbidden, crossSite.status)
+			assertTrue(crossSite.setCookie().none { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+
+			val sameSite = client.acceptWarning { header("Sec-Fetch-Site", "same-site") }
+			assertEquals(HttpStatusCode.Forbidden, sameSite.status)
+
+			val foreignOrigin = client.acceptWarning { header(HttpHeaders.Origin, "https://evil.example") }
+			assertEquals(HttpStatusCode.Forbidden, foreignOrigin.status)
+			assertTrue(foreignOrigin.setCookie().none { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+
+			val opaqueOrigin = client.acceptWarning { header(HttpHeaders.Origin, "null") }
+			assertEquals(HttpStatusCode.Forbidden, opaqueOrigin.status)
+		}
+	}
+
+	@Test
+	fun `the warning page's own post is accepted`(): Unit = runBlocking {
+		doStartServer()
+		seedStory()
+		grantAccess(password = null)
+		setMature()
+
+		noRedirects().use { client ->
+			val sameOrigin = client.acceptWarning { header("Sec-Fetch-Site", "same-origin") }
+			assertEquals(HttpStatusCode.SeeOther, sameOrigin.status)
+			assertTrue(sameOrigin.setCookie().any { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+
+			val ownOrigin = client.acceptWarning { header(HttpHeaders.Origin, route("").removeSuffix("/")) }
+			assertEquals(HttpStatusCode.SeeOther, ownOrigin.status)
+			assertTrue(ownOrigin.setCookie().any { it.name == COOKIE_MATURE_ACCEPTED_SESSION })
+		}
 	}
 
 	@Test

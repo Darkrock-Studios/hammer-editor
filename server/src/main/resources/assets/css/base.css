@@ -1876,7 +1876,7 @@ a:focus-visible {
 	}
 }
 
-/* The "18+" mark beside a story with a mature content warning (community feed, author page). */
+/* The "18+" mark beside a story with a mature content warning (home page, community feed, author page). */
 .mature-badge {
 	display: inline-block;
 	margin-left: 0.4em;
