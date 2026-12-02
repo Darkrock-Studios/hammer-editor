@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispat
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -56,9 +57,13 @@ class TimeLineDatasource(
 		/** Leaves null fields out of the file; decoding with any [Toml] still accepts them. */
 		private fun timelineToml(toml: Toml): Toml = Toml(from = toml) { explicitNulls = false }
 
-		/** The caller makes sure the parent directory exists. */
+		/**
+		 * Replaces the file atomically, so a reader sees the old timeline or the new one, never a
+		 * half-written file, and a failed save keeps the old one. The caller makes sure the parent
+		 * directory exists.
+		 */
 		fun storeTimeline(hpath: HPath, fileSystem: FileSystem, toml: Toml, container: TimeLineContainer) {
-			fileSystem.write(hpath.toOkioPath()) {
+			fileSystem.writeAtomically(hpath.toOkioPath()) {
 				writeUtf8(timelineToml(toml).encodeToString(container))
 			}
 		}
