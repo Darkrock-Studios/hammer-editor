@@ -5,7 +5,8 @@ import { listItem } from '@milkdown/crepe/feature/list-item';
 import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { topBar } from '@milkdown/crepe/feature/top-bar';
-import { editorViewCtx, editorViewOptionsCtx } from '@milkdown/kit/core';
+import { editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
+import { indentPlugin } from '@milkdown/kit/plugin/indent';
 import { customInputRulesKey } from '@milkdown/kit/prose';
 import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
@@ -38,6 +39,7 @@ const LABEL_KEYS = {
 };
 
 const FORMAT_LIMIT_KEY = new PluginKey('HAMMER_FORMAT_LIMIT');
+const USER_CHANGE_KEY = new PluginKey('HAMMER_USER_CHANGE');
 
 function paragraphOf(schema, inline) {
 	return schema.nodes.paragraph.create(null, inline);
@@ -182,11 +184,33 @@ function formatLimitPlugin(format) {
 				console.error('Markdown editor: could not limit formatting', e);
 				return null;
 			}
-			// Normalizing an untracked change (loading, Milkdown's own heading ids) stays untracked, so it
-			// neither joins undo history nor reaches onChange.
+			// Normalizing an untracked change (loading, Milkdown's own heading ids) stays untracked, so undo
+			// can't bring back what it removed.
 			if (transactions.every((t) => t.getMeta('addToHistory') === false)) tr.setMeta('addToHistory', false);
 			return tr.docChanged ? tr : null;
 		},
+	}));
+}
+
+// Reports every doc change whose batch was started by a tracked transaction, synchronously. Loading,
+// its normalization and Milkdown's trailing paragraph all hang off untracked root transactions.
+function userChangePlugin(onChange) {
+	return $prose((ctx) => new Plugin({
+		key: USER_CHANGE_KEY,
+		state: {
+			init: () => false,
+			apply(tr, changed) {
+				const root = tr.getMeta('appendedTransaction');
+				const userChange = tr.docChanged && (root || tr).getMeta('addToHistory') !== false;
+				return root ? changed || userChange : userChange;
+			},
+		},
+		view: () => ({
+			update(view, prevState) {
+				if (!USER_CHANGE_KEY.getState(view.state) || prevState.doc.eq(view.state.doc)) return;
+				onChange(ctx.get(serializerCtx)(view.state.doc));
+			},
+		}),
 	}));
 }
 
@@ -219,6 +243,23 @@ function labelTopBar(host, addedKeys, labels) {
 	});
 }
 
+// Crepe's top-bar buttons act on pointerdown only; a keyboard activation arrives as a click with detail 0.
+function enableKeyboardTopBar(host) {
+	const bar = host.querySelector('.milkdown-top-bar');
+	if (!bar) return;
+	bar.addEventListener('click', (event) => {
+		if (event.detail !== 0) return;
+		const button = event.target.closest('button');
+		if (!button || !bar.contains(button)) return;
+		const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+		button.dispatchEvent(new Pointer('pointerdown', { bubbles: true, cancelable: true }));
+		if (button.classList.contains('top-bar-heading-option')) {
+			const selector = bar.querySelector('.top-bar-heading-button');
+			if (selector) selector.focus();
+		}
+	});
+}
+
 async function mount(host, options) {
 	const format = options.format;
 	if (!FORMATS[format]) throw new Error('Unknown markdown format: ' + format);
@@ -236,7 +277,7 @@ async function mount(host, options) {
 		],
 		buildTopBar: buildTopBar(format, addedKeys),
 	});
-	crepe.addFeature(linkTooltip);
+	crepe.addFeature(linkTooltip, { inputPlaceholder: labels.linkPlaceholder ?? '' });
 	crepe.addFeature(placeholder, { text: options.placeholder || '', mode: 'doc' });
 	crepe.addFeature(cursor);
 	if (format !== 'message') crepe.addFeature(listItem);
@@ -247,14 +288,14 @@ async function mount(host, options) {
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes })))
 		.use(formatLimitPlugin(format));
-
-	if (options.onChange) {
-		crepe.on((listener) => listener.markdownUpdated((ctx, markdown) => options.onChange(markdown)));
-	}
+	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
+	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
+	await crepe.editor.remove(indentPlugin);
 
 	await crepe.create();
 
 	labelTopBar(host, addedKeys, labels);
+	enableKeyboardTopBar(host);
 	crepe.editor.action((ctx) => {
 		const view = ctx.get(editorViewCtx);
 		view.dispatch(view.state.tr.setMeta(FORMAT_LIMIT_KEY, true).setMeta('addToHistory', false));
