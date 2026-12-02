@@ -32,12 +32,20 @@ fun interface ImageBitmapLoader {
  * [resolve] runs while the editor measures and draws, so it only hands back a state per id and
  * starts a load the first time an id is asked for. A changed image (replaced, renamed, re-IDed or
  * deleted) is loaded again, and its old bitmap stays on show until the new one is ready.
+ *
+ * At most [maxEntries] images are held, the least recently resolved dropped first. A dropped image's
+ * state is no longer reloaded when it changes; resolving it again loads it afresh.
  */
 class HammerImageProvider(
 	private val imagesService: ImagesService,
 	private val bitmapLoader: ImageBitmapLoader,
 	dispatcher: CoroutineContext = Dispatchers.Default,
+	private val maxEntries: Int = Int.MAX_VALUE,
 ) : ImageProvider, AutoCloseable {
+
+	init {
+		require(maxEntries > 0) { "maxEntries must be positive: $maxEntries" }
+	}
 
 	private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 	private val lock = reentrantLock()
@@ -67,7 +75,13 @@ class HammerImageProvider(
 		}
 		var created: Entry? = null
 		val entry = lock.withLock {
-			entries.getOrPut(id) { Entry(mutableStateOf(ImageBlockResource.Loading)).also { created = it } }
+			// Re-inserted so the map's insertion order runs from least to most recently resolved.
+			val entry = entries.remove(id) ?: Entry(mutableStateOf(ImageBlockResource.Loading)).also { created = it }
+			entries[id] = entry
+			if (entries.size > maxEntries) {
+				entries.remove(entries.keys.first())?.job?.cancel()
+			}
+			entry
 		}
 		created?.let { load(id, it) }
 		return entry.state

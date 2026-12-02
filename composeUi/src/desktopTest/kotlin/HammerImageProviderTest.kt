@@ -22,8 +22,10 @@ import kotlin.test.assertSame
 class HammerImageProviderTest {
 
 	private val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
-	private val images = mutableMapOf(cat.id to cat)
-	private val stamps = mutableMapOf(cat.id to ImageFileStamp(size = 10, lastModifiedAtMillis = 1))
+	private val dog = ImageDef(id = 4, name = "Dog", fileExtension = "png")
+	private val owl = ImageDef(id = 5, name = "Owl", fileExtension = "png")
+	private val images = mutableMapOf(cat.id to cat, dog.id to dog, owl.id to owl)
+	private val stamps = images.keys.associateWith { ImageFileStamp(size = 10, lastModifiedAtMillis = 1) }.toMutableMap()
 	private val changed = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 
 	private val imagesService: ImagesService = mockk {
@@ -44,8 +46,8 @@ class HammerImageProviderTest {
 		ImageBitmap(4, 3)
 	}
 
-	private fun TestScope.provider() =
-		HammerImageProvider(imagesService, loader, StandardTestDispatcher(testScheduler))
+	private fun TestScope.provider(maxEntries: Int = Int.MAX_VALUE) =
+		HammerImageProvider(imagesService, loader, StandardTestDispatcher(testScheduler), maxEntries)
 
 	@Test
 	fun `a source that is not a project image fails without loading`() = runTest {
@@ -158,6 +160,24 @@ class HammerImageProviderTest {
 		advanceUntilIdle()
 
 		assertIs<ImageBlockResource.Failed>(state.value)
+		provider.close()
+	}
+
+	@Test
+	fun `past its cap the least recently resolved image is dropped and loads again when next asked for`() = runTest {
+		val provider = provider(maxEntries = 2)
+		val catState = provider.resolve("hammer://image/3")
+		provider.resolve("hammer://image/4")
+		advanceUntilIdle()
+		assertSame(catState, provider.resolve("hammer://image/3"))
+
+		provider.resolve("hammer://image/5")
+		advanceUntilIdle()
+		assertSame(catState, provider.resolve("hammer://image/3"))
+		provider.resolve("hammer://image/4")
+		advanceUntilIdle()
+
+		assertEquals(listOf(3, 4, 5, 4), loads.map { it.first.substringAfterLast('/').substringBefore('~').toInt() })
 		provider.close()
 	}
 }

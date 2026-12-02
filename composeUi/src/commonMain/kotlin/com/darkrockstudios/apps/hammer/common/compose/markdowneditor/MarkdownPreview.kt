@@ -51,13 +51,13 @@ fun markdownPreview(
 	var kept = 0
 	// Written inline, since a reference-style image has lost its definition.
 	val withImages = if (keepImages <= 0) marked else IMAGE_LINE.replace(marked) { line ->
-		val imageId = ids.getOrNull(line.groupValues[2].toInt())
+		val imageId = line.groupValues[2].toIntOrNull()?.let(ids::getOrNull)
 		if (imageId == null || kept >= keepImages) return@replace line.value
 		kept++
 		line.groupValues[1] + "![](${ImageReferenceSyntax.reference(imageId)})"
 	}
 	val text = IMAGE_MARK.replace(withImages) { mark ->
-		val imageId = ids.getOrNull(mark.groupValues[1].toInt()) ?: return@replace mark.value
+		val imageId = mark.groupValues[1].toIntOrNull()?.let(ids::getOrNull) ?: return@replace mark.value
 		val label = imageName(imageId)?.trim()?.ifEmpty { null } ?: imagePlaceholder
 		"*${label.replace(NAME_SPECIALS) { "\\${it.value}" }}*"
 	}.trim()

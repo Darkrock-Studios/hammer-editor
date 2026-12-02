@@ -19,7 +19,8 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScop
 
 /**
  * Gives [content] one [HammerImageProvider] for [projectDef] and another for cards, both closed when
- * they leave composition, and the names of [projectDef]'s images as [LocalImageNames].
+ * they leave composition, and the names of [projectDef]'s images as [LocalImageNames]. The card
+ * provider holds at most [CARD_IMAGES_HELD] images, as it outlives the cards that show them.
  */
 @Composable
 fun ProvideProjectImages(projectDef: ProjectDef, content: @Composable () -> Unit) {
@@ -37,6 +38,7 @@ fun ProvideProjectImages(projectDef: ProjectDef, content: @Composable () -> Unit
 		HammerImageProvider(
 			imagesService = imagesService,
 			bitmapLoader = CoilImageBitmapLoader(imageLoader, context, maxSize = cardImageSize),
+			maxEntries = CARD_IMAGES_HELD,
 		)
 	}
 	DisposableEffect(provider) {
@@ -56,3 +58,6 @@ fun ProvideProjectImages(projectDef: ProjectDef, content: @Composable () -> Unit
 		content = content,
 	)
 }
+
+/** Enough for a screen of cards; past it the least recently shown load again when next shown. */
+private const val CARD_IMAGES_HELD = 48

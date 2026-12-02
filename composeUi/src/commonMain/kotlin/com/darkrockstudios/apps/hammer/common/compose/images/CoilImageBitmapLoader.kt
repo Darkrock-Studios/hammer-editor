@@ -12,6 +12,7 @@ import coil3.size.Precision
  * Decodes through Coil, keyed in its memory cache as [rememberImageRequest] keys a file, so evicting
  * a replaced file drops these decodes too. Large images are decoded down to [maxSize] on their
  * longer side: the editor never draws one wider than the page. Small ones keep their own size.
+ * [maxSize] is part of the cache key, as an inexact request would otherwise take a larger decode.
  */
 class CoilImageBitmapLoader(
 	private val imageLoader: ImageLoader,
@@ -21,7 +22,7 @@ class CoilImageBitmapLoader(
 	override suspend fun load(path: String, version: String): ImageBitmap? {
 		val request = ImageRequest.Builder(context)
 			.data(path)
-			.memoryCacheKeyExtras(mapOf("version" to version))
+			.memoryCacheKeyExtras(mapOf("version" to version, "maxSize" to maxSize.toString()))
 			.size(maxSize)
 			.precision(Precision.INEXACT)
 			.build()

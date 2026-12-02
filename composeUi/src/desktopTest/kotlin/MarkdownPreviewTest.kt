@@ -88,6 +88,13 @@ class MarkdownPreviewTest {
 	}
 
 	@Test
+	fun `text that looks like an out-of-range image mark is left as it is`() {
+		val mark = "2147483648"
+		assertEquals("a $mark b", markdownPreview("a $mark b", null, "Image"))
+		assertEquals(mark, markdownPreview(mark, null, "Image", keepImages = 1))
+	}
+
+	@Test
 	fun `short text is only trimmed`() {
 		assertEquals("Short **bold** text", preview("Short **bold** text\n", maxLength = 256))
 		assertEquals("x".repeat(256), preview("x".repeat(256), maxLength = 256))
