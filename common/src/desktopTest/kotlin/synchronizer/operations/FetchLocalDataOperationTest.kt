@@ -141,7 +141,10 @@ class FetchLocalDataOperationTest : BaseTest() {
 		)
 		val data = assertIs<FetchLocalDataState>(result.data)
 		assertEquals(
-			stored.copy(syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "hash-4")),
+			stored.copy(
+				dirty = listOf(EntityOriginalState(1, "hash-1")),
+				syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "hash-4"),
+			),
 			data.clientSyncData,
 		)
 	}
