@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
 import getProjectDef
@@ -24,6 +25,7 @@ import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** A failed or interrupted save must leave a scene's file as it was. */
 class SceneDatasourceAtomicSaveTest : BaseTest() {
@@ -136,6 +138,30 @@ class SceneDatasourceAtomicSaveTest : BaseTest() {
 		assertFailsWith<IOException> { datasource.createArchivedSceneFile(archived, "Archived text") }
 
 		assertEquals(before, ffs.list(archiveDir))
+	}
+
+	@Test
+	fun `an empty group holding only a leftover temp file can be deleted`() = runTest {
+		val groupPath = datasource.getSceneDirectory().toOkioPath() / "9~Emptied~20"
+		datasource.createNewScene(groupPath.toHPath())
+		ffs.write(groupPath / ".0123456789abcdef.tmp") { writeUtf8("partial") }
+		val group = SceneItem(scene.projectDef, SceneItem.Type.Group, id = 20, name = "Emptied", order = 9)
+
+		assertTrue(datasource.deleteGroup(group))
+
+		assertFalse(ffs.exists(groupPath))
+	}
+
+	@Test
+	fun `a group holding a file that is not a leftover temp is not deleted`() = runTest {
+		val groupPath = datasource.getSceneDirectory().toOkioPath() / "9~Emptied~20"
+		datasource.createNewScene(groupPath.toHPath())
+		ffs.write(groupPath / "notes.txt") { writeUtf8("the author's") }
+		val group = SceneItem(scene.projectDef, SceneItem.Type.Group, id = 20, name = "Emptied", order = 9)
+
+		assertFalse(datasource.deleteGroup(group))
+
+		assertTrue(ffs.exists(groupPath / "notes.txt"))
 	}
 
 	@Test

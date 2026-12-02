@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRe
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource.Companion.validateSceneFilename
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isLeftoverAtomicWrite
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
@@ -409,10 +410,11 @@ class SceneDatasource(
 			} else if (!fileSystem.metadata(scenePath).isDirectory) {
 				Napier.e("Tried to delete Group, but file was not Directory")
 				false
-			} else if (fileSystem.list(scenePath).isNotEmpty()) {
+			} else if (fileSystem.list(scenePath).any { !isLeftoverAtomicWrite(it) }) {
 				Napier.w("Tried to delete Group, but was not empty")
 				false
 			} else {
+				fileSystem.list(scenePath).forEach { fileSystem.delete(it) }
 				fileSystem.delete(scenePath)
 				invalidateScenePathCache()
 				true

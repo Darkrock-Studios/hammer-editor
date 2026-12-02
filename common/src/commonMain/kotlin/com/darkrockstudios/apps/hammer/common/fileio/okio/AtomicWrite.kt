@@ -37,6 +37,11 @@ fun FileSystem.writeAtomically(path: Path, movingFrom: Path? = null, writer: Buf
 	}
 }
 
+private val TEMP_NAME = Regex("""\.[0-9a-f]{1,16}\.tmp""")
+
+/** Whether [path] is a temp file an interrupted [writeAtomically] left behind. */
+fun isLeftoverAtomicWrite(path: Path): Boolean = TEMP_NAME.matches(path.name)
+
 private fun FileSystem.undoWrite(path: Path, temp: Path, restoreTo: Path?) {
 	if (restoreTo != null) {
 		try {
