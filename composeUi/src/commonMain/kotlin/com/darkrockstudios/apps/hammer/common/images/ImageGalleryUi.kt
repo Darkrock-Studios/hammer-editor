@@ -775,7 +775,7 @@ internal fun RenameImageCard(
 				label = Res.string.images_gallery_rename_label.get(),
 				value = name,
 				onValueChange = onNameChange,
-				error = if (name.isNotBlank() && !ImageFormat.isValidName(name.trim())) {
+				error = if (name.isNotBlank() && !ImageFormat.isValidName(name.trim(), limitEncodedBytes = true)) {
 					Res.string.images_toast_name_invalid.get()
 				} else {
 					null
@@ -786,7 +786,7 @@ internal fun RenameImageCard(
 				onCancel = onCancel,
 				confirmLabel = Res.string.images_gallery_rename_button.get(),
 				onConfirm = onRename,
-				confirmEnabled = !busy && ImageFormat.isValidName(name.trim()),
+				confirmEnabled = !busy && ImageFormat.isValidName(name.trim(), limitEncodedBytes = true),
 			)
 		}
 	}

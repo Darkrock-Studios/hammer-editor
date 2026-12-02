@@ -698,6 +698,7 @@ class ClientAccountSynchronizer(
 							projectId = serverProject.uuid,
 							group = target,
 							owner = serverProject.owner(),
+							limitEncodedBytes = false,
 						)
 						if (isSuccess(createResult)) {
 							val projectDef = createResult.data

@@ -246,6 +246,44 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 	}
 
 	@Test
+	fun `The server's scene resolves with a name past the byte budget`() = runTest(mainTestDispatcher) {
+		val server = serverScene.copy(name = OVER_BUDGET_NAME)
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded, server)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.serverEntity)
+		advanceUntilIdle()
+
+		assertNull(error)
+		assertEquals(server.name, assertIs<ApiProjectEntity.SceneEntity>(uploaded.single()).name)
+	}
+
+	@Test
+	fun `A scene renamed past the byte budget is refused`() = runTest(mainTestDispatcher) {
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.clientEntity.copy(name = OVER_BUDGET_NAME))
+		advanceUntilIdle()
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error)
+		assertNotNull(mergeError.nameError)
+		assertTrue(uploaded.isEmpty())
+	}
+
+	@Test
 	fun `An unchanged scene name no file can hold is refused`() = runTest(mainTestDispatcher) {
 		// Within the input limits, but three UTF-8 bytes a character is past what a file name holds.
 		val server = serverScene.copy(name = "中".repeat(100))
@@ -265,5 +303,10 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 		assertNotNull(mergeError.nameError)
 		assertTrue(uploaded.isEmpty())
 		assertNotNull(comp.state.value.entityConflict)
+	}
+
+	private companion object {
+		// Within the input length and what a file can hold, past the bytes a typed name may take.
+		val OVER_BUDGET_NAME = "名".repeat(70)
 	}
 }

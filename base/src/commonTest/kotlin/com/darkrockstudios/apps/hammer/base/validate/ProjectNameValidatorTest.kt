@@ -143,6 +143,34 @@ class ProjectNameValidatorTest {
 	}
 
 	@Test
+	fun encodedByteBudgetCountsTheStoredForm() {
+		// '?' is stored as a three-byte lookalike, like the CJK letter.
+		for (unit in listOf("名", "?")) {
+			val atBudget = unit.repeat(66) + "ab"
+			assertEquals(
+				ProjectNameValidationResult.VALID,
+				ProjectNameValidator.validate(atBudget, limitEncodedBytes = true),
+			)
+			assertEquals(
+				ProjectNameValidationResult.TOO_LONG,
+				ProjectNameValidator.validate(atBudget + "c", limitEncodedBytes = true),
+			)
+		}
+		assertEquals(
+			ProjectNameValidationResult.TOO_LONG,
+			ProjectNameValidator.validate("𝒜".repeat(51), usedAsRawFilename = false, limitEncodedBytes = true),
+		)
+	}
+
+	@Test
+	fun validateProjectNameAcceptsNamesPastTheEncodedByteBudget() {
+		// The server validates with this wrapper; synced projects with these names already exist.
+		for (name in listOf("?".repeat(MAX_PROJECT_NAME_LENGTH), "名".repeat(MAX_PROJECT_NAME_LENGTH), "𝒜".repeat(64))) {
+			assertTrue(validateProjectName(name), "expected '$name' to stay accepted")
+		}
+	}
+
+	@Test
 	fun isCharacterAllowedMatchesValidation() {
 		assertTrue(ProjectNameValidator.isCharacterAllowed('a'))
 		assertTrue(ProjectNameValidator.isCharacterAllowed('-'))

@@ -133,6 +133,29 @@ class ImagesRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `every name a rename accepts fits a file at the widest id`() = runTest {
+		writeRaw("3~Map.png", TestImages.png())
+		val repo = createRepository()
+		val names = listOf(
+			"?".repeat(128),
+			"名".repeat(128),
+			"𝒜".repeat(64),
+			"名".repeat(66) + "ab",
+			"名".repeat(66) + "abc",
+			"名".repeat(80),
+		)
+
+		val unfit = names.filter { name ->
+			val renamed = repo.rename(3, name).image
+			renamed != null &&
+				ImagesDatasource.getFilename(renamed.copy(id = Int.MAX_VALUE, fileExtension = "jpeg"))
+					.encodeToByteArray().size > 255
+		}
+
+		assertEquals(emptyList(), unfit.map { it.length })
+	}
+
+	@Test
 	fun `delete removes the file and records the deletion`() = runTest {
 		writeRaw("3~Map.png", TestImages.png())
 		val repo = createRepository()
