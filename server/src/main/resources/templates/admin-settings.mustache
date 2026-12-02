@@ -204,27 +204,6 @@
 </main>
 
 <div id="result"></div>
-<script>
-	window.Messages = {
-		markdownEditor: {
-			bold: '{{msg.markdown_editor_bold}}',
-			italic: '{{msg.markdown_editor_italic}}',
-			strikethrough: '{{msg.markdown_editor_strikethrough}}',
-			code: '{{msg.markdown_editor_code}}',
-			link: '{{msg.markdown_editor_link}}',
-			bulletList: '{{msg.markdown_editor_bullet_list}}',
-			orderedList: '{{msg.markdown_editor_ordered_list}}',
-			quote: '{{msg.markdown_editor_quote}}',
-			codeBlock: '{{msg.markdown_editor_code_block}}',
-			hr: '{{msg.markdown_editor_hr}}',
-			table: '{{msg.markdown_editor_table}}',
-			paragraph: '{{msg.markdown_editor_paragraph}}',
-			heading1: '{{msg.markdown_editor_heading1}}',
-			heading2: '{{msg.markdown_editor_heading2}}',
-			heading3: '{{msg.markdown_editor_heading3}}',
-			linkPlaceholder: '{{msg.markdown_editor_link_placeholder}}'
-		}
-	};
-</script>
+{{> partials/markdown-editor-messages}}
 
 {{> footer}}

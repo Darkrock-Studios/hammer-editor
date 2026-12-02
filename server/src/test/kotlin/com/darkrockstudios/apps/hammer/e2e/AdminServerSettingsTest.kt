@@ -75,6 +75,8 @@ class AdminServerSettingsTest : EndToEndTest() {
 		assertContains(body, "/assets/js/markdown-editor.js")
 		assertContains(body, "/assets/css/vendor/hammer-markdown-editor.css")
 		assertContains(body, "/assets/css/markdown-editor.css")
+		assertContains(body, "window.Messages.markdownEditor = {")
+		assertContains(body, "linkPlaceholder: 'Paste or type a link'")
 		for (id in listOf("message", "about")) {
 			val tag = Regex("<textarea id=\"$id\"[^>]*>").find(body)!!.value
 			assertTrue(!tag.contains("hidden"))

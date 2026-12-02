@@ -953,15 +953,6 @@
 	font-weight: bold;
 }
 
-.bio-help-text {
-	font-family: 'Lora', Georgia, serif;
-	font-size: 0.8125rem;
-	color: var(--neutral-500);
-	font-style: italic;
-	margin: 0.5rem 0 0 0;
-	line-height: 1.4;
-}
-
 /* Save Button (Success Action) */
 .save-bio-btn {
 	font-family: 'Kingthings Typewriter', monospace;

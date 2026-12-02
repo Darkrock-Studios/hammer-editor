@@ -21,6 +21,7 @@ import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -89,6 +90,10 @@ class DashboardBioTest : WebEndToEndTest() {
 		assertContains(body, "/assets/js/vendor/hammer-markdown-editor.js")
 		assertContains(body, "/assets/js/markdown-editor.js")
 		assertContains(body, "/assets/css/vendor/hammer-markdown-editor.css")
+		assertContains(body, "linkPlaceholder: 'Paste or type a link'")
+		assertFalse(body.contains("bio-help-text"))
+		// The page's own Messages assignment must come first or it would drop the editor labels.
+		assertTrue(body.indexOf("window.Messages = {") < body.indexOf("window.Messages.markdownEditor = {"))
 		val textareaTag = Regex("<textarea id=\"bio-input\"[^>]*>").find(body)!!.value
 		assertTrue(!textareaTag.contains("hidden"))
 		assertTrue(!textareaTag.contains("display:none"))
