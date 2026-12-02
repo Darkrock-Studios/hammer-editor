@@ -169,4 +169,15 @@ class ImagesDatasourceTest : BaseTest() {
 		assertEquals(ImagesDatasource.FALLBACK_IMAGE_NAME, ImagesDatasource.validImageName("~~~"))
 		assertEquals(ImagesDatasource.FALLBACK_IMAGE_NAME, ImagesDatasource.validImageName(" . "))
 	}
+
+	@Test
+	fun `validImageName gives a name that fits a file at the widest id`() {
+		val raw = listOf("名".repeat(300), "?".repeat(300), "名#".repeat(150), "名".repeat(80))
+
+		val unfit = raw.map { ImagesDatasource.validImageName(it) }.filter { name ->
+			ImagesDatasource.getFilename(ImageDef(Int.MAX_VALUE, name, "jpeg")).encodeToByteArray().size > 255
+		}
+
+		assertEquals(emptyList(), unfit.map { it.length })
+	}
 }

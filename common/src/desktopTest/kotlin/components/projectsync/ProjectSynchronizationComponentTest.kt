@@ -70,7 +70,9 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
+import korlibs.crypto.encoding.Base64
 import utils.ComponentTest
+import utils.TestImages
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -966,6 +968,82 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneDraftMergeError>(error)
 		assertEquals(Res.string.scene_draft_invalid_name, assertIs<ClientMessage.Resource>(mergeError.nameError).getStringResource())
 		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `The server's draft resolves with a name past the byte budget`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val server = serverDraft.copy(name = overBudgetName)
+		val comp = showDraftConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(server) }
+	}
+
+	@Test
+	fun `A draft renamed past the byte budget is refused`() = runTest(mainTestDispatcher) {
+		val comp = showDraftConflict()
+
+		val error = comp.resolveConflict(serverDraft.copy(name = overBudgetName))
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneDraftMergeError>(error)
+		assertEquals(Res.string.scene_draft_invalid_name, assertIs<ClientMessage.Resource>(mergeError.nameError).getStringResource())
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `The server's image resolves with a name past the byte budget`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val server = serverImage.copy(name = overBudgetName)
+		val comp = showImageConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(server) }
+	}
+
+	@Test
+	fun `An image renamed past the byte budget is refused`() = runTest(mainTestDispatcher) {
+		val comp = showImageConflict()
+
+		val error = comp.resolveConflict(serverImage.copy(name = overBudgetName))
+
+		assertIs<ProjectSynchronization.EntityMergeError.ImageMergeError>(error)
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	// Within the input length and what a file can hold, past the bytes a typed name may take.
+	private val overBudgetName = "名".repeat(70)
+
+	private val serverImage = ApiProjectEntity.ImageEntity(
+		id = 4,
+		name = "Server Map",
+		fileExtension = "png",
+		base64 = Base64.encode(TestImages.png(), url = true),
+	)
+
+	private suspend fun TestScope.showImageConflict(
+		server: ApiProjectEntity.ImageEntity = serverImage,
+	): ProjectSynchronizationComponent {
+		val local = ImageDef(id = server.id, name = "Local Map", fileExtension = "png")
+		every { imagesRepository.findImage(server.id) } returns local
+		every { imagesRepository.loadImageBytes(local) } returns TestImages.png()
+		every { imagesRepository.getImagePath(local) } returns
+			HPath(path = "/images/4~Local Map.png", name = "4~Local Map.png", isAbsolute = true)
+		stubSync { callbacks ->
+			callbacks.onConflict(server)
+			awaitCancellation()
+		}
+
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		assertIs<ProjectSynchronization.EntityConflict.ImageConflict>(comp.state.value.entityConflict)
+		return comp
 	}
 
 	private val longEntryName = "A".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 20)

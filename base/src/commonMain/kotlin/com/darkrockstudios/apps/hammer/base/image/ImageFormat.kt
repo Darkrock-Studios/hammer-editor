@@ -41,10 +41,12 @@ object ImageFormat {
 
 	/**
 	 * A name the client can store as a filename and read back unchanged. Anything else would hash
-	 * differently once read back from disk, so the server rejects it too.
+	 * differently once read back from disk, so the server rejects it too. [limitEncodedBytes] adds
+	 * the input rule for a name the user types; see [ProjectNameValidator.validate].
 	 */
-	fun isValidName(name: String): Boolean =
-		ProjectNameValidator.validate(name, usedAsRawFilename = false) == ProjectNameValidationResult.VALID &&
+	fun isValidName(name: String, limitEncodedBytes: Boolean = false): Boolean =
+		ProjectNameValidator.validate(name, usedAsRawFilename = false, limitEncodedBytes) ==
+			ProjectNameValidationResult.VALID &&
 			FilenameEncoding.roundTrips(name)
 
 	/** The first rule an image breaks, or null when it may be stored. [bytes] are the decoded image. */

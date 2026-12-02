@@ -149,10 +149,10 @@ class ImagesDatasource(
 		 */
 		fun validImageName(candidate: String): String {
 			val trimmed = candidate.trim()
-			if (ImageFormat.isValidName(trimmed)) return trimmed
+			if (ImageFormat.isValidName(trimmed, limitEncodedBytes = true)) return trimmed
 			// Truncating, or trimming a dot off "Chapter 1 .", can leave a trailing space or dot.
 			val sanitized = ProjectsRepository.sanitizeFileName(trimmed).trimEnd('.', ' ')
-			return sanitized.takeIf { ImageFormat.isValidName(it) } ?: FALLBACK_IMAGE_NAME
+			return sanitized.takeIf { ImageFormat.isValidName(it, limitEncodedBytes = true) } ?: FALLBACK_IMAGE_NAME
 		}
 
 		fun parseFilename(fileName: String): ImageDef? {

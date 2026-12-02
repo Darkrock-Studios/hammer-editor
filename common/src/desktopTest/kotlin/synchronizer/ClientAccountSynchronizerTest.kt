@@ -783,7 +783,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		assertEquals(setOf(id), sync.projectsToDelete)
 		assertTrue(sync.deletedProjects.isEmpty())
 		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
-		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any(), limitEncodedBytes = any()) }
 	}
 
 	@Test
@@ -935,13 +935,13 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		coEvery { serverProjectsApi.deleteProject(id, "sync-1") } returns Result.success("ok")
 		stubLocalProjects(emptyList())
 		every { projectsRepository.findProject(any<String>()) } returns null
-		every { projectsRepository.createProject(any(), any(), any()) } returns CResult.success(projectDef("DeadNovel"))
+		every { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = false) } returns CResult.success(projectDef("DeadNovel"))
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
 		coVerify { serverProjectsApi.deleteProject(id, "sync-1") }
-		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = any()) }
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
 	}
 
@@ -956,13 +956,13 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			Result.success(emptyServerResponse().copy(projects = setOf(serverProject)))
 		stubLocalProjects(emptyList())
 		every { projectsRepository.findProject("ServerNovel") } returns null
-		every { projectsRepository.createProject("ServerNovel", any(), any()) } returns CResult.success(createdDef)
+		every { projectsRepository.createProject("ServerNovel", any(), any(), limitEncodedBytes = false) } returns CResult.success(createdDef)
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
 		coVerify { projectsRepository.adoptUnmarkedDirectory("ServerNovel", serverId, true) }
-		coVerify { projectsRepository.createProject("ServerNovel", false, serverId) }
+		coVerify { projectsRepository.createProject("ServerNovel", false, serverId, limitEncodedBytes = false) }
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
 		verify(exactly = 0) { dataMigrator.migrateProject(any()) }
 	}
@@ -983,7 +983,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
-		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = any()) }
 		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
 		// Migration can move a stale pre-4 baseline into place, so the reset must follow it.
 		coVerifyOrder {
@@ -1012,7 +1012,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		assertTrue(result)
 		coVerify { projectsRepository.resetSyncStateAfterRestore(adoptedDef, true) }
-		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = any()) }
 		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
 	}
 
@@ -1034,7 +1034,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		every { projectsRepository.findProject(any<String>()) } returns null
 		coEvery { projectsRepository.adoptUnmarkedDirectory("Unwritable", brokenId, true) } throws
 			IOException("read-only folder")
-		every { projectsRepository.createProject("OtherNovel", any(), any()) } returns
+		every { projectsRepository.createProject("OtherNovel", any(), any(), limitEncodedBytes = false) } returns
 			CResult.success(projectDef("OtherNovel"))
 
 		val strRes = RecordingStrRes()
@@ -1042,8 +1042,8 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		assertTrue(result)
 		// Creating it would fail on the same directory.
-		coVerify(exactly = 0) { projectsRepository.createProject("Unwritable", any(), any()) }
-		coVerify { projectsRepository.createProject("OtherNovel", false, otherId) }
+		coVerify(exactly = 0) { projectsRepository.createProject("Unwritable", any(), any(), limitEncodedBytes = any()) }
+		coVerify { projectsRepository.createProject("OtherNovel", false, otherId, limitEncodedBytes = false) }
 		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_create_local_failure }
 		assertEquals(listOf<Any>("Unwritable"), logged.second)
 	}
@@ -1066,7 +1066,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		assertTrue(result)
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_adopt_folder })
-		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = any()) }
 	}
 
 	@Test
@@ -1079,7 +1079,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			Result.success(emptyServerResponse().copy(projects = setOf(serverProject)))
 		stubLocalProjects(emptyList())
 		every { projectsRepository.findProject("ServerNovel") } returns null
-		every { projectsRepository.createProject("ServerNovel", any(), any()) } returns
+		every { projectsRepository.createProject("ServerNovel", any(), any(), limitEncodedBytes = false) } returns
 			CResult.failure(error = "creation failed")
 
 		val strRes = RecordingStrRes()
@@ -1164,13 +1164,13 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		)
 		stubLocalProjects(emptyList())
 		every { projectsRepository.findProject("My Novel") } returnsMany listOf(null, createdDef)
-		every { projectsRepository.createProject("My Novel", any(), any()) } returns CResult.success(createdDef)
+		every { projectsRepository.createProject("My Novel", any(), any(), limitEncodedBytes = false) } returns CResult.success(createdDef)
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
-		verify(exactly = 1) { projectsRepository.createProject("My Novel", any(), any()) }
-		verify { projectsRepository.createProject("My Novel", false, firstId) }
+		verify(exactly = 1) { projectsRepository.createProject("My Novel", any(), any(), limitEncodedBytes = false) }
+		verify { projectsRepository.createProject("My Novel", false, firstId, limitEncodedBytes = false) }
 		// The second one would silently steal the only local project the first just claimed.
 		coVerify(exactly = 0) { projectsRepository.setProjectId(createdDef, secondId) }
 	}
@@ -1188,14 +1188,14 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			Result.success(emptyServerResponse().copy(projects = setOf(serverProject)))
 		stubLocalProjects(emptyList())
 		every { projectsRepository.findProject(safeName) } returns null
-		every { projectsRepository.createProject(safeName, any(), any()) } returns CResult.success(createdDef)
+		every { projectsRepository.createProject(safeName, any(), any(), limitEncodedBytes = false) } returns CResult.success(createdDef)
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
-		coVerify { projectsRepository.createProject(safeName, any(), any()) }
-		coVerify(exactly = 0) { projectsRepository.createProject(mangledName, any(), any()) }
-		coVerify { projectsRepository.createProject(safeName, false, serverId) }
+		coVerify { projectsRepository.createProject(safeName, any(), any(), limitEncodedBytes = false) }
+		coVerify(exactly = 0) { projectsRepository.createProject(mangledName, any(), any(), limitEncodedBytes = any()) }
+		coVerify { projectsRepository.createProject(safeName, false, serverId, limitEncodedBytes = false) }
 	}
 
 	@Test
@@ -1238,7 +1238,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		assertTrue(result)
 		// Still claimed by name, so it is not uploaded as a duplicate either.
 		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
-		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any()) }
+		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), limitEncodedBytes = any()) }
 		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_in_use }
 		assertEquals(listOf<Any>("MyNovel"), logged.second)
 	}
@@ -1279,12 +1279,12 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("NewName", id)))
 		)
 		stubLocalProjects(listOf(def))
-		every { projectsRepository.renameProject(def, "NewName") } returns CResult.success(projectDef("NewName"))
+		every { projectsRepository.renameProject(def, "NewName", limitEncodedBytes = false) } returns CResult.success(projectDef("NewName"))
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
-		verify { projectsRepository.renameProject(def, "NewName") }
+		verify { projectsRepository.renameProject(def, "NewName", limitEncodedBytes = false) }
 	}
 
 	@Test
@@ -1297,7 +1297,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("NewName", id)))
 		)
 		stubLocalProjects(listOf(def))
-		every { projectsRepository.renameProject(def, "NewName") } returns
+		every { projectsRepository.renameProject(def, "NewName", limitEncodedBytes = false) } returns
 			CResult.failure(ProjectRenameFailed(ProjectRenameFailed.Reason.ProjectInUse))
 
 		val strRes = RecordingStrRes()
@@ -1504,7 +1504,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
-		verify(exactly = 0) { projectsRepository.renameProject(any(), any()) }
+		verify(exactly = 0) { projectsRepository.renameProject(any(), any(), limitEncodedBytes = any()) }
 		assertEquals(ProjectBaseline("OldName"), readSyncData().projectBaselines[id])
 	}
 
@@ -1540,7 +1540,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
 
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
-		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any()) }
+		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), limitEncodedBytes = any()) }
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_client_name_excluded })
 	}
 
@@ -1575,13 +1575,13 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		coEvery { serverProjectsApi.beginProjectsSync() } returns
 			Result.success(emptyServerResponse().copy(projects = setOf(sharedServerProject("Shared", serverId))))
 		stubLocalProjects(emptyList())
-		every { projectsRepository.createProject("Shared", any(), any(), any(), any()) } returns
+		every { projectsRepository.createProject("Shared", any(), any(), any(), any(), limitEncodedBytes = false) } returns
 			CResult.success(projectDef("Shared", serverId))
 
 		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
 
 		assertTrue(result)
-		verify { projectsRepository.createProject("Shared", false, serverId, null, alice) }
+		verify { projectsRepository.createProject("Shared", false, serverId, null, alice, limitEncodedBytes = false) }
 		assertEquals(ProjectBaseline("Shared"), readSyncData().projectBaselines[serverId])
 	}
 
@@ -1616,7 +1616,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		assertTrue(result)
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
-		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any()) }
+		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any(), limitEncodedBytes = any()) }
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_shared_name_taken })
 		// The local project is its own and still uploads under its own id.
 		coVerify { serverProjectsApi.createProject("Novel", local.id, "sync-1", null) }
@@ -1635,7 +1635,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
 
 		coVerify(exactly = 0) { projectsRepository.adoptUnmarkedDirectory(any(), any(), any()) }
-		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any()) }
+		verify(exactly = 0) { projectsRepository.createProject(any(), any(), any(), any(), any(), limitEncodedBytes = any()) }
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_shared_name_taken })
 	}
 
@@ -1747,7 +1747,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		every { projectsRepository.getOwner(def) } returns alice
 		every { projectsRepository.isSyncEnabled(def) } returns false
 		coEvery { projectsRepository.resumeSync(def) } returns true
-		every { projectsRepository.renameProject(def, "Renamed") } returns CResult.success(def.copy(name = "Renamed"))
+		every { projectsRepository.renameProject(def, "Renamed", limitEncodedBytes = false) } returns CResult.success(def.copy(name = "Renamed"))
 		coEvery { serverProjectsApi.beginProjectsSync() } returns
 			Result.success(emptyServerResponse().copy(projects = setOf(sharedServerProject("Renamed", id))))
 
@@ -1757,6 +1757,6 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		coVerify { projectsRepository.resumeSync(def) }
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_resumed })
 		// No longer excluded: the owner's rename is applied in the same session.
-		verify { projectsRepository.renameProject(def, "Renamed") }
+		verify { projectsRepository.renameProject(def, "Renamed", limitEncodedBytes = false) }
 	}
 }
