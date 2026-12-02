@@ -1,0 +1,89 @@
+/* Writer's Desk theme for the vendored Milkdown editor (structural CSS lives in vendor/). */
+.markdown-editor {
+	border: 2px solid var(--neutral-300);
+	border-radius: 0.5rem;
+	background: white;
+	box-shadow: var(--shadow-sm);
+	transition: all var(--transition-base);
+	overflow: hidden;
+}
+
+.markdown-editor:hover {
+	border-color: var(--neutral-400);
+}
+
+/* The vendored reset removes the editable area's own focus outline. */
+.markdown-editor:focus-within {
+	border-color: var(--accent);
+	box-shadow: var(--shadow-md), 0 0 0 3px rgba(217, 119, 6, 0.1);
+}
+
+.markdown-editor .milkdown {
+	--crepe-color-background: white;
+	--crepe-color-on-background: var(--text-primary);
+	--crepe-color-surface: var(--neutral-50);
+	--crepe-color-surface-low: var(--neutral-100);
+	--crepe-color-on-surface: var(--neutral-800);
+	--crepe-color-on-surface-variant: var(--neutral-600);
+	--crepe-color-outline: var(--neutral-600);
+	--crepe-color-primary: var(--accent-dark);
+	--crepe-color-secondary: var(--sticky-yellow);
+	--crepe-color-on-secondary: var(--ink);
+	--crepe-color-inverse: var(--neutral-800);
+	--crepe-color-on-inverse: var(--neutral-50);
+	--crepe-color-inline-code: var(--accent-dark);
+	--crepe-color-error: var(--error);
+	--crepe-color-hover: var(--neutral-200);
+	--crepe-color-selected: var(--sticky-yellow);
+	--crepe-color-inline-area: var(--neutral-200);
+	--crepe-font-title: 'Kingthings Typewriter', monospace;
+	--crepe-font-default: 'Lora', Georgia, serif;
+	--crepe-font-code: 'Kingthings Typewriter', monospace;
+	--crepe-base-font-size: 15px;
+	--crepe-shadow-1: var(--shadow-md);
+	--crepe-shadow-2: var(--shadow-lg);
+}
+
+.markdown-editor .milkdown .milkdown-top-bar {
+	border-bottom-color: var(--neutral-200);
+}
+
+.markdown-editor .milkdown .ProseMirror {
+	padding: 0.875rem 1rem 2.25rem;
+	min-height: 180px;
+	line-height: 1.6;
+}
+
+.markdown-editor .milkdown .ProseMirror h1,
+.markdown-editor .milkdown .ProseMirror h2,
+.markdown-editor .milkdown .ProseMirror h3 {
+	margin-top: 0.75rem;
+}
+
+.markdown-editor .milkdown .ProseMirror h1 {
+	font-size: 1.75em;
+}
+
+.markdown-editor .milkdown .ProseMirror h2 {
+	font-size: 1.5em;
+}
+
+.markdown-editor .milkdown .ProseMirror h3 {
+	font-size: 1.25em;
+}
+
+.markdown-editor .milkdown .ProseMirror blockquote::before {
+	background: var(--accent-light);
+}
+
+.char-count.over-limit {
+	color: var(--error);
+	font-weight: bold;
+}
+
+@media (max-width: 640px) {
+	.markdown-editor .milkdown .ProseMirror {
+		padding-left: 0.75rem;
+		padding-right: 0.75rem;
+	}
+}

@@ -115,6 +115,15 @@ fun Route.dashboardPage(
 						"page_stylesheet" to "/assets/css/dashboard.css",
 						"page_script" to "/assets/js/dashboard.js",
 						"page_pre_script" to "/assets/js/pen-name-logic.js",
+						"page_pre_scripts" to listOf(
+							"/assets/js/markdown-format-logic.js",
+							"/assets/js/vendor/hammer-markdown-editor.js",
+							"/assets/js/markdown-editor.js",
+						),
+						"page_stylesheets" to listOf(
+							"/assets/css/vendor/hammer-markdown-editor.css",
+							"/assets/css/markdown-editor.css",
+						),
 						"email" to account.email,
 						"penName" to (account.pen_name ?: ""),
 						"penNameUrl" to (penNameUrl ?: ""),
