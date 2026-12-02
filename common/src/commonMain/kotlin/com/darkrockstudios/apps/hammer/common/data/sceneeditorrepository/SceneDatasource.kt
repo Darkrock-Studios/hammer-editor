@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import com.darkrockstudios.apps.hammer.common.util.ScanBuffers
 import com.darkrockstudios.apps.hammer.common.util.readUtf8Into
 import io.github.aakira.napier.Napier
@@ -247,7 +248,7 @@ class SceneDatasource(
 		val current = loadTempSceneBuffer(sceneItem) ?: return false
 		val updated = transform(current)
 		if (updated == current) return false
-		fileSystem.write(path) { writeUtf8(updated) }
+		fileSystem.writeAtomically(path) { writeUtf8(updated) }
 		return true
 	}
 
@@ -299,7 +300,7 @@ class SceneDatasource(
 		sceneItem.markdown ?: return false
 
 		return try {
-			fileSystem.write(scenePath.toOkioPath()) {
+			fileSystem.writeAtomically(scenePath.toOkioPath()) {
 				writeUtf8(sceneItem.markdown)
 			}
 
@@ -337,7 +338,7 @@ class SceneDatasource(
 			val markdown = buffer.content.coerceMarkdown()
 			getSceneBufferDirectory()
 
-			fileSystem.write(scenePath) {
+			fileSystem.writeAtomically(scenePath) {
 				writeUtf8(markdown)
 			}
 
@@ -355,7 +356,7 @@ class SceneDatasource(
 		return try {
 			val markdown = buffer.content.coerceMarkdown()
 
-			fileSystem.write(scenePath.toOkioPath()) {
+			fileSystem.writeAtomically(scenePath.toOkioPath()) {
 				writeUtf8(markdown)
 			}
 
@@ -538,7 +539,7 @@ class SceneDatasource(
 		val fileName = buildArchivedSceneFileName(sceneItem.name, sceneItem.id)
 		val targetPath = archiveDir / fileName
 
-		fileSystem.write(targetPath) {
+		fileSystem.writeAtomically(targetPath) {
 			writeUtf8(content)
 		}
 

@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.isWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import okio.FileSystem
 import okio.IOException
@@ -112,7 +113,7 @@ class SceneDraftsDatasource(
 		val parentPath = path.parent ?: error("Draft path didn't have parent: $path")
 		fileSystem.createDirectories(parentPath)
 
-		fileSystem.write(path, false) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
 
@@ -175,7 +176,7 @@ class SceneDraftsDatasource(
 			return null
 		}
 
-		fileSystem.write(path, true) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(content)
 		}
 
@@ -192,7 +193,7 @@ class SceneDraftsDatasource(
 		}
 		if (!fileSystem.exists(path)) return false
 
-		fileSystem.write(path, false) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(content)
 		}
 		return true
