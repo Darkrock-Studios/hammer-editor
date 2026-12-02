@@ -54,6 +54,32 @@ class AdminServerSettingsTest : EndToEndTest() {
 	}
 
 	@Test
+	fun `an About over the limit is rejected and nothing is saved`(): Unit = runBlocking {
+		doStartServer()
+		E2eTestData.createAccount(TestAccount(email, password, isAdmin = true), database())
+		val admin = HttpClient { install(HttpCookies) }
+		admin.post(route("login")) {
+			contentType(ContentType.Application.FormUrlEncoded)
+			setBody("email=${encode(email)}&password=${encode(password)}")
+		}
+		suspend fun save(name: String, about: String) = admin.post(route("admin/settings")) {
+			header("HX-Request", "true")
+			contentType(ContentType.Application.FormUrlEncoded)
+			setBody("name=${encode(name)}&about=${encode(about)}")
+		}
+
+		assertEquals(HttpStatusCode.OK, save("Night Owls", "x".repeat(4096)).status)
+		val tooLong = save("Day Larks", "y".repeat(4097))
+		val body = tooLong.bodyAsText()
+
+		assertEquals(HttpStatusCode.BadRequest, tooLong.status)
+		assertContains(body, "toast-error")
+		assertContains(body, "Server About Page must be at most")
+		assertEquals("x".repeat(4096), savedValue(AdminServerConfig.ABOUT_SERVER.key))
+		assertEquals("Night Owls", savedValue(AdminServerConfig.SERVER_NAME.key))
+	}
+
+	@Test
 	fun `settings page offers visual editors for message and about`(): Unit = runBlocking {
 		doStartServer()
 		E2eTestData.createAccount(TestAccount(email, password, isAdmin = true), database())

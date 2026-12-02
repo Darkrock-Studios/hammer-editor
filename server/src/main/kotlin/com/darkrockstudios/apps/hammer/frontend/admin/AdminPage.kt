@@ -289,13 +289,22 @@ private fun formatLastSync(instant: kotlin.time.Instant?): String? {
 
 private const val SERVER_NAME_MAX = 80
 private const val SERVER_TAGLINE_MAX = 280
+private const val SERVER_ABOUT_MAX = 4096
 
 private fun Route.serverSettingsRoutes(configRepository: ConfigRepository) {
 	hx.post("/settings") {
 		val params = call.receiveParameters()
 		val contact = params["contact"]?.trim().orEmpty()
 		val message = params["message"]?.trim().orEmpty()
-		val about = params["about"]?.trim().orEmpty().take(4096)
+		val about = params["about"]?.trim().orEmpty()
+		if (about.length > SERVER_ABOUT_MAX) {
+			respondToast(
+				call.msg("admin_serversettings_about_too_long", SERVER_ABOUT_MAX),
+				Toast.Error,
+				HttpStatusCode.BadRequest,
+			)
+			return@post
+		}
 		val name = params["name"]?.trim().orEmpty().take(SERVER_NAME_MAX)
 		val tagline = params["tagline"]?.trim().orEmpty().take(SERVER_TAGLINE_MAX)
 		val defaultLocale = params["defaultLocale"]?.trim().orEmpty()
