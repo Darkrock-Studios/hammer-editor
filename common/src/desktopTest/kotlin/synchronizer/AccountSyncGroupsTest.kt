@@ -594,6 +594,71 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 	}
 
 	@Test
+	fun `a dead session on a rename keeps the baselines of the renames the server already took`() = runTest {
+		val shelf = group("Shelf")
+		val renamed = project("Alpha")
+		val awaitingMove = project("Charlie", shelf)
+		val refused = project("Beta")
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(
+					renamed.id to ProjectBaseline("OldAlpha"),
+					awaitingMove.id to ProjectBaseline("OldCharlie"),
+					refused.id to ProjectBaseline("OldBeta"),
+				),
+			)
+		)
+		serverState(
+			projects = setOf(
+				ApiProjectDefinition("OldAlpha", renamed.id),
+				ApiProjectDefinition("OldCharlie", awaitingMove.id),
+				ApiProjectDefinition("OldBeta", refused.id),
+			),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.renameProject(renamed.id, "sync-1", "Alpha") } returns Result.success("ok")
+		coEvery { serverProjectsApi.renameProject(awaitingMove.id, "sync-1", "Charlie") } returns Result.success("ok")
+		coEvery { serverProjectsApi.renameProject(refused.id, "sync-1", "Beta") } returns Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		coVerify(exactly = 0) { serverProjectsApi.moveProject(any(), any(), any()) }
+		val after = baselines().projectBaselines
+		assertEquals(ProjectBaseline("Alpha"), after[renamed.id])
+		assertEquals(ProjectBaseline("OldCharlie"), after[awaitingMove.id])
+		assertEquals(ProjectBaseline("OldBeta"), after[refused.id])
+	}
+
+	@Test
+	fun `a dead session on a move keeps the baselines of the moves the server already took`() = runTest {
+		val shelf = group("Shelf")
+		val moved = project("Alpha", shelf)
+		val refused = project("Beta", shelf)
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(moved.id to ProjectBaseline("Alpha"), refused.id to ProjectBaseline("Beta")),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Alpha", moved.id), ApiProjectDefinition("Beta", refused.id)),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.moveProject(moved.id, testGroupId("Shelf"), "sync-1") } returns Result.success("ok")
+		coEvery { serverProjectsApi.moveProject(refused.id, testGroupId("Shelf"), "sync-1") } returns
+			Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		val after = baselines().projectBaselines
+		assertEquals(ProjectBaseline("Alpha", testGroupId("Shelf")), after[moved.id])
+		assertEquals(ProjectBaseline("Beta"), after[refused.id])
+	}
+
+	@Test
 	fun `a dead session in the ideas phase stops the account sync and fails the ideas`() = runTest {
 		group("Shelf")
 		serverState()
