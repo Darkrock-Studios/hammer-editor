@@ -11,17 +11,15 @@ import { listItemKeymap, paragraphSchema, remarkPreserveEmptyLinePlugin } from '
 import {
 	addColAfterCommand,
 	addRowAfterCommand,
-	deleteSelectedCellsCommand,
 	insertTableInputRule,
 	remarkGFMPlugin,
 	selectColCommand,
-	selectRowCommand,
 	setAlignCommand,
 } from '@milkdown/kit/preset/gfm';
 import { customInputRulesKey } from '@milkdown/kit/prose';
 import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
-import { TableMap, isInTable, selectedRect } from '@milkdown/kit/prose/tables';
+import { TableMap, deleteColumn, deleteRow, isInTable, selectedRect } from '@milkdown/kit/prose/tables';
 import { StepMap } from '@milkdown/kit/prose/transform';
 import { $prose } from '@milkdown/kit/utils';
 
@@ -330,7 +328,8 @@ function alignColumn(alignment) {
 	};
 }
 
-// A table must keep its header row and one body row; deleting the only column deletes the table.
+// Deletes cover every row or column the selection spans. A table must keep its header row, one body row and
+// one column.
 const TABLE_ACTIONS = {
 	'table-add-row': {
 		icon: icon(ROW_OUTLINE + 'M11.25 13h1.5v2.75h2.75v1.5h-2.75V20h-1.5v-2.75H8.5v-1.5h2.75z'),
@@ -348,21 +347,21 @@ const TABLE_ACTIONS = {
 	'table-delete-row': {
 		icon: icon(ROW_OUTLINE
 			+ 'M8.5 14.06 9.56 13 12 15.44 14.44 13l1.06 1.06-2.44 2.44 2.44 2.44L14.44 20 12 17.56 9.56 20 8.5 18.94l2.44-2.44z'),
-		enabled: ({ rect }) => rect.top > 0 && rect.map.height > 2,
+		enabled: ({ rect }) => rect.top > 0 && rect.map.height - (rect.bottom - rect.top) > 1,
 		run: (commands, { rect }, view) => {
-			commands.call(selectRowCommand.key, { index: rect.top, pos: rect.tableStart });
-			commands.call(deleteSelectedCellsCommand.key);
-			placeCursor(view, rect.tableStart, Math.min(rect.top, rect.map.height - 2), rect.left);
+			deleteRow(view.state, view.dispatch);
+			const rows = rect.map.height - (rect.bottom - rect.top);
+			placeCursor(view, rect.tableStart, Math.min(rect.top, rows - 1), rect.left);
 		},
 	},
 	'table-delete-col': {
 		icon: icon(COL_OUTLINE
 			+ 'M13 9.56 14.06 8.5l2.44 2.44 2.44-2.44L20 9.56 17.56 12 20 14.44l-1.06 1.06-2.44-2.44-2.44 2.44L13 14.44 15.44 12z'),
-		enabled: ({ rect }) => rect.map.width > 1,
+		enabled: ({ rect }) => rect.map.width - (rect.right - rect.left) > 0,
 		run: (commands, { rect }, view) => {
-			commands.call(selectColCommand.key, { index: rect.left, pos: rect.tableStart });
-			commands.call(deleteSelectedCellsCommand.key);
-			placeCursor(view, rect.tableStart, rect.top, Math.min(rect.left, rect.map.width - 2));
+			deleteColumn(view.state, view.dispatch);
+			const cols = rect.map.width - (rect.right - rect.left);
+			placeCursor(view, rect.tableStart, rect.top, Math.min(rect.left, cols - 1));
 		},
 	},
 };
@@ -383,22 +382,17 @@ function tableItem(key) {
 	};
 }
 
-// Crepe draws every top-bar item all the time, so the table actions show, hide and disable themselves here.
+// Crepe has no per-item enabled state, so the table actions disable themselves here. They stay in place outside
+// a table: showing them on entry would shift the content under a click and turn it into a drag selection.
 function syncTableBar(host, addedKeys, labels, state) {
 	const table = tableAt(state);
 	const buttons = host.querySelectorAll('.milkdown-top-bar .top-bar-item');
-	let first = true;
 	buttons.forEach((button, i) => {
 		const key = addedKeys[i];
 		const action = TABLE_ACTIONS[key];
 		if (!action) return;
 		button.dataset.tableAction = key;
-		button.hidden = !table;
-		if (first) {
-			const divider = button.previousElementSibling;
-			if (divider && divider.classList.contains('top-bar-divider')) divider.hidden = !table;
-			first = false;
-		}
+		button.disabled = !table;
 		if (!table) return;
 		button.setAttribute('aria-disabled', String(!action.enabled(table)));
 		if (action.pressed) button.setAttribute('aria-pressed', String(action.pressed(table)));
@@ -421,14 +415,22 @@ function labelTableHandles(host, labels) {
 	}
 }
 
-// Leaving a table by Shift-Tab lands on its first cell, so Alt+F10 reaches the table actions without moving
-// the cursor, and Escape goes back.
+const TABLE_BAR_SHORTCUTS = 'Alt+F10 Escape';
+
+function isTableBarShortcut(event) {
+	const modifiers = event.ctrlKey || event.metaKey || event.shiftKey;
+	if (event.key === 'F10') return event.altKey && !modifiers;
+	return event.key === 'Escape' && !event.altKey && !modifiers;
+}
+
+// Leaving a table by Shift-Tab lands on its first cell, so Alt+F10 or Escape reaches the table actions without
+// moving the cursor, and Escape goes back. Escape is there because GNOME takes Alt+F10.
 function tableBarPlugin(host, addedKeys, labels) {
 	return $prose(() => new Plugin({
 		props: {
 			handleKeyDown(view, event) {
-				if (!event.altKey || event.key !== 'F10' || !isInTable(view.state)) return false;
-				const button = host.querySelector('.milkdown-top-bar [data-table-action]:not([hidden])');
+				if (!isTableBarShortcut(event) || !isInTable(view.state)) return false;
+				const button = host.querySelector('.milkdown-top-bar [data-table-action]:not(:disabled)');
 				if (!button) return false;
 				button.focus();
 				return true;
@@ -496,11 +498,16 @@ function enableKeyboardTopBar(host) {
 }
 
 // A top-bar action run from the keyboard moves the selection while the editor is blurred, and tabbing back
-// in would otherwise restore the browser's stale caret over it.
+// in would otherwise restore the browser's stale caret over it. A click places its own caret.
 function restoreSelectionFromTopBar(view) {
+	let pointing = false;
+	view.dom.addEventListener('pointerdown', () => { pointing = true; }, true);
+	for (const type of ['pointerup', 'pointercancel']) {
+		view.dom.ownerDocument.addEventListener(type, () => { pointing = false; }, true);
+	}
 	view.dom.addEventListener('focus', (event) => {
 		const from = event.relatedTarget;
-		if (from instanceof Element && from.closest('.milkdown-top-bar')) view.focus();
+		if (!pointing && from instanceof Element && from.closest('.milkdown-top-bar')) view.focus();
 	});
 }
 
@@ -532,9 +539,8 @@ async function mount(host, options) {
 
 	const baseAttributes = { 'role': 'textbox', 'aria-multiline': 'true' };
 	if (options.labelledBy) baseAttributes['aria-labelledby'] = options.labelledBy;
-	const attributes = format === 'about'
-		? (state) => (isInTable(state) ? { ...baseAttributes, 'aria-keyshortcuts': 'Alt+F10' } : baseAttributes)
-		: baseAttributes;
+	// Static: an attribute that changes with the selection makes ProseMirror redraw under a click.
+	const attributes = format === 'about' ? { ...baseAttributes, 'aria-keyshortcuts': TABLE_BAR_SHORTCUTS } : baseAttributes;
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: limitPastedTables })))
 		.config(skipEmptyParagraphs)

@@ -14,10 +14,7 @@
 	outline-offset: 2px;
 }
 
-.milkdown .milkdown-top-bar [hidden] {
-	display: none;
-}
-
+.milkdown .milkdown-top-bar .top-bar-item:disabled,
 .milkdown .milkdown-top-bar .top-bar-item[aria-disabled='true'] {
 	opacity: 0.4;
 	cursor: default;
