@@ -493,8 +493,14 @@ class SceneEditorService(
 	fun validateSceneName(sceneName: String): CResult<Unit> =
 		sceneEditorRepository.validateSceneName(sceneName)
 
-	fun canWriteSyncedSceneName(name: String, id: Int, order: Int, parentId: Int?): Boolean =
-		sceneEditorRepository.canWriteSyncedSceneName(name, id, order, parentId)
+	fun canWriteSyncedSceneName(
+		name: String,
+		id: Int,
+		order: Int,
+		parentId: Int?,
+		isGroup: Boolean,
+		archived: Boolean,
+	): Boolean = sceneEditorRepository.canWriteSyncedSceneName(name, id, order, parentId, isGroup, archived)
 
 	// endregion
 

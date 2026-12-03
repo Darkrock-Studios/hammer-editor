@@ -508,10 +508,18 @@ class SceneDatasource(
 		 * read back as this scene and be one file systems accept. [orderDigits] is the width the
 		 * order is zero-padded to in the destination directory.
 		 */
-		fun canWriteSceneName(name: String, id: Int, order: Int, orderDigits: Int): Boolean {
-			val filename = buildSceneFileName(order.toString().padStart(orderDigits, '0'), name, id)
+		fun canWriteSceneName(name: String, id: Int, order: Int, orderDigits: Int, isGroup: Boolean = false): Boolean {
+			val filename = buildSceneFileName(order.toString().padStart(orderDigits, '0'), name, id, isGroup)
 			return name.none { it.isISOControl() } &&
 				SCENE_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
+
+		/** [canWriteSceneName] for scene [id] stored in the archive, whose file name has no order. */
+		fun canWriteArchivedSceneName(name: String, id: Int): Boolean {
+			val filename = buildArchivedSceneFileName(name, id)
+			return name.none { it.isISOControl() } &&
+				ARCHIVED_SCENE_FILENAME_PATTERN.matches(filename) &&
 				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 

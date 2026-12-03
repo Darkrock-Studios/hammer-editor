@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -183,6 +184,97 @@ class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
 		assertTrue(refusedLeftNoFile)
 		assertTrue(stored)
 		assertEquals(listOf("05~$fitsPadded~49.md"), sceneFileNamesOnDisk().filter { it.endsWith("~49.md") })
+	}
+
+	/** Gives the root eleven children, so the writer pads a new root item's order to two digits. */
+	private suspend fun ClientSceneSynchronizer.fillRootToElevenChildren() {
+		(51..56).forEach { id -> storeEntity(serverScene(id = id, name = "Scene $id", order = id - 45), "sync", {}) }
+	}
+
+	private fun archivedFileNames(): List<String> {
+		val archiveDir = getArchivedDirectory().toOkioPath()
+		return if (ffs.exists(archiveDir)) ffs.list(archiveDir).map { it.name } else emptyList()
+	}
+
+	@Test
+	fun `a new group whose directory name is exactly at the limit is stored`() = runTest {
+		val sync = newSynchronizer()
+		sync.fillRootToElevenChildren()
+		// "05~<name>~50" is exactly 255 bytes; as a scene file it would be 258.
+		val name = "n".repeat(MAX_FILENAME_BYTES - "05~~50".length)
+
+		val stored = sync.storeEntity(serverScene(id = 50, name = name, type = ApiSceneType.Group, order = 5), "sync", {})
+
+		assertTrue(stored)
+		assertEquals(listOf("05~$name~50"), sceneFileNamesOnDisk().filter { it.endsWith("~50") })
+	}
+
+	@Test
+	fun `a new group whose directory name is one byte past the limit is refused and nothing is created`() = runTest {
+		val sync = newSynchronizer()
+		sync.fillRootToElevenChildren()
+		val name = "n".repeat(MAX_FILENAME_BYTES - "05~~50".length + 1)
+
+		val stored = sync.storeEntity(serverScene(id = 50, name = name, type = ApiSceneType.Group, order = 5), "sync", {})
+
+		assertFalse(stored)
+		assertNull(sceneEditorRepository.getSceneItemFromId(50))
+		assertEquals(emptyList(), sceneFileNamesOnDisk().filter { it.endsWith("~50") })
+	}
+
+	@Test
+	fun `a new archived scene whose archived file name is exactly at the limit is stored`() = runTest {
+		val sync = newSynchronizer()
+		sync.fillRootToElevenChildren()
+		// "<name>~50.md" is exactly 255 bytes; with the root's padded order it would be 258.
+		val name = "n".repeat(MAX_FILENAME_BYTES - "~50.md".length)
+
+		val stored = sync.storeEntity(serverScene(id = 50, name = name, path = emptyList(), archived = true), "sync", {})
+
+		assertTrue(stored)
+		assertEquals(listOf("$name~50.md"), archivedFileNames().filter { it.endsWith("~50.md") })
+	}
+
+	@Test
+	fun `an existing archived scene updated under a name exactly at the limit is stored`() = runTest {
+		val sync = newSynchronizer()
+		sync.fillRootToElevenChildren()
+		sync.storeEntity(serverScene(id = 50, name = "Archived", path = emptyList(), archived = true), "sync", {})
+		val name = "n".repeat(MAX_FILENAME_BYTES - "~50.md".length)
+
+		val stored = sync.storeEntity(
+			serverScene(id = 50, name = name, path = emptyList(), archived = true).copy(content = "updated words"),
+			"sync",
+			{},
+		)
+
+		assertTrue(stored)
+		val archived = assertNotNull(sceneEditorRepository.getArchivedSceneFromId(50))
+		val path = assertNotNull(sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(50))
+		assertEquals("updated words", sceneEditorRepository.loadSceneMarkdownRaw(archived, path))
+	}
+
+	@Test
+	fun `an archived scene whose archived file name is one byte past the limit is refused and nothing changes`() = runTest {
+		val sync = newSynchronizer()
+		sync.fillRootToElevenChildren()
+		sync.storeEntity(serverScene(id = 49, name = "Archived", path = emptyList(), archived = true), "sync", {})
+		val before = archivedFileNames()
+		val name = "n".repeat(MAX_FILENAME_BYTES - "~50.md".length + 1)
+
+		val storedNew = sync.storeEntity(serverScene(id = 50, name = name, path = emptyList(), archived = true), "sync", {})
+		val storedExisting = sync.storeEntity(
+			serverScene(id = 49, name = name, path = emptyList(), archived = true).copy(content = "updated words"),
+			"sync",
+			{},
+		)
+
+		assertFalse(storedNew)
+		assertFalse(storedExisting)
+		assertEquals(before, archivedFileNames())
+		val archived = assertNotNull(sceneEditorRepository.getArchivedSceneFromId(49))
+		val path = assertNotNull(sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(49))
+		assertEquals("server words", sceneEditorRepository.loadSceneMarkdownRaw(archived, path))
 	}
 
 	@Test

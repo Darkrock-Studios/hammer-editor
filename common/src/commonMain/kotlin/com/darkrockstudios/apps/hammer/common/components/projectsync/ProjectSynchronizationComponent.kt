@@ -6,6 +6,7 @@ import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.image.ImageFormat
 import com.darkrockstudios.apps.hammer.base.timeline.StoryCalendar
@@ -563,8 +564,15 @@ class ProjectSynchronizationComponent(
 				)
 			}
 		}
-		val parentId = resolvedEntity.path.lastOrNull()
-		return if (sceneEditorRepository.canWriteSyncedSceneName(resolvedEntity.name, resolvedEntity.id, resolvedEntity.order, parentId)) {
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = resolvedEntity.name,
+			id = resolvedEntity.id,
+			order = resolvedEntity.order,
+			parentId = resolvedEntity.path.lastOrNull(),
+			isGroup = resolvedEntity.sceneType == ApiSceneType.Group,
+			archived = resolvedEntity.archived,
+		)
+		return if (canWriteName) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneMergeError(

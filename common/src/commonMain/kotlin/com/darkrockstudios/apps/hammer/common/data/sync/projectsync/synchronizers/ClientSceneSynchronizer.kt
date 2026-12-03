@@ -139,7 +139,15 @@ class ClientSceneSynchronizer(
 		val id = serverEntity.id
 		val tree = sceneEditorRepository.rawTree
 
-		if (!sceneEditorRepository.canWriteSyncedSceneName(serverEntity.name, id, serverEntity.order, serverEntity.path.lastOrNull())) {
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = serverEntity.name,
+			id = id,
+			order = serverEntity.order,
+			parentId = serverEntity.path.lastOrNull(),
+			isGroup = serverEntity.sceneType == ApiSceneType.Group,
+			archived = serverEntity.archived,
+		)
+		if (!canWriteName) {
 			return rejectSceneName(id, onLog)
 		}
 
