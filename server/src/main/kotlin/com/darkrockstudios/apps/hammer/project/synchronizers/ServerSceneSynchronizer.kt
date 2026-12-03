@@ -26,6 +26,8 @@ class ServerSceneSynchronizer(
 
 		// Sort by SceneType, we want directories first
 		val entityIds: List<Int>
+		val clientIds = clientState?.entities?.mapTo(HashSet()) { it.id }.orEmpty()
+		val unloadable = mutableListOf<Int>()
 		val ms = measureTimeMillis {
 			entityIds = entities
 				.filter { entifyDef ->
@@ -47,12 +49,14 @@ class ServerSceneSynchronizer(
 					if (isSuccess(result)) {
 						result.data
 					} else {
+						// A client reads its own scene left out of the sequence as matching the server's.
+						if (entity.id in clientIds) unloadable += entity.id
 						null
 					}
 				}
 				.sortedBy { it.id }
 				.sortedByDescending { it.sceneType.ordinal }
-				.map { it.id }
+				.map { it.id } + unloadable.sorted()
 		}
 		//println("------- getUpdateSequence: $ms ms")
 
