@@ -519,6 +519,139 @@ class MarkdownRendererTest {
 		assertFalse(plain.contains("hammer://"), plain)
 	}
 
+	@Test
+	fun `markdownToSafeHtml sizes and floats an image from its settings`() {
+		val result = renderImages("![Map](hammer://image/12?w=50&float=left)")
+
+		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertTrue(result.contains("width:50%"), result)
+		assertTrue(result.contains("float:left"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml floats an image right without sizing it`() {
+		val result = renderImages("![Map](hammer://image/12?float=RIGHT)")
+
+		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertTrue(result.contains("float:right"), result)
+		assertFalse(result.contains("width"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml sizes a centered image without floating it`() {
+		val result = renderImages("![Map](hammer://image/12?w=40)")
+
+		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertTrue(result.contains("width:40%"), result)
+		assertFalse(result.contains("float"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml leaves an image without settings unstyled`() {
+		val result = renderImages("![Map](hammer://image/12)")
+
+		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertFalse(result.contains("style"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml ignores image settings it does not understand`() {
+		val result = renderImages("![Map](hammer://image/12?w=500&float=up&zoom=2)")
+
+		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertFalse(result.contains("style"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml never keeps a style an author wrote on an image`() {
+		for (markdown in listOf(
+			"""<img src="hammer://image/5" alt="Map" style="position:fixed;top:0">""",
+			"""<img src="hammer://image/5?w=50" alt="Map" style="background:url(https://evil.example/t.png)">""",
+		)) {
+			val result = renderImages(markdown)
+
+			assertFalse(result.contains("position"), result)
+			assertFalse(result.contains("evil.example"), result)
+		}
+	}
+
+	@Test
+	fun `markdownToSafeHtml drops an image whose settings hold anything but letters, digits, = and &`() {
+		val result = renderImages("""<img src="hammer://image/5?w=50;background:red" alt="Map">""")
+
+		assertFalse(result.contains("<img"), result)
+		assertFalse(result.contains("background"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml keeps a floated image inside the paragraph it splits`() {
+		val result = renderImages("First half\n![a](hammer://image/7?w=30&float=left)\nsecond half.")
+
+		val paragraph = paragraphWithImage(result)
+		assertTrue(paragraph.startsWith("<p>First half <img"), result)
+		assertTrue(paragraph.endsWith("second half.</p>"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml starts the following paragraph with a floated image after a blank line`() {
+		val result = renderImages("End of one.\n\n![a](hammer://image/5?float=right)\nStart of the next.")
+
+		val paragraph = paragraphWithImage(result)
+		assertTrue(paragraph.startsWith("<p><img"), result)
+		assertTrue(paragraph.endsWith("Start of the next.</p>"), result)
+		assertFalse(paragraph.contains("End of one."), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml keeps a centered image a paragraph of its own`() {
+		val result = renderImages("Above\n![a](hammer://image/5?w=40)\nBelow")
+
+		val paragraph = paragraphWithImage(result)
+		assertFalse(paragraph.contains("Above"), result)
+		assertFalse(paragraph.contains("Below"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml leaves a floated image between blank lines on its own`() {
+		val result = renderImages("Above\n\n![a](hammer://image/5?float=left)\n\nBelow")
+
+		val paragraph = paragraphWithImage(result)
+		assertFalse(paragraph.contains("Above"), result)
+		assertFalse(paragraph.contains("Below"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml does not join a floated image to a heading or list item`() {
+		val result = renderImages("# Title\n![a](hammer://image/5?float=left)\n- an item")
+
+		val paragraph = paragraphWithImage(result)
+		assertFalse(paragraph.contains("Title"), result)
+		assertFalse(paragraph.contains("an item"), result)
+		assertTrue(result.contains("<h1>Title</h1>"), result)
+		assertTrue(result.contains("<li>an item</li>"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml keeps an alignment wrapper just below a floated image working`() {
+		val result = renderImages("Before\n![a](hammer://image/5?float=left)\n<div align=\"center\">\nCentred text\n</div>")
+
+		assertFalse(result.contains("div"), result)
+		assertTrue(result.contains("float:left"), result)
+		assertTrue(result.contains("align-center"), result)
+	}
+
+	@Test
+	fun `markdownToSafeHtml leaves floated images alone outside story prose`() {
+		val result = markdownRenderer.markdownToSafeHtml("First\n![a](hammer://image/7?float=left)\nsecond")
+
+		assertFalse(result.contains("<img"), result)
+		assertTrue(result.contains("First"), result)
+	}
+
+	private fun paragraphWithImage(html: String): String =
+		Regex("<p[^>]*>(?:(?!</p>).)*<img(?:(?!</p>).)*</p>", RegexOption.DOT_MATCHES_ALL).find(html)?.value
+			?: error("No paragraph holds the image: $html")
+
 	private fun renderImages(markdown: String) =
 		markdownRenderer.markdownToSafeHtml(markdown, preserveLineBreaks = true, images = true)
 

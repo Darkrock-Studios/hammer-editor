@@ -50,14 +50,16 @@ class MarkdownRenderer {
 	 * [sanitizer] plus the project's own images. An image's source must be exactly a
 	 * `hammer://image/<id>` reference, which the page resolves to a URL when it is served; anything
 	 * else, an external URL above all, is dropped, so an author can neither track readers nor show
-	 * an image that is not part of the project.
+	 * an image that is not part of the project. The reference may carry layout settings
+	 * (`hammer://image/<id>?w=50&float=left`), which become a style built from known values; an
+	 * author's own `style` is never kept.
 	 */
 	private val imageSanitizer: PolicyFactory = basePolicy()
 		// The protocol guard covers every URL attribute, so `hammer` is let through here and
 		// narrowed per attribute: to image references on `src`, and out of `href` entirely.
 		.allowUrlProtocols("http", "https", HAMMER_PROTOCOL)
 		.allowAttributes("href").matching(NOT_HAMMER_URL).onElements("a")
-		.allowElements(REQUIRE_SRC, "img")
+		.allowElements(IMAGE_LAYOUT, "img")
 		.allowAttributes("src").matching(IMAGE_REFERENCE).onElements("img")
 		.allowAttributes("alt").onElements("img")
 		.toFactory()
@@ -107,7 +109,8 @@ class MarkdownRenderer {
 		if (markdown.isBlank()) return ""
 
 		val unsafeHtml = if (preserveLineBreaks) {
-			ProseHtml.toHtml(markdown, markdownFlavour)
+			val prose = if (images) ProseHtml.normalizeLineEndings(markdown).joinFloatedImages() else markdown
+			ProseHtml.toHtml(prose, markdownFlavour)
 		} else {
 			val source = ProseHtml.normalizeLineEndings(markdown)
 			val parsedTree = markdownParser.buildMarkdownTreeFromString(source)
@@ -121,6 +124,28 @@ class MarkdownRenderer {
 	}
 
 	/**
+	 * A floated image belongs to the text it is set into: its line joins the prose lines directly
+	 * above and below it (no blank line between), so it renders inside that paragraph and the text
+	 * wraps around it. The editor keeps every image on a line of its own, so this is where a picture
+	 * placed mid-paragraph rejoins it. A centered image keeps its own line.
+	 */
+	private fun String.joinFloatedImages(): String {
+		val lines = split('\n')
+		if (lines.none { FLOATED_IMAGE_LINE.matches(it) }) return this
+		val joined = mutableListOf<String>()
+		var afterFloat = false
+		for (line in lines) {
+			val floated = FLOATED_IMAGE_LINE.matches(line)
+			val joinsAbove = joined.isNotEmpty() && (afterFloat && isProse(line) || floated && isProse(joined.last()))
+			if (joinsAbove) joined[joined.lastIndex] = joined.last().trimEnd() + " " + line.trim() else joined += line
+			afterFloat = floated
+		}
+		return joined.joinToString("\n")
+	}
+
+	private fun isProse(line: String): Boolean = line.isNotBlank() && !BLOCK_START.containsMatchIn(line)
+
+	/**
 	 * The GFM generator emits strikethrough as `<span class="user-del">`. Rewrite it
 	 * to `<del>` so the sanitizer, which allows no attributes on a `span` and so
 	 * would unwrap it, can keep the element.
@@ -129,6 +154,14 @@ class MarkdownRenderer {
 		replace(STRIKETHROUGH_SPAN, "<del>$1</del>")
 
 	companion object {
+		// A line holding only a project image floated left or right.
+		private val FLOATED_IMAGE_LINE =
+			Regex("""[ \t]*!\[[^\]\n]*]\(<?hammer://image/[0-9]{1,9}\?[A-Za-z0-9=&]*float=(?i:left|right)[A-Za-z0-9=&]*>?\)[ \t]*""")
+
+		// Lines that start a heading, quote, list item, table row, code fence or HTML tag (such as an
+		// alignment wrapper): not prose to join.
+		private val BLOCK_START = Regex("""^[ \t]*(#{1,6}[ \t]|>|<|[-*+][ \t]|[0-9]+[.)][ \t]|```|~~~|\|)""")
+
 		// `&` stays as written so entities such as `&amp;` keep working.
 		private fun String.escapeAngleBrackets() = replace("<", "&lt;").replace(">", "&gt;")
 
@@ -157,14 +190,46 @@ class MarkdownRenderer {
 		private val COLUMN_ALIGNMENT: Pattern = Pattern.compile("left|center|right")
 
 		private const val HAMMER_PROTOCOL = "hammer"
-		private val IMAGE_REFERENCE: Pattern = Pattern.compile("hammer://image/[0-9]{1,9}")
+		private val IMAGE_REFERENCE: Pattern = Pattern.compile("hammer://image/[0-9]{1,9}(\\?[A-Za-z0-9=&]*)?")
 		private val NOT_HAMMER_URL = Predicate<String> { !it.trim().startsWith("$HAMMER_PROTOCOL:", ignoreCase = true) }
 
 		// The policy runs after the attributes are filtered, so this sees whether `src` survived.
 		// An image without one would otherwise still render as a broken image with its alt text.
-		private val REQUIRE_SRC = ElementPolicy { name, attrs ->
-			name.takeIf { (attrs.indices step 2).any { attrs[it] == "src" } }
+		// A `src` that did survive is a project image reference; its layout settings move into a
+		// style built here, leaving the plain reference for the page to resolve.
+		private val IMAGE_LAYOUT = ElementPolicy { name, attrs ->
+			val src = (attrs.indices step 2).firstOrNull { attrs[it] == "src" } ?: return@ElementPolicy null
+			val settings = attrs[src + 1].substringAfter('?', "")
+			attrs[src + 1] = attrs[src + 1].substringBefore('?')
+			imageStyle(settings)?.let { attrs += listOf("style", it) }
+			name
 		}
+
+		/**
+		 * The style for an image's layout settings (`w=50&float=left`): a width as a share of the text,
+		 * and a float with room between the image and the text wrapping around it. Null when there's
+		 * nothing to lay out. Settings it doesn't understand, or values out of range, are ignored.
+		 */
+		private fun imageStyle(settings: String): String? {
+			var width: Int? = null
+			var float: String? = null
+			for (setting in settings.split('&')) {
+				val value = setting.substringAfter('=', "")
+				when (setting.substringBefore('=')) {
+					"w" -> width = value.toIntOrNull()?.takeIf { it in 1..100 }
+					"float" -> float = value.lowercase().takeIf { it == "left" || it == "right" }
+				}
+			}
+			val style = buildList {
+				width?.let { add("width:$it%") }
+				when (float) {
+					"left" -> add("float:left;margin:0.25rem 1.25rem 0.75rem 0")
+					"right" -> add("float:right;margin:0.25rem 0 0.75rem 1.25rem")
+				}
+			}
+			return style.joinToString(";").ifEmpty { null }
+		}
+
 		private val PROSE_ALIGNMENT: Pattern = Pattern.compile("align-(?:left|center|right|justify)")
 	}
 }
