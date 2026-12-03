@@ -52,6 +52,9 @@ class ProjectDataSyncOperation(
 	): CResult<SyncOperationState> {
 		state as IdConflictResolutionState
 
+		// A lite sync has no one to answer a conflict, so project data waits for the next full sync.
+		if (state.onlyNew) return CResult.success(state)
+
 		val userId = globalSettingsStore.userIdOrThrow()
 		val projectId = projectDef.id
 

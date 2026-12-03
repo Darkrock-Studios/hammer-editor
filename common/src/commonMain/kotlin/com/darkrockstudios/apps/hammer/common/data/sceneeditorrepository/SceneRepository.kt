@@ -664,16 +664,31 @@ class SceneRepository(
 		return createSceneItem(parent, groupName, true, forceId, forceOrder)
 	}
 
+	/**
+	 * Creates a scene or group downloaded by sync, named as the server holds it: the input limits of
+	 * [validateSceneName] do not apply, only a name no file can hold is refused. Not marked for sync.
+	 */
+	suspend fun createSyncedSceneItem(
+		parent: SceneItem?,
+		name: String,
+		isGroup: Boolean,
+		id: Int,
+		order: Int,
+	): SceneItem? = createSceneItem(parent, name, isGroup, id, order) { cleanedName ->
+		SceneDatasource.canWriteSceneName(cleanedName, id, order)
+	}
+
 	private suspend fun createSceneItem(
 		parent: SceneItem?,
 		name: String,
 		isGroup: Boolean,
 		forceId: Int?,
 		forceOrder: Int?,
+		nameAllowed: (String) -> Boolean = { validateSceneName(it).isSuccess },
 	): SceneItem? {
 		val cleanedNamed = name.trim()
 
-		return if (validateSceneName(cleanedNamed).isFailure) {
+		return if (!nameAllowed(cleanedNamed)) {
 			Napier.d("Invalid scene name")
 			null
 		} else {

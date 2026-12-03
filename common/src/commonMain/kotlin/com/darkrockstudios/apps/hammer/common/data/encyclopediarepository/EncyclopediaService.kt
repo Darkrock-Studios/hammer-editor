@@ -94,6 +94,13 @@ class EncyclopediaService(
 		return result
 	}
 
+	/** Stores an entry downloaded by sync; see [EncyclopediaRepository.storeSyncedEntry]. */
+	suspend fun storeSyncedEntry(entry: EntryContent): EntryResult {
+		val result = repository.storeSyncedEntry(entry)
+		if (result.error == EntryError.NONE) statisticsRepository.markDirty()
+		return result
+	}
+
 	/**
 	 * With [detachTimeline], the entry's timeline placement becomes a plain event and references to it
 	 * are dropped. A delete arriving by sync passes false: the deleting device already did both.

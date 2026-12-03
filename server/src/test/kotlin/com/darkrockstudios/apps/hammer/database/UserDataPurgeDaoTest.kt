@@ -54,6 +54,17 @@ class UserDataPurgeDaoTest : BaseTest() {
 	}
 
 	@Test
+	fun `purgeUserData - deletes the account's portrait`() = runTest {
+		val userId = accountDao.createAccount("purge-portrait@example.com", "hash", "secret", isAdmin = false)
+		val portraitDao = AccountPortraitDao(db)
+		portraitDao.put(userId, byteArrayOf(1, 2, 3), "image/png", Clock.System.now())
+		accountDao.markDeleted(userId, Clock.System.now())
+
+		assertTrue(purgeDao.purgeUserData(userId))
+		assertNull(portraitDao.get(userId))
+	}
+
+	@Test
 	fun `purgeUserData - deletes memberships and invites on both sides`() = runTest {
 		val owner = accountDao.createAccount("purge-owner@example.com", "hash", "secret", isAdmin = false)
 		val other = accountDao.createAccount("purge-other@example.com", "hash", "secret", isAdmin = false)
@@ -93,6 +104,28 @@ class UserDataPurgeDaoTest : BaseTest() {
 
 		assertTrue(purgeDao.purgeUserData(userId))
 		assertEquals(0L, db.execute("DELETE FROM published_story_signed_reader WHERE project_id = $projectRow").value)
+	}
+
+	@Test
+	fun `purgeUserData - deletes the mature warning on the account's stories only`() = runTest {
+		val owner = accountDao.createAccount("purge-mature@example.com", "hash", "secret", isAdmin = false)
+		val other = accountDao.createAccount("keep-mature@example.com", "hash", "secret", isAdmin = false)
+		val projectDao = ProjectDao(db)
+		val ownedId = ProjectId.randomUUID()
+		val otherId = ProjectId.randomUUID()
+		projectDao.createProject(OwnerId.unchecked(owner), ownedId, "Owned")
+		projectDao.createProject(OwnerId.unchecked(other), otherId, "Other's")
+		val ownedRow = projectDao.getProjectId(OwnerId.unchecked(owner), ownedId)
+		val otherRow = projectDao.getProjectId(OwnerId.unchecked(other), otherId)
+
+		val warnings = db.serverDatabase.storyMatureWarningQueries
+		warnings.setOn(ownedRow)
+		warnings.setOn(otherRow)
+		accountDao.markDeleted(owner, Clock.System.now())
+
+		assertTrue(purgeDao.purgeUserData(owner))
+		assertFalse(warnings.isOn(ownedRow).executeAsOne())
+		assertTrue(warnings.isOn(otherRow).executeAsOne())
 	}
 
 	@Test

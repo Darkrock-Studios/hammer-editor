@@ -31,6 +31,7 @@ import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
 import com.darkrockstudios.apps.hammer.story.StoryImageLinks
 import com.darkrockstudios.apps.hammer.story.StoryImageService
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.story.StoryRendererService
 import com.darkrockstudios.apps.hammer.story.StoryResult
 import com.darkrockstudios.apps.hammer.utilities.ServerResult
@@ -71,6 +72,7 @@ fun Route.storyPage(
 	projectMemberRepository: ProjectMemberRepository,
 	projectAccessResolver: ProjectAccessResolver,
 	clock: kotlin.time.Clock,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
 ) {
 	authenticatedOnly {
 		route("/story/{projectName}") {
@@ -179,6 +181,7 @@ fun Route.storyPage(
 					)
 					if (numericProjectId != null) {
 						model.putAll(call.kudosPanelModel(storyKudosRepository, numericProjectId, isPublished, model))
+						model["matureWarningSetting"] = storyMatureWarningRepository.isOn(numericProjectId)
 					}
 				} else {
 					model["sharedBy"] = localizedMsg(
@@ -327,6 +330,31 @@ fun Route.storyPage(
 				val isPublished = projectAccessRepository.isPublished(session.userId, ProjectId(project.uuid))
 				model.putAll(call.kudosPanelModel(storyKudosRepository, numericProjectId, isPublished, model))
 				call.respond(MustacheContent("partials/story-kudos-panel.mustache", model))
+			}
+
+			// An age warning in front of the published story and its private shares.
+			hx.post("/mature-warning") {
+				val session = call.sessions.requireUser()
+				val project = call.parameters["projectName"]
+					?.takeIf { it.isNotBlank() }
+					?.let { projectsRepository.findProjectByUrlSegment(session.userId, it) }
+				val numericProjectId = project?.let {
+					projectsRepository.findProjectRowId(session.userId, ProjectId(it.uuid))
+				}
+				if (project == null || numericProjectId == null) {
+					call.respond(HttpStatusCode.NotFound)
+					return@post
+				}
+
+				storyMatureWarningRepository.setOn(numericProjectId, call.receiveParameters()["mature"] == "true")
+
+				val model = call.withDefaults(
+					mapOf(
+						"projectNameForUrl" to ProjectName.projectSegment(project.name, project.uuid),
+						"matureWarningSetting" to storyMatureWarningRepository.isOn(numericProjectId),
+					)
+				)
+				call.respond(MustacheContent("partials/story-mature-warning.mustache", model))
 			}
 
 			hx.get("/share-dialog") {

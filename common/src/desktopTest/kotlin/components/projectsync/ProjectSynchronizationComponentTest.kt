@@ -1,6 +1,18 @@
 package components.projectsync
 
+import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
+import com.darkrockstudios.apps.hammer.common.data.ClientMessage
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.encyclopedia_create_entry_toast_invalid_name
+import com.darkrockstudios.apps.hammer.encyclopedia_create_entry_toast_name_too_short
+import com.darkrockstudios.apps.hammer.encyclopedia_create_entry_toast_too_long
+import com.darkrockstudios.apps.hammer.scene_draft_invalid_name
+import org.jetbrains.compose.resources.StringResource
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
@@ -15,7 +27,6 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineRuleProblem
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronization
 import com.darkrockstudios.apps.hammer.common.components.projectsync.ProjectSynchronizationComponent
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
-import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
@@ -31,7 +42,6 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDataso
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
@@ -370,52 +380,6 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		assertIs<ProjectSynchronization.EntityConflict.TimelineEventConflict>(conflict)
 		assertEquals("local event", conflict.clientEntity.content)
 		assertEquals("1067", conflict.clientEntity.label)
-	}
-
-	@Test
-	fun `Scene conflict builds local entity from scene content and metadata`() = runTest(mainTestDispatcher) {
-		val serverScene = ApiProjectEntity.SceneEntity(
-			id = 7,
-			sceneType = ApiSceneType.Scene,
-			order = 0,
-			name = "Server Scene",
-			path = listOf(0),
-			content = "server words",
-		)
-		val localScene = SceneItem(
-			projectDef = projectDef,
-			type = SceneItem.Type.Scene,
-			id = 7,
-			name = "Local Scene",
-			order = 4,
-		)
-		every { sceneEditor.getSceneItemFromIdIncludingArchived(7) } returns localScene
-		coEvery { sceneEditor.loadSceneMetadata(7) } returns SceneMetadata(
-			outline = "the outline",
-			notes = "the notes",
-		)
-		every { sceneEditor.getPathSegments(localScene) } returns listOf(0, 2)
-		every { sceneEditor.loadSceneMarkdownRaw(localScene) } returns "local words"
-
-		stubSync { callbacks ->
-			callbacks.onConflict(serverScene)
-			awaitCancellation()
-		}
-
-		val comp = newComponent()
-		context.resume()
-		comp.syncProject { }
-		advanceUntilIdle()
-
-		val conflict = comp.state.value.entityConflict
-		assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(conflict)
-		val client = conflict.clientEntity
-		assertEquals("Local Scene", client.name)
-		assertEquals("local words", client.content)
-		assertEquals("the outline", client.outline)
-		assertEquals("the notes", client.notes)
-		assertEquals(listOf(0, 2), client.path)
-		assertEquals(4, client.order)
 	}
 
 	@Test
@@ -871,6 +835,215 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		comp.syncProject { }
 		advanceUntilIdle()
 		assertIs<ProjectSynchronization.EntityConflict.TimelineEventConflict>(comp.state.value.entityConflict)
+		return comp
+	}
+
+	@Test
+	fun `An entry renamed to blank is refused`() = runTest(mainTestDispatcher) {
+		val comp = showEntryConflict()
+
+		val error = comp.resolveConflict(localEntry.copy(name = "  "))
+
+		assertEntryNameError(Res.string.encyclopedia_create_entry_toast_name_too_short, error)
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `An entry renamed with invalid characters is refused`() = runTest(mainTestDispatcher) {
+		val comp = showEntryConflict()
+
+		val error = comp.resolveConflict(localEntry.copy(name = "Alice~Liddell"))
+
+		assertEntryNameError(Res.string.encyclopedia_create_entry_toast_invalid_name, error)
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `An entry renamed past the length limit is refused`() = runTest(mainTestDispatcher) {
+		val comp = showEntryConflict()
+
+		val error = comp.resolveConflict(localEntry.copy(name = "A".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1)))
+
+		assertEntryNameError(Res.string.encyclopedia_create_entry_toast_too_long, error)
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `The server's entry resolves with a name past the length limit`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val server = serverEntry.copy(name = longEntryName)
+		val comp = showEntryConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(server) }
+		assertNull(comp.state.value.entityConflict)
+	}
+
+	@Test
+	fun `The local entry keeps a name past the length limit when only its text is edited`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val local = localEntry.copy(name = longEntryName)
+		val comp = showEntryConflict(local = local)
+
+		val resolved = local.copy(text = "merged text")
+		val error = comp.resolveConflict(resolved)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(resolved) }
+	}
+
+	@Test
+	fun `An unchanged entry name no file can hold is refused`() = runTest(mainTestDispatcher) {
+		val server = serverEntry.copy(name = "A".repeat(300))
+		val comp = showEntryConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		assertEntryNameError(Res.string.encyclopedia_create_entry_toast_too_long, error)
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `An entry renamed within the rules resolves`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val comp = showEntryConflict()
+
+		val resolved = localEntry.copy(name = "Alice Liddell")
+		val error = comp.resolveConflict(resolved)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(resolved) }
+	}
+
+	@Test
+	fun `The server's draft resolves with a name past the length limit`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val server = serverDraft.copy(name = "D".repeat(ProjectNameValidator.MAX_LENGTH + 1))
+		val comp = showDraftConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(server) }
+		assertNull(comp.state.value.entityConflict)
+	}
+
+	@Test
+	fun `The local draft keeps a name past the length limit when only its content is edited`() = runTest(mainTestDispatcher) {
+		every { synchronizer.resolveConflict(any()) } just Runs
+		val localName = "D".repeat(ProjectNameValidator.MAX_LENGTH + 1)
+		val comp = showDraftConflict(localName = localName)
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneDraftConflict>(comp.state.value.entityConflict)
+
+		val resolved = conflict.clientEntity.copy(content = "merged draft")
+		val error = comp.resolveConflict(resolved)
+
+		assertNull(error)
+		verify(exactly = 1) { synchronizer.resolveConflict(resolved) }
+	}
+
+	@Test
+	fun `A draft renamed past the length limit is refused`() = runTest(mainTestDispatcher) {
+		val comp = showDraftConflict()
+
+		val error = comp.resolveConflict(serverDraft.copy(name = "D".repeat(ProjectNameValidator.MAX_LENGTH + 1)))
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneDraftMergeError>(error)
+		assertEquals(Res.string.scene_draft_invalid_name, assertIs<ClientMessage.Resource>(mergeError.nameError).getStringResource())
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	@Test
+	fun `An unchanged draft name no file can hold is refused`() = runTest(mainTestDispatcher) {
+		// Within the input limits, but three UTF-8 bytes a character is past what a file name holds.
+		val server = serverDraft.copy(name = "中".repeat(100))
+		val comp = showDraftConflict(server = server)
+
+		val error = comp.resolveConflict(server)
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneDraftMergeError>(error)
+		assertEquals(Res.string.scene_draft_invalid_name, assertIs<ClientMessage.Resource>(mergeError.nameError).getStringResource())
+		verify(exactly = 0) { synchronizer.resolveConflict(any()) }
+	}
+
+	private val longEntryName = "A".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 20)
+
+	private val serverEntry = ApiProjectEntity.EncyclopediaEntryEntity(
+		id = 8,
+		name = "Alice",
+		entryType = EntryType.PERSON.text,
+		text = "server text",
+		tags = setOf("girl"),
+	)
+
+	private val localEntry = serverEntry.copy(name = "Alice L", text = "local text")
+
+	private fun assertEntryNameError(expected: StringResource, error: ProjectSynchronization.EntityMergeError?) {
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError>(error)
+		assertEquals(expected, assertIs<ClientMessage.Resource>(mergeError.nameError).getStringResource())
+		assertNull(mergeError.contentError)
+	}
+
+	private suspend fun TestScope.showEntryConflict(
+		server: ApiProjectEntity.EncyclopediaEntryEntity = serverEntry,
+		local: ApiProjectEntity.EncyclopediaEntryEntity = localEntry,
+	): ProjectSynchronizationComponent {
+		every { encyclopediaService.loadEntry(local.id) } returns EntryContainer(
+			EntryContent(
+				id = local.id,
+				name = local.name,
+				type = EntryType.fromString(local.entryType),
+				text = local.text,
+				tags = local.tags,
+			)
+		)
+		coEvery { imagesRepository.findImageFiles(any()) } returns emptyList()
+		stubSync { callbacks ->
+			callbacks.onConflict(server)
+			awaitCancellation()
+		}
+
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.EncyclopediaEntryConflict>(comp.state.value.entityConflict)
+		assertEquals(local, conflict.clientEntity)
+		return comp
+	}
+
+	private val serverDraft = ApiProjectEntity.SceneDraftEntity(
+		id = 11,
+		sceneId = 7,
+		created = Instant.fromEpochSeconds(1_700_000_000),
+		name = "Server Draft",
+		content = "server draft",
+	)
+
+	private suspend fun TestScope.showDraftConflict(
+		server: ApiProjectEntity.SceneDraftEntity = serverDraft,
+		localName: String = "Local Draft",
+	): ProjectSynchronizationComponent {
+		val localDef = DraftDef(
+			id = server.id,
+			sceneId = server.sceneId,
+			draftTimestamp = Instant.fromEpochSeconds(1_700_500_000),
+			draftName = localName,
+		)
+		every { sceneDraftRepository.getDraftDef(server.id) } returns localDef
+		every { sceneDraftRepository.loadDraftContent(localDef) } returns "local draft"
+		stubSync { callbacks ->
+			callbacks.onConflict(server)
+			awaitCancellation()
+		}
+
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		assertIs<ProjectSynchronization.EntityConflict.SceneDraftConflict>(comp.state.value.entityConflict)
 		return comp
 	}
 

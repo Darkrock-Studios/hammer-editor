@@ -72,9 +72,14 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 				if (resolveResult.isSuccess) {
 					onLog(syncLogI("Resolved conflict for scene $id", projectDef))
 					beforeStoringResolved(resolvedEntity)
-					storeEntity(resolvedEntity, syncId, onLog)
-					onSynced(id, resolvedEntity.hash())
-					true
+					// No baseline is recorded, so the entity stays dirty and the next sync conflicts again.
+					if (storeEntity(resolvedEntity, syncId, onLog)) {
+						onSynced(id, resolvedEntity.hash())
+						true
+					} else {
+						Napier.w("Failed to store the resolved version of entity $id locally")
+						false
+					}
 				} else {
 					onLog(syncLogE("Scene conflict resolution failed for $id", projectDef))
 					false

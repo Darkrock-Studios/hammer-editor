@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.isWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import okio.FileSystem
 import okio.IOException
@@ -100,8 +101,10 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef {
+	/** Writes a draft downloaded by sync. Returns null, writing nothing, when no file can hold its name. */
+	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? {
 		val draftDef = draftEntity.toDraftDef()
+		if (!canWriteDraftName(draftDef)) return null
 		val path = getDraftPath(draftDef).toOkioPath()
 
 		val draftsRoot = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
@@ -112,7 +115,7 @@ class SceneDraftsDatasource(
 		val parentPath = path.parent ?: error("Draft path didn't have parent: $path")
 		fileSystem.createDirectories(parentPath)
 
-		fileSystem.write(path, false) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
 
@@ -175,7 +178,10 @@ class SceneDraftsDatasource(
 			return null
 		}
 
-		fileSystem.write(path, true) {
+		fileSystem.writeAtomically(path, commit = { replace ->
+			if (fileSystem.exists(path)) throw IOException("Draft file already exists: $path")
+			replace()
+		}) {
 			writeUtf8(content)
 		}
 
@@ -183,7 +189,7 @@ class SceneDraftsDatasource(
 		return draftDef
 	}
 
-	/** Overwrites an existing draft's text. Returns false when the draft has no file. */
+	/** Overwrites an existing draft's text. Returns false when the draft has no file, or loses it mid-write. */
 	fun updateDraftContent(draftDef: DraftDef, content: String): Boolean {
 		val path = getDraftPath(draftDef).toOkioPath()
 		val draftsRoot = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
@@ -192,10 +198,16 @@ class SceneDraftsDatasource(
 		}
 		if (!fileSystem.exists(path)) return false
 
-		fileSystem.write(path, false) {
+		var stored = false
+		fileSystem.writeAtomically(path, commit = { replace ->
+			if (fileSystem.exists(path)) {
+				replace()
+				stored = true
+			}
+		}) {
 			writeUtf8(content)
 		}
-		return true
+		return stored
 	}
 
 	suspend fun reIdDraft(oldId: Int, newId: Int) {
@@ -269,6 +281,20 @@ class SceneDraftsDatasource(
 		fun validDraftName(name: String): Boolean =
 			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) ==
 				ProjectNameValidationResult.VALID
+
+		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.
+		private const val MAX_FILENAME_BYTES = 255
+
+		/**
+		 * Whether a file can hold [draftDef]'s name, input limits aside: its file name must read back
+		 * as this draft and be one file systems accept.
+		 */
+		fun canWriteDraftName(draftDef: DraftDef): Boolean {
+			val filename = getFilename(draftDef)
+			return draftDef.draftName.none { it.isISOControl() } &&
+				DRAFT_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
 
 		private fun matchDraftFileName(filename: String): MatchResult? =
 			DRAFT_FILENAME_PATTERN.matchEntire(filename)

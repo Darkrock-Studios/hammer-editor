@@ -297,7 +297,7 @@ class SyncJournalTest : BaseTest() {
 			idSequence = listOf(1, 2, 3, 4, 5),
 			deletedIds = emptySet(),
 		)
-		val collated = CollateIdsOperation(projectDef, TestStrRes(), datasource).execute(
+		val collated = CollateIdsOperation(projectDef, TestStrRes()).execute(
 			state = FetchServerDataState(
 				onlyNew = false,
 				clientSyncData = clientSyncData,

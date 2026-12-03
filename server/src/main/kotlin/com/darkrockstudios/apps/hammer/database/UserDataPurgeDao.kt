@@ -39,6 +39,7 @@ class UserDataPurgeDao(
 			// Everything hanging off the user's projects.
 			db.storyKudosQueries.deleteAllOnUserProjects(userId)
 			db.storyKudosQueries.deleteAllOptOutsForUser(userId)
+			db.storyMatureWarningQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllTotalsForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllSignedForUser(userId)
@@ -68,6 +69,7 @@ class UserDataPurgeDao(
 			db.mfaLoginChallengeQueries.deleteAllForUser(userId)
 			db.accountRecoveryCodeQueries.deleteAllForUser(userId)
 			db.accountTotpQueries.deleteAllForUser(userId)
+			db.accountPortraitQueries.deleteForUser(userId)
 
 			// No-FK tables that would otherwise keep dangling references.
 			// login_attempt rows are keyed by lower-cased email rather than user id.

@@ -1,9 +1,9 @@
--- Migration 14 -> 15: count a signed-in reader once per story. Mirrors the
--- published_story_signed_reader table of PublishedStoryReader.sq for already-deployed databases.
+-- Migration 14 -> 15: author portraits. Mirrors AccountPortrait.sq.
 
-CREATE TABLE published_story_signed_reader (
-    project_id BIGINT NOT NULL,
-    reader_hash TEXT NOT NULL,
-    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
-    PRIMARY KEY (project_id, reader_hash)
+CREATE TABLE account_portrait(
+    user_id BIGINT NOT NULL PRIMARY KEY,
+    image BYTEA NOT NULL,
+    content_type TEXT NOT NULL,
+    updated TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    FOREIGN KEY(user_id) REFERENCES account(id) ON DELETE CASCADE
 );

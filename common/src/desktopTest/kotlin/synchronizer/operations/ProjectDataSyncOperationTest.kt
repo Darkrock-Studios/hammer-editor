@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import net.peanuuutz.tomlkt.Toml
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -46,6 +47,7 @@ import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Classical-style: drives a real [ProjectDataRepository] / [ProjectDataDatasource] over a
@@ -107,8 +109,8 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		syncStatisticsRefresher = syncStatisticsRefresher,
 	)
 
-	private fun state() = IdConflictResolutionState(
-		onlyNew = false,
+	private fun state(onlyNew: Boolean = false) = IdConflictResolutionState(
+		onlyNew = onlyNew,
 		clientSyncData = projectData,
 		entityState = entityState,
 		serverSyncData = beganResponse,
@@ -117,8 +119,8 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		newClientIds = emptyList(),
 	)
 
-	private suspend fun ProjectDataSyncOperation.run() = execute(
-		state = state(),
+	private suspend fun ProjectDataSyncOperation.run(onlyNew: Boolean = false) = execute(
+		state = state(onlyNew),
 		onProgress = { _, _ -> },
 		onLog = {},
 		onConflict = {},
@@ -528,6 +530,28 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		}
 
 		watcher.cancel()
+	}
+
+	@Test
+	fun `a lite sync leaves conflicting project data for the next full sync without waiting`() = runTest {
+		val local = ProjectData(authorName = "Local Edit")
+		val stored = StoredProjectData(local, lastSyncedHash = "stale-hash")
+		datasource.save(stored)
+		val server = ProjectData(authorName = "Server")
+		coEvery { api.getProjectData(any(), any()) } returns
+			Result.success(ProjectDataDto(server, "server-hash"))
+		coEvery {
+			api.uploadProjectData(any(), any(), any(), any())
+		} returns Result.failure(
+			ProjectDataConflictException(ProjectDataConflictDto(server, "server-hash"))
+		)
+
+		val result = withTimeout(1.minutes) { createOperation().run(onlyNew = true) }
+
+		assertTrue(isSuccess(result))
+		assertEquals(stored, repository.load())
+		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
+		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
 	}
 
 	@Test

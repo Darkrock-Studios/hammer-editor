@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -139,6 +140,10 @@ class ClientSceneSynchronizer(
 		val id = serverEntity.id
 		val tree = sceneEditorRepository.rawTree
 
+		if (!SceneDatasource.canWriteSceneName(serverEntity.name, id, serverEntity.order)) {
+			return rejectSceneName(id, onLog)
+		}
+
 		// Handle archived scenes from server
 		if (serverEntity.archived) {
 			return handleArchivedSceneFromServer(serverEntity, onLog)
@@ -167,13 +172,13 @@ class ClientSceneSynchronizer(
 				existingScene
 			} else {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_creating, id), projectDef))
-				sceneEditorService.createScene(
+				sceneEditorService.createSyncedSceneItem(
 					parent = parent,
-					sceneName = serverEntity.name,
-					forceId = serverEntity.id,
-					forceOrder = serverEntity.order
-				)
-					?: error("Failed to create scene")
+					name = serverEntity.name,
+					isGroup = false,
+					id = serverEntity.id,
+					order = serverEntity.order
+				) ?: return rejectSceneName(id, onLog)
 			}
 
 			val treeNode = tree.find { it.id == id }
@@ -233,13 +238,13 @@ class ClientSceneSynchronizer(
 				existingGroup
 			} else {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_group_creating, id), projectDef))
-				sceneEditorService.createGroup(
+				sceneEditorService.createSyncedSceneItem(
 					parent = parent,
-					groupName = serverEntity.name,
-					forceId = serverEntity.id,
-					forceOrder = serverEntity.order
-				)
-					?: error("Failed to create scene")
+					name = serverEntity.name,
+					isGroup = true,
+					id = serverEntity.id,
+					order = serverEntity.order
+				) ?: return rejectSceneName(id, onLog)
 			}
 
 			val treeNode = tree.findById(id)
@@ -273,6 +278,12 @@ class ClientSceneSynchronizer(
 		}
 	}
 
+	private suspend fun rejectSceneName(id: Int, onLog: OnSyncLog): Boolean {
+		Napier.w("Rejected synced scene $id: no file can hold its name")
+		onLog(syncLogW(strRes.get(Res.string.sync_scene_rejected_invalid_name, id), projectDef))
+		return false
+	}
+
 	private suspend fun handleArchivedSceneFromServer(
 		serverEntity: ApiProjectEntity.SceneEntity,
 		onLog: OnSyncLog
@@ -284,7 +295,10 @@ class ClientSceneSynchronizer(
 		val existingActive = sceneEditorRepository.getSceneItemFromId(id)
 		if (existingActive != null) {
 			// Archive it to match server state
-			sceneEditorService.archiveScene(existingActive)
+			if (!sceneEditorService.archiveScene(existingActive)) {
+				onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+				return false
+			}
 			onLog(syncLogI(strRes.get(Res.string.sync_scene_downloading, id), projectDef))
 		}
 
@@ -295,7 +309,10 @@ class ClientSceneSynchronizer(
 			val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 			if (archivedScene != null) {
 				val content = SceneContent(archivedScene, serverEntity.content)
-				sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)
+				if (!sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)) {
+					onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+					return false
+				}
 
 				val updatedMetadata = mergeServerMetadata(serverEntity)
 				sceneEditorService.storeMetadata(updatedMetadata, serverEntity.id, UpdateSource.Sync)

@@ -33,7 +33,7 @@
 							{{#stories}}
 								<li class="club-story">
 									<time datetime="{{isoDate}}">{{date}}</time>
-									<a class="club-story__title" href="/a/{{penNameUrl}}/{{projectNameUrl}}">{{projectName}}</a>
+									<a class="club-story__title" href="/a/{{penNameUrl}}/{{projectNameUrl}}">{{projectName}}{{#isMature}} <span class="mature-badge" title="{{msg.mature_badge_title}}">{{msg.mature_badge}}</span>{{/isMature}}</a>
 									<span class="club-story__by">{{msg.feed_story_by}} <a href="/a/{{penNameUrl}}">{{penName}}</a></span>
 								</li>
 							{{/stories}}
@@ -49,7 +49,12 @@
 						{{#authors}}
 							<li>
 								<a class="club-author" href="/a/{{penNameUrl}}">
-									<span class="club-author__initial" aria-hidden="true">{{penInitial}}</span>
+									{{#portraitUrl}}
+										<img class="club-author__portrait" src="{{portraitUrl}}" alt="" loading="lazy">
+									{{/portraitUrl}}
+									{{^portraitUrl}}
+										<span class="club-author__initial" aria-hidden="true">{{penInitial}}</span>
+									{{/portraitUrl}}
 									<span>
 										<span class="club-author__name">{{penName}}</span>
 										{{#bio}}<span class="club-author__bio">{{bio}}</span>{{/bio}}
