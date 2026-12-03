@@ -31,6 +31,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -143,6 +145,38 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
 		coVerify(exactly = 0) { api.downloadIdea(any(), any()) }
 		assertTrue(syncDatasource.load().pendingDeletes.isEmpty())
+	}
+
+	@Test
+	fun `A dead session still shows the ideas the pass downloaded before it`() = runTest {
+		val downloaded = idea(uuid(4), content = "from another device")
+		val refused = idea(uuid(5), content = "never fetched")
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		advanceUntilIdle()
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(downloaded, refused)))
+		coEvery { api.downloadIdea(downloaded.id, syncId) } returns
+			Result.success(SavedIdeaDto(downloaded, IdeaHasher.hash(downloaded)))
+		coEvery { api.downloadIdea(refused.id, syncId) } returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
+
+		val thrown = assertFailsWith<HttpFailureException> {
+			synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		}
+		advanceUntilIdle()
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		assertEquals(listOf(downloaded), repository.ideasFlow.first())
 	}
 
 	@Test

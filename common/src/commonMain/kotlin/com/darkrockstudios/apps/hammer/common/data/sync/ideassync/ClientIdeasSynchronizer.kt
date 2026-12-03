@@ -193,6 +193,7 @@ class ClientIdeasSynchronizer(
 			if (e.isSyncSessionInvalid()) {
 				ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
 			}
+			ideasRepository.loadIdeas()
 			throw e
 		}
 
