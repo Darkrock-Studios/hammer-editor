@@ -45,7 +45,18 @@ class FetchLocalDataOperation(
 					loadedSyncData
 				}
 				val backfilled = backfillSyncedHashes(verified, entityState)
-				if (backfilled !== loadedSyncData) syncJournal.saveSyncData(backfilled)
+				if (backfilled !== loadedSyncData) {
+					// Only what was added: the journal may have changed since it was loaded.
+					val addedDirty = backfilled.dirty - loadedSyncData.dirty.toSet()
+					val addedHashes = backfilled.syncedHashes - loadedSyncData.syncedHashes.keys
+					syncJournal.update { current ->
+						val dirtyIds = current.dirty.mapTo(HashSet()) { it.id }
+						current.copy(
+							dirty = current.dirty + addedDirty.filter { it.id !in dirtyIds },
+							syncedHashes = addedHashes + current.syncedHashes,
+						)
+					}
+				}
 				backfilled
 			} else {
 				loadedSyncData

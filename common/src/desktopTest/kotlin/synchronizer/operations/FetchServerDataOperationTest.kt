@@ -14,6 +14,12 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.EncyclopediaIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.ImageIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.NotesIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneDraftIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.TimeLineEventIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
@@ -28,6 +34,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.P
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectSyncBusyException
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectsApi
@@ -40,7 +47,6 @@ import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.verify
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -57,6 +63,7 @@ import utils.sharedFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -86,13 +93,19 @@ class FetchServerDataOperationTest : BaseTest() {
 
 	private lateinit var strRes: TestStrRes
 
+	/** What [syncJournal] holds, as the real one holds it on disk. */
+	private var storedJournal: ProjectSynchronizationData = projectData
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
 		MockKAnnotations.init(this)
 		every { projectsRepository.getOwner(any()) } returns null
 		every { syncJournal.clearSyncBaseline() } just Runs
-		every { syncJournal.saveSyncData(any()) } just Runs
+		coEvery { syncJournal.update(any()) } coAnswers {
+			storedJournal = firstArg<(ProjectSynchronizationData) -> ProjectSynchronizationData>()(storedJournal)
+			storedJournal
+		}
 
 		strRes = TestStrRes()
 		mockSynchronizers = MockSynchronizers(false)
@@ -104,6 +117,13 @@ class FetchServerDataOperationTest : BaseTest() {
 				scoped<ProjectDef> { projectDef }
 
 				addSynchronizers(mockSynchronizers)
+
+				scoped<SceneIdDatasource> { mockk() }
+				scoped<NotesIdDatasource> { mockk() }
+				scoped<EncyclopediaIdDatasource> { mockk() }
+				scoped<TimeLineEventIdDatasource> { mockk() }
+				scoped<SceneDraftIdDatasource> { mockk() }
+				scoped<ImageIdDatasource> { mockk() }
 			}
 		})
 	}
@@ -111,6 +131,7 @@ class FetchServerDataOperationTest : BaseTest() {
 	private fun createOperation(
 		projectDef: ProjectDef,
 		resolver: ProjectCreateResolver = projectCreateResolver,
+		journal: () -> SyncJournal = { syncJournal },
 	): FetchServerDataOperation {
 		configureKoin(projectDef)
 		return FetchServerDataOperation(
@@ -119,7 +140,7 @@ class FetchServerDataOperationTest : BaseTest() {
 			globalSettingsStore = globalSettingsStore,
 			projectCreateResolver = resolver,
 			projectDataRepository = projectDataRepository,
-			syncJournal = syncJournal,
+			syncJournal = journal(),
 			serverProjectApi = serverProjectApi,
 		)
 	}
@@ -168,7 +189,7 @@ class FetchServerDataOperationTest : BaseTest() {
 
 		// Journaled as soon as the session begins, so a sync stopped any time after can end it.
 		val journaled = projectData.copy(currentSyncId = beganResponse.syncId)
-		verify { syncJournal.saveSyncData(journaled) }
+		assertEquals(journaled, storedJournal)
 		assertEquals(
 			FetchServerDataState(
 				onlyNew = false,
@@ -180,6 +201,36 @@ class FetchServerDataOperationTest : BaseTest() {
 		)
 		// The request carries the settings userId, the project id, and the local entity state.
 		coVerify { serverProjectApi.beginProjectSync(1L, projId, entityState, false) }
+	}
+
+	@Test
+	fun `Beginning the session keeps what was journaled while it was requested`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		lateinit var journal: SyncJournal
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+				.also { journal = it }
+		}
+		journalFile.saveSyncData(projectData)
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } coAnswers {
+			journal.markEntityAsDirty(5)
+			journal.recordNewId(12)
+			Result.success(beganResponse)
+		}
+
+		val result = execute(op)
+
+		assertTrue(isSuccess(result))
+		val stored = assertNotNull(journalFile.loadSyncDataOrNull())
+		assertEquals(beganResponse.syncId, stored.currentSyncId)
+		assertEquals(listOf(1, 3, 11, 5), stored.dirty.map { it.id })
+		assertEquals(listOf(11, 12), stored.newIds)
+		val data = assertIs<FetchServerDataState>(result.data)
+		assertEquals(projectData.copy(currentSyncId = beganResponse.syncId), data.clientSyncData)
 	}
 
 	@Test

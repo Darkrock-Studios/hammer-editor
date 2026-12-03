@@ -310,8 +310,7 @@ class ClientProjectSynchronizer(
 			if (endSyncResult.isFailure) {
 				Napier.e("Failed to end sync", endSyncResult.exceptionOrNull())
 			} else {
-				val finalSyncData = syncJournal.loadSyncData().copy(currentSyncId = null)
-				syncJournal.saveSyncData(finalSyncData)
+				syncJournal.update { it.copy(currentSyncId = null) }
 			}
 		} catch (e: IOException) {
 			Napier.e("Sync failed", e)

@@ -85,7 +85,7 @@ class FetchServerDataOperation(
 		serverProjectApi.beginProjectSync(userId(), projectDef.id, state.entityState, state.onlyNew).onSuccess { began ->
 			// Journaled before anything can stop the sync, so its failure handling can end this session.
 			state.clientSyncData = state.clientSyncData.copy(currentSyncId = began.syncId)
-			syncJournal.saveSyncData(state.clientSyncData)
+			syncJournal.update { it.copy(currentSyncId = began.syncId) }
 		}
 
 	private suspend fun userId(): Long {
