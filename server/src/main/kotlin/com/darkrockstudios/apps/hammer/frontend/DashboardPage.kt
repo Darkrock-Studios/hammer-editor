@@ -220,6 +220,14 @@ fun Route.dashboardPage(
 					return@post
 				}
 
+				// Only an empty own-stories list changes: its empty message depends on there being no shared stories.
+				// Read before any write, so a failed read leaves the pen name and invite untouched.
+				val emptyOwnProjects = if (projectsRepository.getProjectsCount(session.userId) == 0L) {
+					projectsPage(call, projectsRepository, session.userId)
+				} else {
+					null
+				}
+
 				// Accepting needs a pen name, so an account without one sets it here first.
 				val setPenName = !hasPenName(accountsRepository, session.userId)
 				if (setPenName) {
@@ -242,10 +250,6 @@ fun Route.dashboardPage(
 					}
 				}
 
-				// Only an empty own-stories list changes: its empty message depends on there being no shared stories.
-				// Read before accepting, so a failed read can't leave the invite consumed but still on screen.
-				val emptyOwnProjects = projectsPage(call, projectsRepository, session.userId)
-					.takeIf { it["hasProjects"] == false }
 				val accepted = projectMemberRepository.acceptInvite(session.userId, invite.id)
 				if (accepted !is ServerResult.Success) {
 					respondTemplateWithToast(
