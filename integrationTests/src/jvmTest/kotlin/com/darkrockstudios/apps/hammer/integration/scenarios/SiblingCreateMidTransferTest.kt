@@ -10,6 +10,7 @@ import io.ktor.http.encodedPath
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.koin.test.get
@@ -37,7 +38,11 @@ class SiblingCreateMidTransferTest : RoundTripTestBase() {
 		val uploadAnswered = holdUploadUntilCreate(a)
 
 		val aSync = async { a.syncNoConflict() }
-		uploadAnswered.transferring.await()
+		val reachedUpload = select {
+			uploadAnswered.transferring.onAwait { true }
+			aSync.onAwait { false }
+		}
+		assertTrue(reachedUpload, "A's sync ended before its first upload")
 		val bSync = async { b.syncNoConflict() }
 
 		assertTrue(bSync.await(), "B creates its project and syncs")
