@@ -57,7 +57,11 @@ dependencies {
 
 android {
 	namespace = "com.darkrockstudios.apps.hammer.wear"
-	compileSdk = libs.versions.android.sdk.compile.get().toInt()
+	compileSdk {
+		version = release(libs.versions.android.sdk.compile.get().toInt()) {
+			minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+		}
+	}
 	defaultConfig {
 		// Shares the phone's id so Play lists both under one app and the Data Layer pairs them.
 		applicationId = "com.darkrockstudios.apps.hammer.android"
