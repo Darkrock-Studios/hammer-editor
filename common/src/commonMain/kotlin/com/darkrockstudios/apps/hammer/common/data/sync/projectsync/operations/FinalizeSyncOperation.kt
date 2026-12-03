@@ -163,9 +163,13 @@ class FinalizeSyncOperation(
 		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
 		val serverHashes: Map<Int, String?> = markedSince.associateWith { syncedHashes[it] } +
 			uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } } + skipped
-		val localHashes = serverHashes.keys.mapNotNull { id -> localEntityHash(id)?.let { id to it } }.toMap()
-		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys
-		val confirmed = skipped.filterKeys { it in localHashes }
+		val unreadable = HashSet<Int>()
+		val localHashes = serverHashes.keys.mapNotNull { id ->
+			localEntityHash(id, onFailure = { unreadable += id })?.let { id to it }
+		}.toMap()
+		// One that fails to hash keeps its mark: its edit can't be ruled out.
+		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys + unreadable
+		val confirmed = skipped.filterKeys { it in localHashes || it in unreadable }
 		if (edited.isEmpty() && confirmed.all { (id, hash) -> syncedHashes[id] == hash }) return
 
 		syncJournalDatasource.update { current ->
@@ -182,13 +186,15 @@ class FinalizeSyncOperation(
 		}
 	}
 
+	/** Null when there is no local entity, or when hashing it fails, after calling [onFailure]. */
 	@Suppress("TooGenericExceptionCaught")
-	private suspend fun localEntityHash(id: Int): String? = try {
+	private suspend fun localEntityHash(id: Int, onFailure: () -> Unit): String? = try {
 		entitySynchronizers.getLocalEntityHash(id)
 	} catch (e: CancellationException) {
 		throw e
 	} catch (e: Exception) {
 		Napier.w("Failed to hash entity $id after the sync", e)
+		onFailure()
 		null
 	}
 

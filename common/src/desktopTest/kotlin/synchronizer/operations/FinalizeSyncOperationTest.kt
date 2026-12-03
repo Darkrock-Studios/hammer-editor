@@ -126,6 +126,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		mockSynchronizers.synchronizers.forEach { synchronizer ->
 			coEvery { synchronizer.finalizeSync() } just Runs
 			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
 		coEvery { projectDataDatasource.load() } returns StoredProjectData()
 		// Per-entity synced hashes were written to disk during transfer; finalize must reload
@@ -321,6 +322,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
 		sceneHashes: Map<Int, String> = emptyMap(),
 		onHashed: suspend (Int) -> Unit = {},
+		unreadableScenes: Set<Int> = emptySet(),
 	): ProjectSynchronizationData {
 		val result = executeFullSync(
 			onDisk,
@@ -329,6 +331,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			leftDirty = leftDirty,
 			sceneHashes = sceneHashes,
 			onHashed = onHashed,
+			unreadableScenes = unreadableScenes,
 		)
 		assertTrue(isSuccess(result))
 
@@ -345,6 +348,8 @@ class FinalizeSyncOperationTest : BaseTest() {
 		sceneHashes: Map<Int, String> = emptyMap(),
 		/** Runs after a scene is hashed, before finalize sees the hash. */
 		onHashed: suspend (Int) -> Unit = {},
+		/** Scenes on disk that fail to hash. */
+		unreadableScenes: Set<Int> = emptySet(),
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -359,9 +364,12 @@ class FinalizeSyncOperationTest : BaseTest() {
 			}
 			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
-		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers { firstArg<Int>() in sceneHashes }
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers {
+			firstArg<Int>() in sceneHashes || firstArg<Int>() in unreadableScenes
+		}
 		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(any()) } coAnswers {
 			val id = firstArg<Int>()
+			if (id in unreadableScenes) throw IOException("unreadable")
 			sceneHashes[id].also { onHashed(id) }
 		}
 		coEvery { projectDataDatasource.load() } returns storedProjectData
@@ -538,6 +546,18 @@ class FinalizeSyncOperationTest : BaseTest() {
 		// The next sync uploads the edit against what the server holds, so it does not conflict.
 		assertEquals("hash-3", saved.syncedHashes[3])
 		assertEquals(listOf(EntityOriginalState(3, "hash-3")), saved.dirty)
+	}
+
+	@Test
+	fun `An uploaded entity that can't be hashed stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			unreadableScenes = setOf(1),
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
 	}
 
 	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */
