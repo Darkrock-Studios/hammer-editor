@@ -33,6 +33,7 @@
 	<string name="archived_scenes_empty">Немає архівованих сцен</string>
 	<string name="archived_scenes_restore_button">Відновити</string>
 	<string name="archived_scenes_restored_snackbar">«%1$s» відновлено</string>
+	<string name="archived_scenes_restore_failed_snackbar">"%1$s" could not be restored. Its name may be too long for a scene file.</string>
 	<string name="scene_archived_snackbar">«%1$s» заархівовано</string>
 	<string name="view_archived_scenes_button">Переглянути архів</string>
 	<string name="scene_editor_focus_mode_button">Режим зосередження</string>
