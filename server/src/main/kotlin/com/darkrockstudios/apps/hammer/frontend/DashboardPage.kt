@@ -242,6 +242,9 @@ fun Route.dashboardPage(
 					}
 				}
 
+				// Read before accepting, so a failed read can't leave the invite consumed but still on screen.
+				// The empty-stories message depends on there being no shared stories either.
+				val ownProjects = projectsPage(call, projectsRepository, session.userId)
 				val accepted = projectMemberRepository.acceptInvite(session.userId, invite.id)
 				if (accepted !is ServerResult.Success) {
 					respondTemplateWithToast(
@@ -259,8 +262,7 @@ fun Route.dashboardPage(
 				val model = call.withDefaults(call.invitesModel(visibleInvites(session.userId), hasPenName = true))
 				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
 				model["sharedProjectsOob"] = true
-				// The empty-stories message depends on there being no shared stories either.
-				model["projects"] = projectsPage(call, projectsRepository, session.userId)
+				model["projects"] = ownProjects
 				model["projectsOob"] = true
 				respondHtmlWithToast(
 					content = renderTemplate(INVITES_FRAGMENT, model) +
