@@ -614,6 +614,21 @@ class SearchProjectUseCaseTest : BaseTest() {
 	}
 
 	@Test
+	fun `an image with layout settings is found by its current name, not its settings`() = runTest {
+		coEvery { images.imageNames() } returns mapOf(3 to "Cheshire Cat")
+		every { notes.getNotes() } returns listOf(note(1, "![Old name](hammer://image/3?w=50&float=left)\n\nThe body"))
+
+		val results = createUseCase().search("cheshire", GlobalSearchFilter.All)
+			.filterIsInstance<SearchResult.Note>()
+
+		assertEquals(1, results.size)
+		assertEquals("Cheshire Cat", results.first().title)
+		assertEquals("Cheshire Cat The body", results.first().snippet.text)
+		assertEquals(emptyList(), createUseCase().search("float", GlobalSearchFilter.All))
+		assertEquals(emptyList(), createUseCase().search("Old name", GlobalSearchFilter.All))
+	}
+
+	@Test
 	fun `an image is not found by its alt text or an unknown id`() = runTest {
 		every { notes.getNotes() } returns listOf(note(1, "![image](hammer://image/3)\n\nThe body"))
 
