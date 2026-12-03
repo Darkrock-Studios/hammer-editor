@@ -103,6 +103,7 @@
 	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, not on this device yet</string>
 	<string name="sync_conflict_encyclopedia_label_tags">Теги</string>
 	<string name="sync_conflict_title_scene_field_name">Назва</string>
+	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
 	<string name="sync_conflict_title_scene_field_content">Вміст сцени</string>
 	<string name="sync_conflict_title_scene_field_outline">План</string>
 	<string name="sync_conflict_title_scene_field_notes">Нотатки</string>
@@ -249,6 +250,7 @@
 	<string name="sync_log_failed">Не вдалося завершити синхронізацію</string>
 	<string name="sync_draft_rejected_invalid_name">Чернетку %1$d із сервера відхилено: небезпечна назва чернетки</string>
 	<string name="sync_image_rejected_invalid">Rejected image %1$d from server: not a supported image or unsafe name</string>
+	<string name="sync_encyclopedia_rejected_invalid">Rejected encyclopedia entry %1$d from server: invalid name, tag or alias</string>
 	<string name="sync_encyclopedia_deleted">Запис енциклопедії ID %1$d видалено з клієнта</string>
 	<string name="sync_note_deleted">Нотатку ID %1$d видалено з клієнта</string>
 	<string name="sync_draft_deleted">Чернетку %1$d видалено з клієнта</string>
@@ -263,6 +265,7 @@
 	<string name="sync_scene_downloading">Вміст сцени завантажено для: %1$d</string>
 	<string name="sync_scene_moved_parent">Сцену %1$d переміщено до нового батька %2$d</string>
 	<string name="sync_scene_store_content_failed">Не вдалося зберегти завантажений вміст сцени для: %1$d</string>
+	<string name="sync_scene_rejected_invalid_name">Rejected scene %1$d from server: unsafe scene name</string>
 	<string name="sync_scene_group_creating">Створення нової групи %1$d</string>
 	<string name="sync_scene_group_downloading">Вміст сцени завантажено для: %1$d</string>
 	<string name="sync_scene_group_moved_parent">Сцену %1$d переміщено до нового батька %2$d</string>
