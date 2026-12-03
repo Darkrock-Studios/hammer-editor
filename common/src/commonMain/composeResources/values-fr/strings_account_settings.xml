@@ -61,7 +61,7 @@
 	<string name="settings_automatic_update_checks_hint">Recherche les nouvelles versions sur GitHub peu après le lancement et toutes les heures. Rien n'est téléchargé ou installé sans votre intervention.</string>
 	<string name="settings_platform_settings_empty">Aucun paramètre spécifique à la plateforme.</string>
 	<string name="settings_keep_screen_on">Garder l'écran allumé</string>
-	<string name="settings_nightly_sync">Nightly auto-update</string>
+	<string name="settings_nightly_sync">Nightly auto-sync</string>
 	<string name="settings_nightly_sync_hint">Syncs all of your projects overnight while this device is charging and online.</string>
 	<string name="settings_nightly_sync_needs_server">Connect to a sync server to use this.</string>
 	<string name="settings_nightly_sync_notifications_explanation">Allow notifications to see progress while the nightly sync runs.</string>
