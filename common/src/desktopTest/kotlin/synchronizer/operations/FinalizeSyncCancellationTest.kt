@@ -45,6 +45,7 @@ class FinalizeSyncCancellationTest : BaseTest() {
 		mockSynchronizers.synchronizers.forEach { synchronizer ->
 			coEvery { synchronizer.finalizeSync() } just Runs
 			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
 		val ffs = FakeFileSystem()
 		ffs.createDirectories(projectDef.path.toOkioPath())
