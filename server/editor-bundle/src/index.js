@@ -232,13 +232,12 @@ function userChangePlugin(onChange) {
 // that size and hang the tab.
 function stripCellSpans(html) {
 	if (!/colspan|rowspan/i.test(html)) return html;
-	const template = document.createElement('template');
-	template.innerHTML = html;
-	template.content.querySelectorAll('td, th').forEach((cell) => {
+	const { body } = new DOMParser().parseFromString(html, 'text/html');
+	body.querySelectorAll('td, th').forEach((cell) => {
 		cell.removeAttribute('colspan');
 		cell.removeAttribute('rowspan');
 	});
-	return template.innerHTML;
+	return body.innerHTML;
 }
 
 // An empty paragraph (Enter twice) is left out of the markdown instead of adding blank lines.
