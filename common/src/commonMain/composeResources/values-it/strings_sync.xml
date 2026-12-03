@@ -101,6 +101,7 @@
 	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, not on this device yet</string>
 	<string name="sync_conflict_encyclopedia_label_tags">Tag</string>
 	<string name="sync_conflict_title_scene_field_name">Nome</string>
+	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
 	<string name="sync_conflict_title_scene_field_content">Contenuto della scena</string>
 	<string name="sync_conflict_title_scene_field_outline">Scaletta</string>
 	<string name="sync_conflict_title_scene_field_notes">Note</string>
@@ -247,6 +248,7 @@
 	<string name="sync_log_failed">Impossibile terminare la sincronizzazione</string>
 	<string name="sync_draft_rejected_invalid_name">Bozza %1$d dal server rifiutata: nome della bozza non sicuro</string>
 	<string name="sync_image_rejected_invalid">Rejected image %1$d from server: not a supported image or unsafe name</string>
+	<string name="sync_encyclopedia_rejected_invalid">Rejected encyclopedia entry %1$d from server: invalid name, tag or alias</string>
 	<string name="sync_encyclopedia_deleted">Voce di enciclopedia ID %1$d eliminata dal client</string>
 	<string name="sync_note_deleted">Nota ID %1$d eliminata dal client</string>
 	<string name="sync_draft_deleted">Bozza %1$d eliminata dal client</string>
@@ -261,6 +263,7 @@
 	<string name="sync_scene_downloading">Contenuto della scena scaricato per: %1$d</string>
 	<string name="sync_scene_moved_parent">Scena %1$d spostata nel nuovo elemento superiore %2$d</string>
 	<string name="sync_scene_store_content_failed">Impossibile salvare il contenuto della scena scaricato per: %1$d</string>
+	<string name="sync_scene_rejected_invalid_name">Rejected scene %1$d from server: unsafe scene name</string>
 	<string name="sync_scene_group_creating">Creazione del nuovo gruppo %1$d</string>
 	<string name="sync_scene_group_downloading">Contenuto della scena scaricato per: %1$d</string>
 	<string name="sync_scene_group_moved_parent">Scena %1$d spostata nel nuovo elemento superiore %2$d</string>
