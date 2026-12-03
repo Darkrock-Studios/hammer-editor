@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.utilities
 
 import com.darkrockstudios.apps.hammer.base.markdown.ProseHtml
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -542,5 +543,54 @@ class MarkdownRendererTest {
 		val result = markdownRenderer.markdownToSafeHtml("<p class=\"evil\">x</p>", preserveLineBreaks = true)
 
 		assertFalse(result.contains("evil"), result)
+	}
+
+	private fun renderEscaped(markdown: String) = markdownRenderer.markdownToSafeHtml(markdown, escapeHtml = true)
+
+	@Test
+	fun `escapeHtml shows inline HTML as text`() {
+		val result = renderEscaped("Hi <b>there</b>")
+
+		assertContains(result, "&lt;b&gt;there&lt;/b&gt;")
+		assertFalse(result.contains("<b>"))
+	}
+
+	@Test
+	fun `escapeHtml shows an HTML block as text`() {
+		val result = renderEscaped("<div>\nblock\n</div>")
+
+		assertContains(result, "&lt;div&gt;")
+		assertFalse(result.contains("<div"))
+	}
+
+	@Test
+	fun `escapeHtml keeps markdown formatting`() {
+		val result = renderEscaped("**bold** [x](https://example.com)")
+
+		assertContains(result, "<strong>bold</strong>")
+		assertContains(result, "href=\"https://example.com\"")
+	}
+
+	@Test
+	fun `escapeHtml cannot smuggle a script`() {
+		val result = renderEscaped("<script>alert(1)</script>")
+
+		assertFalse(result.contains("<script"))
+		assertContains(result, "&lt;script&gt;")
+	}
+
+	@Test
+	fun `escapeHtml leaves entities alone`() {
+		val result = renderEscaped("Fish &amp; chips")
+
+		assertContains(result, "Fish &amp; chips")
+		assertFalse(result.contains("&amp;amp;"))
+	}
+
+	@Test
+	fun `default rendering still passes allowlisted HTML`() {
+		val result = markdownRenderer.markdownToSafeHtml("<b>x</b>")
+
+		assertContains(result, "<b>x</b>")
 	}
 }

@@ -52,7 +52,6 @@ import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdDropdownMen
 import com.darkrockstudios.apps.hammer.common.compose.theme.LocalHammerColors
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.Res
-import com.darkrockstudios.apps.hammer.archived_scenes_restored_snackbar
 import com.darkrockstudios.apps.hammer.collapse
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.scenelist.SceneList
 import com.darkrockstudios.apps.hammer.help_button
@@ -441,8 +440,7 @@ fun SceneListUi(
 			archivedScenes = state.archivedScenes,
 			onUnarchive = { scene ->
 				scope.launch {
-					component.unarchiveScene(scene)
-					val message = strRes.get(Res.string.archived_scenes_restored_snackbar, scene.name)
+					val message = component.unarchiveScene(scene).text(strRes)
 					snackbarHostState.showSnackbar(message)
 				}
 			},

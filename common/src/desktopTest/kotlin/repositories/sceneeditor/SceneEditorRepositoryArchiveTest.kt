@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsR
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
@@ -259,6 +260,46 @@ class SceneEditorRepositoryArchiveTest : BaseTest() {
 		// Scene should no longer be in archived list
 		val archivedScenesAfter = repo.getArchivedScenes()
 		assertFalse(archivedScenesAfter.any { it.id == sceneId }, "Scene should not be in archived list")
+	}
+
+	private suspend fun archivedSceneNamed(name: String): SceneItem = repo.createArchivedScene(
+		id = 50,
+		name = name,
+		order = 0,
+		type = SceneItem.Type.Scene,
+		content = "archived words",
+		metadata = SceneMetadata(),
+	)
+
+	@Test
+	fun `Unarchive Scene - a name whose active file name is past the limit is refused and nothing changes`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+		// "<name>~50.md" is exactly 255 bytes; restored after four root entries, "4~<name>~50.md" is 257.
+		val archived = archivedSceneNamed("n".repeat(255 - "~50.md".length))
+		val archivedPath = assertNotNull(repo.resolveScenePathFromFilesystemIncludingArchived(50))
+		val rootBefore = repo.rawTree.root().children().map { it.value.id }
+
+		val result = repo.unarchiveScene(archived)
+
+		assertNull(result)
+		assertTrue(ffs.exists(archivedPath.toOkioPath()))
+		assertEquals(rootBefore, repo.rawTree.root().children().map { it.value.id })
+		assertNull(repo.getSceneItemFromId(50))
+		assertTrue(repo.getArchivedScenes().any { it.id == 50 })
+	}
+
+	@Test
+	fun `Unarchive Scene - a name exactly filling its active file name is restored`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+		val name = "n".repeat(255 - "4~~50.md".length)
+		val archived = archivedSceneNamed(name)
+
+		val result = repo.unarchiveScene(archived)
+
+		assertNotNull(result)
+		assertEquals(name, repo.getSceneItemFromId(50)?.name)
 	}
 
 	@Test

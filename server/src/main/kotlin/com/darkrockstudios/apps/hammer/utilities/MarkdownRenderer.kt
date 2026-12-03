@@ -1,7 +1,13 @@
 package com.darkrockstudios.apps.hammer.utilities
 
 import com.darkrockstudios.apps.hammer.base.markdown.ProseHtml
+import org.intellij.markdown.IElementType
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
@@ -86,13 +92,18 @@ class MarkdownRenderer {
 	 * a policy page, wants CommonMark's usual reflowing.
 	 * @param images Keep embedded project images as `<img src="hammer://image/<id>">`. Only story
 	 * prose opts in; the caller must resolve those sources before the HTML reaches a browser.
+	 * @param escapeHtml Show raw HTML the author typed as text instead of passing it to the sanitizer.
+	 * For fields written in a markdown editor, where a literal `<b>` is not markup. Cannot be
+	 * combined with [preserveLineBreaks].
 	 * @return Sanitized HTML string safe for rendering
 	 */
 	fun markdownToSafeHtml(
 		markdown: String,
 		preserveLineBreaks: Boolean = false,
 		images: Boolean = false,
+		escapeHtml: Boolean = false,
 	): String {
+		require(!(escapeHtml && preserveLineBreaks)) { "escapeHtml does not apply to preserveLineBreaks rendering" }
 		if (markdown.isBlank()) return ""
 
 		val unsafeHtml = if (preserveLineBreaks) {
@@ -101,7 +112,9 @@ class MarkdownRenderer {
 			val source = ProseHtml.normalizeLineEndings(markdown)
 			val parsedTree = markdownParser.buildMarkdownTreeFromString(source)
 			val linkMap = LinkMap.buildLinkMap(parsedTree, source)
-			HtmlGenerator(source, parsedTree, markdownFlavour.createHtmlGeneratingProviders(linkMap, null)).generateHtml()
+			val providers = markdownFlavour.createHtmlGeneratingProviders(linkMap, null)
+			val effective = if (escapeHtml) providers + RAW_HTML_AS_TEXT else providers
+			HtmlGenerator(source, parsedTree, effective).generateHtml()
 		}
 		val policy = if (images) imageSanitizer else sanitizer
 		return policy.sanitize(unsafeHtml.strikethroughAsDel())
@@ -116,6 +129,27 @@ class MarkdownRenderer {
 		replace(STRIKETHROUGH_SPAN, "<del>$1</del>")
 
 	companion object {
+		// `&` stays as written so entities such as `&amp;` keep working.
+		private fun String.escapeAngleBrackets() = replace("<", "&lt;").replace(">", "&gt;")
+
+		private val RAW_HTML_AS_TEXT: Map<IElementType, GeneratingProvider> = mapOf(
+			MarkdownTokenTypes.HTML_TAG to object : GeneratingProvider {
+				override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+					visitor.consumeHtml(node.getTextInNode(text).toString().escapeAngleBrackets())
+				}
+			},
+			MarkdownElementTypes.HTML_BLOCK to object : GeneratingProvider {
+				override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+					for (child in node.children) {
+						if (child.type == MarkdownTokenTypes.EOL || child.type == MarkdownTokenTypes.HTML_BLOCK_CONTENT) {
+							visitor.consumeHtml(child.getTextInNode(text).toString().escapeAngleBrackets())
+						}
+					}
+					visitor.consumeHtml("\n")
+				}
+			},
+		)
+
 		private val STRIKETHROUGH_SPAN =
 			Regex("""<span class="user-del">(.*?)</span>""", RegexOption.DOT_MATCHES_ALL)
 

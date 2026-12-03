@@ -32,6 +32,7 @@ class ProjectAttributeSyncPhase(
 ) {
 	private val placer = LocalProjectPlacer(projectsRepository, strRes)
 
+	/** Returns the projects left unsettled because one of their actions failed. */
 	suspend fun reconcile(
 		syncId: String,
 		serverProjects: Collection<ApiProjectDefinition>,
@@ -41,7 +42,7 @@ class ProjectAttributeSyncPhase(
 		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit,
-	) {
+	): Set<ProjectId> {
 		val tree = projectsRepository.getProjectTree()
 		val plans = reconcileProjectAttributes(
 			local = tree.projects,
@@ -96,6 +97,7 @@ class ProjectAttributeSyncPhase(
 			}
 			if (plan.actions.any { it.isMove() }) settle(plan)
 		}
+		return failed
 	}
 
 	private suspend fun renameOnServer(

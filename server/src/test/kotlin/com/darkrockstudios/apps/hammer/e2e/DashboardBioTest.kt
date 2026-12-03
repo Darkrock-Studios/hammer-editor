@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.AppenderBase
 import com.darkrockstudios.apps.hammer.e2e.util.WebEndToEndTest
 import io.ktor.client.plugins.compression.ContentEncoding
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -20,6 +21,7 @@ import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -73,5 +75,27 @@ class DashboardBioTest : WebEndToEndTest() {
 		assertContains(response.bodyAsText(), "toast-success")
 		assertEquals(bio.trim(), database().serverDatabase.accountQueries.findAccount(email).executeAsOne().bio)
 		assertTrue(loggedErrors.isEmpty(), "Server logged errors: ${loggedErrors.map { it.formattedMessage }}")
+	}
+
+	@Test
+	fun `account page offers the bio editor with a working fallback`(): Unit = runBlocking {
+		doStartServer()
+		seedWhitelistedAccount(email, password, penName = "Test Author")
+		val authed = login(email, password)
+
+		val body = authed.get(route("dashboard/account")).bodyAsText()
+
+		assertContains(body, "data-markdown-editor=\"bio\"")
+		assertContains(body, "data-max-length=\"1024\"")
+		assertContains(body, "/assets/js/vendor/hammer-markdown-editor.js")
+		assertContains(body, "/assets/js/markdown-editor.js")
+		assertContains(body, "/assets/css/vendor/hammer-markdown-editor.css")
+		assertContains(body, "linkPlaceholder: 'Paste or type a link'")
+		assertFalse(body.contains("bio-help-text"))
+		// The page's own Messages assignment must come first or it would drop the editor labels.
+		assertTrue(body.indexOf("window.Messages = {") < body.indexOf("window.Messages.markdownEditor = {"))
+		val textareaTag = Regex("<textarea id=\"bio-input\"[^>]*>").find(body)!!.value
+		assertTrue(!textareaTag.contains("hidden"))
+		assertTrue(!textareaTag.contains("display:none"))
 	}
 }

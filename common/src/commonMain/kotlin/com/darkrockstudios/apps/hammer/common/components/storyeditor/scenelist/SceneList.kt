@@ -33,7 +33,8 @@ interface SceneList {
 	fun showReaderMode()
 
 	suspend fun archiveScene(scene: SceneItem)
-	suspend fun unarchiveScene(scene: SceneItem)
+	/** Restores [scene] from the archive; returns the message to show the user. */
+	suspend fun unarchiveScene(scene: SceneItem): Msg
 	fun showArchivedScenes()
 	fun dismissArchivedDialog()
 

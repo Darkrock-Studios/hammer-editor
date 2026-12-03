@@ -424,6 +424,59 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		assertEquals(ProjectBaseline("Book"), after.projectBaselines[def.id])
 	}
 
+	private suspend fun moveOutOfDeletedGroup(): Pair<ProjectId, ApiGroupDefinition> {
+		val def = project("Book", group("Shelf"))
+		val gone = ApiGroupDefinition(GroupId("gone"), "Gone")
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(gone.uuid to GroupBaseline("Gone"), testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(def.id to ProjectBaseline("Book", gone.uuid)),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Book", def.id, gone.uuid)),
+			groups = setOf(gone, ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.deleteGroup(gone.uuid, "sync-1") } returns Result.success("ok")
+		return def.id to gone
+	}
+
+	@Test
+	fun `a group whose project was refused its move out waits for the next session to be deleted`() = runTest {
+		val (id, gone) = moveOutOfDeletedGroup()
+		coEvery { serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		coVerify(exactly = 0) { serverProjectsApi.deleteGroup(any(), any()) }
+		assertEquals(ProjectBaseline("Book", gone.uuid), baselines().projectBaselines[id])
+		assertEquals(GroupBaseline("Gone"), baselines().groupBaselines[gone.uuid])
+
+		sync()
+
+		coVerifyOrder {
+			serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1")
+			serverProjectsApi.deleteGroup(gone.uuid, "sync-1")
+		}
+		val after = baselines()
+		assertNull(after.groupBaselines[gone.uuid])
+		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), after.projectBaselines[id])
+	}
+
+	@Test
+	fun `a group whose project failed to move out is not deleted on the server`() = runTest {
+		val (id, gone) = moveOutOfDeletedGroup()
+		coEvery { serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1") } returns Result.failure(serverError())
+
+		sync()
+
+		coVerify(exactly = 0) { serverProjectsApi.deleteGroup(any(), any()) }
+		assertEquals(ProjectBaseline("Book", gone.uuid), baselines().projectBaselines[id])
+	}
+
 	@Test
 	fun `the final write keeps a failed item's old baseline, updates agreed ones and drops retired ones`() = runTest {
 		val failed = project("Failed")

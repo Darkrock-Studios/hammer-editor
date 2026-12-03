@@ -30,6 +30,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneSummary
 import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import com.darkrockstudios.apps.hammer.common.data.tree.Tree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
+import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
 import com.darkrockstudios.apps.hammer.common.storyeditor.scenelist.SCENE_LIST_TREE_TAG
@@ -303,7 +304,7 @@ private class TipsFakeSceneList(
 	override fun showOutlineOverview() {}
 	override fun showReaderMode() {}
 	override suspend fun archiveScene(scene: SceneItem) {}
-	override suspend fun unarchiveScene(scene: SceneItem) {}
+	override suspend fun unarchiveScene(scene: SceneItem) = "".toMsg()
 	override fun showArchivedScenes() {}
 	override fun dismissArchivedDialog() {}
 }

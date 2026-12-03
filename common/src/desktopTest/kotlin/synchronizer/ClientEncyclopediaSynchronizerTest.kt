@@ -600,6 +600,40 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `uploadEntity fails the sync when the server loses its session during a conflict resolution`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(text = "merged resolution")
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.failure(sessionGone)
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val thrown = assertFailsWith<HttpFailureException> {
+			sync.uploadEntity(
+				id = entry1().id,
+				syncId = "sync",
+				originalHash = "old-hash",
+				onConflict = {},
+				onLog = {},
+				onSynced = { id, hash -> synced.add(id to hash) },
+			)
+		}
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		assertTrue(synced.isEmpty())
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
 	fun `uploadEntity resolves a conflict by re-uploading and storing the resolved entity`() = runTest {
 		val sync = newSynchronizer()
 		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
