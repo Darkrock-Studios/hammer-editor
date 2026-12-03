@@ -92,6 +92,22 @@ class MarkdownPlainTextTest {
 	}
 
 	@Test
+	fun `exclamation marks in prose survive`() {
+		assertEquals("Hello! Wow!", plain("Hello! Wow!"))
+		assertEquals("Look! a cat", plain("Look! ![a cat](https://example.com/c.png)"))
+	}
+
+	@Test
+	fun `a resolved reference link keeps its text and drops the definition`() {
+		assertEquals("See the Sea here.", plain("See the [Sea][site] [here].\n\n[site]: https://x.test\n[here]: https://y.test"))
+	}
+
+	@Test
+	fun `an unresolved reference link is kept as written`() {
+		assertEquals("See [Sea][site] and [c].", plain("See [Sea][site] and [c]."))
+	}
+
+	@Test
 	fun `empty input gives empty output`() {
 		assertEquals("", plain(""))
 	}

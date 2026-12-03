@@ -9,6 +9,7 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 import org.owasp.html.Encoding
 
@@ -23,24 +24,34 @@ object MarkdownPlainText {
 		if (markdown.isBlank()) return ""
 		val source = ProseHtml.normalizeLineEndings(markdown)
 		val out = StringBuilder()
-		walk(parser.buildMarkdownTreeFromString(source), source, out, inCode = false)
+		val tree = parser.buildMarkdownTreeFromString(source)
+		walk(tree, source, LinkMap.buildLinkMap(tree, source), out, inCode = false)
 		return out.toString()
 			.replace(Regex("[ \t]*\n[ \t\n]*"), "\n")
 			.trim()
 	}
 
-	private fun walk(node: ASTNode, text: String, out: StringBuilder, inCode: Boolean) {
+	private fun walk(node: ASTNode, text: String, links: LinkMap, out: StringBuilder, inCode: Boolean) {
 		val type = node.type
 		when {
 			type == MarkdownElementTypes.INLINE_LINK -> {
 				// Drop the brackets around the text, and the destination and title entirely.
 				node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
-					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, out, inCode) }
+					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, links, out, inCode) }
 			}
 
-			// A reference link is kept as written: nothing resolves its label, so `[c]` is usually just text.
-			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK ->
-				out.append(node.getTextInNode(text).decoded())
+			// A reference link without a matching definition is just bracketed prose, so it stays as written.
+			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK -> {
+				val label = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_LABEL }
+				if (label == null || links.getLinkInfo(label.getTextInNode(text)) == null) {
+					out.append(node.getTextInNode(text).decoded())
+				} else {
+					val shown = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT } ?: label
+					shown.children.drop(1).dropLast(1).forEach { walk(it, text, links, out, inCode) }
+				}
+			}
+
+			type == MarkdownElementTypes.LINK_DEFINITION -> Unit
 
 			node.children.isEmpty() -> {
 				val raw = node.getTextInNode(text)
@@ -59,7 +70,7 @@ object MarkdownPlainText {
 				node.children.forEachIndexed { i, child ->
 					if (markers != null && child.type in markers) return@forEachIndexed
 					if (child.isEmailAutolinkBracket(node.children, i)) return@forEachIndexed
-					walk(child, text, out, childInCode)
+					walk(child, text, links, out, childInCode)
 				}
 				when (type) {
 					in BLOCKS, GFMElementTypes.ROW, GFMElementTypes.HEADER -> out.append('\n')
@@ -111,7 +122,6 @@ object MarkdownPlainText {
 		MarkdownTokenTypes.CODE_FENCE_END,
 		MarkdownTokenTypes.FENCE_LANG,
 		MarkdownTokenTypes.HORIZONTAL_RULE,
-		MarkdownTokenTypes.EXCLAMATION_MARK,
 		GFMTokenTypes.TABLE_SEPARATOR,
 		GFMTokenTypes.CHECK_BOX,
 	)
@@ -121,6 +131,7 @@ object MarkdownPlainText {
 		MarkdownElementTypes.EMPH to setOf(MarkdownTokenTypes.EMPH),
 		MarkdownElementTypes.STRONG to setOf(MarkdownTokenTypes.EMPH),
 		MarkdownElementTypes.CODE_SPAN to setOf(MarkdownTokenTypes.BACKTICK),
+		MarkdownElementTypes.IMAGE to setOf(MarkdownTokenTypes.EXCLAMATION_MARK),
 		MarkdownElementTypes.AUTOLINK to setOf(MarkdownTokenTypes.LT, MarkdownTokenTypes.GT),
 		GFMElementTypes.STRIKETHROUGH to setOf(GFMTokenTypes.TILDE),
 	)
