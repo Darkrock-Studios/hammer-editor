@@ -52,7 +52,7 @@ kmpZip = "2.1.0"
 coroutines = "1.11.0"
 datetime = "0.8.0"
 napier = "2.7.1"
-jetbrains_compose = "1.12.2"
+jetbrains_compose = "1.13.0"
 compose_compiler_report_generator = "1.5.0"
 composeai_preview = "2.89.0"
 jetbrains_kover = "0.9.11"
@@ -115,7 +115,7 @@ bouncycastle = "1.86"
 compose-texteditor = "3.6.0"
 kotlin-multiplatform-diff = "1.4.0"
 platform-spellcheckerkt = "1.4.0"
-nucleus = "2.5.18"
+nucleus = "3.0.0"
 colorpicker-compose = "1.3.0"
 material-kolor = "5.0.1"
 cairn = "0.5.0"
@@ -366,8 +366,8 @@ bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", ver
 
 nucleus_darkmode_detector = { module = "dev.nucleusframework:nucleus.darkmode-detector", version.ref = "nucleus" }
 nucleus_application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
-nucleus_decorated_window_tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
-nucleus_decorated_window_material3 = { module = "dev.nucleusframework:nucleus.decorated-window-material3", version.ref = "nucleus" }
+nucleus_window_runtime = { module = "dev.nucleusframework:nucleus.window-runtime", version.ref = "nucleus" }
+nucleus_window_material3 = { module = "dev.nucleusframework:nucleus.window-material3", version.ref = "nucleus" }
 nucleus_launcher_windows = { module = "dev.nucleusframework:nucleus.launcher-windows", version.ref = "nucleus" }
 nucleus_launcher_linux = { module = "dev.nucleusframework:nucleus.launcher-linux", version.ref = "nucleus" }
 nucleus_launcher_macos = { module = "dev.nucleusframework:nucleus.launcher-macos", version.ref = "nucleus" }
