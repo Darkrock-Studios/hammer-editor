@@ -493,6 +493,9 @@ class SceneEditorService(
 	fun validateSceneName(sceneName: String): CResult<Unit> =
 		sceneEditorRepository.validateSceneName(sceneName)
 
+	fun canWriteSyncedSceneName(name: String, id: Int, order: Int, parentId: Int?): Boolean =
+		sceneEditorRepository.canWriteSyncedSceneName(name, id, order, parentId)
+
 	// endregion
 
 	override fun onScopeClose(scope: Scope) {

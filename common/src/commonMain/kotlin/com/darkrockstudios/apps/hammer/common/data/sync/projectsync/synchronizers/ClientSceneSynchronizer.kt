@@ -13,7 +13,6 @@ import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -140,7 +139,7 @@ class ClientSceneSynchronizer(
 		val id = serverEntity.id
 		val tree = sceneEditorRepository.rawTree
 
-		if (!SceneDatasource.canWriteSceneName(serverEntity.name, id, serverEntity.order)) {
+		if (!sceneEditorRepository.canWriteSyncedSceneName(serverEntity.name, id, serverEntity.order, serverEntity.path.lastOrNull())) {
 			return rejectSceneName(id, onLog)
 		}
 

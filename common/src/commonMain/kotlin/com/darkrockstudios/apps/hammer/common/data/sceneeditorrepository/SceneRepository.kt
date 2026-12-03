@@ -675,7 +675,21 @@ class SceneRepository(
 		id: Int,
 		order: Int,
 	): SceneItem? = createSceneItem(parent, name, isGroup, id, order) { cleanedName ->
-		SceneDatasource.canWriteSceneName(cleanedName, id, order)
+		canWriteSyncedSceneName(cleanedName, id, order, parent?.id)
+	}
+
+	/**
+	 * Whether sync can write scene [id] named [name] at [order] into group [parentId] (the root when
+	 * null or not on disk), with the order padded as wide as that directory pads it once [id] is in it.
+	 */
+	fun canWriteSyncedSceneName(name: String, id: Int, order: Int, parentId: Int?): Boolean {
+		val parentPath = parentId?.takeIf { it != SceneItem.ROOT_ID }
+			?.let { sceneDatasource.resolveScenePathFromFilesystem(it) }
+			?: getSceneDirectory()
+		val alreadyThere = sceneDatasource.resolveScenePathFromFilesystem(id)?.toOkioPath()?.parent ==
+			parentPath.toOkioPath()
+		val siblings = sceneDatasource.countScenePathsIn(parentPath) + if (alreadyThere) 0 else 1
+		return SceneDatasource.canWriteSceneName(name, id, order, (siblings - 1).numDigits())
 	}
 
 	private suspend fun createSceneItem(
