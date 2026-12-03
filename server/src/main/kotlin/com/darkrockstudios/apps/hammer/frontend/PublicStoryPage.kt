@@ -313,6 +313,7 @@ fun Route.publicStoryPage(
 							)
 							metaDescription(
 								call.msg("public_story_meta_description", data.projectName, resolved.penName),
+								markdown = false,
 							)?.let { model["metaDescription"] = it }
 							if (indexable) {
 								model["jsonLd"] = storyArticleJsonLd(

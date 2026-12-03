@@ -1,0 +1,15 @@
+@import '@milkdown/crepe/theme/common/prosemirror.css';
+@import '@milkdown/crepe/theme/common/reset.css';
+@import '@milkdown/crepe/theme/common/cursor.css';
+@import '@milkdown/crepe/theme/common/link-tooltip.css';
+@import '@milkdown/crepe/theme/common/list-item.css';
+@import '@milkdown/crepe/theme/common/placeholder.css';
+@import '@milkdown/crepe/theme/common/table.css';
+@import '@milkdown/crepe/theme/common/top-bar.css';
+
+.milkdown .milkdown-top-bar .top-bar-item:focus-visible,
+.milkdown .milkdown-top-bar .top-bar-heading-button:focus-visible,
+.milkdown .milkdown-top-bar .top-bar-heading-option:focus-visible {
+	outline: 2px solid var(--crepe-color-primary, currentColor);
+	outline-offset: 2px;
+}

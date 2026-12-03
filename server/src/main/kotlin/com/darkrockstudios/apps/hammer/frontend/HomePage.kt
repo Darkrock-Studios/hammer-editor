@@ -157,7 +157,8 @@ private suspend fun ApplicationCall.putInstanceNotice(
 	markdownRenderer: MarkdownRenderer,
 ) {
 	val serverMessageHtml = markdownRenderer.markdownToSafeHtml(
-		configRepository.get(AdminServerConfig.SERVER_MESSAGE)
+		configRepository.get(AdminServerConfig.SERVER_MESSAGE),
+		escapeHtml = true
 	)
 	val contactEmail = configRepository.get(AdminServerConfig.CONTACT_EMAIL)
 	val bannerNotice = putAllowedUsersNotice(
@@ -255,7 +256,7 @@ private suspend fun ApplicationCall.putCommunityModel(
 			"penInitial" to ProjectName.penInitial(author.penName),
 			"penNameUrl" to penNameUrl,
 			"portraitUrl" to (portraitVersions[author.id]?.let { authorPortraitUrl(penNameUrl, it) } ?: ""),
-			"bio" to metaDescription(author.bio?.lineSequence()?.firstOrNull(), BIO_PREVIEW_LENGTH).orEmpty(),
+			"bio" to metaDescription(author.bio, BIO_PREVIEW_LENGTH, firstLine = true).orEmpty(),
 		)
 	}
 	model["stories"] = stories
@@ -266,7 +267,7 @@ private suspend fun ApplicationCall.putCommunityModel(
 
 	// withDefaults already read the About text to decide whether the page exists.
 	if (model["hasAboutPage"] == true) {
-		val aboutHtml = markdownRenderer.markdownToSafeHtml(configRepository.get(AdminServerConfig.ABOUT_SERVER))
+		val aboutHtml = markdownRenderer.markdownToSafeHtml(configRepository.get(AdminServerConfig.ABOUT_SERVER), escapeHtml = true)
 		if (aboutHtml.isNotBlank()) model["aboutHtml"] = aboutHtml
 	}
 }
