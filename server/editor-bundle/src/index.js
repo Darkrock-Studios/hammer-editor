@@ -167,7 +167,7 @@ function revertInputRule(tr, oldState, rule) {
 	tr.setSelection(TextSelection.near(tr.doc.resolve(caret)));
 }
 
-function formatLimitPlugin(format) {
+function formatLimitPlugin(format, load) {
 	return $prose(() => new Plugin({
 		key: FORMAT_LIMIT_KEY,
 		appendTransaction(transactions, oldState, state) {
@@ -190,31 +190,40 @@ function formatLimitPlugin(format) {
 			}
 			// Normalizing an untracked change (loading, Milkdown's own heading ids) stays untracked, so undo
 			// can't bring back what it removed.
-			if (transactions.every((t) => t.getMeta('addToHistory') === false)) tr.setMeta('addToHistory', false);
+			if (transactions.every((t) => t.getMeta('addToHistory') === false)) {
+				tr.setMeta('addToHistory', false);
+				if (tr.docChanged) load.reshaped = true;
+			}
 			return tr.docChanged ? tr : null;
 		},
 	}));
 }
 
 // Reports every doc change whose batch was started by a tracked transaction, synchronously. Loading,
-// its normalization and Milkdown's trailing paragraph all hang off untracked root transactions.
+// its normalization and Milkdown's trailing paragraph all hang off untracked root transactions. A count,
+// so Milkdown's heading ids, dispatched untracked from a view update, can't hide an unreported change.
 function userChangePlugin(onChange) {
 	return $prose((ctx) => new Plugin({
 		key: USER_CHANGE_KEY,
 		state: {
-			init: () => false,
-			apply(tr, changed) {
+			init: () => 0,
+			apply(tr, count) {
 				const root = tr.getMeta('appendedTransaction');
 				const userChange = tr.docChanged && (root || tr).getMeta('addToHistory') !== false;
-				return root ? changed || userChange : userChange;
+				return userChange ? count + 1 : count;
 			},
 		},
-		view: () => ({
-			update(view, prevState) {
-				if (!USER_CHANGE_KEY.getState(view.state) || prevState.doc.eq(view.state.doc)) return;
-				onChange(ctx.get(serializerCtx)(view.state.doc));
-			},
-		}),
+		view: (editorView) => {
+			let reported = USER_CHANGE_KEY.getState(editorView.state);
+			return {
+				update(view) {
+					const count = USER_CHANGE_KEY.getState(view.state);
+					if (count === reported) return;
+					reported = count;
+					onChange(ctx.get(serializerCtx)(view.state.doc));
+				},
+			};
+		},
 	}));
 }
 
@@ -285,6 +294,7 @@ async function mount(host, options) {
 
 	const crepe = new CrepeBuilder({ root: host, defaultValue: options.value || '' });
 	const addedKeys = [];
+	const load = { reshaped: false };
 
 	crepe.addFeature(topBar, {
 		headingOptions: [
@@ -306,7 +316,7 @@ async function mount(host, options) {
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes })))
 		.config(skipEmptyParagraphs)
-		.use(formatLimitPlugin(format));
+		.use(formatLimitPlugin(format, load));
 	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
 	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
 	await crepe.editor.remove(indentPlugin);
@@ -320,6 +330,9 @@ async function mount(host, options) {
 	crepe.editor.action((ctx) => {
 		const view = ctx.get(editorViewCtx);
 		view.dispatch(view.state.tr.setMeta(FORMAT_LIMIT_KEY, true).setMeta('addToHistory', false));
+		// Saved content the field doesn't allow was reshaped while loading, so the form gets the reshaped
+		// markdown; anything else keeps the saved text as written.
+		if (options.onChange && load.reshaped) options.onChange(ctx.get(serializerCtx)(view.state.doc));
 	});
 
 	return {

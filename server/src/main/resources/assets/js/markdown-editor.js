@@ -21,6 +21,9 @@ function mountMarkdownEditor(textarea) {
 	const existing = markdownEditors.get(textarea);
 	if (existing) return existing;
 	if (!window.HammerMarkdownEditor) return Promise.resolve(null);
+	// The editor copies the value once, so typing in the textarea while it loads would be lost.
+	const wasReadOnly = textarea.readOnly;
+	textarea.readOnly = true;
 
 	const host = document.createElement('div');
 	host.className = 'markdown-editor';
@@ -42,6 +45,7 @@ function mountMarkdownEditor(textarea) {
 	}).catch((e) => {
 		console.error('Markdown editor failed to mount', e);
 		host.remove();
+		textarea.readOnly = wasReadOnly;
 		markdownEditors.delete(textarea);
 		return null;
 	});
