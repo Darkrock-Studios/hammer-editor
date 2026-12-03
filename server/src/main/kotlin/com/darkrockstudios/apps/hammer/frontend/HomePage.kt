@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.HammerLinks
 import com.darkrockstudios.apps.hammer.HomeMode
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.admin.AdminServerConfig
@@ -100,6 +101,7 @@ fun Route.homePage(
 	accountsRepository: AccountsRepository,
 	projectAccessRepository: ProjectAccessRepository,
 	storyMatureWarningRepository: StoryMatureWarningRepository,
+	portraitService: PortraitService,
 ) {
 	route("/") {
 		get {
@@ -134,6 +136,7 @@ fun Route.homePage(
 						accountsRepository,
 						projectAccessRepository,
 						storyMatureWarningRepository,
+						portraitService,
 					)
 					call.respond(MustacheContent("home-community.mustache", model))
 				}
@@ -226,6 +229,7 @@ private suspend fun ApplicationCall.putCommunityModel(
 	accountsRepository: AccountsRepository,
 	projectAccessRepository: ProjectAccessRepository,
 	storyMatureWarningRepository: StoryMatureWarningRepository,
+	portraitService: PortraitService,
 ) {
 	val dateFormat = POST_DATE_FORMAT.withLocale(getLocale())
 
@@ -242,11 +246,15 @@ private suspend fun ApplicationCall.putCommunityModel(
 			"isMature" to (story.projectUuid.lowercase() in mature),
 		)
 	}
-	val authors = accountsRepository.getNewestCommunityAuthors(COMMUNITY_AUTHOR_COUNT).map { author ->
+	val newestAuthors = accountsRepository.getNewestCommunityAuthors(COMMUNITY_AUTHOR_COUNT)
+	val portraitVersions = portraitService.versions(newestAuthors.map { it.id })
+	val authors = newestAuthors.map { author ->
+		val penNameUrl = ProjectName.penNameForUrl(author.penName)
 		mapOf(
 			"penName" to author.penName,
 			"penInitial" to ProjectName.penInitial(author.penName),
-			"penNameUrl" to ProjectName.penNameForUrl(author.penName),
+			"penNameUrl" to penNameUrl,
+			"portraitUrl" to (portraitVersions[author.id]?.let { authorPortraitUrl(penNameUrl, it) } ?: ""),
 			"bio" to metaDescription(author.bio?.lineSequence()?.firstOrNull(), BIO_PREVIEW_LENGTH).orEmpty(),
 		)
 	}

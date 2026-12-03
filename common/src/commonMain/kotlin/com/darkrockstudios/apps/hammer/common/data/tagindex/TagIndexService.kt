@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.common.data.tagindex
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
@@ -136,11 +137,18 @@ class TagIndexService(
 			}
 		}
 
-		val entryDefs = encyclopediaRepository.ensureEntriesLoaded()
+		val entryDefs = encyclopediaRepository.readEntryDefs()
 		val entries = coroutineScope {
 			entryDefs.map { def ->
-				async { def.id to encyclopediaRepository.loadEntry(def).entry.tags }
-			}.awaitAll()
+				async {
+					try {
+						def.id to encyclopediaRepository.loadEntry(def).entry.tags
+					} catch (e: EntryLoadError) {
+						Napier.w("Skipping unreadable encyclopedia entry ${def.id} in the tag index", e)
+						null
+					}
+				}
+			}.awaitAll().filterNotNull()
 		}
 		for ((entryId, tags) in entries) {
 			val ref = TaggedEntityRef(TaggedEntityType.Encyclopedia, entryId)

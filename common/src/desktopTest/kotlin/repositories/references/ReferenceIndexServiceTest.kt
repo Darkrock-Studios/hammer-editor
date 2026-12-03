@@ -23,6 +23,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okio.IOException
 import okio.fakefilesystem.FakeFileSystem
@@ -34,6 +35,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class ReferenceIndexServiceTest : BaseTest() {
 
@@ -120,17 +123,24 @@ class ReferenceIndexServiceTest : BaseTest() {
 		}
 	}
 
+	/** Entries changed through the repository: created, renamed, deleted. */
+	private val entryChanged = MutableSharedFlow<Int>(extraBufferCapacity = 64)
+
 	private fun stubEntries(entries: List<EntryContent>) {
 		val defs = entries.map { it.toDef(projectDef) }
 		val flow = MutableSharedFlow<List<EntryDef>>(
 			replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
 		).apply { tryEmit(defs) }
 		every { encyclopedia.entryListFlow } returns flow
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns defs
+		every { encyclopedia.entryChangedFlow } returns entryChanged
+		coEvery { encyclopedia.readEntryDefs() } returns defs
 		for (entry in entries) {
 			every { encyclopedia.loadEntry(entry.toDef(projectDef)) } returns EntryContainer(entry)
 		}
 	}
+
+	private suspend fun ReferenceIndexService.suggest(text: String): List<Int> =
+		computeAutoReferencesForScene(sceneId = 10, sceneText = text, metadata = SceneMetadata()).map { it.entryId }
 
 	private fun person(id: Int, name: String, aliases: List<String> = emptyList()) =
 		EntryContent(id = id, name = name, type = EntryType.PERSON, text = "", tags = emptySet(), aliases = aliases)
@@ -220,6 +230,83 @@ class ReferenceIndexServiceTest : BaseTest() {
 		)
 
 		assertEquals(listOf(1), suggestions.map { it.entryId })
+	}
+
+	private fun useRealEncyclopedia() {
+		encyclopedia = realEncyclopediaRepository(projectDef, ffs)
+	}
+
+	@Test
+	fun `a renamed entry is matched under its new name`() = runTest(mainTestDispatcher) {
+		useRealEncyclopedia()
+		val bob = encyclopedia.createPerson(projectDef, 1, "Bob")
+		val service = makeService()
+		advanceUntilIdle()
+		assertEquals(listOf(1), service.suggest("Bob arrived."))
+
+		encyclopedia.updateEntry(
+			oldEntryDef = bob,
+			name = "Robert",
+			text = "",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+		advanceUntilIdle()
+
+		assertEquals(listOf(1), service.suggest("Robert arrived."))
+		assertEquals(emptyList(), service.suggest("Bob arrived."))
+	}
+
+	@Test
+	fun `an entry change drops the cached entries`() = runTest(mainTestDispatcher) {
+		val bob = person(1, "Bob")
+		val carol = person(2, "Carol")
+		stubEntries(listOf(bob))
+		val service = makeService()
+		assertEquals(listOf(1), service.suggest("Bob met Carol."))
+
+		stubEntries(listOf(bob, carol))
+		entryChanged.emit(carol.id)
+		advanceUntilIdle()
+
+		assertEquals(listOf(1, 2), service.suggest("Bob met Carol.").sorted())
+	}
+
+	@Test
+	fun `a rebuild that skipped an unreadable entry is kept until an entry changes`() = runTest(mainTestDispatcher) {
+		val bob = person(1, "Bob")
+		val carol = person(2, "Carol")
+		stubEntries(listOf(bob, carol))
+		every { encyclopedia.loadEntry(carol.toDef(projectDef)) } throws
+			EntryLoadError(HPath("/carol.toml", "carol.toml", true), IOException("corrupt")) andThen
+			EntryContainer(carol)
+		val service = makeService()
+		advanceUntilIdle()
+		assertEquals(listOf(1), service.suggest("Bob met Carol."))
+
+		assertEquals(listOf(1), service.suggest("Bob met Carol."))
+
+		entryChanged.emit(carol.id)
+		advanceUntilIdle()
+		assertEquals(listOf(1, 2), service.suggest("Bob met Carol.").sorted())
+	}
+
+	@Test
+	fun `an entry renamed during a rebuild is matched under its new name`() = runTest(mainTestDispatcher) {
+		val bob = person(1, "Bob")
+		val robert = person(1, "Robert")
+		stubEntries(listOf(bob))
+		every { encyclopedia.loadEntry(bob.toDef(projectDef)) } answers {
+			coEvery { encyclopedia.readEntryDefs() } returns listOf(robert.toDef(projectDef))
+			every { encyclopedia.loadEntry(robert.toDef(projectDef)) } returns EntryContainer(robert)
+			entryChanged.tryEmit(robert.id)
+			EntryContainer(bob)
+		}
+		val service = makeService()
+		advanceUntilIdle()
+
+		assertEquals(listOf(1), service.suggest("Robert arrived."))
 	}
 
 	@Test

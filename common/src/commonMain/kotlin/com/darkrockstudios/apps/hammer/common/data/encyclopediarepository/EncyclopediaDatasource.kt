@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.Invalid
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -42,9 +43,12 @@ class EncyclopediaDatasource(
 	 * that, in another type's. Falls back to the current format so callers writing a new file
 	 * always produce it.
 	 */
+	private fun currentEntryPath(id: Int, type: EntryType, name: String): Path =
+		getTypeDirectory(type).toOkioPath() / getEntryFilename(id, type, name)
+
 	private fun resolveEntryPath(id: Int, type: EntryType, name: String): Path {
 		val dir = getTypeDirectory(type).toOkioPath()
-		val current = dir / getEntryFilename(id, type, name)
+		val current = currentEntryPath(id, type, name)
 		if (fileSystem.exists(current)) return current
 
 		val legacy = dir / getLegacyEntryFilename(id, type, name)
@@ -123,12 +127,13 @@ class EncyclopediaDatasource(
 			Napier.w("Re-id of entry $oldId moves it without updating its unreadable content", e)
 			null
 		}
-		fileSystem.atomicMove(oldPath, newPath)
 		// The id inside the file is what the entry's sync entity is looked up by.
 		if (content != null) {
-			fileSystem.write(newPath) {
+			fileSystem.writeAtomically(newPath, movingFrom = oldPath) {
 				writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
 			}
+		} else {
+			fileSystem.atomicMove(oldPath, newPath)
 		}
 	}
 
@@ -190,17 +195,18 @@ class EncyclopediaDatasource(
 		return writeEntry(oldEntryDef, entry)
 	}
 
-	/** Replaces the entry at [oldEntryDef] with [entry], whose name may differ. No validation. */
+	/**
+	 * Saves [entry] over [oldEntryDef], which may have had another name or type, at its current-format
+	 * path in its type's directory, via [writeAtomically]. No validation.
+	 */
 	fun writeEntry(oldEntryDef: EntryDef, entry: EntryContent): EntryContainer {
 		val oldPath = getEntryPath(oldEntryDef.id).toOkioPath()
-		fileSystem.delete(oldPath)
-
 		val container = EntryContainer(entry)
 		val entryToml = toml.encodeToString(container)
 
-		val path = getEntryPath(entry).toOkioPath()
-
-		fileSystem.write(path) {
+		// Not resolveEntryPath: that finds a legacy-named or misplaced file, which a save should move.
+		val path = currentEntryPath(entry.id, entry.type, entry.name)
+		fileSystem.writeAtomically(path, movingFrom = oldPath) {
 			writeUtf8(entryToml)
 		}
 

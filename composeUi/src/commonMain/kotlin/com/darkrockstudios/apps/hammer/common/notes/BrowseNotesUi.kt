@@ -404,6 +404,7 @@ private fun NoteCard(
 
 		HdMarkdownCard(
 			markdown = note.content,
+			showImages = true,
 			metaStart = date,
 			metaEnd = Res.string.notes_word_count_short.get(words),
 			onClick = onClick,

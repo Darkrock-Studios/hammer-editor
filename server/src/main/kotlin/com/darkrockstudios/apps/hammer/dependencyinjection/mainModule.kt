@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.account.AccountsComponent
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
 import com.darkrockstudios.apps.hammer.account.PasswordResetRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.account.RequestPasswordResetUseCase
 import com.darkrockstudios.apps.hammer.account.PenNameUseCase
 import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
@@ -39,6 +40,7 @@ import com.darkrockstudios.apps.hammer.database.HealthCheckDao
 import com.darkrockstudios.apps.hammer.database.LoginAttemptDao
 import com.darkrockstudios.apps.hammer.database.PasswordResetTokenDao
 import com.darkrockstudios.apps.hammer.database.AccountTotpDao
+import com.darkrockstudios.apps.hammer.database.AccountPortraitDao
 import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
 import com.darkrockstudios.apps.hammer.frontend.MatureWarningGate
 import com.darkrockstudios.apps.hammer.database.AccountRecoveryCodeDao
@@ -201,6 +203,7 @@ fun mainModule(
 	single<ProjectAccessDao>()
 	single<PasswordResetTokenDao>()
 	single<AccountTotpDao>()
+	single<AccountPortraitDao>()
 	single<StoryMatureWarningDao>()
 	single<MatureWarningGate>()
 	single<AccountRecoveryCodeDao>()
@@ -305,6 +308,7 @@ fun mainModule(
 	factory<PenNameUseCase>()
 	factory<ReleasePenNameUseCase>()
 	single<BioService>()
+	single<PortraitService>()
 	// Explicit ctor: the two sync managers are named qualifiers.
 	factory {
 		AccountDeletionUseCase(

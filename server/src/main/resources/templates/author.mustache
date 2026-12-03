@@ -6,9 +6,16 @@
 		<section class="stories-section">
 			<!-- Author Info inside the card -->
 			<header class="author-header">
-				<div class="author-avatar">
-					<span class="avatar-letter">{{penInitial}}</span>
-				</div>
+				{{#portraitUrl}}
+					<div class="author-avatar author-avatar--portrait">
+						<img class="author-avatar__image" src="{{portraitUrl}}" alt="{{portraitAlt}}">
+					</div>
+				{{/portraitUrl}}
+				{{^portraitUrl}}
+					<div class="author-avatar">
+						<span class="avatar-letter">{{penInitial}}</span>
+					</div>
+				{{/portraitUrl}}
 				<div class="author-info">
 					<h1 class="author-name">{{penName}}</h1>
 					<p class="author-subtitle">{{msg.author_published_works}}</p>
