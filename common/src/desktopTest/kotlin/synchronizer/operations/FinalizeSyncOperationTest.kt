@@ -41,6 +41,8 @@ import utils.TestClock
 import utils.TestStrRes
 import utils.sharedFlow
 import kotlin.test.assertEquals
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -323,6 +325,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		sceneHashes: Map<Int, String> = emptyMap(),
 		onHashed: suspend (Int) -> Unit = {},
 		unreadableScenes: Set<Int> = emptySet(),
+		serverIds: List<Int> = beganResponse.idSequence,
 	): ProjectSynchronizationData {
 		val result = executeFullSync(
 			onDisk,
@@ -332,6 +335,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			sceneHashes = sceneHashes,
 			onHashed = onHashed,
 			unreadableScenes = unreadableScenes,
+			serverIds = serverIds,
 		)
 		assertTrue(isSuccess(result))
 
@@ -350,6 +354,8 @@ class FinalizeSyncOperationTest : BaseTest() {
 		onHashed: suspend (Int) -> Unit = {},
 		/** Scenes on disk that fail to hash. */
 		unreadableScenes: Set<Int> = emptySet(),
+		/** The ids the server asked to transfer. */
+		serverIds: List<Int> = beganResponse.idSequence,
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -383,7 +389,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 				onlyNew = false,
 				clientSyncData = projectData,
 				entityState = entityState,
-				serverSyncData = beganResponse,
+				serverSyncData = beganResponse.copy(idSequence = serverIds),
 				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
 				maxId = 12,
 				newClientIds = listOf(12),
@@ -516,6 +522,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		val saved = finalizeFullSync(
 			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
 			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
 			sceneHashes = mapOf(3 to "edited-3"),
 		)
 
@@ -528,6 +535,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		val saved = finalizeFullSync(
 			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
 			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
 			sceneHashes = mapOf(3 to "hash-3"),
 		)
 
@@ -540,6 +548,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		val saved = finalizeFullSync(
 			projectData.copy(syncedHashes = mapOf(3 to "older-3")),
 			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
 			sceneHashes = mapOf(3 to "edited-3"),
 		)
 
@@ -558,6 +567,61 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
 		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A skipped entity deleted while finalize checks it leaves only its tombstone`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "older-3")),
+			leftDirty = produceEntityStateList(3),
+			sceneHashes = mapOf(3 to "edited-3"),
+			onHashed = { id -> deleteAsAnEditorWould(id) },
+			serverIds = serverIdsWithout3,
+		)
+
+		assertTrue(3 in saved.deletedIds)
+		assertTrue(saved.dirty.none { it.id == 3 })
+		assertNull(saved.syncedHashes[3])
+	}
+
+	@Test
+	fun `A finalize stopped before its check commits verifies every entity next sync`() = runTest {
+		assertFailsWith<CancellationException> {
+			executeFullSync(
+				projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+				leftDirty = produceEntityStateList(3, 9, 11),
+				sceneHashes = mapOf(1 to "edited-1"),
+				onHashed = { throw CancellationException("stopped") },
+			)
+		}
+
+		val saved = assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+		assertTrue(saved.verifyAllEntities)
+		assertNull(saved.currentSyncId)
+	}
+
+	@Test
+	fun `A finalize whose check commits clears the verification flag`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+		)
+
+		assertFalse(saved.verifyAllEntities)
+	}
+
+	private val serverIdsWithout3 = beganResponse.idSequence - 3
+
+	/** What [SyncJournal.recordIdDeletion] writes for an entity the server knows. */
+	private fun deleteAsAnEditorWould(id: Int) {
+		syncJournalDatasource.update { journal ->
+			journal?.copy(
+				syncedHashes = journal.syncedHashes - id,
+				deletedIds = journal.deletedIds + id,
+				cachedProjectHash = null,
+			)
+		}
 	}
 
 	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */

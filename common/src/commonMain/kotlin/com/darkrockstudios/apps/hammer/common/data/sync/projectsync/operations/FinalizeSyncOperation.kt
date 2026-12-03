@@ -94,7 +94,9 @@ class FinalizeSyncOperation(
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
 					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
+					val settledVerifyAll = state.onlyNew && snapshot.verifyAllEntities
 					var markedSince = emptyList<Int>()
+					var checkPending = false
 					syncJournalDatasource.update { current ->
 						// Entities created or deleted locally while the sync ran wait for the next sync. The
 						// sync's own records are in the snapshot or this sync's deletions.
@@ -107,6 +109,7 @@ class FinalizeSyncOperation(
 							.filter { it !in snapshotDirtyIds && it !in keptDirtyIds }
 						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
 						val nothingSince = createdSince.isEmpty() && deletedSince.isEmpty()
+						checkPending = uploaded.isNotEmpty() || skipped.isNotEmpty() || markedSince.isNotEmpty()
 						snapshot.copy(
 							currentSyncId = null,
 							lastId = newLastId,
@@ -120,13 +123,15 @@ class FinalizeSyncOperation(
 							syncedHashes = current?.syncedHashes.orEmpty() - state.collatedIds.combinedDeletions,
 							cachedProjectHash = projectHash.takeIf { nothingSince },
 							hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
-							// A full sync has just verified every entity; a lite sync leaves that to the next.
-							verifyAllEntities = state.onlyNew && snapshot.verifyAllEntities,
+							// A full sync has just verified every entity; a lite sync leaves that to the next. Until
+							// the check below commits, the next full sync verifies everything in place of the cleared
+							// marks, and the probe ignores the cached hash.
+							verifyAllEntities = settledVerifyAll || checkPending,
 						)
 					}
 
 					// After the write that cleared their marks: an edit from here on marks the entity itself.
-					markEditedSinceSync(uploaded, skipped, markedSince)
+					if (checkPending) markEditedSinceSync(uploaded, skipped, markedSince, settledVerifyAll)
 				}
 
 				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
@@ -157,9 +162,14 @@ class FinalizeSyncOperation(
 	 * what they uploaded, [skipped], against the hash the server held for them, which becomes their
 	 * baseline, and [markedSince], marked while the sync ran, against their baseline. An edit to one
 	 * already marked recorded no mark of its own. One that can't be hashed has nothing local to upload.
+	 * Committing the check sets the verification flag to [verifyAllEntities].
 	 */
-	private suspend fun markEditedSinceSync(uploaded: List<Int>, skipped: Map<Int, String>, markedSince: List<Int>) {
-		if (uploaded.isEmpty() && skipped.isEmpty() && markedSince.isEmpty()) return
+	private suspend fun markEditedSinceSync(
+		uploaded: List<Int>,
+		skipped: Map<Int, String>,
+		markedSince: List<Int>,
+		verifyAllEntities: Boolean,
+	) {
 		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
 		val serverHashes: Map<Int, String?> = markedSince.associateWith { syncedHashes[it] } +
 			uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } } + skipped
@@ -170,17 +180,19 @@ class FinalizeSyncOperation(
 		// One that fails to hash keeps its mark: its edit can't be ruled out.
 		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys + unreadable
 		val confirmed = skipped.filterKeys { it in localHashes || it in unreadable }
-		if (edited.isEmpty() && confirmed.all { (id, hash) -> syncedHashes[id] == hash }) return
 
 		syncJournalDatasource.update { current ->
 			current?.let {
-				val baselines = it.syncedHashes + confirmed
+				// An entity deleted since it was hashed is a tombstone now, not an edit.
+				val baselines = it.syncedHashes + confirmed.filterKeys { id -> id !in it.deletedIds }
 				val dirtyIds = it.dirty.mapTo(HashSet()) { entry -> entry.id }
-				val marks = edited.filter { id -> id !in dirtyIds }.map { id -> EntityOriginalState(id, baselines[id]) }
+				val marks = edited.filter { id -> id !in dirtyIds && id !in it.deletedIds }
+					.map { id -> EntityOriginalState(id, baselines[id]) }
 				it.copy(
 					dirty = it.dirty + marks,
 					syncedHashes = baselines,
 					cachedProjectHash = if (edited.isEmpty()) it.cachedProjectHash else null,
+					verifyAllEntities = verifyAllEntities,
 				)
 			}
 		}
