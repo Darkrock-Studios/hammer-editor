@@ -41,6 +41,7 @@ internal const val MAX_TRAINING_RUNS = 3
 private const val PROMOTION_ATTEMPTS = 10
 private const val PROMOTION_RETRY_MS = 200L
 private const val EXIT_STARTED_BY_HAND = 2
+private const val EXIT_LEAVING_TRAINING_FAILED = 1
 
 /** The screens a training run should show, so the cache covers them. */
 internal enum class TrainingScreen { SceneEditor, Notes, Encyclopedia, Timeline }
@@ -86,6 +87,7 @@ internal fun startAotTrainingIfDue(
 	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
 	switchToTraining: (output: File) -> String = { switchToLauncher(args, TRAINING_LAUNCHER, mapOf(OUTPUT_ENV to it.path)) },
 	switchToMain: () -> String = { switchToLauncher(args, MAIN_LAUNCHER, emptyMap()) },
+	exit: (status: Int) -> Nothing = ::exitWithoutAotCache,
 ) {
 	if (dir == null || windowOpen()) return
 	dir.mkdirs()
@@ -95,7 +97,7 @@ internal fun startAotTrainingIfDue(
 		if (lock == null) {
 			// Another training run owns the cache, so this launch goes on as an ordinary one, which writes none.
 			System.err.println("Hammer could not leave its AOT cache training run: ${switchToMain()}")
-			return
+			exit(EXIT_LEAVING_TRAINING_FAILED)
 		}
 		trainingLock = lock
 		null

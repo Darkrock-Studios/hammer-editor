@@ -8,6 +8,7 @@ import java.nio.file.StandardOpenOption
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -61,6 +62,9 @@ class AotCacheTest {
 		releaseAotTrainingLock()
 	}
 
+	private class Exited(val status: Int) : RuntimeException()
+	private class Replaced : RuntimeException()
+
 	/** A training run that has shown [screens] and is still running; [switchToMain] stands in for leaving it. */
 	private fun startTraining(vararg screens: TrainingScreen, switchToMain: () -> String = { error("Left a training run") }) {
 		val output = checkNotNull(output)
@@ -68,6 +72,7 @@ class AotCacheTest {
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits,
 			switchToTraining = { error("A training run never switches to training") }, switchToMain = switchToMain,
+			exit = { throw Exited(it) },
 		)
 		screens.forEach { recordTrainingVisit(it, visits) }
 	}
@@ -206,12 +211,17 @@ class AotCacheTest {
 	fun `a training run that cannot own the cache goes on as an ordinary launch`() {
 		launch()
 		startTraining(TrainingScreen.Notes)
-		var left = false
-		startTraining(switchToMain = {
-			left = true
-			"switched"
-		})
-		assertTrue(left)
+		// A launcher switch that works never returns: this process becomes the main launcher's.
+		assertFailsWith<Replaced> { startTraining(switchToMain = { throw Replaced() }) }
+		assertEquals(listOf("Notes"), File(dir, "hammer.aot.visits").readLines())
+	}
+
+	@Test
+	fun `a training run that can neither own the cache nor leave it exits without writing one`() {
+		launch()
+		startTraining(TrainingScreen.Notes)
+		val exited = assertFailsWith<Exited> { startTraining(switchToMain = { "exec failed" }) }
+		assertEquals(1, exited.status)
 		assertEquals(listOf("Notes"), File(dir, "hammer.aot.visits").readLines())
 	}
 
