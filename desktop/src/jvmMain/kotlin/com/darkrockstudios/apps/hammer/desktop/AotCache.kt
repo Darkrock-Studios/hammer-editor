@@ -1,0 +1,237 @@
+package com.darkrockstudios.apps.hammer.desktop
+
+import com.darkrockstudios.apps.hammer.common.HostOs
+import com.darkrockstudios.apps.hammer.common.hostOs
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import com.sun.jna.Native
+import java.security.MessageDigest
+import kotlin.system.exitProcess
+
+/** Set by packaged builds to the directory of this version's AOT cache. */
+private const val CACHE_DIR_PROPERTY = "hammer.aot.dir"
+
+/** Set only by the training launcher's .cfg. */
+private const val TRAINING_PROPERTY = "hammer.aot.training"
+internal const val TRAINING_LAUNCHER = "hammer-train"
+private const val MAIN_LAUNCHER = "hammer"
+
+/** The cache the main launcher reads. Each cache has a `.visits` file beside it, naming the screens its run showed. */
+private const val CACHE = "hammer.aot"
+
+/** What a training run's JVM writes at exit when a cache exists, and the screens that run visited. */
+private const val TRAINED = "training.aot"
+
+/** Where a training run's JVM writes its cache; the training launcher's .cfg reads it. */
+private const val OUTPUT_ENV = "HAMMER_AOT_OUTPUT"
+
+/** The install the cache belongs to, a fingerprint of its jars, and the training runs started for them. */
+private const val INFO = "hammer.aot.info"
+internal const val MAX_TRAINING_RUNS = 3
+
+/** The screens a training run should show, so the cache covers them. */
+internal enum class TrainingScreen { SceneEditor, Notes, Encyclopedia, Timeline }
+
+private fun cacheDir(): File? = System.getProperty(CACHE_DIR_PROPERTY)?.let(::File)
+
+private fun classPath(): String = System.getProperty("java.class.path").orEmpty()
+
+internal fun isAotTrainingRun(): Boolean = System.getProperty(TRAINING_PROPERTY) == "true"
+
+/** Where this training run notes the screens it shows, beside the cache its JVM writes. */
+private fun trainingVisits(): File? = System.getenv(OUTPUT_ENV)?.takeIf { isAotTrainingRun() }?.let { visitsOf(File(it)) }
+
+private fun visitsOf(cache: File): File = cache.resolveSibling("${cache.name}.visits")
+
+private fun install(): String = installOf(System.getProperty("jpackage.app-path"), System.getenv("APPIMAGE"))
+
+/**
+ * The install a [launcher] belongs to, named by its main launcher. The AppImage mounts somewhere new
+ * each launch, so its own file, [appImage], names the install instead.
+ */
+internal fun installOf(launcher: String?, appImage: String?): String {
+	if (appImage != null) return appImage
+	val file = File(launcher ?: return "")
+	if (file.nameWithoutExtension != TRAINING_LAUNCHER) return file.path
+	return file.resolveSibling(file.name.replaceFirst(TRAINING_LAUNCHER, MAIN_LAUNCHER)).path
+}
+
+/**
+ * Packaged builds start through a launcher whose JVM reads the AOT cache, or runs without it when it is
+ * missing or stale. The JVM cannot read one and write one in the same run, so a launch that should
+ * train a cache switches to the training launcher, whose JVM writes one at exit: [CACHE] itself when
+ * there is none, so the next launch reads it, or else [TRAINED]. Training repeats until a run visits
+ * every [TrainingScreen], up to [MAX_TRAINING_RUNS] runs per set of jars, keeping whichever cache
+ * visited the most. A cache the JVM could not load, such as one cut short at exit, is dropped.
+ *
+ * Call before this launch claims the config directory. A launch that will hand its arguments to a
+ * running window, as [windowOpen] tells, touches nothing. Returns only when this run goes on as it is.
+ * A training run that hands off must leave through [exitWithoutAotCache].
+ */
+internal fun startAotTrainingIfDue(
+	args: Array<String>,
+	windowOpen: () -> Boolean,
+	dir: File? = cacheDir(),
+	install: String = install(),
+	classPath: String = classPath(),
+	training: Boolean = isAotTrainingRun(),
+	trainingVisits: File? = trainingVisits(),
+	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
+	switchToTraining: (output: File) -> String = { switchToTrainingLauncher(args, it) },
+) {
+	if (dir == null || windowOpen()) return
+	dir.mkdirs()
+	if (!Files.isWritable(dir.toPath())) return
+	dir.parentFile?.listFiles()
+		?.filter { it != dir && readInfo(it)?.isFrom(install) != false }
+		?.forEach { it.deleteRecursively() }
+
+	val fingerprint = fingerprint(classPath)
+	val info = readInfo(dir)
+	if (info != null && !info.isFrom(install)) return
+	val tries = if (info?.fingerprint == fingerprint) info.tries else {
+		// A cache of other jars is one the JVM ignores. Windows cannot delete one this run has mapped.
+		dir.listFiles()?.forEach { it.delete() }
+		0
+	}
+	writeInfo(dir, CacheInfo(install, fingerprint, tries))
+	val cache = File(dir, CACHE)
+	if (!training) {
+		if (cache.exists() && cacheRejected()) {
+			cache.delete()
+			visitsOf(cache).delete()
+		}
+		// What a training run's JVM leaves when it is killed before writing its cache.
+		File(dir, "$CACHE.config").delete()
+		File(dir, "$TRAINED.config").delete()
+	}
+	// A training run's JVM maps no cache, so it can replace one that a main launch on Windows could not.
+	val promoted = keepBetterCache(dir, attempts = if (training) PROMOTION_ATTEMPTS else 1)
+	if (training) {
+		trainingVisits?.delete()
+		return
+	}
+	if (promoted) {
+		if (cache.exists() && visits(visitsOf(cache)).size == TrainingScreen.entries.size) return
+		if (tries >= MAX_TRAINING_RUNS) return
+		writeInfo(dir, CacheInfo(install, fingerprint, tries + 1))
+	}
+	val output = if (cache.exists()) File(dir, TRAINED) else cache
+	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output)}")
+}
+
+/** With an AOT cache configured, the JVM shares classes only when it could load it. */
+private fun cacheRejectedByJvm(): Boolean = "sharing" !in System.getProperty("java.vm.info").orEmpty()
+
+/** Notes that this training run showed [screen], in [visits]; null outside a training run. */
+@Synchronized
+internal fun recordTrainingVisit(screen: TrainingScreen, visits: File? = trainingVisits()) {
+	if (visits == null) return
+	if (screen !in visits(visits)) runCatching { visits.appendText("${screen.name}\n") }
+}
+
+/**
+ * Replaces the cache with the last training run's when that run visited more. False when that could not
+ * be done: Windows cannot replace a cache a running JVM has mapped, such as this launch's own, or the
+ * launch that started this training run, which may still be exiting.
+ */
+private fun keepBetterCache(dir: File, attempts: Int): Boolean {
+	val trained = File(dir, TRAINED)
+	val trainedVisits = visitsOf(trained)
+	val cache = File(dir, CACHE)
+	if (trained.exists() && (!cache.exists() || visits(trainedVisits).size > visits(visitsOf(cache)).size)) {
+		val moved = (1..attempts).any { attempt ->
+			if (attempt > 1) Thread.sleep(PROMOTION_RETRY_MS)
+			runCatching { Files.move(trained.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
+		}
+		if (!moved) return false
+		runCatching { Files.move(trainedVisits.toPath(), visitsOf(cache).toPath(), StandardCopyOption.REPLACE_EXISTING) }
+	}
+	trained.delete()
+	trainedVisits.delete()
+	return true
+}
+
+private const val PROMOTION_ATTEMPTS = 10
+private const val PROMOTION_RETRY_MS = 200L
+
+/**
+ * Ends this run without its JVM writing an AOT cache, which it would otherwise do at exit in a training
+ * run, taking seconds: `_exit` skips the JVM's own exit.
+ */
+internal fun exitWithoutAotCache(status: Int): Nothing {
+	System.out.flush()
+	System.err.flush()
+	Native.load("c", LibC::class.java)._exit(status)
+	error("_exit returned")
+}
+
+/**
+ * Hammer starts the training launcher and tells its JVM where to write the cache. Started any other way,
+ * that JVM would write it to a file named after the unexpanded variable, wherever it was started, and
+ * has already made an empty `.config` file of that name.
+ */
+internal fun exitIfTrainingLauncherStartedByHand() {
+	if (!isAotTrainingRun() || System.getenv(OUTPUT_ENV) != null) return
+	File(System.getProperty("user.dir"), "\$$OUTPUT_ENV.config").takeIf { it.length() == 0L }?.delete()
+	System.err.println("$TRAINING_LAUNCHER is started by Hammer itself. Run $MAIN_LAUNCHER instead.")
+	exitWithoutAotCache(EXIT_STARTED_BY_HAND)
+}
+
+private const val EXIT_STARTED_BY_HAND = 2
+
+private fun visits(file: File): Set<TrainingScreen> =
+	runCatching { file.readLines() }.getOrDefault(emptyList())
+		.mapNotNull { line -> TrainingScreen.entries.find { it.name == line } }
+		.toSet()
+
+/**
+ * Replaces or, on Windows, follows this process with the training launcher, whose JVM writes its cache
+ * to [output]; returns only on failure, with why.
+ */
+private fun switchToTrainingLauncher(args: Array<String>, output: File): String {
+	val launcher = File(System.getProperty("jpackage.app-path") ?: return "not a packaged launch")
+	val trainer = launcher.resolveSibling(TRAINING_LAUNCHER + if (hostOs == HostOs.Windows) ".exe" else "")
+	if (!trainer.canExecute()) return "no $trainer"
+	if (hostOs != HostOs.Windows) return execSelf(mapOf(OUTPUT_ENV to output.path), launcher = trainer.path)
+	return try {
+		ProcessBuilder(listOf(trainer.path) + args).inheritIO()
+			.apply {
+				environment().remove(JPACKAGE_LAUNCHER_ENV)
+				environment()[OUTPUT_ENV] = output.path
+			}
+			.start()
+		exitProcess(0)
+	} catch (e: IOException) {
+		e.toString()
+	}
+}
+
+private data class CacheInfo(val install: String, val fingerprint: String, val tries: Int) {
+	/** True for this install, or for one that is gone, such as a moved or uninstalled copy. */
+	fun isFrom(other: String): Boolean = install == other || install.isEmpty() || !File(install).exists()
+}
+
+private fun readInfo(dir: File): CacheInfo? =
+	runCatching { File(dir, INFO).readLines() }.getOrNull()
+		?.takeIf { it.size == 3 }
+		?.let { (install, fingerprint, tries) -> tries.toIntOrNull()?.let { CacheInfo(install, fingerprint, it) } }
+
+private fun writeInfo(dir: File, info: CacheInfo) {
+	runCatching { File(dir, INFO).writeText("${info.install}\n${info.fingerprint}\n${info.tries}") }
+}
+
+/**
+ * The JVM rejects a cache when a jar's size or modification time differs, but accepts the same jars
+ * at another path.
+ */
+private fun fingerprint(classPath: String): String {
+	val digest = MessageDigest.getInstance("SHA-256")
+	classPath.split(File.pathSeparator).filter { it.isNotEmpty() }.forEach { entry ->
+		val file = File(entry)
+		digest.update("${file.name} ${file.length()} ${file.lastModified()}\n".toByteArray())
+	}
+	return digest.digest().joinToString("") { "%02x".format(it) }
+}

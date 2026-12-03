@@ -10,17 +10,25 @@ import java.nio.file.Files
 import java.nio.file.Paths
 
 /**
- * Replaces this process (keeping its PID, streams and exit code) with a fresh start of the same launcher
- * and arguments, with [env] set first. Linux and macOS only; returns only on failure, with why.
- * On Linux the arguments are the raw bytes of `/proc/self/cmdline`, which Java may have decoded lossily.
+ * Replaces this process (keeping its PID, streams and exit code) with a fresh start of [launcher], by
+ * default the same one, with the same arguments and [env] set first. Linux and macOS only; returns only
+ * on failure, with why. On Linux the arguments are the raw bytes of `/proc/self/cmdline`, which Java may
+ * have decoded lossily.
  */
-internal fun execSelf(env: Map<String, String?>, libc: LibC = Native.load("c", LibC::class.java)): String {
+internal fun execSelf(
+	env: Map<String, String?>,
+	libc: LibC = Native.load("c", LibC::class.java),
+	launcher: String? = null,
+): String {
 	val (path, argv) = when (hostOs) {
-		HostOs.Linux -> "/proc/self/exe" to splitCmdline(Files.readAllBytes(Paths.get("/proc/self/cmdline")))
+		HostOs.Linux -> {
+			val args = splitCmdline(Files.readAllBytes(Paths.get("/proc/self/cmdline")))
+			if (launcher == null) "/proc/self/exe" to args else launcher to listOf(launcher.toByteArray()) + args.drop(1)
+		}
 		HostOs.MacOs -> {
-			val launcher = System.getProperty("jpackage.app-path") ?: return "not a packaged launch"
+			val path = launcher ?: System.getProperty("jpackage.app-path") ?: return "not a packaged launch"
 			val args = ProcessHandle.current().info().arguments().orElse(null) ?: return "arguments unavailable"
-			launcher to (listOf(launcher) + args).map { it.toByteArray() }
+			path to (listOf(path) + args).map { it.toByteArray() }
 		}
 		else -> return "unsupported on $hostOs"
 	}
@@ -62,6 +70,9 @@ internal interface LibC : Library {
 	fun unsetenv(name: String): Int
 	fun setlocale(category: Int, locale: String?): String?
 	fun execv(path: String, argv: Array<Pointer?>): Int
+
+	@Suppress("FunctionName")
+	fun _exit(status: Int)
 }
 
-private const val JPACKAGE_LAUNCHER_ENV = "_JPACKAGE_LAUNCHER"
+internal const val JPACKAGE_LAUNCHER_ENV = "_JPACKAGE_LAUNCHER"

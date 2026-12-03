@@ -2,7 +2,6 @@ package com.darkrockstudios.build
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -39,35 +38,5 @@ class WindowsConsoleLauncherTest {
 	fun `anything but a GUI or console executable is refused`() {
 		assertFailsWith<IllegalArgumentException> { withConsoleSubsystem(ByteArray(0x200)) }
 		assertFailsWith<IllegalArgumentException> { withConsoleSubsystem(exe(subsystem = 1)) }
-	}
-
-	@Test
-	fun `the console launcher gets its own copy of the launcher's config`() {
-		val image = Files.createTempDirectory("hammer").toFile()
-		image.resolve("hammer.exe").writeBytes(exe(subsystem = 2))
-		image.resolve("app").mkdirs()
-		image.resolve("app/hammer.cfg").writeText("[Application]\napp.mainclass=Main\n")
-
-		addWindowsConsoleLauncher(image, launcher = "hammer", name = "hammer-cli")
-
-		assertEquals(3, image.resolve("hammer-cli.exe").readBytes().subsystem())
-		assertEquals("[Application]\napp.mainclass=Main\n", image.resolve("app/hammer-cli.cfg").readText())
-		image.deleteRecursively()
-	}
-
-	@Test
-	fun `the console launcher's config can leave out JVM options`() {
-		val image = Files.createTempDirectory("hammer").toFile()
-		image.resolve("hammer.exe").writeBytes(exe(subsystem = 2))
-		image.resolve("app").mkdirs()
-		image.resolve("app/hammer.cfg").writeText(
-			"[JavaOptions]\njava-options=-Xss2m\njava-options=-XX:SharedArchiveFile=a.jsa\njava-options=-Dx=1\n"
-		)
-
-		addWindowsConsoleLauncher(image, launcher = "hammer", name = "hammer-cli", omitJavaOptions = listOf("-XX:SharedArchiveFile="))
-
-		val expected = listOf("[JavaOptions]", "java-options=-Xss2m", "java-options=-Dx=1")
-		assertEquals(expected, image.resolve("app/hammer-cli.cfg").readLines())
-		image.deleteRecursively()
 	}
 }

@@ -1,6 +1,8 @@
 import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
-import com.darkrockstudios.build.addWindowsConsoleLauncher
+import com.darkrockstudios.build.AppImageLayout
+import com.darkrockstudios.build.addLauncher
+import com.darkrockstudios.build.withConsoleSubsystem
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
@@ -106,24 +108,23 @@ val runtimeModules: List<String> = providers.exec {
 	.map { it.substringBefore('@').trim() }
 	.filter { it.isNotEmpty() && it != "jdk.jlink" && it != "jdk.jpackage" }
 
-// The JVM writes this archive at the first exit after an install or update (see ClassDataArchive.kt).
+// The app's JVM reads this AOT cache, and the training launcher's JVM writes it (see AotCache.kt).
 // The jpackage launcher expands environment variables in its .cfg.
-val classDataArchiveDir: String = run {
+val aotCacheDir: String = run {
 	val os = org.gradle.internal.os.OperatingSystem.current()
 	val version = libs.versions.app.get()
 	when {
-		os.isWindows -> "\$LOCALAPPDATA\\DarkrockStudios\\hammer\\Cache\\cds\\$version"
-		os.isMacOsX -> "\$HOME/Library/Caches/hammer/cds/$version"
-		else -> "\$HOME/.cache/hammer/cds/$version"
+		os.isWindows -> "\$LOCALAPPDATA\\DarkrockStudios\\hammer\\Cache\\aot\\$version"
+		os.isMacOsX -> "\$HOME/Library/Caches/hammer/aot/$version"
+		else -> "\$HOME/.cache/hammer/aot/$version"
 	}
 }
 // Also given to the base archive's dump: a module option that differs at run time turns off its module graph.
 val nativeAccessArg = "--enable-native-access=ALL-UNNAMED"
-val classDataArchiveArgs = listOf(
-	"-XX:+AutoCreateSharedArchive",
-	"-XX:SharedArchiveFile=$classDataArchiveDir${File.separator}hammer.jsa",
-	"-Dhammer.cds.dir=$classDataArchiveDir",
-)
+val aotCacheArg = "-XX:AOTCache=$aotCacheDir${File.separator}hammer.aot"
+val aotCacheArgs = listOf(aotCacheArg, "-Dhammer.aot.dir=$aotCacheDir")
+// The JVM refuses to start with both AOTCache and AOTCacheOutput. Hammer sets where a training run writes.
+val aotTrainingArgs = listOf("-XX:AOTCacheOutput=\$HAMMER_AOT_OUTPUT", "-Dhammer.aot.training=true")
 
 // ProGuard, unlike R8, ignores the rules libraries ship in META-INF/proguard and keeps no ServiceLoader
 // providers. This collects both from the runtime classpath for the release ProGuard pass.
@@ -229,10 +230,10 @@ compose.desktop {
 		jvmArgs("-Dcompose.application.configure.swing.globals=false")
 		// JNA, Skiko, and Nucleus load natives; JDK 24+ warns on every restricted call otherwise.
 		jvmArgs(nativeAccessArg)
-		// JVM warnings default to stdout, which carries the CLI's and MCP server's output. Class data
-		// sharing falls back and rebuilds on its own, so its messages are noise.
+		// JVM warnings default to stdout, which carries the CLI's and MCP server's output. A missing or
+		// stale AOT cache is expected, so its messages are noise.
 		jvmArgs("-Xlog:disable", "-Xlog:all=warning:stderr", "-Xlog:aot*=off,cds*=off:stderr")
-		jvmArgs.addAll(classDataArchiveArgs)
+		jvmArgs.addAll(aotCacheArgs)
 		if (isAppStoreRelease) {
 			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
 			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
@@ -360,8 +361,9 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
 	inputs.property("packagingJavaHome", packagingJavaHome)
 }
-// The JVM cannot create a dynamic class data archive without a base one. jlink's --generate-cds-archive
-// runs the image's bin/java, which Compose strips, so the base archive is dumped with a java copied in.
+// Compose strips the runtime's bin/java, but the training run's JVM starts it at exit to assemble the AOT
+// cache. It also dumps the JDK's base class data archive, used by runs without an AOT cache, which jlink's
+// --generate-cds-archive would do with the stripped one.
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
 	val execOps = project.providers
 	val javaExe = if (org.gradle.internal.os.OperatingSystem.current().isWindows) "bin/java.exe" else "bin/java"
@@ -369,24 +371,18 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 		val image = destinationDir.get().asFile
 		val java = image.resolve(javaExe)
 		File(packagingJavaHome, javaExe).copyTo(java, overwrite = true)
-		java.setExecutable(true)
-		try {
-			execOps.exec { commandLine(java.absolutePath, nativeAccessArg, "-Xshare:dump") }.result.get()
-			// Used when the default heap is too large for compressed oops (machines with 128 GB or more).
-			val noCoops = image.resolve("lib/server/classes_nocoops.jsa").absolutePath
-			execOps.exec {
-				commandLine(java.absolutePath, nativeAccessArg, "-XX:-UseCompressedOops", "-XX:SharedArchiveFile=$noCoops", "-Xshare:dump")
-			}.result.get()
-		} finally {
-			java.delete()
-			// Only removes bin/ where it held nothing else; on Windows it also holds the runtime's DLLs.
-			java.parentFile.delete()
-		}
+		java.setExecutable(true, false)
+		execOps.exec { commandLine(java.absolutePath, nativeAccessArg, "-Xshare:dump") }.result.get()
+		// Used when the default heap is too large for compressed oops (machines with 128 GB or more).
+		val noCoops = image.resolve("lib/server/classes_nocoops.jsa").absolutePath
+		execOps.exec {
+			commandLine(java.absolutePath, nativeAccessArg, "-XX:-UseCompressedOops", "-XX:SharedArchiveFile=$noCoops", "-Xshare:dump")
+		}.result.get()
 	}
 }
 // Nothing expands $HOME outside the jpackage launcher.
 tasks.withType<JavaExec>().configureEach {
-	doFirst { jvmArgs = jvmArgs.orEmpty().filterNot { it in classDataArchiveArgs } }
+	doFirst { jvmArgs = jvmArgs.orEmpty().filterNot { it in aotCacheArgs } }
 }
 // ProGuard reads JDK classes from jmods, which Temurin 25 lacks; the code targets the toolchain's API anyway.
 // Set late because Compose sets javaHome in its own afterEvaluate.
@@ -426,7 +422,7 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 // end up adhoc-signed and fail App Store validation (ITMS-90238).
 val signMacAppResources = tasks.register("signMacAppResources") {
 	group = "macOS"
-	description = "Re-sign Mach-O files under Contents/app/resources/ and re-seal the bundle"
+	description = "Re-sign Mach-O files under Contents/app/resources/ and the training launcher, and re-seal the bundle"
 	onlyIf { isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
 	dependsOn(unquarantineMacApp)
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
@@ -459,6 +455,21 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 				}.result.get()
 			}
 		}
+		// The AOT cache's training launcher, added after jpackage signed the bundle.
+		val trainer = app.resolve("Contents/MacOS/hammer-train")
+		if (trainer.isFile) {
+			execOps.exec {
+				executable = "codesign"
+				args(
+					"--force",
+					"--options", "runtime",
+					"--timestamp",
+					"--entitlements", appEntitlements.absolutePath,
+					"--sign", signingIdentity,
+					trainer.absolutePath
+				)
+			}.result.get()
+		}
 		// Re-seal the outermost bundle (no --deep) to pick up the new hashes.
 		logger.lifecycle("Re-sealing ${app.name}")
 		execOps.exec {
@@ -474,17 +485,23 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 		}.result.get()
 	}
 }
-// jpackage gives the app one launcher, and a GUI one shows no output in a terminal, so the command
-// line gets a console twin of it. The installers and the MSIX are built from this app image.
+// jpackage gives the app one launcher. The AOT cache's training run gets a hidden second one, and on
+// Windows, where a GUI launcher shows no output in a terminal, the command line gets a console twin.
+// The installers and the MSIX are built from this app image.
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
 	doLast {
-		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
-			val variant = if (name == "createReleaseDistributable") "main-release" else "main"
-			val appImage = project.layout.buildDirectory.dir("installers/$variant/app/hammer").get().asFile
-			// Only the window builds the class data archive; the CLI runs on the base one.
-			val cdsOptions = classDataArchiveArgs.map { it.substringBefore('=') }
-			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli", omitJavaOptions = cdsOptions)
+		val os = org.gradle.internal.os.OperatingSystem.current()
+		val variant = if (name == "createReleaseDistributable") "main-release" else "main"
+		val appDir = project.layout.buildDirectory.dir("installers/$variant/app").get().asFile
+		val (appImage, layout) = when {
+			os.isWindows -> appDir.resolve("hammer") to AppImageLayout.Windows
+			os.isMacOsX -> appDir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }!!.single() to AppImageLayout.MacOs
+			else -> appDir.resolve("hammer") to AppImageLayout.Linux
 		}
+		addLauncher(appImage, layout, launcher = "hammer", name = "hammer-train") { option ->
+			if (option == aotCacheArg) aotTrainingArgs else listOf(option)
+		}
+		if (os.isWindows) addLauncher(appImage, layout, launcher = "hammer", name = "hammer-cli", binary = ::withConsoleSubsystem)
 	}
 }
 

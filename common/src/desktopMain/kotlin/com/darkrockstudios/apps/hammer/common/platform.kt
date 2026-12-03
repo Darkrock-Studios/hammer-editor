@@ -26,16 +26,21 @@ actual fun getImageCacheDirectory(): String = File(getCacheDirectory(), IMAGE_CA
 actual fun getDefaultRootDocumentDirectory(): String = getDocumentsDirectory().absolutePath
 
 private val CONFIG_DIR = "hammer"
-private fun configDir(): String {
-	return if (getInDevelopmentMode()) {
+private fun configDir(development: Boolean = getInDevelopmentMode()): String {
+	return if (development) {
 		"$CONFIG_DIR-dev"
 	} else {
 		CONFIG_DIR
 	}
 }
 
-actual fun getConfigDirectory(): String =
-	File(appDirs.getUserConfigDir(configDir(), CONFIG_DATA_VERSION.toString(), AUTHOR)).absolutePath
+private fun configDirectory(development: Boolean): String =
+	File(appDirs.getUserConfigDir(configDir(development), CONFIG_DATA_VERSION.toString(), AUTHOR)).absolutePath
+
+actual fun getConfigDirectory(): String = configDirectory(getInDevelopmentMode())
+
+/** The config directories of normal and development runs, which share the app's other caches. */
+fun getAllConfigDirectories(): List<String> = listOf(configDirectory(false), configDirectory(true))
 
 actual fun getLogDirectory(): String? = File(getConfigDirectory(), "logs").absolutePath
 

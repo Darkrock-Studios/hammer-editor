@@ -32,6 +32,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.NapierLogger
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.appModule
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.imageLoadingModule
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.mainModule
+import com.darkrockstudios.apps.hammer.common.getAllConfigDirectories
 import com.darkrockstudios.apps.hammer.common.getConfigDirectory
 import com.darkrockstudios.apps.hammer.common.getInDevelopmentMode
 import com.darkrockstudios.apps.hammer.common.getLogDirectory
@@ -169,6 +170,7 @@ private fun openAppInstance(appScope: CoroutineScope, args: Array<String>, launc
 	)
 	if (!instance.open(appScope, args.toList())) {
 		Napier.i { "Hammer is already running; handed this launch to it" }
+		if (isAotTrainingRun()) exitWithoutAotCache(0)
 		exitProcess(0)
 	}
 	return instance
@@ -179,7 +181,7 @@ private fun openAppInstance(appScope: CoroutineScope, args: Array<String>, launc
 @ExperimentalComposeApi
 fun main(args: Array<String>) {
 	relaunchUnderUtf8LocaleIfNeeded()
-	prepareClassDataArchive(isCli = Cli.isInvocation(args))
+	exitIfTrainingLauncherStartedByHand()
 	if (Cli.isInvocation(args)) {
 		setInDevelopmentMode(Cli.isDevInvocation(args))
 		exitProcess(runCli(Cli.commandArgs(args)))
@@ -187,13 +189,16 @@ fun main(args: Array<String>) {
 	configureJnaForPackagedRuntime()
 	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 	val launchArgs = handleArguments(args)
+	// Normal and --dev runs share the AOT cache, so a window of either keeps it as it is.
+	startAotTrainingIfDue(args, windowOpen = {
+		getAllConfigDirectories().map(::File).filter { it.isDirectory }.any { AppInstance.isOpen(it) }
+	})
 
 	val appScope = CoroutineScope(Dispatchers.Default)
 	setupLogging(appScope)
 	// Buffered, since a launch can be handed over before the window is up to take it.
 	val launches = Channel<DesktopLaunchArgs>(HANDED_OFF_LAUNCHES)
 	val appInstance = openAppInstance(appScope, args, launches)
-	adoptClassDataArchive()
 	logStartupBanner()
 	installGlobalExceptionHandler()
 
