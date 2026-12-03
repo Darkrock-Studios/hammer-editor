@@ -220,6 +220,7 @@ fun SceneEditorUi(
 					resetTextSize = component::resetTextSize,
 					onFindReplace = { showFindBar = true },
 					onInsertImage = onInsertImage,
+					imageLayouts = true,
 				)
 
 				AnimatedVisibility(

@@ -49,6 +49,15 @@
 	<string name="markdown_format_bar_task_list">Task list</string>
 	<string name="markdown_format_bar_horizontal_rule">Horizontal rule</string>
 	<string name="markdown_format_bar_image">Insert image</string>
+	<string name="markdown_format_bar_image_layout">Image size and position</string>
+	<string name="markdown_format_bar_image_size_default">Default size</string>
+	<string name="markdown_format_bar_image_size_small">Small (25%)</string>
+	<string name="markdown_format_bar_image_size_medium">Medium (50%)</string>
+	<string name="markdown_format_bar_image_size_large">Large (75%)</string>
+	<string name="markdown_format_bar_image_size_full">Full width</string>
+	<string name="markdown_format_bar_image_float_left">Float left</string>
+	<string name="markdown_format_bar_image_center">Center</string>
+	<string name="markdown_format_bar_image_float_right">Float right</string>
 	<string name="markdown_preview_image">Image</string>
 	<string name="markdown_format_bar_table">Table</string>
 	<string name="markdown_format_bar_table_insert">Insert %1$d × %2$d table</string>
