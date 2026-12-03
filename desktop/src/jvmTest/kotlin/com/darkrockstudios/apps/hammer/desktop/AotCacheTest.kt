@@ -2,7 +2,9 @@ package com.darkrockstudios.apps.hammer.desktop
 
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import java.io.File
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,10 +45,12 @@ class AotCacheTest {
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, install.launcher.path, install.jar.path,
 			trainingVisits = null, cacheRejected = { rejected },
-		) {
-			output = it
-			"switched"
-		}
+			switchToTraining = {
+				output = it
+				"switched"
+			},
+			switchToMain = { error("A main launch never switches to the main launcher") },
+		)
 		return output != null
 	}
 
@@ -57,13 +61,14 @@ class AotCacheTest {
 		releaseAotTrainingLock()
 	}
 
-	/** A training run that has shown [screens] and is still running. */
-	private fun startTraining(vararg screens: TrainingScreen) {
+	/** A training run that has shown [screens] and is still running; [switchToMain] stands in for leaving it. */
+	private fun startTraining(vararg screens: TrainingScreen, switchToMain: () -> String = { error("Left a training run") }) {
 		val output = checkNotNull(output)
 		val visits = File(output.path + ".visits")
-		startAotTrainingIfDue(emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits) {
-			error("A training run never switches")
-		}
+		startAotTrainingIfDue(
+			emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits,
+			switchToTraining = { error("A training run never switches to training") }, switchToMain = switchToMain,
+		)
 		screens.forEach { recordTrainingVisit(it, visits) }
 	}
 
@@ -195,6 +200,38 @@ class AotCacheTest {
 		assertFalse(launch())
 		assertEquals("Notes", cache.readText())
 		assertTrue(File(dir, "training.aot").exists())
+	}
+
+	@Test
+	fun `a training run that cannot own the cache goes on as an ordinary launch`() {
+		launch()
+		startTraining(TrainingScreen.Notes)
+		var left = false
+		startTraining(switchToMain = {
+			left = true
+			"switched"
+		})
+		assertTrue(left)
+		assertEquals(listOf("Notes"), File(dir, "hammer.aot.visits").readLines())
+	}
+
+	@Test
+	fun `a launch keeps another version's folder while its training run writes`() {
+		val old = File(aot, "3.12.0").apply { mkdirs() }
+		FileChannel.open(File(old, "training.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+			channel.lock()
+			launch()
+			assertTrue(old.exists())
+		}
+		launch()
+		assertFalse(old.exists())
+	}
+
+	@Test
+	fun `a launch that cannot count a training run does not start one`() {
+		// A directory with something in it, which no launch can write over or delete.
+		File(dir, "hammer.aot.info/x").apply { parentFile.mkdirs(); writeText("") }
+		assertFalse(launch())
 	}
 
 	@Test

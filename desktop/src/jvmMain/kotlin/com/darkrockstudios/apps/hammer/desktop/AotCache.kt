@@ -84,19 +84,25 @@ internal fun startAotTrainingIfDue(
 	classPath: String = System.getProperty("java.class.path").orEmpty(),
 	trainingVisits: File? = trainingVisits(),
 	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
-	switchToTraining: (output: File) -> String = { switchToTrainingLauncher(args, it) },
+	switchToTraining: (output: File) -> String = { switchToLauncher(args, TRAINING_LAUNCHER, mapOf(OUTPUT_ENV to it.path)) },
+	switchToMain: () -> String = { switchToLauncher(args, MAIN_LAUNCHER, emptyMap()) },
 ) {
 	if (dir == null || windowOpen()) return
 	dir.mkdirs()
 	if (!Files.isWritable(dir.toPath())) return
 	if (trainingVisits != null) {
-		trainingLock = runCatching { lockTraining(dir) }.getOrNull()
-	} else if (runCatching { lockTraining(dir)?.also { it.channel().close() } == null }.getOrDefault(false)) {
-		// A training run whose window has closed can still be writing its cache.
+		val lock = runCatching { lockTraining(dir) }.getOrNull()
+		if (lock == null) {
+			// Another training run owns the cache, so this launch goes on as an ordinary one, which writes none.
+			System.err.println("Hammer could not leave its AOT cache training run: ${switchToMain()}")
+			return
+		}
+		trainingLock = lock
+	} else if (trainingRunLive(dir)) {
 		return
 	}
 	dir.parentFile?.listFiles()
-		?.filter { it != dir && readInfo(it)?.isFrom(install) != false }
+		?.filter { it != dir && readInfo(it)?.isFrom(install) != false && !trainingRunLive(it) }
 		?.forEach { it.deleteRecursively() }
 
 	val info = readInfo(dir)
@@ -107,7 +113,7 @@ internal fun startAotTrainingIfDue(
 	val fingerprint = info?.fingerprint?.takeIf { loaded } ?: fingerprint(classPath)
 	val tries = if (info?.fingerprint == fingerprint) info.tries else {
 		// A cache of other jars is one the JVM ignores. Windows cannot delete one this run has mapped.
-		dir.listFiles()?.forEach { it.delete() }
+		dir.listFiles()?.filter { it.name != TRAINING_LOCK }?.forEach { it.delete() }
 		0
 	}
 	writeInfo(dir, info, CacheInfo(install, fingerprint, tries))
@@ -131,12 +137,17 @@ internal fun startAotTrainingIfDue(
 	} else if (tries > MAX_TRAINING_RUNS) {
 		return
 	}
-	writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))
+	// A run that cannot count itself could repeat forever.
+	if (!writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))) return
 	val output = if (cache.exists()) File(dir, TRAINED) else cache
 	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output)}")
 }
 
 private var trainingLock: FileLock? = null
+
+/** Whether a training run holds [dir]'s lock; one whose window has closed can still be writing its cache. */
+private fun trainingRunLive(dir: File): Boolean =
+	runCatching { lockTraining(dir)?.also { it.channel().close() } == null }.getOrDefault(false)
 
 /** An exclusive lock on [dir]'s training lock file; null while another run holds it. */
 private fun lockTraining(dir: File): FileLock? {
@@ -218,22 +229,22 @@ internal fun exitIfTrainingLauncherStartedByHand() {
 }
 
 /**
- * Replaces or, on Windows, follows this process with the training launcher, whose JVM writes its cache
- * to [output]; returns only on failure, with why.
+ * Replaces or, on Windows, follows this process with the launcher [name] beside this one, with [env] set;
+ * returns only on failure, with why.
  */
-private fun switchToTrainingLauncher(args: Array<String>, output: File): String {
+private fun switchToLauncher(args: Array<String>, name: String, env: Map<String, String>): String {
 	val launcher = File(System.getProperty("jpackage.app-path") ?: return "not a packaged launch")
-	val trainer = launcher.resolveSibling(TRAINING_LAUNCHER + if (hostOs == HostOs.Windows) ".exe" else "")
-	if (!trainer.canExecute()) return "no $trainer"
-	if (hostOs != HostOs.Windows) return execSelf(mapOf(OUTPUT_ENV to output.path), launcher = trainer.path)
+	val target = launcher.resolveSibling(name + if (hostOs == HostOs.Windows) ".exe" else "")
+	if (!target.canExecute()) return "no $target"
+	if (hostOs != HostOs.Windows) return execSelf(env, launcher = target.path)
 	return try {
-		ProcessBuilder(listOf(trainer.path) + args).inheritIO()
+		ProcessBuilder(listOf(target.path) + args).inheritIO()
 			.apply {
 				environment().remove(JPACKAGE_LAUNCHER_ENV)
-				environment()[OUTPUT_ENV] = output.path
+				environment().putAll(env)
 			}
 			.start()
-		exitProcess(0)
+		if (isAotTrainingRun()) exitWithoutAotCache(0) else exitProcess(0)
 	} catch (e: IOException) {
 		e.toString()
 	}
@@ -249,10 +260,9 @@ private fun readInfo(dir: File): CacheInfo? =
 		?.takeIf { it.size == 3 }
 		?.let { (install, fingerprint, tries) -> tries.toIntOrNull()?.let { CacheInfo(install, fingerprint, it) } }
 
-/** Writes [info] unless it is what the file already holds, [old]. */
-private fun writeInfo(dir: File, old: CacheInfo?, info: CacheInfo) {
-	if (info != old) runCatching { File(dir, INFO).writeText("${info.install}\n${info.fingerprint}\n${info.tries}") }
-}
+/** Writes [info] unless it is what the file already holds, [old]; false when it could not be written. */
+private fun writeInfo(dir: File, old: CacheInfo?, info: CacheInfo): Boolean =
+	info == old || runCatching { File(dir, INFO).writeText("${info.install}\n${info.fingerprint}\n${info.tries}") }.isSuccess
 
 /**
  * The JVM rejects a cache when a jar's size or modification time differs, but accepts the same jars
