@@ -18,7 +18,8 @@ class StoryReaderRepository(
 ) : KoinComponent {
 
 	suspend fun recordKeys(keys: List<ReaderKey>) {
-		for (key in keys) {
+		// Oldest day first: a signed-in reader's first recorded day is the one that counts.
+		for (key in keys.sortedBy { it.dayBucket }) {
 			if (key.signedIn) {
 				publishedStoryReaderDao.recordSignedReader(key.projectId, key.dayBucket, key.visitorHash)
 			} else {

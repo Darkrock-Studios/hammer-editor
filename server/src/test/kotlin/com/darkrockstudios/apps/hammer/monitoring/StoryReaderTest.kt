@@ -167,6 +167,26 @@ class StoryReaderTest : BaseTest() {
 	}
 
 	@Test
+	fun `a signed-in reader's first day wins when one drain holds the later day first`() = runTest {
+		val repo = StoryReaderRepository(PublishedStoryReaderDao(db))
+		val day1 = truncateToDay(baseNow)
+		val day2 = truncateToDay(baseNow + 1.days)
+
+		repo.recordKeys(
+			listOf(
+				ReaderKey(projectId = 1L, dayBucket = day2, visitorHash = "account", signedIn = true),
+				ReaderKey(projectId = 1L, dayBucket = day1, visitorHash = "account", signedIn = true),
+			)
+		)
+
+		assertEquals(1L, repo.totalReadersForProject(1L))
+		assertEquals(
+			listOf(day1 to 1L),
+			repo.dailyReadersForProject(1L, day1).map { it.day to it.count },
+		)
+	}
+
+	@Test
 	fun `purge rolls purged days into the all-time total`() = runTest {
 		val dao = PublishedStoryReaderDao(db)
 		val repo = StoryReaderRepository(dao)
