@@ -9,6 +9,7 @@ import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -22,8 +23,10 @@ import kotlin.test.assertSame
 class HammerImageProviderTest {
 
 	private val cat = ImageDef(id = 3, name = "Cat", fileExtension = "png")
-	private val images = mutableMapOf(cat.id to cat)
-	private val stamps = mutableMapOf(cat.id to ImageFileStamp(size = 10, lastModifiedAtMillis = 1))
+	private val dog = ImageDef(id = 4, name = "Dog", fileExtension = "png")
+	private val owl = ImageDef(id = 5, name = "Owl", fileExtension = "png")
+	private val images = mutableMapOf(cat.id to cat, dog.id to dog, owl.id to owl)
+	private val stamps = images.keys.associateWith { ImageFileStamp(size = 10, lastModifiedAtMillis = 1) }.toMutableMap()
 	private val changed = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 
 	private val imagesService: ImagesService = mockk {
@@ -44,8 +47,8 @@ class HammerImageProviderTest {
 		ImageBitmap(4, 3)
 	}
 
-	private fun TestScope.provider() =
-		HammerImageProvider(imagesService, loader, StandardTestDispatcher(testScheduler))
+	private fun TestScope.provider(maxEntries: Int = Int.MAX_VALUE) =
+		HammerImageProvider(imagesService, loader, StandardTestDispatcher(testScheduler), maxEntries)
 
 	@Test
 	fun `a source that is not a project image fails without loading`() = runTest {
@@ -160,4 +163,56 @@ class HammerImageProviderTest {
 		assertIs<ImageBlockResource.Failed>(state.value)
 		provider.close()
 	}
+
+	@Test
+	fun `past its cap the least recently resolved image is dropped and loads again when next asked for`() = runTest {
+		val provider = provider(maxEntries = 2)
+		val catState = provider.resolve("hammer://image/3")
+		provider.resolve("hammer://image/4")
+		advanceUntilIdle()
+		assertSame(catState, provider.resolve("hammer://image/3"))
+
+		provider.resolve("hammer://image/5")
+		advanceUntilIdle()
+		assertSame(catState, provider.resolve("hammer://image/3"))
+		provider.resolve("hammer://image/4")
+		advanceUntilIdle()
+
+		assertEquals(listOf(3, 4, 5, 4), loads.map { it.first.substringAfterLast('/').substringBefore('~').toInt() })
+		provider.close()
+	}
+
+	@Test
+	fun `an image dropped while it loads still finishes loading`() = runTest {
+		val catState = resolveCatThenDropItWhileLoading(release = ImageBitmap(4, 3))
+
+		assertIs<ImageBlockResource.Loaded>(catState.value)
+	}
+
+	@Test
+	fun `an image dropped while it loads still fails when it cannot be decoded`() = runTest {
+		val catState = resolveCatThenDropItWhileLoading(release = null)
+
+		assertIs<ImageBlockResource.Failed>(catState.value)
+	}
+
+	private suspend fun TestScope.resolveCatThenDropItWhileLoading(release: ImageBitmap?) =
+		CompletableDeferred<ImageBitmap?>().let { catDecode ->
+			val provider = HammerImageProvider(
+				imagesService,
+				{ path, _ -> if ("3~Cat" in path) catDecode.await() else ImageBitmap(4, 3) },
+				StandardTestDispatcher(testScheduler),
+				maxEntries = 2,
+			)
+			val catState = provider.resolve("hammer://image/3")
+			advanceUntilIdle()
+			provider.resolve("hammer://image/4")
+			provider.resolve("hammer://image/5")
+			advanceUntilIdle()
+
+			catDecode.complete(release)
+			advanceUntilIdle()
+			provider.close()
+			catState
+		}
 }

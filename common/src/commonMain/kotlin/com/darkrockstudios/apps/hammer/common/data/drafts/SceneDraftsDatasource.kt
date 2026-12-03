@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.isWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import okio.FileSystem
 import okio.IOException
@@ -112,7 +113,7 @@ class SceneDraftsDatasource(
 		val parentPath = path.parent ?: error("Draft path didn't have parent: $path")
 		fileSystem.createDirectories(parentPath)
 
-		fileSystem.write(path, false) {
+		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
 
@@ -175,7 +176,10 @@ class SceneDraftsDatasource(
 			return null
 		}
 
-		fileSystem.write(path, true) {
+		fileSystem.writeAtomically(path, commit = { replace ->
+			if (fileSystem.exists(path)) throw IOException("Draft file already exists: $path")
+			replace()
+		}) {
 			writeUtf8(content)
 		}
 
@@ -183,7 +187,7 @@ class SceneDraftsDatasource(
 		return draftDef
 	}
 
-	/** Overwrites an existing draft's text. Returns false when the draft has no file. */
+	/** Overwrites an existing draft's text. Returns false when the draft has no file, or loses it mid-write. */
 	fun updateDraftContent(draftDef: DraftDef, content: String): Boolean {
 		val path = getDraftPath(draftDef).toOkioPath()
 		val draftsRoot = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
@@ -192,10 +196,16 @@ class SceneDraftsDatasource(
 		}
 		if (!fileSystem.exists(path)) return false
 
-		fileSystem.write(path, false) {
+		var stored = false
+		fileSystem.writeAtomically(path, commit = { replace ->
+			if (fileSystem.exists(path)) {
+				replace()
+				stored = true
+			}
+		}) {
 			writeUtf8(content)
 		}
-		return true
+		return stored
 	}
 
 	suspend fun reIdDraft(oldId: Int, newId: Int) {

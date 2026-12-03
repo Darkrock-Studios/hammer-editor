@@ -67,6 +67,7 @@ class UserDataPurgeDao(
 			db.mfaLoginChallengeQueries.deleteAllForUser(userId)
 			db.accountRecoveryCodeQueries.deleteAllForUser(userId)
 			db.accountTotpQueries.deleteAllForUser(userId)
+			db.accountPortraitQueries.deleteForUser(userId)
 
 			// No-FK tables that would otherwise keep dangling references.
 			// login_attempt rows are keyed by lower-cased email rather than user id.

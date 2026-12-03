@@ -12,8 +12,16 @@
 				</div>
 				<div class="account-container">
 					<div class="account-info">
-						<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
-						<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+						<div class="account-summary">
+							<div class="account-summary__details">
+								<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
+								<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+							</div>
+							<div class="account-summary__portrait" id="portrait-container"
+								 {{^penName}}style="display:none;"{{/penName}}>
+								{{> partials/portrait-section}}
+							</div>
+						</div>
 						<div class="pen-name-section" id="pen-name-section"
 							 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"
 							 data-label="{{msg.penname_label}}">

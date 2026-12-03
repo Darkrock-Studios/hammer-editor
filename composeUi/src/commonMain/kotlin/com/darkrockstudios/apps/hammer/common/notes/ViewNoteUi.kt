@@ -38,7 +38,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val NoteModalMaxWidth = TextEditorDefaults.MAX_WIDTH * 1.25f
-internal val NoteModalMaxHeight = 760.dp
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +77,6 @@ fun ViewNoteUi(
 						horizontal = Ui.Padding.XL,
 					)
 					.widthIn(max = NoteModalMaxWidth)
-					.heightIn(max = NoteModalMaxHeight)
 					.fillMaxWidth()
 					.then(if (isEditing) Modifier.fillMaxHeight() else Modifier)
 					.background(MaterialTheme.colorScheme.surface)

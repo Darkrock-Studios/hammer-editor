@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.account.RequestPasswordResetUseCase
 import com.darkrockstudios.apps.hammer.account.AccountsComponent
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.account.PasswordResetRepository
 import com.darkrockstudios.apps.hammer.account.PenNameUseCase
 import com.darkrockstudios.apps.hammer.admin.AdminComponent
@@ -119,6 +120,7 @@ class ProjectBeginSyncRoutesTest : BaseTest() {
 			single { storyRendererService }
 			single { penNameUseCase }
 			single { bioService }
+			single { mockk<PortraitService>(relaxed = true) }
 			single { passwordResetRepository }
 			single { mockk<RequestPasswordResetUseCase>() }
 			single { mockk<ReleasePenNameUseCase>() }

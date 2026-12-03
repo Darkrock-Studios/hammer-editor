@@ -24,6 +24,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.scope.Scope
 import org.koin.core.scope.ScopeCallback
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * The buffer / editing engine for scenes.
@@ -77,6 +78,13 @@ class SceneContentRepository(
 
 	/** The set of scene ids with unsaved buffers; re-emits on every dirty/clean transition. */
 	val dirtyBufferIds: StateFlow<PersistentSet<Int>> = _dirtyBufferIds
+
+	/**
+	 * Held while a temp buffer write lands its file and while a temp file is cleared or moved, so a write
+	 * that started before a clear can't put the file back after it. Never held across a whole write.
+	 * Taken before [sceneBuffersLock].
+	 */
+	private val tempFileLock = reentrantLock()
 
 	private val sceneBuffersLock = reentrantLock()
 	private val sceneBuffers = mutableMapOf<Int, SceneBuffer>()
@@ -187,7 +195,11 @@ class SceneContentRepository(
 	 * restored them, so they come back rewritten. Returns true when they changed.
 	 */
 	fun updateUnrestoredEdits(sceneItem: SceneItem, transform: (String) -> String): Boolean =
-		hasUnrestoredEdits(sceneItem) && sceneDatasource.updateTempSceneBuffer(sceneItem, transform)
+		hasUnrestoredEdits(sceneItem) && sceneDatasource.updateTempSceneBuffer(
+			sceneItem,
+			commit = { replace -> tempFileLock.withLock { if (hasUnrestoredEdits(sceneItem)) replace() } },
+			transform = transform,
+		)
 
 	/** The unsaved edits an earlier session left for the scene that this scope has not restored, or null. */
 	fun loadUnrestoredEdits(sceneItem: SceneItem): String? =
@@ -331,11 +343,13 @@ class SceneContentRepository(
 		// A buffer that changed during the write keeps its newer text; its temp file goes only if it is
 		// clean, and under the lock, so a temp save for newer text cannot be deleted after it is written.
 		if (success) {
-			sceneBuffersLock.withLock {
-				val sceneId = buffer.content.scene.id
-				val unchanged = revisions[sceneId] == snapshot.revision
-				if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
-				if (unchanged || sceneBuffers[sceneId]?.dirty == false) clearTempScene(buffer.content.scene)
+			tempFileLock.withLock {
+				sceneBuffersLock.withLock {
+					val sceneId = buffer.content.scene.id
+					val unchanged = revisions[sceneId] == snapshot.revision
+					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
+					if (unchanged || sceneBuffers[sceneId]?.dirty == false) clearTempScene(buffer.content.scene)
+				}
 			}
 		}
 		return success
@@ -397,7 +411,7 @@ class SceneContentRepository(
 		}
 		// Joined, so a temp save already writing cannot recreate the old file after the move.
 		pendingSave?.cancelAndJoin()
-		sceneDatasource.reIdTempSceneBuffer(oldId, newId)
+		tempFileLock.withLock { sceneDatasource.reIdTempSceneBuffer(oldId, newId) }
 		if (buffer?.dirty == true) launchSaveJob(buffer.content.scene)
 	}
 
@@ -419,7 +433,7 @@ class SceneContentRepository(
 		}
 	}
 
-	private suspend fun storeTempSceneBuffer(sceneItem: SceneItem): Boolean {
+	private fun storeTempSceneBuffer(sceneItem: SceneItem): Boolean {
 		val snapshot = snapshotBuffer(sceneItem.id)
 		if (snapshot == null) {
 			Napier.e { "Failed to store scene: ${sceneItem.id} - ${sceneItem.name}, no buffer present" }
@@ -428,7 +442,13 @@ class SceneContentRepository(
 		val buffer = snapshot.buffer
 		// Saved or replaced by synced content since this job was launched.
 		if (!buffer.dirty) return false
-		val success = sceneDatasource.storeTempSceneBuffer(buffer)
+		val success = sceneDatasource.storeTempSceneBuffer(buffer) { replace ->
+			tempFileLock.withLock {
+				// Saved, dropped, re-IDed or edited again while this was writing.
+				val current = snapshotBuffer(sceneItem.id)
+				if (current?.revision == snapshot.revision && current.buffer.dirty) replace()
+			}
+		}
 		if (success) {
 			_bufferPersistedFlow.tryEmit(BufferPersistedEvent(sceneItem.id, buffer.source, buffer.content, snapshot.revision))
 		}
@@ -436,8 +456,9 @@ class SceneContentRepository(
 	}
 
 	/** Loads temp (unsaved) buffers from disk as dirty buffers. Only the first call does anything. */
-	fun restoreTempBuffers() {
-		if (!tempBuffersRestored.compareAndSet(expect = false, update = true)) return
+	fun restoreTempBuffers() = tempFileLock.withLock {
+		// Under the lock, so a rewrite of unrestored edits lands either before this reads them or not at all.
+		if (!tempBuffersRestored.compareAndSet(expect = false, update = true)) return@withLock
 		for (content in sceneDatasource.getSceneTempBufferContents()) {
 			sceneBuffersLock.withLock {
 				val revision = lastRevision.incrementAndGet()
@@ -447,35 +468,56 @@ class SceneContentRepository(
 		}
 	}
 
-	private fun clearTempScene(sceneItem: SceneItem) = sceneDatasource.clearTempScene(sceneItem)
+	private fun clearTempScene(sceneItem: SceneItem) = tempFileLock.withLock { sceneDatasource.clearTempScene(sceneItem) }
 
 	override fun onScopeClose(scope: Scope) {
 		contentUpdateJob?.cancel("Editor Closed")
-		// Time-bounded so a stuck save can't block process shutdown.
-		runBlocking {
+		val deadline = TimeSource.Monotonic.markNow() + SHUTDOWN_SAVE_TIMEOUT
+		// Time-bounded so a stuck save can't block process shutdown. The lock is taken outside the
+		// timeout block, which can time out after the block's last line has run.
+		val tempFilesLocked = runBlocking {
 			withTimeoutOrNull(SHUTDOWN_SAVE_TIMEOUT) {
 				sceneBuffersLock.withLock { storeTempJobs.values.toList() }.joinAll()
 			} ?: Napier.w("Timed out waiting for temp scene saves on close; forcing shutdown.")
+			var locked = tempFileLock.tryLock()
+			while (!locked && deadline.hasNotPassedNow()) {
+				delay(TEMP_FILE_LOCK_POLL)
+				locked = tempFileLock.tryLock()
+			}
+			locked
 		}
 		editorScope.cancel("Editor Closed")
 		// Thar be dragons: a scope can close without the user choosing Save or Discard, and a dirty
 		// buffer's temp file is the only durable copy of that work. Only clean buffers are cleared, and
 		// only in a scope that restored the temp buffers, which otherwise leaves them for the next one.
-		if (tempBuffersRestored.value) {
-			val dirtyIds = getDirtyBufferIds()
+		// A save still writing past the timeout re-checks its buffer before landing, so it can't put a
+		// cleared file back. The lock is only out of reach if moving a file stalls; then nothing is cleared.
+		if (tempFilesLocked) {
 			try {
-				sceneDatasource.getSceneTempBufferContents()
-					.filterNot { it.scene.id in dirtyIds }
-					.forEach { clearTempScene(it.scene) }
-			} catch (e: IOException) {
-				Napier.w("Could not clear saved scenes' temp buffers on close", e)
+				if (tempBuffersRestored.value) clearSavedTempBuffers()
+			} finally {
+				tempFileLock.unlock()
 			}
+		} else {
+			Napier.w("Temp scene files are busy on close; leaving saved scenes' temp buffers in place.")
 		}
 		Napier.i("SceneContentRepository Closed.")
+	}
+
+	private fun clearSavedTempBuffers() {
+		val dirtyIds = getDirtyBufferIds()
+		try {
+			sceneDatasource.getSceneTempBufferContents()
+				.filterNot { it.scene.id in dirtyIds }
+				.forEach { clearTempScene(it.scene) }
+		} catch (e: IOException) {
+			Napier.w("Could not clear saved scenes' temp buffers on close", e)
+		}
 	}
 
 	companion object {
 		val BUFFER_COOL_DOWN = 500.milliseconds
 		val SHUTDOWN_SAVE_TIMEOUT = 5000.milliseconds
+		private val TEMP_FILE_LOCK_POLL = 10.milliseconds
 	}
 }

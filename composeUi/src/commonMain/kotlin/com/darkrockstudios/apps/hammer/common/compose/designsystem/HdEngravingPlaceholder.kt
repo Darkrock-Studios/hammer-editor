@@ -8,9 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.Res
@@ -38,24 +40,7 @@ fun HdEngravingPlaceholder(
 		modifier = modifier
 			.background(backgroundColor)
 			.clipToBounds()
-			.drawWithCache {
-				val strokeWidth = 1.dp.toPx()
-				val diagonal = sqrt(size.width * size.width + size.height * size.height)
-				val step = 12.dp.toPx()
-				onDrawBehind {
-					var offset = -diagonal
-					while (offset < diagonal) {
-						drawLine(
-							color = stripeColor,
-							start = Offset(offset, 0f),
-							end = Offset(offset + size.height, size.height),
-							strokeWidth = strokeWidth,
-							cap = StrokeCap.Square,
-						)
-						offset += step
-					}
-				}
-			},
+			.drawBehind { drawEngravingStripes(stripeColor) },
 		contentAlignment = Alignment.Center,
 	) {
 		if (compact) {
@@ -73,5 +58,23 @@ fun HdEngravingPlaceholder(
 				modifier = Modifier.padding(horizontal = 16.dp),
 			)
 		}
+	}
+}
+
+/** The placeholder's 45° hatching in [color], across the whole draw area. */
+internal fun DrawScope.drawEngravingStripes(color: Color) {
+	val strokeWidth = 1.dp.toPx()
+	val diagonal = sqrt(size.width * size.width + size.height * size.height)
+	val step = 12.dp.toPx()
+	var offset = -diagonal
+	while (offset < diagonal) {
+		drawLine(
+			color = color,
+			start = Offset(offset, 0f),
+			end = Offset(offset + size.height, size.height),
+			strokeWidth = strokeWidth,
+			cap = StrokeCap.Square,
+		)
+		offset += step
 	}
 }

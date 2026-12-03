@@ -9,7 +9,7 @@ class MarkdownPreviewTest {
 	private val names = mapOf(3 to "Cheshire Cat")
 
 	private fun preview(markdown: String, maxLength: Int? = null) =
-		markdownPreview(markdown, maxLength, "Image", names::get)
+		markdownPreview(markdown, maxLength, "Image", imageName = names::get)
 
 	@Test
 	fun `a block image becomes its name in italics`() {
@@ -38,6 +38,44 @@ class MarkdownPreviewTest {
 	}
 
 	@Test
+	fun `the first images kept stay images and the rest are named`() {
+		val markdown = (1..5).joinToString("\n") { "![x](hammer://image/$it)" }
+		val preview = markdownPreview(markdown, null, "Image", keepImages = 3) { "Pic $it" }
+		assertEquals(
+			"![](hammer://image/1)\n![](hammer://image/2)\n![](hammer://image/3)\n*Pic 4*\n*Pic 5*",
+			preview,
+		)
+	}
+
+	@Test
+	fun `an image inside prose is named, as only an image line is drawn`() {
+		val preview = markdownPreview("The ![x](hammer://image/3) grins.\n![x](hammer://image/4)", null, "Image", keepImages = 3, imageName = names::get)
+		assertEquals("The *Cheshire Cat* grins.\n![](hammer://image/4)", preview)
+	}
+
+	@Test
+	fun `a kept image keeps its quote or list marker`() {
+		val preview = markdownPreview("> ![x](hammer://image/1)\n1. ![x](hammer://image/2)", null, "Image", keepImages = 3)
+		assertEquals("> ![](hammer://image/1)\n1. ![](hammer://image/2)", preview)
+	}
+
+	@Test
+	fun `a kept reference-style image is written inline, as its definition is dropped`() {
+		val preview = markdownPreview("See:\n![x][c]\n\n[c]: hammer://image/3\n", null, "Image", keepImages = 1, imageName = names::get)
+		assertEquals("See:\n![](hammer://image/3)", preview)
+	}
+
+	@Test
+	fun `truncation never splits a kept image`() {
+		val text = "word ".repeat(10) + "\n![image](hammer://image/3)\nand more words after it"
+		for (maxLength in 20..text.length) {
+			val result = markdownPreview(text, maxLength, "Image", keepImages = 1, imageName = names::get)
+			assertTrue(!result.contains("![") || result.contains("![](hammer://image/3)"), "maxLength $maxLength: $result")
+			assertTrue(result.length <= maxLength, "maxLength $maxLength: $result")
+		}
+	}
+
+	@Test
 	fun `markdown characters in the name are escaped`() {
 		val preview = markdownPreview("![image](hammer://image/3)", null, "Image") { "Cat_*1* [x]" }
 		assertEquals("""*Cat\_\*1\* \[x\]*""", preview)
@@ -47,6 +85,13 @@ class MarkdownPreviewTest {
 	fun `an ampersand in the name is escaped so it never starts an entity`() {
 		val preview = markdownPreview("![image](hammer://image/3)", null, "Image") { "&copy; Cat" }
 		assertEquals("""*\&copy; Cat*""", preview)
+	}
+
+	@Test
+	fun `text that looks like an out-of-range image mark is left as it is`() {
+		val mark = "2147483648"
+		assertEquals("a $mark b", markdownPreview("a $mark b", null, "Image"))
+		assertEquals(mark, markdownPreview(mark, null, "Image", keepImages = 1))
 	}
 
 	@Test
