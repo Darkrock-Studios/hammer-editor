@@ -7,7 +7,8 @@ import { table } from '@milkdown/crepe/feature/table';
 import { topBar } from '@milkdown/crepe/feature/top-bar';
 import { editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
 import { indentPlugin } from '@milkdown/kit/plugin/indent';
-import { paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
+import { listItemKeymap, paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
+import { insertTableInputRule, remarkGFMPlugin } from '@milkdown/kit/preset/gfm';
 import { customInputRulesKey } from '@milkdown/kit/prose';
 import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
@@ -316,12 +317,24 @@ async function mount(host, options) {
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes })))
 		.config(skipEmptyParagraphs)
+		.config((ctx) => {
+			// Tab must leave the editor, so list items nest with the Mod-] / Mod-[ alternatives only.
+			ctx.update(listItemKeymap.key, (prev) => ({
+				...prev,
+				SinkListItem: { ...prev.SinkListItem, shortcuts: 'Mod-]' },
+				LiftListItem: { ...prev.LiftListItem, shortcuts: 'Mod-[' },
+			}));
+			// Padding table rows to the widest cell inflates the About past its length limit.
+			ctx.set(remarkGFMPlugin.options.key, { tablePipeAlign: false });
+		})
 		.use(formatLimitPlugin(format, load));
 	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
 	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
 	await crepe.editor.remove(indentPlugin);
 	// Without this, empty paragraphs save as a literal <br />, which these fields display as text.
 	await crepe.editor.remove(remarkPreserveEmptyLinePlugin);
+	// The |3x3| shortcut builds a table of any typed size; the top bar's table button stays.
+	await crepe.editor.remove(insertTableInputRule);
 
 	await crepe.create();
 
