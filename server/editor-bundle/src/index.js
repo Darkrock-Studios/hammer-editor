@@ -5,13 +5,24 @@ import { listItem } from '@milkdown/crepe/feature/list-item';
 import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { topBar } from '@milkdown/crepe/feature/top-bar';
-import { editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
+import { commandsCtx, editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
 import { indentPlugin } from '@milkdown/kit/plugin/indent';
 import { listItemKeymap, paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
-import { insertTableInputRule, remarkGFMPlugin } from '@milkdown/kit/preset/gfm';
+import {
+	addColAfterCommand,
+	addRowAfterCommand,
+	deleteSelectedCellsCommand,
+	insertTableInputRule,
+	remarkGFMPlugin,
+	selectColCommand,
+	selectRowCommand,
+	setAlignCommand,
+} from '@milkdown/kit/preset/gfm';
 import { customInputRulesKey } from '@milkdown/kit/prose';
 import { Fragment } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { TableMap, isInTable, selectedRect } from '@milkdown/kit/prose/tables';
+import { StepMap } from '@milkdown/kit/prose/transform';
 import { $prose } from '@milkdown/kit/utils';
 
 // The format table lives in assets/js/markdown-format-logic.js, which the page loads before this bundle.
@@ -23,10 +34,16 @@ const FORMATTING = ['formatting', ['bold', 'italic', 'strikethrough', 'code']];
 const LIST = ['list', ['bullet-list', 'ordered-list']];
 const BLOCK = ['block', ['quote', 'code-block', 'hr']];
 
+const TABLE_EDIT = ['table-edit', [
+	'table-add-row', 'table-add-col',
+	'table-align-left', 'table-align-center', 'table-align-right',
+	'table-delete-row', 'table-delete-col',
+]];
+
 const TOP_BAR_LAYOUT = {
 	message: [FORMATTING, ['insert', ['link']]],
 	bio: [FORMATTING, LIST, ['insert', ['link']], BLOCK],
-	about: [['heading', ['heading-selector']], FORMATTING, LIST, ['insert', ['link', 'table']], BLOCK],
+	about: [['heading', ['heading-selector']], FORMATTING, LIST, ['insert', ['link', 'table']], BLOCK, TABLE_EDIT],
 };
 
 const LABEL_KEYS = {
@@ -41,6 +58,13 @@ const LABEL_KEYS = {
 	'code-block': 'codeBlock',
 	'hr': 'hr',
 	'table': 'table',
+	'table-add-row': 'tableAddRow',
+	'table-add-col': 'tableAddColumn',
+	'table-align-left': 'tableAlignLeft',
+	'table-align-center': 'tableAlignCenter',
+	'table-align-right': 'tableAlignRight',
+	'table-delete-row': 'tableDeleteRow',
+	'table-delete-col': 'tableDeleteColumn',
 };
 
 const FORMAT_LIMIT_KEY = new PluginKey('HAMMER_FORMAT_LIMIT');
@@ -262,6 +286,169 @@ function skipEmptyParagraphs(ctx) {
 	});
 }
 
+const icon = (paths) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill-rule="evenodd" d="${paths}"/></svg>`;
+const ROW_OUTLINE = 'M3 3h18v7H3zM4.5 4.5v4h15v-4z';
+const COL_OUTLINE = 'M3 3h7v18H3zM4.5 4.5v15h4v-15z';
+
+function alignIcon(shortLeft) {
+	const bars = [0, 1, 2, 3].map((i) => {
+		const long = i % 2 === 0;
+		const x = long ? 4 : shortLeft;
+		return `M${x} ${5 + i * 4.25}h${long ? 16 : 10}v1.5H${x}z`;
+	});
+	return icon(bars.join(''));
+}
+
+function alignmentOf(table) {
+	const header = table.rect.table.nodeAt(table.rect.map.map[table.rect.left]);
+	return header ? header.attrs.alignment : null;
+}
+
+function tableAt(state) {
+	return isInTable(state) ? { rect: selectedRect(state) } : null;
+}
+
+function placeCursor(view, tableStart, row, col) {
+	const { doc } = view.state;
+	const table = doc.resolve(tableStart).parent;
+	const cell = tableStart + TableMap.get(table).positionAt(row, col, table);
+	view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(cell + 1))));
+}
+
+function alignColumn(alignment) {
+	return {
+		icon: alignIcon(alignment === 'left' ? 4 : alignment === 'center' ? 7 : 10),
+		enabled: () => true,
+		pressed: (table) => alignmentOf(table) === alignment,
+		run: (commands, { rect }, view) => {
+			const saved = view.state.selection;
+			commands.call(selectColCommand.key, { index: rect.left, pos: rect.tableStart });
+			commands.call(setAlignCommand.key, alignment);
+			view.dispatch(view.state.tr.setSelection(saved.map(view.state.doc, StepMap.empty)));
+		},
+	};
+}
+
+// A table must keep its header row and one body row; deleting the only column deletes the table.
+const TABLE_ACTIONS = {
+	'table-add-row': {
+		icon: icon(ROW_OUTLINE + 'M11.25 13h1.5v2.75h2.75v1.5h-2.75V20h-1.5v-2.75H8.5v-1.5h2.75z'),
+		enabled: () => true,
+		run: (commands) => commands.call(addRowAfterCommand.key),
+	},
+	'table-add-col': {
+		icon: icon(COL_OUTLINE + 'M15.75 8.5h1.5v2.75H20v1.5h-2.75v2.75h-1.5v-2.75H13v-1.5h2.75z'),
+		enabled: () => true,
+		run: (commands) => commands.call(addColAfterCommand.key),
+	},
+	'table-align-left': alignColumn('left'),
+	'table-align-center': alignColumn('center'),
+	'table-align-right': alignColumn('right'),
+	'table-delete-row': {
+		icon: icon(ROW_OUTLINE
+			+ 'M8.5 14.06 9.56 13 12 15.44 14.44 13l1.06 1.06-2.44 2.44 2.44 2.44L14.44 20 12 17.56 9.56 20 8.5 18.94l2.44-2.44z'),
+		enabled: ({ rect }) => rect.top > 0 && rect.map.height > 2,
+		run: (commands, { rect }, view) => {
+			commands.call(selectRowCommand.key, { index: rect.top, pos: rect.tableStart });
+			commands.call(deleteSelectedCellsCommand.key);
+			placeCursor(view, rect.tableStart, Math.min(rect.top, rect.map.height - 2), rect.left);
+		},
+	},
+	'table-delete-col': {
+		icon: icon(COL_OUTLINE
+			+ 'M13 9.56 14.06 8.5l2.44 2.44 2.44-2.44L20 9.56 17.56 12 20 14.44l-1.06 1.06-2.44-2.44-2.44 2.44L13 14.44 15.44 12z'),
+		enabled: ({ rect }) => rect.map.width > 1,
+		run: (commands, { rect }, view) => {
+			commands.call(selectColCommand.key, { index: rect.left, pos: rect.tableStart });
+			commands.call(deleteSelectedCellsCommand.key);
+			placeCursor(view, rect.tableStart, rect.top, Math.min(rect.left, rect.map.width - 2));
+		},
+	},
+};
+
+function tableItem(key) {
+	const action = TABLE_ACTIONS[key];
+	return {
+		icon: action.icon,
+		active: (ctx) => {
+			const table = action.pressed && tableAt(ctx.get(editorViewCtx).state);
+			return Boolean(table) && action.pressed(table);
+		},
+		onRun: (ctx) => {
+			const view = ctx.get(editorViewCtx);
+			const table = tableAt(view.state);
+			if (table && action.enabled(table)) action.run(ctx.get(commandsCtx), table, view);
+		},
+	};
+}
+
+// Crepe draws every top-bar item all the time, so the table actions show, hide and disable themselves here.
+function syncTableBar(host, addedKeys, labels, state) {
+	const table = tableAt(state);
+	const buttons = host.querySelectorAll('.milkdown-top-bar .top-bar-item');
+	let first = true;
+	buttons.forEach((button, i) => {
+		const key = addedKeys[i];
+		const action = TABLE_ACTIONS[key];
+		if (!action) return;
+		button.dataset.tableAction = key;
+		button.hidden = !table;
+		if (first) {
+			const divider = button.previousElementSibling;
+			if (divider && divider.classList.contains('top-bar-divider')) divider.hidden = !table;
+			first = false;
+		}
+		if (!table) return;
+		button.setAttribute('aria-disabled', String(!action.enabled(table)));
+		if (action.pressed) button.setAttribute('aria-pressed', String(action.pressed(table)));
+	});
+	labelTableHandles(host, labels);
+}
+
+// Crepe's add-row and add-column handles show only a "+" icon.
+function labelTableHandles(host, labels) {
+	const handles = [
+		['x-line-drag-handle', labels.tableAddRowHandle],
+		['y-line-drag-handle', labels.tableAddColumnHandle],
+	];
+	for (const [role, label] of handles) {
+		if (!label) continue;
+		host.querySelectorAll(`[data-role="${role}"] .add-button:not([aria-label])`).forEach((button) => {
+			button.setAttribute('aria-label', label);
+			button.setAttribute('title', label);
+		});
+	}
+}
+
+// Leaving a table by Shift-Tab lands on its first cell, so Alt+F10 reaches the table actions without moving
+// the cursor, and Escape goes back.
+function tableBarPlugin(host, addedKeys, labels) {
+	return $prose(() => new Plugin({
+		props: {
+			handleKeyDown(view, event) {
+				if (!event.altKey || event.key !== 'F10' || !isInTable(view.state)) return false;
+				const button = host.querySelector('.milkdown-top-bar [data-table-action]:not([hidden])');
+				if (!button) return false;
+				button.focus();
+				return true;
+			},
+		},
+		view: (editorView) => {
+			const onKeyDown = (event) => {
+				if (event.key !== 'Escape' || !event.target.closest('.milkdown-top-bar [data-table-action]')) return;
+				event.preventDefault();
+				editorView.focus();
+			};
+			host.addEventListener('keydown', onKeyDown);
+			return {
+				update: (view) => syncTableBar(host, addedKeys, labels, view.state),
+				destroy: () => host.removeEventListener('keydown', onKeyDown),
+			};
+		},
+	}));
+}
+
 function buildTopBar(format, addedKeys) {
 	return (builder) => {
 		const defaults = new Map();
@@ -272,7 +459,7 @@ function buildTopBar(format, addedKeys) {
 		for (const [groupKey, itemKeys] of TOP_BAR_LAYOUT[format]) {
 			const group = builder.addGroup(groupKey, groupKey);
 			for (const key of itemKeys) {
-				const item = defaults.get(key);
+				const item = TABLE_ACTIONS[key] ? tableItem(key) : defaults.get(key);
 				if (!item) continue;
 				group.addItem(key, item);
 				if (!item.selector) addedKeys.push(key);
@@ -308,6 +495,15 @@ function enableKeyboardTopBar(host) {
 	});
 }
 
+// A top-bar action run from the keyboard moves the selection while the editor is blurred, and tabbing back
+// in would otherwise restore the browser's stale caret over it.
+function restoreSelectionFromTopBar(view) {
+	view.dom.addEventListener('focus', (event) => {
+		const from = event.relatedTarget;
+		if (from instanceof Element && from.closest('.milkdown-top-bar')) view.focus();
+	});
+}
+
 async function mount(host, options) {
 	const logic = window.MarkdownFormatLogic;
 	if (!logic) throw new Error('markdown-format-logic.js must load before the markdown editor');
@@ -334,8 +530,11 @@ async function mount(host, options) {
 	if (format !== 'message') crepe.addFeature(listItem);
 	if (format === 'about') crepe.addFeature(table);
 
-	const attributes = { 'role': 'textbox', 'aria-multiline': 'true' };
-	if (options.labelledBy) attributes['aria-labelledby'] = options.labelledBy;
+	const baseAttributes = { 'role': 'textbox', 'aria-multiline': 'true' };
+	if (options.labelledBy) baseAttributes['aria-labelledby'] = options.labelledBy;
+	const attributes = format === 'about'
+		? (state) => (isInTable(state) ? { ...baseAttributes, 'aria-keyshortcuts': 'Alt+F10' } : baseAttributes)
+		: baseAttributes;
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: limitPastedTables })))
 		.config(skipEmptyParagraphs)
@@ -351,6 +550,7 @@ async function mount(host, options) {
 		})
 		.use(formatLimitPlugin(format, load));
 	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
+	if (format === 'about') crepe.editor.use(tableBarPlugin(host, addedKeys, labels));
 	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
 	await crepe.editor.remove(indentPlugin);
 	// Without this, empty paragraphs save as a literal <br />, which these fields display as text.
@@ -364,6 +564,8 @@ async function mount(host, options) {
 	enableKeyboardTopBar(host);
 	crepe.editor.action((ctx) => {
 		const view = ctx.get(editorViewCtx);
+		restoreSelectionFromTopBar(view);
+		if (format === 'about') syncTableBar(host, addedKeys, labels, view.state);
 		view.dispatch(view.state.tr.setMeta(FORMAT_LIMIT_KEY, true).setMeta('addToHistory', false));
 		// Saved content the field doesn't allow was reshaped while loading, so the form gets the reshaped
 		// markdown; anything else keeps the saved text as written.
