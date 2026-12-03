@@ -59,6 +59,7 @@ import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesReposi
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.QuickNoteCaptureUseCase
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.ResolveDuplicateIdUseCase
@@ -300,6 +301,7 @@ val mainModule = module {
 	single<IdeasSyncDatasource>()
 	single<IdeasRepository>()
 	factory<PromoteIdeaUseCase>()
+	factory<QuickNoteCaptureUseCase>()
 
 	single<AccountTagService>()
 
