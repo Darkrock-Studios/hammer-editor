@@ -20,6 +20,7 @@ import com.darkrockstudios.apps.hammer.base.http.API_ROUTE_PREFIX
 import com.darkrockstudios.apps.hammer.dependencyinjection.PROJECTS_SYNC_MANAGER
 import com.darkrockstudios.apps.hammer.dependencyinjection.PROJECT_SYNC_MANAGER
 import com.darkrockstudios.apps.hammer.email.EmailService
+import com.darkrockstudios.apps.hammer.frontend.data.MatureAcceptedSession
 import com.darkrockstudios.apps.hammer.frontend.data.PendingMfaSession
 import com.darkrockstudios.apps.hammer.frontend.data.ShareAccessSession
 import com.darkrockstudios.apps.hammer.frontend.data.UserSession
@@ -31,6 +32,7 @@ import com.darkrockstudios.apps.hammer.frontend.utils.localizedMsg
 import com.darkrockstudios.apps.hammer.frontend.utils.msg
 import com.darkrockstudios.apps.hammer.frontend.utils.withMessages
 import com.darkrockstudios.apps.hammer.kudos.StoryKudosRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.monitoring.ActivityType
 import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
@@ -104,6 +106,8 @@ fun Route.frontend() {
 	val penNameUseCase: PenNameUseCase by inject()
 	val releasePenName: ReleasePenNameUseCase by inject()
 	val bioService: BioService by inject()
+	val storyMatureWarningRepository: StoryMatureWarningRepository by inject()
+	val matureWarningGate: MatureWarningGate by inject()
 	val portraitService: PortraitService by inject()
 	val accountDeletionUseCase: AccountDeletionUseCase by inject()
 	val serverConfig: ServerConfig by inject()
@@ -148,8 +152,14 @@ fun Route.frontend() {
 	sitemapRoutes(serverConfig, accountsRepository, projectAccessRepository, configRepository)
 	setupPage(serverConfig)
 	homePage(
-		serverConfig, configRepository, markdownRenderer, blogFeedRepository,
-		accountsRepository, projectAccessRepository, portraitService,
+		serverConfig,
+		configRepository,
+		markdownRenderer,
+		blogFeedRepository,
+		accountsRepository,
+		projectAccessRepository,
+		storyMatureWarningRepository,
+		portraitService,
 	)
 	aboutPage(configRepository, serverConfig, accountsRepository, projectAccessRepository, markdownRenderer)
 	termsOfServicePage()
@@ -188,6 +198,7 @@ fun Route.frontend() {
 		reviewRepository,
 		storyReaderRepository, storyKudosRepository, serverProjectDataRepository, storyImageService,
 		projectMemberRepository, projectAccessResolver, clock,
+		storyMatureWarningRepository,
 	)
 	coAuthorRoutes(projectsRepository, projectAccessResolver, projectMemberRepository, accountsRepository)
 	storyReadPage(
@@ -207,7 +218,7 @@ fun Route.frontend() {
 		reviewSubmittedMailer = emailService?.let { com.darkrockstudios.apps.hammer.review.ReviewSubmittedMailer(it) },
 		clock = clock,
 	)
-	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig, portraitService)
+	authorPage(accountsRepository, projectAccessRepository, markdownRenderer, serverConfig, storyMatureWarningRepository, portraitService)
 	publicStoryPage(
 		storyRendererService,
 		projectAccessRepository,
@@ -218,6 +229,7 @@ fun Route.frontend() {
 		storyImageService,
 		storyImageSigner,
 		serverConfig,
+		matureWarningGate,
 		clock,
 	)
 	storyKudosRoutes(
@@ -225,6 +237,7 @@ fun Route.frontend() {
 		projectsRepository,
 		projectAccessRepository,
 		storyKudosRepository,
+		matureWarningGate,
 	)
 	if (serverConfig.richLinkPreviews) {
 		val ogImageService by inject<OgImageService>()
@@ -251,12 +264,13 @@ fun Route.frontend() {
 		projectSyncManager,
 		clock,
 	)
-	communityPage(projectAccessRepository, accountsRepository, portraitService, serverConfig)
+	communityPage(projectAccessRepository, accountsRepository, portraitService, serverConfig, storyMatureWarningRepository)
 }
 
 const val COOKIE_USER_SESSION = "user_session"
 const val COOKIE_PENDING_MFA_SESSION = "mfa_pending"
 const val COOKIE_SHARE_ACCESS_SESSION = "share_access"
+const val COOKIE_MATURE_ACCEPTED_SESSION = "mature_accepted"
 
 /**
  * Encrypts and authenticates the web session cookie so a client cannot forge or
@@ -277,6 +291,9 @@ internal fun pendingMfaSessionTransformer(keyMaterial: ByteArray): SessionTransp
 /** Keyed apart from the sign-in cookies, so none of them is accepted as another. */
 internal fun shareAccessSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt =
 	sessionTransformer(keyMaterial, "hammer.web.share-access")
+
+internal fun matureAcceptedSessionTransformer(keyMaterial: ByteArray): SessionTransportTransformerEncrypt =
+	sessionTransformer(keyMaterial, "hammer.web.mature-accepted")
 
 private fun sessionTransformer(keyMaterial: ByteArray, label: String): SessionTransportTransformerEncrypt {
 	// AES-128: the transformer generates an IV sized to the encryption key, and
@@ -325,6 +342,13 @@ fun Application.configureFrontEnd() {
 			cookie.maxAgeInSeconds = SHARE_ACCESS_LIFETIME.inWholeSeconds
 			cookie.extensions["SameSite"] = "lax"
 			transform(shareAccessSessionTransformer(sessionKeyMaterial))
+		}
+		// Every public story route is under /a/. Each entry carries its own expiry.
+		cookie<MatureAcceptedSession>(COOKIE_MATURE_ACCEPTED_SESSION) {
+			cookie.path = "/a/"
+			cookie.maxAgeInSeconds = MATURE_ACCEPTED_LIFETIME.inWholeSeconds
+			cookie.extensions["SameSite"] = "lax"
+			transform(matureAcceptedSessionTransformer(sessionKeyMaterial))
 		}
 	}
 

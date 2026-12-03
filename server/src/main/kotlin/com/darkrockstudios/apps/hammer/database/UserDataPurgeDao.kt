@@ -39,6 +39,7 @@ class UserDataPurgeDao(
 			// Everything hanging off the user's projects.
 			db.storyKudosQueries.deleteAllOnUserProjects(userId)
 			db.storyKudosQueries.deleteAllOptOutsForUser(userId)
+			db.storyMatureWarningQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllTotalsForUser(userId)
 			db.deletedEntityQueries.deleteAllForUser(userId)

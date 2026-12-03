@@ -41,6 +41,8 @@ import com.darkrockstudios.apps.hammer.database.LoginAttemptDao
 import com.darkrockstudios.apps.hammer.database.PasswordResetTokenDao
 import com.darkrockstudios.apps.hammer.database.AccountTotpDao
 import com.darkrockstudios.apps.hammer.database.AccountPortraitDao
+import com.darkrockstudios.apps.hammer.database.StoryMatureWarningDao
+import com.darkrockstudios.apps.hammer.frontend.MatureWarningGate
 import com.darkrockstudios.apps.hammer.database.AccountRecoveryCodeDao
 import com.darkrockstudios.apps.hammer.database.MfaLoginChallengeDao
 import com.darkrockstudios.apps.hammer.database.ProjectAccessDao
@@ -85,6 +87,7 @@ import com.darkrockstudios.apps.hammer.frontend.og.OgImageRenderer
 import com.darkrockstudios.apps.hammer.frontend.og.OgImageService
 import com.darkrockstudios.apps.hammer.health.HealthService
 import com.darkrockstudios.apps.hammer.kudos.StoryKudosRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
 import com.darkrockstudios.apps.hammer.monitoring.MetricsCollector
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
@@ -201,6 +204,8 @@ fun mainModule(
 	single<PasswordResetTokenDao>()
 	single<AccountTotpDao>()
 	single<AccountPortraitDao>()
+	single<StoryMatureWarningDao>()
+	single<MatureWarningGate>()
 	single<AccountRecoveryCodeDao>()
 	single<MfaLoginChallengeDao>()
 	single<ReviewRequestDao>()
@@ -264,6 +269,7 @@ fun mainModule(
 	single<StoryReaderRepository>()
 	single<ReviewStatsRepository>()
 	single<StoryKudosRepository>()
+	single<StoryMatureWarningRepository>()
 	single { MonitoringState() }
 	single { RecurringTaskRegistry() }
 	// Explicit ctor: timeSource has a default that injection must not replace.

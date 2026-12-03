@@ -3143,3 +3143,77 @@
 		display: none;
 	}
 }
+
+/* ========================================
+   Mature Content Warning
+   Shown instead of a story its author marked as mature
+   ======================================== */
+
+.age-warning__card {
+	max-width: 520px;
+}
+
+.age-warning__title {
+	font-family: 'Kingthings Typewriter', monospace;
+	font-size: 1.75rem;
+	color: var(--text-primary);
+	margin: 0 0 0.25rem 0;
+	overflow-wrap: anywhere;
+}
+
+.age-warning__author {
+	font-size: 0.9375rem;
+	color: var(--text-secondary);
+	margin: 0 0 1.5rem 0;
+}
+
+.age-warning__text {
+	font-size: 1.0625rem;
+	line-height: 1.6;
+	color: var(--text-primary);
+	margin: 0 0 2rem 0;
+}
+
+.age-warning__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	justify-content: center;
+}
+
+/* One link and one form button: the same line height keeps them level */
+.age-warning__actions .btn {
+	min-width: 10rem;
+	justify-content: center;
+	line-height: 1.5;
+}
+
+.age-warning__form {
+	margin: 0;
+}
+
+/* The owner's switch in the Sharing panel: the publish switch, text on the left */
+.story-mature-warning__toggle {
+	justify-content: space-between;
+	margin-top: 1.1rem;
+	padding-top: 0.9rem;
+	border-top: 1px dashed var(--neutral-200);
+}
+
+.story-mature-warning__label {
+	font-family: 'Lora', Georgia, serif;
+	font-size: 0.88rem;
+	color: var(--text-primary);
+}
+
+.story-mature-warning__toggle .publish-toggle-track {
+	flex: none;
+}
+
+.story-mature-warning__note {
+	font-family: 'Lora', Georgia, serif;
+	font-style: italic;
+	font-size: 0.8rem;
+	color: var(--text-tertiary);
+	margin: 0.5rem 0 0;
+}

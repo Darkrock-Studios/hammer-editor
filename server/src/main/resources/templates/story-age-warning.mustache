@@ -1,0 +1,26 @@
+{{! The mature content warning, answered instead of a story its author marked as mature. Only the
+    story's title and pen name: nothing of its text, cover or images. }}
+{{> header}}
+
+<main class="password-form-page age-warning">
+	<div class="password-form-container age-warning__card">
+		<div class="password-form-icon">
+			<i class="fas fa-triangle-exclamation"></i>
+		</div>
+		<h1 class="age-warning__title">{{projectName}}</h1>
+		<p class="age-warning__author">{{msg.public_story_by}} {{authorPenName}}</p>
+		<p class="age-warning__text">{{msg.age_warning_text}}</p>
+
+		<div class="age-warning__actions">
+			<a href="/" id="age-warning-stop" class="btn btn--ghost">{{msg.age_warning_stop}}</a>
+			<form method="post" action="{{acceptAction}}" id="age-warning-accept" class="age-warning__form">
+				{{#requestedPage}}
+				<input type="hidden" name="page" value="{{requestedPage}}">
+				{{/requestedPage}}
+				<button type="submit" class="btn btn--accent">{{msg.age_warning_accept}}</button>
+			</form>
+		</div>
+	</div>
+</main>
+
+{{> footer}}

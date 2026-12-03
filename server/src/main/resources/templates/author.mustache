@@ -33,7 +33,7 @@
 					{{#stories}}
 						<a href="/a/{{urlPenName}}/{{urlName}}" class="card card--gradient card--interactive">
 							<div class="card__info">
-								<h2 class="card__title">{{name}}</h2>
+								<h2 class="card__title">{{name}}{{#isMature}} <span class="mature-badge" title="{{msg.mature_badge_title}}">{{msg.mature_badge}}</span>{{/isMature}}</h2>
 								<span class="card__subtitle">{{msg.author_story_published_on}} {{publishedAt}}</span>
 							</div>
 							<i class="fa-solid fa-chevron-right card__arrow"></i>
