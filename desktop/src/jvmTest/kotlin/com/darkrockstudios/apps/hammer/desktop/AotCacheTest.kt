@@ -32,6 +32,7 @@ class AotCacheTest {
 
 	@AfterTest
 	fun cleanUp() {
+		releaseAotTrainingLock()
 		aot.setWritable(true)
 		root.deleteRecursively()
 	}
@@ -51,13 +52,19 @@ class AotCacheTest {
 
 	/** The training run the last launch switched to: it shows [screens], then its JVM writes the cache at exit unless [killed]. */
 	private fun train(vararg screens: TrainingScreen, killed: Boolean = false) {
+		startTraining(*screens)
+		if (!killed) checkNotNull(output).writeText(screens.joinToString())
+		releaseAotTrainingLock()
+	}
+
+	/** A training run that has shown [screens] and is still running. */
+	private fun startTraining(vararg screens: TrainingScreen) {
 		val output = checkNotNull(output)
 		val visits = File(output.path + ".visits")
 		startAotTrainingIfDue(emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits) {
 			error("A training run never switches")
 		}
 		screens.forEach { recordTrainingVisit(it, visits) }
-		if (!killed) output.writeText(screens.joinToString())
 	}
 
 	private val every = TrainingScreen.entries.toTypedArray()
@@ -175,6 +182,19 @@ class AotCacheTest {
 		File(cache, "mapped").apply { parentFile.mkdirs(); writeText("") }
 		assertTrue(launch())
 		assertEquals(File(dir, "training.aot"), output)
+		assertFalse(launch())
+	}
+
+	@Test
+	fun `a launch leaves the cache alone while a training run may still be writing it`() {
+		launch()
+		train(TrainingScreen.Notes)
+		launch()
+		startTraining(*every)
+		File(dir, "training.aot").writeText("half written")
+		assertFalse(launch())
+		assertEquals("Notes", cache.readText())
+		assertTrue(File(dir, "training.aot").exists())
 	}
 
 	@Test

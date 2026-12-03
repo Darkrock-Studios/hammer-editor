@@ -199,6 +199,9 @@ fun main(args: Array<String>) {
 	// Buffered, since a launch can be handed over before the window is up to take it.
 	val launches = Channel<DesktopLaunchArgs>(HANDED_OFF_LAUNCHES)
 	val appInstance = openAppInstance(appScope, args, launches)
+	// Every exit, not only a return from main, stops taking launches before the JVM exits, which in an AOT
+	// cache training run takes seconds after the window is gone.
+	Runtime.getRuntime().addShutdownHook(Thread(appInstance::close, "Close app instance"))
 	logStartupBanner()
 	installGlobalExceptionHandler()
 

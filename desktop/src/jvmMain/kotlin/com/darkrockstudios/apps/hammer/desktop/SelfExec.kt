@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.common.hostOs
 import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native
+import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -61,7 +62,7 @@ private fun nativeArgv(args: List<ByteArray>): Array<Pointer?> {
 	return (pointers + null).toTypedArray()
 }
 
-internal val libc: LibC by lazy { Native.load("c", LibC::class.java) }
+internal val libc: LibC by lazy { Native.load(Platform.C_LIBRARY_NAME, LibC::class.java) }
 
 internal interface LibC : Library {
 	fun setenv(name: String, value: String, overwrite: Int): Int

@@ -28,7 +28,7 @@ class AppImageLaunchersTest {
 
 		assertEquals("launcher", image.resolve("bin/hammer-train").readText())
 		assertTrue(image.resolve("bin/hammer-train").canExecute())
-		assertEquals("[Application]\napp.mainclass=Main\n", image.resolve("lib/app/hammer-train.cfg").readText())
+		assertEquals(listOf("[Application]", "app.mainclass=Main"), image.resolve("lib/app/hammer-train.cfg").readLines())
 	}
 
 	@Test

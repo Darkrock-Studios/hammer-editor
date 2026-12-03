@@ -5,8 +5,12 @@ import com.darkrockstudios.apps.hammer.common.hostOs
 import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import kotlin.system.exitProcess
 
 /** Set by packaged builds to the directory of this version's AOT cache. */
@@ -28,6 +32,9 @@ private const val OUTPUT_ENV = "HAMMER_AOT_OUTPUT"
 
 /** The install the cache belongs to, a fingerprint of its jars, and the training runs started for them. */
 private const val INFO = "hammer.aot.info"
+
+/** Held by a training run until its process ends, which is after its JVM has written the cache. */
+private const val TRAINING_LOCK = "training.lock"
 internal const val MAX_TRAINING_RUNS = 3
 
 /** A training run retries a promotion while the launch that started it, which may map the cache, exits. */
@@ -62,7 +69,8 @@ internal fun installOf(launcher: String?, appImage: String?): String {
  * train a cache switches to the training launcher, whose JVM writes one at exit: [CACHE] itself when
  * there is none, so the next launch reads it, or else [TRAINED]. Training repeats until a run visits
  * every [TrainingScreen], up to [MAX_TRAINING_RUNS] runs per set of jars, keeping whichever cache
- * visited the most. A cache the JVM could not load, such as one cut short at exit, is dropped.
+ * visited the most. A cache the JVM could not load, such as one cut short at exit, is dropped. One run
+ * past the limit may still be spent on a better cache that this launch could not swap in.
  *
  * Call before this launch claims the config directory. A launch that will hand its arguments to a
  * running window, as [windowOpen] tells, touches nothing. Returns only when this run goes on as it is.
@@ -81,6 +89,12 @@ internal fun startAotTrainingIfDue(
 	if (dir == null || windowOpen()) return
 	dir.mkdirs()
 	if (!Files.isWritable(dir.toPath())) return
+	if (trainingVisits != null) {
+		trainingLock = runCatching { lockTraining(dir) }.getOrNull()
+	} else if (runCatching { lockTraining(dir)?.also { it.channel().close() } == null }.getOrDefault(false)) {
+		// A training run whose window has closed can still be writing its cache.
+		return
+	}
 	dir.parentFile?.listFiles()
 		?.filter { it != dir && readInfo(it)?.isFrom(install) != false }
 		?.forEach { it.deleteRecursively() }
@@ -114,10 +128,32 @@ internal fun startAotTrainingIfDue(
 	if (keepBetterCache(dir, attempts = 1)) {
 		if (cache.exists() && visitedScreens(cache).size == TrainingScreen.entries.size) return
 		if (tries >= MAX_TRAINING_RUNS) return
-		writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))
+	} else if (tries > MAX_TRAINING_RUNS) {
+		return
 	}
+	writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))
 	val output = if (cache.exists()) File(dir, TRAINED) else cache
 	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output)}")
+}
+
+private var trainingLock: FileLock? = null
+
+/** An exclusive lock on [dir]'s training lock file; null while another run holds it. */
+private fun lockTraining(dir: File): FileLock? {
+	val channel = FileChannel.open(File(dir, TRAINING_LOCK).toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+	val lock = try {
+		channel.tryLock()
+	} catch (e: OverlappingFileLockException) {
+		null
+	}
+	if (lock == null) channel.close()
+	return lock
+}
+
+/** Ends this process's hold on the training lock, as its exit would; for tests, which never exit. */
+internal fun releaseAotTrainingLock() {
+	trainingLock?.channel()?.close()
+	trainingLock = null
 }
 
 /** With an AOT cache configured, the JVM shares classes only when it could load it. */

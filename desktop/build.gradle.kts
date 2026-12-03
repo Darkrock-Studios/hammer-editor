@@ -367,7 +367,10 @@ tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.
 // --generate-cds-archive would do with the stripped one.
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
 	val execOps = project.providers
-	val javaExe = if (org.gradle.internal.os.OperatingSystem.current().isWindows) "bin/java.exe" else "bin/java"
+	val isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows
+	val javaExe = if (isWindows) "bin/java.exe" else "bin/java"
+	// Where the JVM library, and the archives beside it, live.
+	val vmDir = if (isWindows) "bin/server" else "lib/server"
 	doLast {
 		val image = destinationDir.get().asFile
 		val java = image.resolve(javaExe)
@@ -378,7 +381,7 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 		}
 		dump()
 		// Used when the default heap is too large for compressed oops (machines with 128 GB or more).
-		dump("-XX:-UseCompressedOops", "-XX:SharedArchiveFile=${image.resolve("lib/server/classes_nocoops.jsa").absolutePath}")
+		dump("-XX:-UseCompressedOops", "-XX:SharedArchiveFile=${image.resolve("$vmDir/classes_nocoops.jsa").absolutePath}")
 	}
 }
 // Nothing expands $HOME outside the jpackage launcher.
