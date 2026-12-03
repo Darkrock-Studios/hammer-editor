@@ -535,6 +535,32 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `A cancelled pass still shows the ideas it downloaded before it`() = runTest {
+		val downloaded = idea(uuid(4), content = "from another device")
+		val cancelled = idea(uuid(5), content = "never fetched")
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		advanceUntilIdle()
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(downloaded, cancelled)))
+		coEvery { api.downloadIdea(downloaded.id, syncId) } returns
+			Result.success(SavedIdeaDto(downloaded, IdeaHasher.hash(downloaded)))
+		coEvery { api.downloadIdea(cancelled.id, syncId) } throws CancellationException("cancelled")
+
+		assertFailsWith<CancellationException> {
+			synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		}
+		advanceUntilIdle()
+
+		assertEquals(listOf(downloaded), repository.ideasFlow.first())
+	}
+
+	@Test
 	fun `A cancelled pass whose progress can't be stored is still cancelled`() = runTest {
 		val local = idea()
 		val serverOnly = idea(uuid(4))
