@@ -40,7 +40,9 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.IOException
@@ -61,6 +63,7 @@ class ClientProjectSynchronizer(
 	private val parker: SharedProjectParker,
 	private val sessionLock: AccountSessionLock,
 	private val idAllocator: IdAllocator,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : ProjectScoped {
 
 	override val projectScope = ProjectDefScope(projectDef)
@@ -238,14 +241,16 @@ class ClientProjectSynchronizer(
 	) {
 		Napier.e("Sync failed: ${e.message}", e)
 
+		// Ahead of the callbacks: a cancelled sync's callbacks throw, and these must still run.
 		refreshNextId()
+		endSync()
+		refreshStatistics(e)
 		onLog(
 			syncLogE(
 				strRes.get(Res.string.sync_log_entity_failed, e.message ?: "---"),
 				projectDef
 			)
 		)
-		endSync()
 		// Under the account session lock: parking rewrites sync.json, which account sync also writes.
 		if (e.isNoLongerShared() && sessionLock.withSession { parker.park(projectDef) }) {
 			onLog(syncLogW(strRes.get(Res.string.sync_log_account_project_parked, projectDef.name), projectDef))
@@ -268,6 +273,22 @@ class ClientProjectSynchronizer(
 			idAllocator.findNextId()
 		} catch (e: Exception) {
 			Napier.e("Failed to refresh the next id", e)
+		}
+	}
+
+	/**
+	 * Recounts anything the failed sync changed. A cancelled sync skips it, as the stale marks are
+	 * saved and the next load recounts. A recount that fails leaves them stale the same way.
+	 */
+	@Suppress("TooGenericExceptionCaught") // The rest of the cleanup must still run.
+	private suspend fun refreshStatistics(failure: Throwable) {
+		if (failure is CancellationException || !currentCoroutineContext().isActive) return
+		withContext(NonCancellable) {
+			try {
+				syncStatisticsRefresher.refreshIfStale()
+			} catch (e: Exception) {
+				Napier.e("Failed to recount statistics", e)
+			}
 		}
 	}
 

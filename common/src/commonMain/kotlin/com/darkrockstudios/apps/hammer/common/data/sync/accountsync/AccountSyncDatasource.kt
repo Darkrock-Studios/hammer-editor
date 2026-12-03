@@ -1,9 +1,9 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.accountsync
 
 import com.darkrockstudios.apps.hammer.base.http.readJson
-import com.darkrockstudios.apps.hammer.base.http.writeJson
 import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSynchronizationData
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.writeSyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
@@ -27,26 +27,31 @@ class AccountSyncDatasource(
 	// The project list writes here outside the account sync lock.
 	private val updateLock = Mutex()
 
+	// Windows cannot replace or delete a file while another handle has it open.
+	private val fileLock = Mutex()
+
 	fun getSyncDataPath(): HPath = (projectsDirectory.current().toOkioPath() / SYNC_FILE_NAME).toHPath()
 
-	/** A missing or corrupt file is replaced with a fresh one. */
+	/** A missing or corrupt file reads as empty and is left for the next save to replace. */
 	suspend fun load(): ProjectsSynchronizationData = withContext(ioDispatcher) {
 		val path = getSyncDataPath().toOkioPath()
-		val loaded = if (fileSystem.exists(path)) {
-			try {
-				fileSystem.readJson<ProjectsSynchronizationData>(path, json)
-			} catch (e: IllegalArgumentException) {
-				Napier.w("Corrupt account sync.json; starting fresh (${e.message})")
+		val loaded = fileLock.withLock {
+			if (fileSystem.exists(path)) {
+				try {
+					fileSystem.readJson<ProjectsSynchronizationData>(path, json)
+				} catch (e: IllegalArgumentException) {
+					Napier.w("Corrupt account sync.json; starting fresh (${e.message})")
+					null
+				}
+			} else {
 				null
 			}
-		} else {
-			null
 		}
-		loaded ?: ProjectsSynchronizationData().also { writeFile(it) }
+		loaded ?: ProjectsSynchronizationData()
 	}
 
 	suspend fun save(data: ProjectsSynchronizationData): Unit = withContext(ioDispatcher) {
-		writeFile(data)
+		fileLock.withLock { writeFile(data) }
 	}
 
 	suspend fun update(
@@ -58,13 +63,13 @@ class AccountSyncDatasource(
 	}
 
 	suspend fun delete(): Unit = withContext(ioDispatcher) {
-		fileSystem.delete(getSyncDataPath().toOkioPath(), mustExist = false)
+		fileLock.withLock { fileSystem.delete(getSyncDataPath().toOkioPath(), mustExist = false) }
 	}
 
 	private fun writeFile(data: ProjectsSynchronizationData) {
 		val path = getSyncDataPath().toOkioPath()
 		path.parent?.let(fileSystem::createDirectories)
-		fileSystem.writeJson(path, json, data)
+		writeSyncJournal(path, fileSystem, json.encodeToString(data))
 	}
 
 	companion object {

@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations
 
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.common.data.CResult
@@ -13,10 +14,11 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 class FinalizeSyncOperation(
 	projectDef: ProjectDef,
@@ -53,40 +55,33 @@ class FinalizeSyncOperation(
 
 		onProgress(0.9f, syncLogI(strRes.get(Res.string.sync_log_finalized), projectDef))
 
-		val newLastId: Int?
-		val syncFinishedAt: Instant?
-		// If we failed, send up nulls
+		// A failed sync's session is ended, and the failure reported, by the synchronizer's failure handling.
 		if (allSuccess) {
 			Napier.d("All success! new maxId: ${state.maxId}")
-			newLastId = state.maxId
-			syncFinishedAt = clock.now()
-		} else {
-			newLastId = null
-			syncFinishedAt = null
-		}
+			val newLastId = state.maxId
+			val syncFinishedAt = clock.now()
 
-		val endSyncResult = serverProjectApi.endProjectSync(
-			userId(),
-			projectDef.id,
-			state.serverSyncData.syncId,
-			newLastId,
-			syncFinishedAt,
-		)
+			// The server closes the session before it answers, so the answer must reach the journal.
+			val endSyncResult = withContext(NonCancellable) {
+				serverProjectApi.endProjectSync(
+					userId(),
+					projectDef.id,
+					state.serverSyncData.syncId,
+					newLastId,
+					syncFinishedAt,
+				)
+			}
 
-		yield()
+			if (endSyncResult.isFailure) {
+				Napier.e(strRes.get(Res.string.sync_log_failed), endSyncResult.exceptionOrNull())
+				allSuccess = false
+			} else {
+				// The server has closed the session and recorded this sync: the journal must follow, even if cancelled.
+				withContext(NonCancellable) {
+					// After a full sync, any dirty entities left were not processed because the server felt
+					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
+					if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
 
-		if (endSyncResult.isFailure) {
-			Napier.e(strRes.get(Res.string.sync_log_failed), endSyncResult.exceptionOrNull())
-			allSuccess = false
-		} else {
-			if (allSuccess) {
-				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
-
-				// On all success, any dirty entities that weren't processed were not processed because the
-				// server felt they didn't need to be, so we can clear them now
-				state.collatedIds.dirtyEntities.clear()
-
-				if (newLastId != null && syncFinishedAt != null) {
 					// syncedHashes are written to disk per-entity during transfer; reload them here
 					// so this final write (built from the sync-start snapshot) doesn't clobber them.
 					// dirty/newIds come from the in-memory state, which holds the id-conflict
@@ -97,7 +92,8 @@ class FinalizeSyncOperation(
 					// Cache the project-wide hash of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
-					val projectHash = computeProjectHash()
+					// None while edits are pending: the probe treats a cached hash as a clean project.
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash(state.onlyNew) else null
 					val finalSyncData = state.clientSyncData.copy(
 						currentSyncId = null,
 						lastId = newLastId,
@@ -112,18 +108,13 @@ class FinalizeSyncOperation(
 						verifyAllEntities = state.onlyNew && state.clientSyncData.verifyAllEntities,
 					)
 					syncJournalDatasource.saveSyncData(finalSyncData)
-				} else {
-					onLog(
-						syncLogE(
-							strRes.get(Res.string.sync_log_data_save_failed),
-							projectDef
-						)
-					)
 				}
-			} else {
-				onLog(syncLogE(strRes.get(Res.string.sync_log_data_save_failed), projectDef))
+
+				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
 			}
 		}
+
+		if (!allSuccess) return CResult.failure(SyncFailedException(strRes.get(Res.string.sync_log_data_save_failed)))
 
 		// Recount once if the sync changed anything the statistics count, so the project list is current.
 		syncStatisticsRefresher.refreshIfStale()
@@ -132,24 +123,23 @@ class FinalizeSyncOperation(
 
 		yield()
 
-		onComplete(allSuccess)
-
-		return if (allSuccess) {
-			CResult.success(state)
-		} else {
-			CResult.failure(SyncFailedException())
-		}
+		onComplete(true)
+		return CResult.success(state)
 	}
 
 	private suspend fun finalizeSync() {
 		entitySynchronizers.synchronizers.values.forEach { it.finalizeSync() }
 	}
 
-	private suspend fun computeProjectHash(): String {
+	private suspend fun computeProjectHash(onlyNew: Boolean): String? {
+		val storedProjectData = projectDataDatasource.load()
+		val projectDataHash = ProjectDataHasher.hash(storedProjectData.data)
+		// A lite sync skips project data, so a local edit to it can still be pending.
+		val projectDataBaseline = storedProjectData.lastSyncedHash ?: ProjectDataHasher.hash(ProjectData())
+		if (onlyNew && projectDataHash != projectDataBaseline) return null
 		val entityHashes = entitySynchronizers.synchronizers.values
 			.flatMap { it.hashEntities(emptyList()) }
 			.toSet()
-		val projectDataHash = ProjectDataHasher.hash(projectDataDatasource.load().data)
 		return ProjectContentHasher.hash(entityHashes, projectDataHash)
 	}
 
@@ -159,4 +149,4 @@ class FinalizeSyncOperation(
 	}
 }
 
-class SyncFailedException : Exception("Sync failed")
+class SyncFailedException(message: String) : Exception(message)

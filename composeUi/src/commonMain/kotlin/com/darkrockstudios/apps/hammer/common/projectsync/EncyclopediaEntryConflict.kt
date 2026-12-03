@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,7 +84,8 @@ internal fun EncyclopediaEntryConflict(
 			}
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	EntityConflict(
 		entityConflict = entityConflict,
@@ -113,6 +115,7 @@ internal fun EncyclopediaEntryConflict(
 				client = c.clientEntity,
 				localImages = entityConflict.localImages,
 				contentDiff = contentDiff,
+				remoteError = remoteError,
 			)
 		},
 	)
@@ -198,6 +201,7 @@ private fun RemoteEntryBody(
 	client: ApiProjectEntity.EncyclopediaEntryEntity,
 	localImages: Map<Int, ImageFile>,
 	contentDiff: DiffResult?,
+	remoteError: ProjectSynchronization.EntityMergeError?,
 ) {
 	val highlightedContent = rememberRemoteDiffHighlight(server.text, contentDiff)
 	Column(
@@ -206,6 +210,7 @@ private fun RemoteEntryBody(
 			.verticalScroll(rememberScrollState()),
 		verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 	) {
+		RemoteRefusal(remoteError)
 		HeaderRow(
 			type = server.entryType,
 			nameConflict = server.name != client.name,

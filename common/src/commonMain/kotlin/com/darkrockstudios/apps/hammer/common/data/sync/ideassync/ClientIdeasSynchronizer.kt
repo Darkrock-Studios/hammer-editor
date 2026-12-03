@@ -87,7 +87,8 @@ class ClientIdeasSynchronizer(
 		}
 		val serverState = stateResult.getOrThrow()
 
-		var syncData = ideasSyncDatasource.load()
+		val startData = ideasSyncDatasource.load()
+		var syncData = startData
 		var localIdeas = ideasDatasource.loadIdeas()
 		var allSuccess = true
 
@@ -184,7 +185,7 @@ class ClientIdeasSynchronizer(
 		}
 
 		// Writing the sidecar is also the "has synced ideas" marker for delete recording.
-		ideasSyncDatasource.save(syncData)
+		ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
 		ideasRepository.loadIdeas()
 
 		onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_complete)))
@@ -208,6 +209,19 @@ class ClientIdeasSynchronizer(
 			localHashes.map { (id, hash) -> IdeaHashItem(id, hash) }
 		)
 		return localStateHash == serverIdeasStateHash
+	}
+
+	/** [settled] plus the deletes the user recorded in [current] since this pass loaded [start]. */
+	private fun withDeletesRecordedDuringPass(
+		settled: IdeasSynchronizationData,
+		start: IdeasSynchronizationData,
+		current: IdeasSynchronizationData,
+	): IdeasSynchronizationData {
+		val recorded = current.pendingDeletes - start.pendingDeletes
+		return settled.copy(
+			baselines = settled.baselines - recorded,
+			pendingDeletes = settled.pendingDeletes + recorded,
+		)
 	}
 
 	private data class UploadOutcome(

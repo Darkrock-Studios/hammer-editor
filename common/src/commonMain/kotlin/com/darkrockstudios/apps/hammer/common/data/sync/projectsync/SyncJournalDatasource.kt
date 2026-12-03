@@ -2,6 +2,8 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okio.FileSystem
@@ -9,6 +11,10 @@ import okio.IOException
 import okio.Path
 import kotlin.random.Random
 import kotlin.time.Instant
+
+// Windows cannot replace or delete a file another handle has open. Shared by every journal, since
+// instances and the scope-less helpers can reach the same path; held only around blocking file IO.
+private val journalFileLock = reentrantLock()
 
 /**
  * Reads and writes a project's `sync.json`, the file behind [SyncJournal]. It never creates the
@@ -23,13 +29,14 @@ class SyncJournalDatasource(
 	@Suppress("SwallowedException")
 	suspend fun loadSyncDataOrNull(): ProjectSynchronizationData? {
 		val path = getSyncDataPath()
-		if (!fileSystem.exists(path)) return null
-
-		return fileSystem.read(path) {
-			try {
-				json.decodeFromString(readUtf8())
-			} catch (e: SerializationException) {
-				null
+		return journalFileLock.withLock {
+			if (!fileSystem.exists(path)) return null
+			fileSystem.read(path) {
+				try {
+					json.decodeFromString(readUtf8())
+				} catch (e: SerializationException) {
+					null
+				}
 			}
 		}
 	}
@@ -37,7 +44,8 @@ class SyncJournalDatasource(
 	private fun getSyncDataPath(): Path = projectDef.path.toOkioPath() / SYNC_FILE_NAME
 
 	fun saveSyncData(data: ProjectSynchronizationData) {
-		writeSyncJournal(getSyncDataPath(), fileSystem, json.encodeToString(data))
+		val text = json.encodeToString(data)
+		journalFileLock.withLock { writeSyncJournal(getSyncDataPath(), fileSystem, text) }
 	}
 
 	/**
@@ -66,17 +74,20 @@ class SyncJournalDatasource(
 
 /**
  * A project's `sync.json` read without a project scope, for callers that run before one exists (data
- * migrations). Null when the journal is missing or cannot be decoded.
+ * migrations) or must not open one (the account sync's probe). Null when the journal is missing or
+ * cannot be decoded.
  */
 // Corrupt sync data recovers by being rebuilt; not an error to surface.
 @Suppress("SwallowedException")
 fun readProjectSyncData(projectDef: ProjectDef, fileSystem: FileSystem, json: Json): ProjectSynchronizationData? {
 	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-	if (!fileSystem.exists(path)) return null
-	return try {
-		fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
-	} catch (e: SerializationException) {
-		null
+	return journalFileLock.withLock {
+		if (!fileSystem.exists(path)) return null
+		try {
+			fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+		} catch (e: SerializationException) {
+			null
+		}
 	}
 }
 
@@ -88,7 +99,8 @@ fun writeProjectSyncData(
 	data: ProjectSynchronizationData,
 ) {
 	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-	writeSyncJournal(path, fileSystem, json.encodeToString(data))
+	val text = json.encodeToString(data)
+	journalFileLock.withLock { writeSyncJournal(path, fileSystem, text) }
 }
 
 /**
@@ -131,13 +143,14 @@ internal fun writeSyncJournal(path: Path, fileSystem: FileSystem, text: String) 
 @Suppress("SwallowedException")
 fun clearProjectSyncBaseline(projectDef: ProjectDef, fileSystem: FileSystem, json: Json) {
 	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-	if (!fileSystem.exists(path)) return
-
-	val current = try {
-		fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
-	} catch (e: SerializationException) {
-		fileSystem.delete(path)
-		return
+	val current = journalFileLock.withLock {
+		if (!fileSystem.exists(path)) return
+		try {
+			fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+		} catch (e: SerializationException) {
+			fileSystem.delete(path)
+			return
+		}
 	}
 
 	val keepBaselines = current.verifyAllEntities
@@ -151,7 +164,8 @@ fun clearProjectSyncBaseline(projectDef: ProjectDef, fileSystem: FileSystem, jso
 	)
 	if (cleared == current) return
 
-	writeSyncJournal(path, fileSystem, json.encodeToString(cleared))
+	val text = json.encodeToString(cleared)
+	journalFileLock.withLock { writeSyncJournal(path, fileSystem, text) }
 }
 
 /**
@@ -176,15 +190,17 @@ fun markProjectRestored(
 ) {
 	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
 
-	val existing = if (fileSystem.exists(path)) {
-		try {
-			fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
-		} catch (e: SerializationException) {
-			fileSystem.delete(path)
+	val existing = journalFileLock.withLock {
+		if (fileSystem.exists(path)) {
+			try {
+				fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+			} catch (e: SerializationException) {
+				fileSystem.delete(path)
+				null
+			}
+		} else {
 			null
 		}
-	} else {
-		null
 	}
 	val current = existing
 		?: if (serverKnowsProject) {
@@ -206,7 +222,8 @@ fun markProjectRestored(
 	)
 	if (marked == existing) return
 
-	writeSyncJournal(path, fileSystem, json.encodeToString(marked))
+	val text = json.encodeToString(marked)
+	journalFileLock.withLock { writeSyncJournal(path, fileSystem, text) }
 }
 
 /**
@@ -220,8 +237,9 @@ fun markProjectRestored(
  */
 fun loadPendingEntityCount(projectDef: ProjectDef, fileSystem: FileSystem, json: Json): Int {
 	val path = projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
-	if (!fileSystem.exists(path)) return 0
-
-	val data = fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+	val data = journalFileLock.withLock {
+		if (!fileSystem.exists(path)) return 0
+		fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+	}
 	return (data.dirty.map { it.id }.toSet() + data.newIds).size
 }

@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.compose.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,7 +46,8 @@ internal fun NoteConflict(
 			scope.launch { contentError = error.noteError?.text(strRes) }
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	EntityConflict(
 		entityConflict = entityConflict,
@@ -85,6 +87,7 @@ internal fun NoteConflict(
 					.verticalScroll(rememberScrollState()),
 				verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 			) {
+				RemoteRefusal(remoteError)
 				val highlighted = rememberRemoteDiffHighlight(c.serverEntity.content, contentDiff)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_note_field_name.get(),

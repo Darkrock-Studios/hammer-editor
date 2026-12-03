@@ -136,6 +136,19 @@ class SceneEditorService(
 		return created
 	}
 
+	/** Creates a scene or group downloaded by sync; see [SceneRepository.createSyncedSceneItem]. */
+	suspend fun createSyncedSceneItem(
+		parent: SceneItem?,
+		name: String,
+		isGroup: Boolean,
+		id: Int,
+		order: Int,
+	): SceneItem? {
+		val created = sceneEditorRepository.createSyncedSceneItem(parent, name, isGroup, id, order)
+		if (created != null) statisticsRepository.markDirty()
+		return created
+	}
+
 	/**
 	 * With [detachTimeline], the scene's timeline placement becomes a plain event and references to it
 	 * are dropped. A delete arriving by sync passes false: the deleting device already did both.

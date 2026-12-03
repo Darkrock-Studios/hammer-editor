@@ -33,11 +33,24 @@ import io.ktor.http.*
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.yield
+import kotlin.time.Clock
+import kotlin.time.Instant
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import kotlinx.coroutines.test.runCurrent
+import okio.IOException
+import synchronizer.operations.beganResponse
+import synchronizer.operations.collatedIds
+import synchronizer.operations.entityState
+import synchronizer.operations.projectData
+import utils.sharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -77,6 +90,8 @@ class ClientProjectSynchronizerTest : BaseTest() {
 	private val parker = mockk<SharedProjectParker>()
 
 	private val idAllocator = mockk<IdAllocator>(relaxed = true)
+
+	private val syncStatisticsRefresher = mockk<SyncStatisticsRefresher>(relaxed = true)
 
 	@MockK
 	private lateinit var prepareForSyncOperation: PrepareForSyncOperation
@@ -156,6 +171,7 @@ class ClientProjectSynchronizerTest : BaseTest() {
 			parker = parker,
 			sessionLock = AccountSessionLock(),
 			idAllocator = idAllocator,
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 	}
 
@@ -469,6 +485,385 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		sync.join()
 
 		assertEquals(listOf(true, false), waiting)
+	}
+
+	/** A journal holding a begun session, kept in memory as the real one keeps it on disk. */
+	private fun journalWithOpenSession(currentSyncId: String? = "sync-id"): () -> ProjectSynchronizationData {
+		var data = ProjectSynchronizationData(
+			currentSyncId = currentSyncId,
+			lastId = 1,
+			newIds = emptyList(),
+			lastSync = Instant.fromEpochSeconds(0),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+		)
+		coEvery { syncJournal.loadSyncData() } answers { data }
+		every { syncJournal.saveSyncData(any()) } answers { data = firstArg() }
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) } returns Result.success("ok")
+		return { data }
+	}
+
+	@Test
+	fun `Cancelling a sync mid-transfer still ends its server session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+		val journal = journalWithOpenSession()
+		var returned = false
+
+		val sync = launch {
+			syncer.sync(
+				onProgress = { _, _ -> },
+				// Cancellable, as the sync dialog's callbacks are: they hop to the main dispatcher.
+				onLog = { yield() },
+				onConflict = mockk(relaxed = true),
+				onComplete = { yield() },
+				onUnauthorized = {},
+			)
+			returned = true
+		}
+		runCurrent()
+		coVerify(exactly = 1) { entityTransferOperation.execute(any(), any(), any(), any(), any()) }
+		sync.cancel()
+		sync.join()
+
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+		assertFalse(returned, "the cancellation must propagate out of sync()")
+		// Its stale marks are saved, so the next statistics load recounts.
+		coVerify(exactly = 0) { syncStatisticsRefresher.refreshIfStale() }
+	}
+
+	@Test
+	fun `A log callback that throws doesn't stop a failed sync ending its server session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val syncer = createProjectSync(projectDef)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		val journal = journalWithOpenSession()
+
+		runCatching {
+			syncer.sync(
+				onProgress = { _, _ -> },
+				onLog = { error("log callback broke") },
+				onConflict = mockk(relaxed = true),
+				onComplete = {},
+				onUnauthorized = {},
+			)
+		}
+
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	/** Runs the real finalize step, after a transfer that ends with [allSuccess]. */
+	private suspend fun finalizeAfterTransfer(
+		projectDef: ProjectDef,
+		allSuccess: Boolean,
+		syncJournalDatasource: SyncJournalDatasource = mockk(relaxed = true),
+	) {
+		finalizeSyncOperation = FinalizeSyncOperation(
+			projectDef = projectDef,
+			entitySynchronizers = entitySynchronizers,
+			strRes = strRes,
+			clock = Clock.System,
+			serverProjectApi = serverProjectApi,
+			globalSettingsStore = globalSettingsStore,
+			syncJournalDatasource = syncJournalDatasource,
+			projectDataDatasource = mockk(relaxed = true),
+			idAllocator = idAllocator,
+			syncStatisticsRefresher = syncStatisticsRefresher,
+		)
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings> { every { userId } returns 1L })
+		}
+		val transferred = CResult.success(
+			EntityTransferState(
+				onlyNew = false,
+				clientSyncData = projectData,
+				entityState = entityState,
+				serverSyncData = beganResponse,
+				collatedIds = collatedIds,
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = allSuccess,
+			)
+		)
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns transferred
+		coEvery { writingActivitySyncOperation.execute(any(), any(), any(), any(), any()) } returns transferred
+	}
+
+	@Test
+	fun `A sync with a failed entity ends its server session once and reports one failure`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = false)
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync with a failed entity ends its server session before recounting the statistics once`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = false)
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+
+		syncer.syncQuietly()
+
+		coVerifyOrder {
+			serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null)
+			syncStatisticsRefresher.refreshIfStale()
+		}
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
+	}
+
+	@Test
+	fun `A sync whose transfer fails recounts the statistics after ending its server session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+
+		syncer.syncQuietly()
+
+		coVerifyOrder {
+			serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null)
+			syncStatisticsRefresher.refreshIfStale()
+		}
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
+	}
+
+	@Test
+	fun `A recount that throws doesn't stop a failed sync being reported`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		coEvery { syncStatisticsRefresher.refreshIfStale() } throws IllegalStateException("recount broke")
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+	}
+
+	@Test
+	fun `A cancellation during the recount doesn't stop a failed sync being reported`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		coEvery { entityTransferOperation.execute(any(), any(), any(), any(), any()) } returns
+			CResult.failure(IllegalStateException("boom"))
+		lateinit var sync: Job
+		coEvery { syncStatisticsRefresher.refreshIfStale() } coAnswers {
+			sync.cancel()
+			yield()
+		}
+		val syncer = createProjectSync(projectDef)
+		journalWithOpenSession()
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		sync = launch {
+			syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+		}
+		sync.join()
+
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+	}
+
+	/** Runs the real session-begin step over [journal]; its begin call returns the session "begun-sync-id". */
+	private suspend fun beginWithRealFetch(projectDef: ProjectDef, journal: () -> ProjectSynchronizationData) {
+		fetchServerDataOperation = FetchServerDataOperation(
+			projectDef = projectDef,
+			globalSettingsStore = globalSettingsStore,
+			serverProjectApi = serverProjectApi,
+			projectCreateResolver = mockk(),
+			projectDataRepository = mockk(),
+			syncJournal = syncJournal,
+			strRes = strRes,
+		)
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings> { every { userId } returns 1L })
+		}
+		coEvery { fetchLocalDataOperation.execute(any(), any(), any(), any(), any()) } answers {
+			CResult.success(FetchLocalDataState(onlyNew = false, clientSyncData = journal(), entityState = entityState))
+		}
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns
+			Result.success(beganResponse.copy(syncId = "begun-sync-id"))
+	}
+
+	@Test
+	fun `A sync cancelled just after its server session begins ends that session`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		val journal = journalWithOpenSession(currentSyncId = null)
+		beginWithRealFetch(projectDef, journal)
+		val syncer = createProjectSync(projectDef)
+		lateinit var sync: Job
+
+		sync = launch {
+			syncer.sync(
+				onProgress = { progress, _ ->
+					if (progress == 0.1f) {
+						sync.cancel()
+						yield()
+					}
+				},
+				onLog = {},
+				onConflict = mockk(relaxed = true),
+				onComplete = {},
+				onUnauthorized = {},
+			)
+		}
+		sync.join()
+
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "begun-sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A callback that throws just after the server session begins doesn't leave that session open`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		// A crashed sync's session: beginning a new one from this install replaces it on the server.
+		val journal = journalWithOpenSession(currentSyncId = "crashed-sync-id")
+		beginWithRealFetch(projectDef, journal)
+		val syncer = createProjectSync(projectDef)
+
+		val success = syncer.sync(
+			onProgress = { progress, _ -> if (progress == 0.1f) error("progress callback broke") },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+			onUnauthorized = {},
+		)
+
+		assertFalse(success)
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "begun-sync-id", null, null) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync refused as busy begins no session, so it ends none`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		val journal = journalWithOpenSession(currentSyncId = null)
+		beginWithRealFetch(projectDef, journal)
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.failure(
+			HttpFailureException(
+				statusCode = HttpStatusCode.Conflict,
+				error = HttpResponseError(error = "Busy", displayMessage = "busy", errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS),
+			)
+		)
+		val syncer = createProjectSync(projectDef)
+
+		val success = syncer.syncQuietly()
+
+		assertFalse(success)
+		coVerify(exactly = 0) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	@Test
+	fun `A sync whose final end call fails ends its session as failed and reports one failure`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true)
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), 12, any()) } returns
+			Result.failure(IOException("connection reset"))
+		val logs = mutableListOf<SyncLogMessage>()
+		val completions = mutableListOf<Boolean>()
+
+		val success = syncer.sync({ _, _ -> }, { logs += it }, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+
+		assertFalse(success)
+		// The session may still be open, so it is ended again as a failed sync.
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", 12, any()) }
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), projectDef.id, "sync-id", null, null) }
+		assertEquals(listOf(false), completions)
+		assertEquals(1, logs.count { it.level == SyncLogLevel.ERROR })
+		assertEquals(null, journal().currentSyncId)
+	}
+
+	/** Finalize's journal datasource, over the same in-memory journal as [journalWithOpenSession]. */
+	private fun sharedJournalDatasource(): SyncJournalDatasource = mockk(relaxed = true) {
+		coEvery { loadSyncDataOrNull() } coAnswers { syncJournal.loadSyncData() }
+		every { saveSyncData(any()) } answers { syncJournal.saveSyncData(firstArg()) }
+	}
+
+	private fun assertFinishedJournal(journal: ProjectSynchronizationData) {
+		assertEquals(null, journal.currentSyncId)
+		assertEquals(12, journal.lastId)
+		assertEquals(emptyList(), journal.newIds)
+		assertEquals(emptyList(), journal.dirty)
+	}
+
+	@Test
+	fun `A sync cancelled just after its final end call succeeds still saves the finished journal`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true, syncJournalDatasource = sharedJournalDatasource())
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+		lateinit var sync: Job
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), 12, any()) } answers {
+			sync.cancel()
+			Result.success("ok")
+		}
+		val completions = mutableListOf<Boolean>()
+
+		sync = launch {
+			syncer.sync({ _, _ -> }, {}, mockk(relaxed = true), { completions += it }, onUnauthorized = {})
+		}
+		sync.join()
+
+		assertTrue(sync.isCancelled)
+		assertFinishedJournal(journal())
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
+		assertEquals(listOf(false), completions)
+	}
+
+	@Test
+	fun `A log callback that throws after the final end call succeeds doesn't stop the finished journal being saved`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		succeedEveryOperation()
+		finalizeAfterTransfer(projectDef, allSuccess = true, syncJournalDatasource = sharedJournalDatasource())
+		val syncer = createProjectSync(projectDef)
+		val journal = journalWithOpenSession()
+
+		runCatching {
+			syncer.sync({ _, _ -> }, { error("log callback broke") }, mockk(relaxed = true), {}, onUnauthorized = {})
+		}
+
+		assertFinishedJournal(journal())
+		coVerify(exactly = 1) { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) }
 	}
 
 	@Test

@@ -137,13 +137,9 @@ class EncyclopediaRepository(
 		tags: Set<String>,
 		aliases: List<String> = emptyList(),
 	): EntryError {
+		val nameError = validateEntryName(name)
 		return when {
-			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
-			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
-			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
-			// bare basename; only the character rules apply.
-			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
-				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			nameError != EntryError.NONE -> nameError
 			tags.any { it.length > MAX_TAG_SIZE } -> EntryError.TAG_TOO_LONG
 			aliases.any { it.trim().length > MAX_NAME_SIZE } -> EntryError.ALIAS_TOO_LONG
 			else -> EntryError.NONE
@@ -191,6 +187,36 @@ class EncyclopediaRepository(
 
 		_entryContentChangedFlow.emit(Unit)
 		_entryChangedFlow.emit(newId)
+		return EntryResult(container, EntryError.NONE)
+	}
+
+	/**
+	 * Stores [entry] as the server holds it. The input limits of [validateEntry] do not apply, since
+	 * entries that predate them exist; only a name no file can hold is refused. Not marked for
+	 * synchronization: the server already has this content.
+	 */
+	suspend fun storeSyncedEntry(entry: EntryContent): EntryResult {
+		val oldDef = datasource.findEntryDef(entry.id)
+		// An existing entry keeps its type, as it does through updateEntry.
+		val type = oldDef?.type ?: entry.type
+		val error = EncyclopediaDatasource.entryNameWriteProblem(entry.id, type, entry.name)
+		if (error != EntryError.NONE) return EntryResult(error)
+
+		val stored = entry.copy(
+			name = entry.name.trim(),
+			type = type,
+			text = entry.text.trim(),
+			tags = cleanTags(entry.tags),
+			aliases = cleanAliases(entry.aliases, entry.name),
+		)
+		val container = if (oldDef != null) {
+			datasource.writeEntry(oldDef, stored)
+		} else {
+			EntryContainer(stored).also { datasource.createEntry(it) }
+		}
+
+		_entryContentChangedFlow.emit(Unit)
+		_entryChangedFlow.emit(entry.id)
 		return EntryResult(container, EntryError.NONE)
 	}
 
@@ -271,5 +297,16 @@ class EncyclopediaRepository(
 	companion object {
 		const val MAX_NAME_SIZE = 64
 		const val MAX_TAG_SIZE = 64
+
+		/** The name rules of [validateEntry]. */
+		fun validateEntryName(name: String): EntryError = when {
+			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
+			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
+			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
+			// bare basename; only the character rules apply.
+			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
+				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			else -> EntryError.NONE
+		}
 	}
 }

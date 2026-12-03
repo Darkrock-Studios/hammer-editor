@@ -20,6 +20,7 @@ import com.darkrockstudios.apps.hammer.common.compose.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,7 +34,9 @@ import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineSegmentedPicker
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineButton
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
+import com.darkrockstudios.apps.hammer.common.compose.rememberStrRes
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
+import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.sync_conflict_use_version
 import com.darkrockstudios.apps.hammer.sync_conflict_tab_local
 import com.darkrockstudios.apps.hammer.sync_conflict_tab_remote
@@ -263,4 +266,22 @@ internal fun ReadOnlyBlock(text: AnnotatedString) {
 			modifier = Modifier.fillMaxSize(),
 		)
 	}
+}
+
+/** Why the remote copy was refused. A timeline event's refusal has its own view. */
+@Composable
+internal fun RemoteRefusal(error: ProjectSynchronization.EntityMergeError?) {
+	val strRes = rememberStrRes()
+	val messages: List<Msg> = when (error) {
+		is ProjectSynchronization.EntityMergeError.SceneMergeError -> listOfNotNull(error.nameError)
+		is ProjectSynchronization.EntityMergeError.NoteMergeError -> listOfNotNull(error.noteError)
+		is ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError ->
+			listOfNotNull(error.nameError, error.contentError)
+
+		is ProjectSynchronization.EntityMergeError.SceneDraftMergeError -> listOfNotNull(error.nameError)
+		is ProjectSynchronization.EntityMergeError.ImageMergeError -> listOfNotNull(error.nameError)
+		is ProjectSynchronization.EntityMergeError.TimelineEventMergeError, null -> emptyList()
+	}
+	val texts by produceState(emptyList<String>(), error) { value = messages.map { it.text(strRes) } }
+	texts.forEach { HdMonoLabel(text = it, color = MaterialTheme.colorScheme.error) }
 }
