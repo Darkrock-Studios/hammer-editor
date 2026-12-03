@@ -228,6 +228,12 @@ function userChangePlugin(onChange) {
 	}));
 }
 
+// Markdown tables can't hold spans, and a huge pasted colspan or rowspan makes the table code build a grid
+// that size and hang the tab.
+function stripCellSpans(html) {
+	return html.replace(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => tag.replace(/\s(?:colspan|rowspan)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
+}
+
 // An empty paragraph (Enter twice) is left out of the markdown instead of adding blank lines.
 function skipEmptyParagraphs(ctx) {
 	ctx.update(paragraphSchema.key, (prev) => (innerCtx) => {
@@ -315,7 +321,7 @@ async function mount(host, options) {
 	const attributes = { 'role': 'textbox', 'aria-multiline': 'true' };
 	if (options.labelledBy) attributes['aria-labelledby'] = options.labelledBy;
 	crepe.editor
-		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes })))
+		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: stripCellSpans })))
 		.config(skipEmptyParagraphs)
 		.config((ctx) => {
 			// Tab must leave the editor, so list items nest with the Mod-] / Mod-[ alternatives only.
