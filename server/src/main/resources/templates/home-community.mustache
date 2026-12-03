@@ -49,7 +49,12 @@
 						{{#authors}}
 							<li>
 								<a class="club-author" href="/a/{{penNameUrl}}">
-									<span class="club-author__initial" aria-hidden="true">{{penInitial}}</span>
+									{{#portraitUrl}}
+										<img class="club-author__portrait" src="{{portraitUrl}}" alt="" loading="lazy">
+									{{/portraitUrl}}
+									{{^portraitUrl}}
+										<span class="club-author__initial" aria-hidden="true">{{penInitial}}</span>
+									{{/portraitUrl}}
 									<span>
 										<span class="club-author__name">{{penName}}</span>
 										{{#bio}}<span class="club-author__bio">{{bio}}</span>{{/bio}}

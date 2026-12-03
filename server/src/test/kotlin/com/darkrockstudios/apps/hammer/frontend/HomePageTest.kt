@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.HomeConfig
 import com.darkrockstudios.apps.hammer.HomeMode
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.database.CommunityAuthor
 import com.darkrockstudios.apps.hammer.database.CommunityFeedStory
 import com.darkrockstudios.apps.hammer.admin.AdminServerConfig
@@ -44,6 +45,9 @@ class HomePageTest : BaseTest() {
 	private val configRepository: ConfigRepository = mockk()
 	private val accountsRepository: AccountsRepository = mockk()
 	private val projectAccessRepository: ProjectAccessRepository = mockk()
+	private val portraitService: PortraitService = mockk {
+		coEvery { versions(any()) } returns emptyMap()
+	}
 
 	private fun ApplicationTestBuilder.configureApp(
 		feed: BlogFeed? = null,
@@ -73,7 +77,7 @@ class HomePageTest : BaseTest() {
 			routing {
 				homePage(
 					serverConfig, configRepository, MarkdownRenderer(), blogFeedRepository,
-					accountsRepository, projectAccessRepository,
+					accountsRepository, projectAccessRepository, portraitService,
 				)
 			}
 		}
@@ -301,6 +305,26 @@ class HomePageTest : BaseTest() {
 		assertContains(body, "<strong>friendly</strong>")
 		assertFalse(body.contains("id=\"features\""))
 		assertContains(body, "data-platform=\"linux\"")
+	}
+
+	@Test
+	fun `community home shows an author's portrait in place of their initial`() = testApplication {
+		mockPageModelDependencies("")
+		mockCommunity(
+			stories = emptyList(),
+			authors = listOf(
+				CommunityAuthor(1, "Mara Quill", null, published),
+				CommunityAuthor(2, "Odo Finch", null, published),
+			),
+		)
+		coEvery { portraitService.versions(listOf(1L, 2L)) } returns mapOf(1L to 1234L)
+		configureApp(mode = HomeMode.COMMUNITY)
+
+		val body = getHome().bodyAsText().replace("&#61;", "=")
+
+		assertContains(body, "class=\"club-author__portrait\" src=\"/a/Mara-Quill/portrait?v=1234\"")
+		assertContains(body, "<span class=\"club-author__initial\" aria-hidden=\"true\">O</span>")
+		assertFalse(body.contains("aria-hidden=\"true\">M</span>"))
 	}
 
 	@Test

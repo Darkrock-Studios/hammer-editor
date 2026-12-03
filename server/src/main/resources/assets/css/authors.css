@@ -213,6 +213,14 @@
 	transition: all 0.3s ease;
 }
 
+.author-card__portrait {
+	width: 100%;
+	height: 100%;
+	border-radius: 50%;
+	object-fit: cover;
+	display: block;
+}
+
 .author-card__initial {
 	font-family: 'Kingthings Typewriter', monospace;
 	font-size: 1.5rem;
