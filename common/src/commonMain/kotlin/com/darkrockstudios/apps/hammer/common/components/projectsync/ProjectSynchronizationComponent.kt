@@ -6,6 +6,7 @@ import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.image.ImageFormat
 import com.darkrockstudios.apps.hammer.base.timeline.StoryCalendar
@@ -33,7 +34,6 @@ import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ValidationFailedException
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
@@ -564,7 +564,15 @@ class ProjectSynchronizationComponent(
 				)
 			}
 		}
-		return if (SceneDatasource.canWriteSceneName(resolvedEntity.name, resolvedEntity.id, resolvedEntity.order)) {
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = resolvedEntity.name,
+			id = resolvedEntity.id,
+			order = resolvedEntity.order,
+			parentId = resolvedEntity.path.lastOrNull(),
+			isGroup = resolvedEntity.sceneType == ApiSceneType.Group,
+			archived = resolvedEntity.archived,
+		)
+		return if (canWriteName) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneMergeError(
@@ -574,7 +582,8 @@ class ProjectSynchronizationComponent(
 	}
 
 	private fun validateImage(resolvedEntity: ApiProjectEntity.ImageEntity): ProjectSynchronization.EntityMergeError.ImageMergeError? {
-		return if (ImageFormat.isValidName(resolvedEntity.name)) {
+		val limitEncodedBytes = !keepsConflictName(resolvedEntity) { it.name }
+		return if (ImageFormat.isValidName(resolvedEntity.name, limitEncodedBytes)) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.ImageMergeError(

@@ -387,6 +387,33 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeEntity stores a new entry whose file name is exactly at the limit`() = runTest {
+		val sync = newSynchronizer()
+		// "person~50~<name>.toml" is exactly 255 bytes.
+		val name = "n".repeat(255 - "person~50~.toml".length)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = name, entryType = EntryType.PERSON.text)
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(name, repository.findEntryDef(50)?.name)
+	}
+
+	@Test
+	fun `storeEntity refuses a new entry whose file name is one byte past the limit and writes nothing`() = runTest {
+		val sync = newSynchronizer()
+		val name = "n".repeat(255 - "person~50~.toml".length + 1)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = name, entryType = EntryType.PERSON.text)
+		val filesBefore = fileSystem.allPaths
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertFalse(stored)
+		assertNull(repository.findEntryDef(50))
+		assertEquals(filesBefore, fileSystem.allPaths)
+	}
+
+	@Test
 	fun `storeEntity reports a new entry whose name no file system accepts and creates nothing`() = runTest {
 		val sync = newSynchronizer()
 		val unwritableNames = listOf("Bad\u0000Name", "名".repeat(90))

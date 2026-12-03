@@ -23,6 +23,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -246,6 +247,44 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 	}
 
 	@Test
+	fun `The server's scene resolves with a name past the byte budget`() = runTest(mainTestDispatcher) {
+		val server = serverScene.copy(name = OVER_BUDGET_NAME)
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded, server)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.serverEntity)
+		advanceUntilIdle()
+
+		assertNull(error)
+		assertEquals(server.name, assertIs<ApiProjectEntity.SceneEntity>(uploaded.single()).name)
+	}
+
+	@Test
+	fun `A scene renamed past the byte budget is refused`() = runTest(mainTestDispatcher) {
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.clientEntity.copy(name = OVER_BUDGET_NAME))
+		advanceUntilIdle()
+
+		val mergeError = assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error)
+		assertNotNull(mergeError.nameError)
+		assertTrue(uploaded.isEmpty())
+	}
+
+	@Test
 	fun `An unchanged scene name no file can hold is refused`() = runTest(mainTestDispatcher) {
 		// Within the input limits, but three UTF-8 bytes a character is past what a file name holds.
 		val server = serverScene.copy(name = "中".repeat(100))
@@ -265,5 +304,70 @@ class SceneConflictIntegrationTest : BaseIntegrationTest() {
 		assertNotNull(mergeError.nameError)
 		assertTrue(uploaded.isEmpty())
 		assertNotNull(comp.state.value.entityConflict)
+	}
+
+	/** Raises the conflict against [server] and resolves it with the server's copy. */
+	private suspend fun TestScope.resolveWithServer(
+		server: ApiProjectEntity.SceneEntity,
+	): Pair<ProjectSynchronization.EntityMergeError?, List<ApiProjectEntity>> {
+		setUpProject()
+		val uploaded = mutableListOf<ApiProjectEntity>()
+		stubSyncUploadingTheScene(uploaded, server)
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.SceneConflict>(comp.state.value.entityConflict)
+
+		val error = comp.resolveConflict(conflict.serverEntity)
+		advanceUntilIdle()
+		return error to uploaded
+	}
+
+	@Test
+	fun `A group resolves with a name exactly filling its directory name`() = runTest(mainTestDispatcher) {
+		// Third child of group 2: "0~<name>~3" is exactly 255 bytes; as a scene file it would be 258.
+		val server = serverScene.copy(sceneType = ApiSceneType.Group, name = "n".repeat(255 - "0~~3".length))
+
+		val (error, uploaded) = resolveWithServer(server)
+
+		assertNull(error)
+		assertEquals(server.name, assertIs<ApiProjectEntity.SceneEntity>(uploaded.single()).name)
+	}
+
+	@Test
+	fun `A group whose directory name is one byte past the limit is refused`() = runTest(mainTestDispatcher) {
+		val server = serverScene.copy(sceneType = ApiSceneType.Group, name = "n".repeat(255 - "0~~3".length + 1))
+
+		val (error, uploaded) = resolveWithServer(server)
+
+		assertNotNull(assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error).nameError)
+		assertTrue(uploaded.isEmpty())
+	}
+
+	@Test
+	fun `An archived scene resolves with a name exactly filling its archived file name`() = runTest(mainTestDispatcher) {
+		// "<name>~3.md" is exactly 255 bytes; with an order prefix it would be 257.
+		val server = serverScene.copy(archived = true, path = emptyList(), name = "n".repeat(255 - "~3.md".length))
+
+		val (error, uploaded) = resolveWithServer(server)
+
+		assertNull(error)
+		assertEquals(server.name, assertIs<ApiProjectEntity.SceneEntity>(uploaded.single()).name)
+	}
+
+	@Test
+	fun `An archived scene whose archived file name is one byte past the limit is refused`() = runTest(mainTestDispatcher) {
+		val server = serverScene.copy(archived = true, path = emptyList(), name = "n".repeat(255 - "~3.md".length + 1))
+
+		val (error, uploaded) = resolveWithServer(server)
+
+		assertNotNull(assertIs<ProjectSynchronization.EntityMergeError.SceneMergeError>(error).nameError)
+		assertTrue(uploaded.isEmpty())
+	}
+
+	private companion object {
+		// Within the input length and what a file can hold, past the bytes a typed name may take.
+		val OVER_BUDGET_NAME = "名".repeat(70)
 	}
 }

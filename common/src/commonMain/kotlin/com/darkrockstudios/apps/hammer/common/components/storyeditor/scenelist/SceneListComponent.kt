@@ -6,6 +6,9 @@ import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
 import com.arkivanov.essenty.instancekeeper.InstanceKeeper
 import com.arkivanov.essenty.instancekeeper.retainedInstance
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.archived_scenes_restore_failed_snackbar
+import com.darkrockstudios.apps.hammer.archived_scenes_restored_snackbar
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionHandler
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
@@ -267,14 +270,16 @@ class SceneListComponent(
 		}
 	}
 
-	override suspend fun unarchiveScene(scene: SceneItem) {
+	override suspend fun unarchiveScene(scene: SceneItem): Msg {
 		val unarchived = projectEditor.unarchiveScene(scene)
-		if (unarchived != null) {
+		return if (unarchived != null) {
 			Napier.i("Scene unarchived: ${unarchived.name}")
 			openSceneEditor(unarchived)
 			dismissArchivedDialog()
+			ClientMessage.Resource(Res.string.archived_scenes_restored_snackbar, scene.name)
 		} else {
 			Napier.w("Failed to unarchive scene: ${scene.name}")
+			ClientMessage.Resource(Res.string.archived_scenes_restore_failed_snackbar, scene.name)
 		}
 	}
 

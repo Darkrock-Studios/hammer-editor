@@ -188,6 +188,29 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 	}
 
 	@Test
+	fun `a draft whose file name is exactly at the limit is stored`() = runTest {
+		// "1~500~<name>~1000.md" is exactly 255 bytes.
+		val name = "n".repeat(255 - "1~500~~1000.md".length)
+
+		val stored = newSynchronizer().storeEntity(draftEntity(name), syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(name, repository.getDraftDef(500)?.draftName)
+	}
+
+	@Test
+	fun `a draft whose file name is one byte past the limit is refused and writes no file`() = runTest {
+		val before = allFiles()
+		val name = "n".repeat(255 - "1~500~~1000.md".length + 1)
+
+		val stored = newSynchronizer().storeEntity(draftEntity(name), syncId = "sync", onLog = {})
+
+		assertFalse(stored)
+		assertEquals(null, repository.getDraftDef(500))
+		assertEquals(before, allFiles())
+	}
+
+	@Test
 	fun `storing a downloaded draft does not mark it for upload`() = runTest {
 		every { syncJournal.isServerSynchronized() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false

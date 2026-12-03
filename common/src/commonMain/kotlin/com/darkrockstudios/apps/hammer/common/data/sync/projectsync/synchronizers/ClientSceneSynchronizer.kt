@@ -13,7 +13,6 @@ import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -140,7 +139,15 @@ class ClientSceneSynchronizer(
 		val id = serverEntity.id
 		val tree = sceneEditorRepository.rawTree
 
-		if (!SceneDatasource.canWriteSceneName(serverEntity.name, id, serverEntity.order)) {
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = serverEntity.name,
+			id = id,
+			order = serverEntity.order,
+			parentId = serverEntity.path.lastOrNull(),
+			isGroup = serverEntity.sceneType == ApiSceneType.Group,
+			archived = serverEntity.archived,
+		)
+		if (!canWriteName) {
 			return rejectSceneName(id, onLog)
 		}
 
@@ -152,8 +159,9 @@ class ClientSceneSynchronizer(
 		// Check if this scene is currently archived locally but server says it's not
 		val existingArchived = sceneEditorRepository.getArchivedSceneFromId(id)
 		if (existingArchived != null) {
-			// Unarchive it first since server says it's active
-			sceneEditorService.unarchiveScene(existingArchived)
+			// Restored under the server's name: the local one may fit only in the archive.
+			sceneEditorService.unarchiveScene(existingArchived.copy(name = serverEntity.name))
+				?: return rejectSceneName(id, onLog)
 			onLog(syncLogI(strRes.get(Res.string.sync_scene_downloading, id), projectDef))
 		}
 
@@ -308,8 +316,13 @@ class ClientSceneSynchronizer(
 			// Scene exists in archive, update its content
 			val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 			if (archivedScene != null) {
-				val content = SceneContent(archivedScene, serverEntity.content)
-				if (!sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)) {
+				val archivedPath = if (archivedScene.name != serverEntity.name) {
+					sceneEditorRepository.renameSyncedArchivedScene(archivedScene, serverEntity.name)
+				} else {
+					scenePath
+				}
+				val content = SceneContent(archivedScene.copy(name = serverEntity.name), serverEntity.content)
+				if (!sceneEditorRepository.storeSceneMarkdownRaw(content, archivedPath)) {
 					onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
 					return false
 				}

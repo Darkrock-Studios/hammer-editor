@@ -279,7 +279,7 @@ class SceneDraftsDatasource(
 		 * because that is what [DraftDef] stores.
 		 */
 		fun validDraftName(name: String): Boolean =
-			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) ==
+			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false, limitEncodedBytes = true) ==
 				ProjectNameValidationResult.VALID
 
 		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.

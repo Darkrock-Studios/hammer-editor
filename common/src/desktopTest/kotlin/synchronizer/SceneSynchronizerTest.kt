@@ -87,6 +87,7 @@ class SceneSynchronizerTest : BaseTest() {
 		// Default mocks for archived scenes - returns empty/null unless overridden
 		every { sceneEditorRepository.getArchivedScenes() } returns emptyList()
 		every { sceneEditorRepository.getArchivedSceneFromId(any()) } returns null
+		every { sceneEditorRepository.canWriteSyncedSceneName(any(), any(), any(), any(), any(), any()) } returns true
 
 		coEvery { sceneEditorService.loadSceneMetadata(any()) } returns SceneMetadata()
 	}

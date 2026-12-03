@@ -676,9 +676,10 @@ class ProjectsRepository(
 		projectId: ProjectId = ProjectId.randomUUID(),
 		group: GroupDef? = null,
 		owner: ProjectOwner? = null,
+		limitEncodedBytes: Boolean = true,
 	): CResult<ProjectDef> {
 		val strippedName = projectName.trim()
-		val result = validateFileName(strippedName)
+		val result = validateFileName(strippedName, limitEncodedBytes = limitEncodedBytes)
 		if (!isSuccess(result)) {
 			return CResult.failure(
 				error = result.error,
@@ -743,9 +744,15 @@ class ProjectsRepository(
 		)
 
 	/** Renames the project in place, within its group. The new name must be free in every group. */
-	fun renameProject(projectDef: ProjectDef, newName: String): CResult<ProjectDef> {
+	fun renameProject(
+		projectDef: ProjectDef,
+		newName: String,
+		limitEncodedBytes: Boolean = true,
+	): CResult<ProjectDef> {
 		if (isProjectInUse(projectDef)) return projectRenameFailure(ProjectRenameFailed.Reason.ProjectInUse)
-		if (validateFileName(newName).isFailure) return projectRenameFailure(ProjectRenameFailed.Reason.InvalidName)
+		if (validateFileName(newName, limitEncodedBytes = limitEncodedBytes).isFailure) {
+			return projectRenameFailure(ProjectRenameFailed.Reason.InvalidName)
+		}
 
 		val projectDir = projectDef.path.toOkioPath()
 		if (!fileSystem.exists(projectDir)) return projectRenameFailure(ProjectRenameFailed.Reason.SourceDoesNotExist)
@@ -819,9 +826,12 @@ class ProjectsRepository(
 		parent: GroupDef?,
 		groupId: GroupId = GroupId.randomUUID(),
 		description: String? = null,
+		limitEncodedBytes: Boolean = true,
 	): CResult<GroupDef> {
 		val trimmedName = name.trim()
-		if (validateFileName(trimmedName).isFailure) return groupFailure(GroupOperationFailed.Reason.InvalidName)
+		if (validateFileName(trimmedName, limitEncodedBytes = limitEncodedBytes).isFailure) {
+			return groupFailure(GroupOperationFailed.Reason.InvalidName)
+		}
 
 		val parentDir = parent.dirOrRoot()
 		if (fileSystem.metadataOrNull(parentDir)?.isDirectory != true) {
@@ -840,9 +850,11 @@ class ProjectsRepository(
 	}
 
 	/** Renames the group in place. Its name need only be free among its siblings. */
-	fun renameGroup(groupDef: GroupDef, newName: String): CResult<GroupDef> {
+	fun renameGroup(groupDef: GroupDef, newName: String, limitEncodedBytes: Boolean = true): CResult<GroupDef> {
 		val trimmedName = newName.trim()
-		if (validateFileName(trimmedName).isFailure) return groupFailure(GroupOperationFailed.Reason.InvalidName)
+		if (validateFileName(trimmedName, limitEncodedBytes = limitEncodedBytes).isFailure) {
+			return groupFailure(GroupOperationFailed.Reason.InvalidName)
+		}
 
 		val groupDir = groupDef.path.toOkioPath()
 		if (fileSystem.metadataOrNull(groupDir)?.isDirectory != true) {
@@ -1052,20 +1064,33 @@ class ProjectsRepository(
 
 		/**
 		 * Replaces any character not allowed by [validateFileName] with a space, collapses runs of
-		 * whitespace, trims, and truncates to [MAX_FILENAME_LENGTH]. Returns an empty string if no
-		 * legal characters remain — callers should fall back to a default name in that case.
+		 * whitespace, trims, and truncates to [MAX_FILENAME_LENGTH] and, with [limitEncodedBytes], to
+		 * [ProjectNameValidator.MAX_ENCODED_BYTES]. Returns an empty string if no legal characters
+		 * remain; callers should fall back to a default name in that case.
 		 */
-		fun sanitizeFileName(name: String): String {
+		fun sanitizeFileName(name: String, limitEncodedBytes: Boolean = true): String {
 			val mapped = buildString(name.length) {
 				for (ch in name) {
 					if (ProjectNameValidator.isCharacterAllowed(ch)) append(ch) else append(' ')
 				}
 			}
-			return mapped
+			val sanitized = mapped
 				.replace(whitespaceCollapseRegex, " ")
 				.trim()
 				.trimEnd('.')
 				.take(MAX_FILENAME_LENGTH)
+			return if (limitEncodedBytes) truncateToEncodedBytes(sanitized) else sanitized
+		}
+
+		private fun truncateToEncodedBytes(name: String): String {
+			if (ProjectNameValidator.fitsEncodedBytes(name)) return name
+			var truncated = name
+			while (!ProjectNameValidator.fitsEncodedBytes(truncated)) {
+				val last = truncated.length - 1
+				val cut = if (last > 0 && truncated[last].isLowSurrogate()) 2 else 1
+				truncated = truncated.dropLast(cut)
+			}
+			return truncated.trimEnd('.', ' ')
 		}
 
 		/**
@@ -1076,8 +1101,8 @@ class ProjectsRepository(
 		 * created by an older client) and carry characters (e.g. `#`) this device rejects.
 		 */
 		fun toLocalSafeName(name: String): String {
-			if (validateFileName(name).isSuccess) return name
-			return sanitizeFileName(name).ifBlank { RECOVERED_PROJECT_NAME }
+			if (validateFileName(name, limitEncodedBytes = false).isSuccess) return name
+			return sanitizeFileName(name, limitEncodedBytes = false).ifBlank { RECOVERED_PROJECT_NAME }
 		}
 
 		const val RECOVERED_PROJECT_NAME = "Recovered Project"
@@ -1086,9 +1111,14 @@ class ProjectsRepository(
 		 * Validates a project/scene name using the shared [ProjectNameValidator] and maps the
 		 * result to a localized [CResult] for the UI. The rules live in `:base` so the server
 		 * enforces the same ones; this only translates them into display messages.
+		 * [limitEncodedBytes] is the input rule for a typed name; a name from sync turns it off.
 		 */
-		fun validateFileName(fileName: String?, usedAsRawFilename: Boolean = true): CResult<Unit> {
-			return when (ProjectNameValidator.validate(fileName, usedAsRawFilename)) {
+		fun validateFileName(
+			fileName: String?,
+			usedAsRawFilename: Boolean = true,
+			limitEncodedBytes: Boolean = true,
+		): CResult<Unit> {
+			return when (ProjectNameValidator.validate(fileName, usedAsRawFilename, limitEncodedBytes)) {
 				ProjectNameValidationResult.VALID -> {
 					Napier.i("$fileName was valid")
 					CResult.success()

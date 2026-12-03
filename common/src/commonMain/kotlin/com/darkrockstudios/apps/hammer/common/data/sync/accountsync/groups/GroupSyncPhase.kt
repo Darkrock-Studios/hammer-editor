@@ -224,11 +224,11 @@ class GroupSyncPhase(
 		val description = remote.description.orNullIfBlank()
 		val baseName = ProjectsRepository.toLocalSafeName(remote.name)
 		var name = baseName
-		var result = projectsRepository.createGroup(name, parent, remote.uuid, description)
+		var result = projectsRepository.createGroup(name, parent, remote.uuid, description, limitEncodedBytes = false)
 		var suffix = 2
 		while (result.failureReason() == GroupOperationFailed.Reason.AlreadyExists && suffix <= MAX_NAME_SUFFIX) {
 			name = "$baseName ($suffix)"
-			result = projectsRepository.createGroup(name, parent, remote.uuid, description)
+			result = projectsRepository.createGroup(name, parent, remote.uuid, description, limitEncodedBytes = false)
 			suffix++
 		}
 
@@ -299,7 +299,11 @@ class GroupSyncPhase(
 
 		var def = local
 		if (update.name == Winner.TakeServer) {
-			val result = projectsRepository.renameGroup(def, ProjectsRepository.toLocalSafeName(remote.name))
+			val result = projectsRepository.renameGroup(
+				def,
+				ProjectsRepository.toLocalSafeName(remote.name),
+				limitEncodedBytes = false,
+			)
 			if (!isSuccess(result)) return failLocalUpdate(local, result, session)
 			def = result.data
 		}

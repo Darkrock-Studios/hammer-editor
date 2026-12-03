@@ -110,6 +110,14 @@ class ImageFormatTest {
 	}
 
 	@Test
+	fun `The shared name rule accepts names past the encoded byte budget`() {
+		// The server and sync use this rule; images with these names already exist.
+		assertTrue(ImageFormat.isValidName("?".repeat(128)))
+		assertTrue(ImageFormat.isValidName("名".repeat(128)))
+		assertNull(ImageFormat.validate("名".repeat(128), "png", png))
+	}
+
+	@Test
 	fun `Rejects names that do not survive the filename round trip`() {
 		assertFalse(ImageFormat.isValidName(""))
 		assertFalse(ImageFormat.isValidName("trailing."))
