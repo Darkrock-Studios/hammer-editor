@@ -109,6 +109,7 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 			assertContains(body, "You are now a co-author of $projectNameText")
 			assertContains(body, """<div id="shared-projects" hx-swap-oob="true">""")
 			assertContains(body, "Shared by Owner Pen")
+			assertContains(body, """<div id="projects-list-container" hx-swap-oob="true">""")
 			assertTrue(isMember())
 
 			val dashboard = invitee.get(route("dashboard")).bodyAsText()
@@ -116,6 +117,24 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 			assertContains(dashboard, "card--shared")
 			assertFalse(dashboard.contains("configure server synchronization"))
 			assertFalse(dashboard.contains("/dashboard/invites/$id/accept"))
+		}
+	}
+
+	@Test
+	fun `accepting leaves a non-empty own-stories list alone`(): Unit = runBlocking {
+		doStartServer()
+		seed()
+		E2eTestData.createProject(
+			TestProject(name = "Own Story", uuid = Uuid.random(), userId = accountId(inviteeEmail)),
+			database(),
+		)
+		val id = inviteId()
+
+		login(inviteeEmail, password).use { invitee ->
+			val body = invitee.hxPost("dashboard/invites/$id/accept").bodyAsText()
+			assertContains(body, """<div id="shared-projects" hx-swap-oob="true">""")
+			assertFalse(body.contains("projects-list-container"))
+			assertTrue(isMember())
 		}
 	}
 
