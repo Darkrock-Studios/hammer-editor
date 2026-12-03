@@ -187,6 +187,38 @@ class ServerSceneSynchronizerTest :
 
 	@OptIn(InternalSerializationApi::class)
 	@Test
+	fun `Get Scene Update Sequence - A client's differing scene that fails to load is still sent`() = runTest {
+		val userId = 1L
+
+		coEvery {
+			datasource.getEntityDefsByType(OwnerId.unchecked(userId), any(), any())
+		} returns entityDefs(entities2.size).filter { it.type == entityType }
+
+		val entityIdSlot = slot<Int>()
+		coEvery {
+			datasource.loadEntity(
+				OwnerId.unchecked(userId),
+				any(),
+				capture(entityIdSlot),
+				any(),
+				entityClazz.serializer()
+			)
+		} answers {
+			val id = entityIdSlot.captured
+			if (id == 2 || id == 4) SResult.failure(EntityNotFound(id)) else SResult.success(entities2.first { it.id == id })
+		}
+		coEvery { datasource.loadEntityHash(OwnerId.unchecked(userId), any(), 2) } returns SResult.success("server-2")
+
+		val synchronizer = createSynchronizer()
+		val clientState = ClientEntityState(setOf(EntityHash(2, "client-2")))
+		val result = synchronizer.getUpdateSequence(OwnerId.unchecked(userId), mockk(), clientState)
+
+		// The client has no copy of 4 to mistake for a match.
+		assertEquals(listOf(3, 1, 2), result)
+	}
+
+	@OptIn(InternalSerializationApi::class)
+	@Test
 	fun `Get Scene Update Sequence - All different`() = runTest {
 		val userId = 1L
 
