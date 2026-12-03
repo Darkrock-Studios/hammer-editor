@@ -101,6 +101,7 @@
 	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, not on this device yet</string>
 	<string name="sync_conflict_encyclopedia_label_tags">Etiquetas</string>
 	<string name="sync_conflict_title_scene_field_name">Nombre</string>
+	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
 	<string name="sync_conflict_title_scene_field_content">Contenido de la escena</string>
 	<string name="sync_conflict_title_scene_field_outline">Esquema</string>
 	<string name="sync_conflict_title_scene_field_notes">Notas</string>
@@ -247,6 +248,7 @@
 	<string name="sync_log_failed">No se pudo finalizar la sincronización</string>
 	<string name="sync_draft_rejected_invalid_name">Borrador %1$d del servidor rechazado: nombre de borrador no seguro</string>
 	<string name="sync_image_rejected_invalid">Rejected image %1$d from server: not a supported image or unsafe name</string>
+	<string name="sync_encyclopedia_rejected_invalid">Rejected encyclopedia entry %1$d from server: invalid name, tag or alias</string>
 	<string name="sync_encyclopedia_deleted">Entrada de enciclopedia ID %1$d eliminada del cliente</string>
 	<string name="sync_note_deleted">Nota ID %1$d eliminada del cliente</string>
 	<string name="sync_draft_deleted">Borrador %1$d eliminado del cliente</string>
@@ -261,6 +263,7 @@
 	<string name="sync_scene_downloading">Contenido de escena descargado para: %1$d</string>
 	<string name="sync_scene_moved_parent">Escena %1$d movida al nuevo elemento superior %2$d</string>
 	<string name="sync_scene_store_content_failed">No se pudo guardar el contenido de escena descargado para: %1$d</string>
+	<string name="sync_scene_rejected_invalid_name">Rejected scene %1$d from server: unsafe scene name</string>
 	<string name="sync_scene_group_creating">Creando el nuevo grupo %1$d</string>
 	<string name="sync_scene_group_downloading">Contenido de escena descargado para: %1$d</string>
 	<string name="sync_scene_group_moved_parent">Escena %1$d movida al nuevo elemento superior %2$d</string>
