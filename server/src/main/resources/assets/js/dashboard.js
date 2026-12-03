@@ -207,6 +207,11 @@ document.body.addEventListener('penNameUpdated', function (evt) {
 		bioSection.style.display = '';
 	}
 
+	const portraitContainer = document.getElementById('portrait-container');
+	if (portraitContainer) {
+		portraitContainer.style.display = '';
+	}
+
 	// Show the community section (it's hidden by default when no pen name is set)
 	const communitySection = document.getElementById('community-section');
 	if (communitySection) {
@@ -259,6 +264,11 @@ document.addEventListener('DOMContentLoaded', function () {
 				const bioSection = document.getElementById('bio-section');
 				if (bioSection) {
 					bioSection.style.display = 'none';
+				}
+
+				const portraitContainer = document.getElementById('portrait-container');
+				if (portraitContainer) {
+					portraitContainer.style.display = 'none';
 				}
 
 				// Hide the community section when pen name is released

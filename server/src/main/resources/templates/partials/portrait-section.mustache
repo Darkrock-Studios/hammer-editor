@@ -1,0 +1,32 @@
+<!-- Author portrait: shown as the author's avatar. Swapped whole after an upload or removal. -->
+<div class="portrait-section" id="portrait-section">
+	<div class="portrait-section__frame">
+		{{#portraitUrl}}
+			<img class="portrait-section__image" src="{{portraitUrl}}" alt="{{msg.portrait_alt}}">
+		{{/portraitUrl}}
+		{{^portraitUrl}}
+			<i class="fa-solid fa-user portrait-section__placeholder" aria-hidden="true"></i>
+		{{/portraitUrl}}
+	</div>
+	<div class="portrait-section__actions">
+		<!-- Reset after every request, so choosing the same file again after an error still fires change. -->
+		<form class="portrait-section__form" hx-post="/dashboard/portrait" hx-encoding="multipart/form-data"
+			  hx-trigger="change" hx-target="#portrait-section" hx-swap="outerHTML"
+			  hx-on::after-request="this.reset()">
+			<input class="portrait-section__input" id="portrait-input" type="file" name="portrait"
+				   accept="image/jpeg,image/png">
+			<label class="btn btn--ghost portrait-section__button" for="portrait-input">
+				<i class="fa-solid fa-image" aria-hidden="true"></i>
+				{{msg.portrait_upload}}
+			</label>
+		</form>
+		{{#portraitUrl}}
+			<button type="button" class="btn btn--danger portrait-section__button" hx-delete="/dashboard/portrait"
+					hx-target="#portrait-section" hx-swap="outerHTML" hx-confirm="{{msg.portrait_remove_confirm}}">
+				<i class="fa-solid fa-trash" aria-hidden="true"></i>
+				{{msg.portrait_remove}}
+			</button>
+		{{/portraitUrl}}
+	</div>
+	<span class="portrait-section__hint">{{msg.portrait_hint}}</span>
+</div>

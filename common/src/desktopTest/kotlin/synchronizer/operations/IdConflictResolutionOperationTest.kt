@@ -301,6 +301,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		op: IdConflictResolutionOperation,
 		clientData: ProjectSynchronizationData,
 		serverLastId: Int,
+		collatedDirty: List<EntityOriginalState> = emptyList(),
 	): IdConflictResolutionState {
 		val state = CollateIdsState(
 			onlyNew = false,
@@ -317,7 +318,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 				combinedDeletions = emptySet(),
 				serverDeletedIds = emptySet(),
 				newlyDeletedIds = emptySet(),
-				dirtyEntities = mutableListOf(),
+				dirtyEntities = collatedDirty.toMutableList(),
 			),
 		)
 		val result = op.execute(state, { _, _ -> }, {}, {}, {})
@@ -498,6 +499,38 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		assertEquals(setOf(5), data.collatedIds.rewrittenIds)
 		assertEquals(listOf(EntityOriginalState(5, "older-baseline")), data.clientSyncData.dirty)
+	}
+
+	@Test
+	fun `A re-IDed dirty entity is dirty under its new id in the collated list`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(12) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(12, 13) } returns emptySet()
+		val dirty = listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(12, null))
+		val clientData = newIdsData(12).copy(dirty = dirty)
+
+		val data = runResolution(op, clientData, serverLastId = 12, collatedDirty = dirty)
+
+		assertEquals(
+			listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(13, null)),
+			data.collatedIds.dirtyEntities,
+		)
+	}
+
+	@Test
+	fun `Entities a re-ID rewrote are dirty in the collated list`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 11
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.encyclopediaSynchronizer.ownsEntity(11) } returns true
+		coEvery { mockSynchronizers.encyclopediaSynchronizer.reIdEntity(11, 12) } returns setOf(5)
+		val clientData = newIdsData(11).copy(syncedHashes = mapOf(5 to "synced-5"))
+
+		val data = runResolution(op, clientData, serverLastId = 11)
+
+		assertEquals(listOf(EntityOriginalState(5, "synced-5")), data.collatedIds.dirtyEntities)
 	}
 
 	@Test

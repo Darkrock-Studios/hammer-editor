@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.HammerLinks
 import com.darkrockstudios.apps.hammer.HomeMode
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.project.access.ProjectAccessRepository
 import com.darkrockstudios.apps.hammer.admin.AdminServerConfig
@@ -20,6 +21,7 @@ import com.darkrockstudios.apps.hammer.plugin.NoticeSlot
 import com.darkrockstudios.apps.hammer.plugin.putAllowedUsersNotice
 import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeed
 import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRepository
+import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import io.ktor.server.application.*
 import io.ktor.server.mustache.*
 import io.ktor.server.response.*
@@ -98,6 +100,8 @@ fun Route.homePage(
 	blogFeedRepository: BlogFeedRepository,
 	accountsRepository: AccountsRepository,
 	projectAccessRepository: ProjectAccessRepository,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
+	portraitService: PortraitService,
 ) {
 	route("/") {
 		get {
@@ -125,7 +129,15 @@ fun Route.homePage(
 
 				HomeMode.COMMUNITY -> {
 					call.putServerIdentity(model, serverConfig, configRepository, "home_community_kicker")
-					call.putCommunityModel(model, configRepository, markdownRenderer, accountsRepository, projectAccessRepository)
+					call.putCommunityModel(
+						model,
+						configRepository,
+						markdownRenderer,
+						accountsRepository,
+						projectAccessRepository,
+						storyMatureWarningRepository,
+						portraitService,
+					)
 					call.respond(MustacheContent("home-community.mustache", model))
 				}
 
@@ -216,10 +228,14 @@ private suspend fun ApplicationCall.putCommunityModel(
 	markdownRenderer: MarkdownRenderer,
 	accountsRepository: AccountsRepository,
 	projectAccessRepository: ProjectAccessRepository,
+	storyMatureWarningRepository: StoryMatureWarningRepository,
+	portraitService: PortraitService,
 ) {
 	val dateFormat = POST_DATE_FORMAT.withLocale(getLocale())
 
-	val stories = projectAccessRepository.getCommunityFeedStories(0, COMMUNITY_STORY_COUNT).map { story ->
+	val recentStories = projectAccessRepository.getCommunityFeedStories(0, COMMUNITY_STORY_COUNT)
+	val mature = storyMatureWarningRepository.flaggedAmong(recentStories.map { it.projectUuid })
+	val stories = recentStories.map { story ->
 		mapOf(
 			"projectName" to story.projectName,
 			"projectNameUrl" to ProjectName.projectSegment(story.projectName, story.projectUuid),
@@ -227,13 +243,18 @@ private suspend fun ApplicationCall.putCommunityModel(
 			"penNameUrl" to ProjectName.penNameForUrl(story.penName),
 			"date" to formatInstant(story.publishedAt, dateFormat),
 			"isoDate" to formatInstant(story.publishedAt, DateTimeFormatter.ISO_LOCAL_DATE),
+			"isMature" to (story.projectUuid.lowercase() in mature),
 		)
 	}
-	val authors = accountsRepository.getNewestCommunityAuthors(COMMUNITY_AUTHOR_COUNT).map { author ->
+	val newestAuthors = accountsRepository.getNewestCommunityAuthors(COMMUNITY_AUTHOR_COUNT)
+	val portraitVersions = portraitService.versions(newestAuthors.map { it.id })
+	val authors = newestAuthors.map { author ->
+		val penNameUrl = ProjectName.penNameForUrl(author.penName)
 		mapOf(
 			"penName" to author.penName,
 			"penInitial" to ProjectName.penInitial(author.penName),
-			"penNameUrl" to ProjectName.penNameForUrl(author.penName),
+			"penNameUrl" to penNameUrl,
+			"portraitUrl" to (portraitVersions[author.id]?.let { authorPortraitUrl(penNameUrl, it) } ?: ""),
 			"bio" to metaDescription(author.bio?.lineSequence()?.firstOrNull(), BIO_PREVIEW_LENGTH).orEmpty(),
 		)
 	}

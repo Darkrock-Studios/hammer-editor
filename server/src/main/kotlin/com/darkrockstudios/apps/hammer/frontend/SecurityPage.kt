@@ -41,10 +41,13 @@ fun Route.securityPage(
 		route("/dashboard/security") {
 			get {
 				val userId = call.sessions.requireUser().userId
-				val model = factorsModel(call, mfaRepository, userId)
-				model["page_stylesheet"] = "/assets/css/security.css"
-				model["page_script"] = "/assets/js/security.js"
-				model["title"] = call.msg("security_page_title")
+				val model = call.dashboardTabModel(
+					DashboardTab.SECURITY,
+					factorsData(call, mfaRepository, userId) + mapOf(
+						"page_stylesheet" to "/assets/css/security.css",
+						"page_script" to "/assets/js/security.js",
+					)
+				)
 				call.respond(MustacheContent("security.mustache", model))
 			}
 
@@ -154,17 +157,20 @@ private suspend fun RoutingContext.respondFactors(
 	respondTemplateWithToast(FACTORS_TEMPLATE, model, call.msg(toastKey), Toast.Success)
 }
 
-private suspend fun factorsModel(call: ApplicationCall, mfaRepository: MfaRepository, userId: Long): MutableMap<String, Any> {
+private suspend fun factorsModel(call: ApplicationCall, mfaRepository: MfaRepository, userId: Long): MutableMap<String, Any> =
+	call.withDefaults(factorsData(call, mfaRepository, userId))
+
+private suspend fun factorsData(call: ApplicationCall, mfaRepository: MfaRepository, userId: Long): Map<String, Any> {
 	val enabled = mfaRepository.hasMfa(userId)
-	val model = call.withDefaults(mapOf("totpEnabled" to enabled))
-	if (enabled) {
-		model["recoveryRemaining"] = call.msg(
+	if (!enabled) return mapOf("totpEnabled" to false)
+	return mapOf(
+		"totpEnabled" to true,
+		"recoveryRemaining" to call.msg(
 			"security_recovery_remaining",
 			mfaRepository.unusedRecoveryCodes(userId),
 			MfaRepository.RECOVERY_CODE_COUNT,
-		)
-	}
-	return model
+		),
+	)
 }
 
 /** A data URI, so the codes never need to be held server-side for a second request. */

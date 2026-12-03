@@ -55,6 +55,11 @@ class ProjectAttributeSyncPhase(
 		val current = mutableMapOf<ProjectId, ProjectDef>()
 		val failed = mutableSetOf<ProjectId>()
 
+		// Recorded as each project finishes: a dead session later in the pass must not drop what the server took.
+		fun settle(plan: ProjectReconciliation) {
+			if (plan.local.id !in failed) plan.baseline?.let { ledger.recordProject(plan.local.id, it) }
+		}
+
 		plans.forEach { plan ->
 			val id = plan.local.id
 			plan.actions.forEach { action ->
@@ -67,6 +72,7 @@ class ProjectAttributeSyncPhase(
 				}
 				if (!ok) failed += id
 			}
+			if (plan.actions.none { it.isMove() }) settle(plan)
 		}
 
 		val serverGroupsById = serverGroups.associateBy { it.uuid }
@@ -88,11 +94,8 @@ class ProjectAttributeSyncPhase(
 				}
 				if (!ok) failed += id
 			}
+			if (plan.actions.any { it.isMove() }) settle(plan)
 		}
-
-		plans
-			.filter { it.local.id !in failed }
-			.forEach { plan -> plan.baseline?.let { ledger.recordProject(plan.local.id, it) } }
 	}
 
 	private suspend fun renameOnServer(
@@ -148,6 +151,9 @@ class ProjectAttributeSyncPhase(
 		return false
 	}
 }
+
+private fun ProjectAttributeAction.isMove(): Boolean =
+	this is ProjectAttributeAction.MoveOnServer || this is ProjectAttributeAction.MoveLocally
 
 internal fun CResult<*>.isInUse(): Boolean =
 	((this as? ClientResult.Failure<*>)?.exception as? ProjectRenameFailed)?.reason ==

@@ -63,13 +63,16 @@ class FinalizeSyncOperation(
 			val newLastId = state.maxId
 			val syncFinishedAt = clock.now()
 
-			val endSyncResult = serverProjectApi.endProjectSync(
-				userId(),
-				projectDef.id,
-				state.serverSyncData.syncId,
-				newLastId,
-				syncFinishedAt,
-			)
+			// The server closes the session before it answers, so the answer must reach the journal.
+			val endSyncResult = withContext(NonCancellable) {
+				serverProjectApi.endProjectSync(
+					userId(),
+					projectDef.id,
+					state.serverSyncData.syncId,
+					newLastId,
+					syncFinishedAt,
+				)
+			}
 
 			if (endSyncResult.isFailure) {
 				endSyncFailure = endSyncResult.exceptionOrNull()

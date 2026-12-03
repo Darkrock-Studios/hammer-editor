@@ -109,6 +109,7 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 			assertContains(body, "You are now a co-author of $projectNameText")
 			assertContains(body, """<div id="shared-projects" hx-swap-oob="true">""")
 			assertContains(body, "Shared by Owner Pen")
+			assertContains(body, """<div id="projects-list-container" hx-swap-oob="true">""")
 			assertTrue(isMember())
 
 			val dashboard = invitee.get(route("dashboard")).bodyAsText()
@@ -116,6 +117,24 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 			assertContains(dashboard, "card--shared")
 			assertFalse(dashboard.contains("configure server synchronization"))
 			assertFalse(dashboard.contains("/dashboard/invites/$id/accept"))
+		}
+	}
+
+	@Test
+	fun `accepting leaves a non-empty own-stories list alone`(): Unit = runBlocking {
+		doStartServer()
+		seed()
+		E2eTestData.createProject(
+			TestProject(name = "Own Story", uuid = Uuid.random(), userId = accountId(inviteeEmail)),
+			database(),
+		)
+		val id = inviteId()
+
+		login(inviteeEmail, password).use { invitee ->
+			val body = invitee.hxPost("dashboard/invites/$id/accept").bodyAsText()
+			assertContains(body, """<div id="shared-projects" hx-swap-oob="true">""")
+			assertFalse(body.contains("projects-list-container"))
+			assertTrue(isMember())
 		}
 	}
 
@@ -139,8 +158,12 @@ class CoAuthorDashboardWebTest : WebEndToEndTest() {
 				"dashboard/invites/$id/accept",
 				"penName=${URLEncoder.encode("New Pen", "UTF-8")}",
 			)
-			assertEquals(HttpStatusCode.NoContent, accepted.status)
-			assertEquals("true", accepted.headers["HX-Refresh"])
+			assertEquals(HttpStatusCode.OK, accepted.status)
+			val acceptedBody = accepted.bodyAsText()
+			assertContains(acceptedBody, "toast-success")
+			// The invitee has no stories of their own, so the redrawn list must drop its empty message.
+			assertContains(acceptedBody, "id=\"projects-list-container\" hx-swap-oob=\"true\"")
+			assertFalse(acceptedBody.contains("empty-state"))
 			assertTrue(isMember())
 			assertEquals(
 				"New Pen",

@@ -33,7 +33,6 @@ import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ValidationFailedException
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
@@ -564,7 +563,8 @@ class ProjectSynchronizationComponent(
 				)
 			}
 		}
-		return if (SceneDatasource.canWriteSceneName(resolvedEntity.name, resolvedEntity.id, resolvedEntity.order)) {
+		val parentId = resolvedEntity.path.lastOrNull()
+		return if (sceneEditorRepository.canWriteSyncedSceneName(resolvedEntity.name, resolvedEntity.id, resolvedEntity.order, parentId)) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneMergeError(

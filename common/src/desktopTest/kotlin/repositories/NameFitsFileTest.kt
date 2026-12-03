@@ -48,7 +48,7 @@ class NameFitsFileTest : ProjectsRepositoryBaseTest() {
 	fun `every scene or scene group name the editor accepts fits a file at the widest order and id`() {
 		val unfit = WORST_CASE_NAMES.filter { name ->
 			ProjectsRepository.validateFileName(name, usedAsRawFilename = false).isSuccess &&
-				!SceneDatasource.canWriteSceneName(name, id = Int.MAX_VALUE, order = Int.MAX_VALUE)
+				!SceneDatasource.canWriteSceneName(name, id = Int.MAX_VALUE, order = Int.MAX_VALUE, orderDigits = 10)
 		}
 
 		assertEquals(emptyList(), unfit.map(::describe))
@@ -87,7 +87,7 @@ class NameFitsFileTest : ProjectsRepositoryBaseTest() {
 
 		val unfit = raw.map { ProjectsRepository.sanitizeFileName(it) }.filter { name ->
 			ProjectsRepository.validateFileName(name, usedAsRawFilename = false).isFailure ||
-				!SceneDatasource.canWriteSceneName(name, id = Int.MAX_VALUE, order = Int.MAX_VALUE)
+				!SceneDatasource.canWriteSceneName(name, id = Int.MAX_VALUE, order = Int.MAX_VALUE, orderDigits = 10)
 		}
 
 		assertEquals(emptyList(), unfit.map(::describe))
