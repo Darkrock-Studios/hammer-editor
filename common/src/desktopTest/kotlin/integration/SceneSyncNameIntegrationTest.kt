@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Scenes and groups downloaded by sync, named in ways the editor's input limits would not allow. */
@@ -127,17 +128,61 @@ class SceneSyncNameIntegrationTest : BaseIntegrationTest() {
 	}
 
 	@Test
-	fun `a scene name that fits only while its order is unpadded is refused`() = runTest {
+	fun `a new scene whose file name is exactly at the limit is stored`() = runTest {
 		val sync = newSynchronizer()
-		// "5~<name>~50.md" is exactly 255 bytes; ten siblings pad the order to "05".
-		val unpaddedFit = "n".repeat(MAX_FILENAME_BYTES - "5~~50.md".length)
+		// Five root siblings: "5~<name>~50.md" is exactly 255 bytes.
+		val name = "n".repeat(MAX_FILENAME_BYTES - "5~~50.md".length)
 
-		val stored = sync.storeEntity(serverScene(id = 50, name = unpaddedFit, order = 5), "sync", {})
-		(51..55).forEach { id -> sync.storeEntity(serverScene(id = id, name = "Scene $id", order = id - 45), "sync", {}) }
+		val stored = sync.storeEntity(serverScene(id = 50, name = name, order = 5), "sync", {})
 		sync.finalizeSync()
 
+		assertTrue(stored)
+		assertEquals(name, namesOnDisk()[50])
+		assertEquals(listOf("5~$name~50.md"), sceneFileNamesOnDisk().filter { it.endsWith("~50.md") })
+	}
+
+	@Test
+	fun `a new scene whose file name is one byte past the limit is refused and nothing is created`() = runTest {
+		val sync = newSynchronizer()
+		val name = "n".repeat(MAX_FILENAME_BYTES - "5~~50.md".length + 1)
+
+		val stored = sync.storeEntity(serverScene(id = 50, name = name, order = 5), "sync", {})
+
 		assertFalse(stored)
-		assertEquals(emptyList(), sceneFileNamesOnDisk().filter { it.encodeToByteArray().size > MAX_FILENAME_BYTES })
+		assertNull(sceneEditorRepository.getSceneItemFromId(50))
+		assertEquals(emptyList(), sceneFileNamesOnDisk().filter { it.endsWith("~50.md") })
+	}
+
+	@Test
+	fun `an existing scene renamed to a name exactly filling its file name takes it`() = runTest {
+		val sync = newSynchronizer()
+		val name = "n".repeat(MAX_FILENAME_BYTES - "0~~1.md".length)
+
+		val stored = sync.storeEntity(serverScene(id = 1, name = name, order = 0), "sync", {})
+		sync.finalizeSync()
+
+		assertTrue(stored)
+		assertEquals(name, namesOnDisk()[1])
+	}
+
+	@Test
+	fun `a new scene is measured with its order padded to the directory width`() = runTest {
+		val sync = newSynchronizer()
+		// Ten root siblings, so the writer pads a new scene's order to two digits.
+		(51..55).forEach { id -> sync.storeEntity(serverScene(id = id, name = "Scene $id", order = id - 45), "sync", {}) }
+		val fitsUnpaddedOnly = "n".repeat(MAX_FILENAME_BYTES - "5~~50.md".length)
+		val fitsPadded = "n".repeat(MAX_FILENAME_BYTES - "05~~49.md".length)
+
+		val refused = sync.storeEntity(serverScene(id = 50, name = fitsUnpaddedOnly, order = 5), "sync", {})
+		val refusedLeftNoNode = sceneEditorRepository.getSceneItemFromId(50) == null
+		val refusedLeftNoFile = sceneFileNamesOnDisk().none { it.endsWith("~50.md") }
+		val stored = sync.storeEntity(serverScene(id = 49, name = fitsPadded, order = 5), "sync", {})
+
+		assertFalse(refused)
+		assertTrue(refusedLeftNoNode)
+		assertTrue(refusedLeftNoFile)
+		assertTrue(stored)
+		assertEquals(listOf("05~$fitsPadded~49.md"), sceneFileNamesOnDisk().filter { it.endsWith("~49.md") })
 	}
 
 	@Test

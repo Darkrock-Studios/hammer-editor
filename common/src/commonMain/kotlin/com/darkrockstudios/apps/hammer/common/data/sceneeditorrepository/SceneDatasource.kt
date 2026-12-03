@@ -505,15 +505,14 @@ class SceneDatasource(
 
 		/**
 		 * Whether a file can hold scene [id] named [name], input limits aside: its file name must
-		 * read back as this scene and be one file systems accept.
+		 * read back as this scene and be one file systems accept. [orderDigits] is the width the
+		 * order is zero-padded to in the destination directory.
 		 */
-		fun canWriteSceneName(name: String, id: Int, order: Int): Boolean {
-			val filename = buildSceneFileName(order.toString(), name, id)
-			// Order padding widens with the directory and a re-ID can widen the id.
-			val widestFilename = buildSceneFileName(Int.MAX_VALUE.toString(), name, Int.MAX_VALUE)
+		fun canWriteSceneName(name: String, id: Int, order: Int, orderDigits: Int): Boolean {
+			val filename = buildSceneFileName(order.toString().padStart(orderDigits, '0'), name, id)
 			return name.none { it.isISOControl() } &&
 				SCENE_FILENAME_PATTERN.matches(filename) &&
-				widestFilename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 
 		fun buildArchivedSceneFileName(name: String, id: Int): String {
