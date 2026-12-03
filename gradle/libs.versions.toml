@@ -15,6 +15,7 @@ serialization = "1.12.0"
 # Android
 android_gradle_plugin = "9.5.1"
 android_sdk_compile = "37"
+android_sdk_compileMinor = "1"
 android_sdk_target = "37"
 android_sdk_min = "28"
 
