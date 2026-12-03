@@ -39,6 +39,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.coroutines.cancellation.CancellationException
+import okio.IOException
 
 /** A story-idea sync conflict awaiting the user's decision. */
 data class IdeaConflict(
@@ -199,7 +200,7 @@ class ClientIdeasSynchronizer(
 				withContext(NonCancellable) {
 					ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
 				}
-			} catch (storeFailure: Exception) {
+			} catch (storeFailure: IOException) {
 				e.addSuppressed(storeFailure)
 			}
 			throw e
