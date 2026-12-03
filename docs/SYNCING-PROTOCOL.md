@@ -1209,6 +1209,10 @@ The flag covers edits, not deletions. An Entity deleted on the server after the 
 is still deleted locally by the next sync; a restore recovers content the server still knows about,
 it does not undo deletions made elsewhere.
 
+Finalizing a sync clears the dirty marks of the Entities it uploaded or the server skipped, then
+hashes them and re-marks any edited since. The journal is flagged the same way between those two
+writes, so a finalize that stops in between leaves the next full sync to find those edits.
+
 A journal that is missing or unreadable is rebuilt from the Entities on disk and flagged the same
 way. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
 gap would delete an Entity on the server. A gap the server still holds downloads again, so an

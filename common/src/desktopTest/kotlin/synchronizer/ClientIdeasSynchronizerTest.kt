@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test
 import utils.projectsDirectoryOf
 import utils.BaseTest
 import utils.TestStrRes
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -490,5 +491,92 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		coVerify { api.deleteIdea(doomed.id, syncId) }
 		coVerify(exactly = 0) { api.downloadIdea(doomed.id, any()) }
 		assertFalse(ffs.exists(ideasDatasource.getIdeaPath(doomed.id).toOkioPath()))
+	}
+
+	@Test
+	fun `An idea deleted during the first ideas sync stays deleted`() = runTest {
+		val doomed = idea(uuid(5), content = "delete me mid-sync")
+		val remote = idea(uuid(6), content = "from another device")
+		ideasDatasource.createIdea(doomed)
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		coEvery { api.getSyncState(syncId) } returns
+			Result.success(serverState(ideas = listOf(doomed, remote)))
+		coEvery { api.downloadIdea(remote.id, syncId) } coAnswers {
+			repository.deleteIdea(doomed.id)
+			Result.success(SavedIdeaDto(remote, IdeaHasher.hash(remote)))
+		}
+
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+
+		assertEquals(setOf(doomed.id), syncDatasource.load().pendingDeletes)
+	}
+
+	@Test
+	fun `A cancelled pass keeps the baselines it settled`() = runTest {
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData())
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns
+			Result.success(SavedIdeaDto(local, IdeaHasher.hash(local)))
+		coEvery { api.downloadIdea(serverOnly.id, syncId) } throws CancellationException("cancelled")
+
+		assertFailsWith<CancellationException> { sync() }
+
+		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `A cancelled pass still shows the ideas it downloaded before it`() = runTest {
+		val downloaded = idea(uuid(4), content = "from another device")
+		val cancelled = idea(uuid(5), content = "never fetched")
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		advanceUntilIdle()
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(downloaded, cancelled)))
+		coEvery { api.downloadIdea(downloaded.id, syncId) } returns
+			Result.success(SavedIdeaDto(downloaded, IdeaHasher.hash(downloaded)))
+		coEvery { api.downloadIdea(cancelled.id, syncId) } throws CancellationException("cancelled")
+
+		assertFailsWith<CancellationException> {
+			synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		}
+		advanceUntilIdle()
+
+		assertEquals(listOf(downloaded), repository.ideasFlow.first())
+	}
+
+	@Test
+	fun `A cancelled pass whose progress can't be stored is still cancelled`() = runTest {
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData())
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns
+			Result.success(SavedIdeaDto(local, IdeaHasher.hash(local)))
+		coEvery { api.downloadIdea(serverOnly.id, syncId) } coAnswers {
+			// A directory where the sidecar was makes storing it fail.
+			val sidecar = syncDatasource.getSyncDataPath().toOkioPath()
+			ffs.delete(sidecar)
+			ffs.createDirectory(sidecar)
+			throw CancellationException("cancelled")
+		}
+
+		assertFailsWith<CancellationException> { sync() }
 	}
 }

@@ -42,7 +42,6 @@ import getProjectDef
 import io.ktor.http.HttpStatusCode
 import io.mockk.just
 import io.mockk.Runs
-import io.mockk.coVerifyOrder
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -50,6 +49,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.IOException
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -61,6 +61,7 @@ import utils.BaseTest
 import utils.TestStrRes
 import utils.sharedFlow
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -292,8 +293,17 @@ class FetchServerDataOperationTest : BaseTest() {
 	@Test
 	fun `A 410 Gone recreates the project under its id and retries with a cleared baseline`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		val op = createOperation(projectDef)
-		val clearedJournal = projectData.copy(lastSync = Instant.DISTANT_PAST, syncedHashes = emptyMap())
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+		}
+		journalFile.saveSyncData(projectData.copy(syncedHashes = mapOf(1 to "hash-1"), cachedProjectHash = "cached"))
+		val clearedJournal = projectData.copy(
+			lastSync = Instant.DISTANT_PAST,
+			dirty = projectData.dirty.map { it.copy(originalHash = null) },
+		)
 
 		stubSettings()
 		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returnsMany
@@ -306,18 +316,16 @@ class FetchServerDataOperationTest : BaseTest() {
 				alreadyExisted = false,
 				reminted = false,
 			)
-		coEvery { syncJournal.loadSyncData() } returns clearedJournal
 
 		val result = execute(op)
 
 		assertTrue(isSuccess(result))
 		val data = assertIs<FetchServerDataState>(result.data)
 		// The old baseline described a server copy that no longer exists.
-		coVerifyOrder {
-			syncJournal.clearSyncBaseline()
-			projectDataRepository.clearSyncBaseline()
-		}
-		assertEquals(clearedJournal.copy(currentSyncId = beganResponse.syncId), data.clientSyncData)
+		coVerify { projectDataRepository.clearSyncBaseline() }
+		val began = clearedJournal.copy(currentSyncId = beganResponse.syncId)
+		assertEquals(began, journalFile.loadSyncDataOrNull())
+		assertEquals(began, data.clientSyncData)
 		coVerify(exactly = 2) { serverProjectApi.beginProjectSync(1L, projId, entityState, false) }
 	}
 
@@ -611,5 +619,33 @@ class FetchServerDataOperationTest : BaseTest() {
 
 	private companion object {
 		const val SYNC_ID = "test-sync-id"
+	}
+
+	@Test
+	fun `A session the journal can't record is ended`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val op = createOperation(projectDef)
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.success(beganResponse)
+		coEvery { syncJournal.update(any()) } throws IOException("disk full")
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) } returns Result.success("ok")
+
+		assertFailsWith<IOException> { execute(op) }
+
+		coVerify { serverProjectApi.endProjectSync(1L, projId, beganResponse.syncId, null, null) }
+	}
+
+	@Test
+	fun `A session the journal can't record fails with the journal's error even if ending it fails`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val op = createOperation(projectDef)
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.success(beganResponse)
+		coEvery { syncJournal.update(any()) } throws IOException("disk full")
+		coEvery { serverProjectApi.endProjectSync(any(), any(), any(), any(), any()) } throws IllegalStateException("offline")
+
+		val thrown = assertFailsWith<IOException> { execute(op) }
+
+		assertEquals("disk full", thrown.message)
 	}
 }

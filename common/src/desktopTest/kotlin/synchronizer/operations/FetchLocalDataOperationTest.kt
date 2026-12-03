@@ -141,9 +141,56 @@ class FetchLocalDataOperationTest : BaseTest() {
 		)
 		val data = assertIs<FetchLocalDataState>(result.data)
 		assertEquals(
-			stored.copy(syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "hash-4")),
+			stored.copy(
+				dirty = listOf(EntityOriginalState(1, "hash-1")),
+				syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2", 3 to "hash-3", 4 to "hash-4"),
+			),
 			data.clientSyncData,
 		)
+	}
+
+	@Test
+	fun `An edit saved while the entities were hashed is dirty for this sync even with nothing to backfill`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		lateinit var journal: SyncJournal
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+				.also { journal = it }
+		}
+		val stored = ProjectSynchronizationData(
+			lastId = 2,
+			newIds = emptyList(),
+			lastSync = Instant.fromEpochSeconds(123456),
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(1 to "hash-1", 2 to "hash-2"),
+		)
+		journalFile.saveSyncData(stored)
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			when (synchronizer) {
+				is ClientSceneSynchronizer -> coEvery { synchronizer.hashEntities(any()) } coAnswers {
+					journal.markEntityAsDirty(1)
+					produceEntityHashSet(1, 2)
+				}
+
+				else -> coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			}
+		}
+
+		val result = op.execute(
+			state = InitialSyncOperationState(false),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+
+		assertTrue(isSuccess(result))
+		val data = assertIs<FetchLocalDataState>(result.data)
+		assertEquals(listOf(EntityOriginalState(1, "hash-1")), data.clientSyncData.dirty)
 	}
 
 	/** The journal as the operation leaves it, starting from [loaded]. */

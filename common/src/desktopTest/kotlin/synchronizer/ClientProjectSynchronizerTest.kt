@@ -50,6 +50,7 @@ import okio.IOException
 import synchronizer.operations.beganResponse
 import synchronizer.operations.collatedIds
 import synchronizer.operations.entityState
+import synchronizer.operations.produceEntityHash
 import synchronizer.operations.projectData
 import utils.sharedFlow
 import kotlinx.coroutines.test.runTest
@@ -607,6 +608,8 @@ class ClientProjectSynchronizerTest : BaseTest() {
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
 			emit(mockk<ServerSettings> { every { userId } returns 1L })
 		}
+		// Nothing was edited during the sync: every entity still hashes as it did at the start.
+		coEvery { entitySynchronizers.getLocalEntityHash(any()) } answers { produceEntityHash(firstArg()).hash }
 		val transferred = CResult.success(
 			EntityTransferState(
 				onlyNew = false,

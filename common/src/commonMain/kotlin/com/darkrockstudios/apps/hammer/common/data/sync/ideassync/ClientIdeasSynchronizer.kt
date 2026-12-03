@@ -35,7 +35,11 @@ import com.darkrockstudios.apps.hammer.sync_log_ideas_upload_failed
 import com.darkrockstudios.apps.hammer.sync_log_ideas_uploaded
 import io.github.aakira.napier.Napier
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlin.coroutines.cancellation.CancellationException
+import okio.IOException
 
 /** A story-idea sync conflict awaiting the user's decision. */
 data class IdeaConflict(
@@ -90,7 +94,9 @@ class ClientIdeasSynchronizer(
 		}
 		val serverState = stateResult.getOrThrow()
 
-		val startData = ideasSyncDatasource.load()
+		// The sidecar is the "has synced ideas" marker for delete recording, so a first sync writes it
+		// before the pass: a delete made during the pass is then recorded.
+		val startData = if (ideasSyncDatasource.hasSynced()) ideasSyncDatasource.load() else ideasSyncDatasource.update { it }
 		var syncData = startData
 		var localIdeas = ideasDatasource.loadIdeas()
 		var allSuccess = true
@@ -188,8 +194,18 @@ class ClientIdeasSynchronizer(
 				}
 				yield()
 			}
-		} catch (e: HttpFailureException) {
+		} catch (e: CancellationException) {
 			// The server already holds what this pass settled, so it is kept for the next sync.
+			try {
+				withContext(NonCancellable) {
+					ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
+				}
+			} catch (storeFailure: IOException) {
+				e.addSuppressed(storeFailure)
+			}
+			ideasRepository.loadIdeas()
+			throw e
+		} catch (e: HttpFailureException) {
 			if (e.isSyncSessionInvalid()) {
 				ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
 			}
@@ -197,7 +213,6 @@ class ClientIdeasSynchronizer(
 			throw e
 		}
 
-		// Writing the sidecar is also the "has synced ideas" marker for delete recording.
 		ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
 		ideasRepository.loadIdeas()
 
