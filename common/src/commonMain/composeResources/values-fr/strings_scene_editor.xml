@@ -33,6 +33,7 @@
 	<string name="archived_scenes_empty">Aucune scène archivée</string>
 	<string name="archived_scenes_restore_button">Restaurer</string>
 	<string name="archived_scenes_restored_snackbar">« %1$s » a été restaurée</string>
+	<string name="archived_scenes_restore_failed_snackbar">"%1$s" could not be restored. Its name may be too long for a scene file.</string>
 	<string name="scene_archived_snackbar">« %1$s » a été archivée</string>
 	<string name="view_archived_scenes_button">Voir les archives</string>
 	<string name="scene_editor_focus_mode_button">Mode Focus</string>
