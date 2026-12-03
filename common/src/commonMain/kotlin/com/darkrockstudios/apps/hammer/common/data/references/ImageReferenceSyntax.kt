@@ -13,10 +13,47 @@ object ImageReferenceSyntax {
 
 	fun reference(imageId: Int): String = "$SCHEME_PREFIX$imageId"
 
-	/** The image id an image source such as `hammer://image/3` names, or null when it names none. */
+	/**
+	 * The source for [imageId] laid out as [layout], e.g. `hammer://image/12?w=50&float=left`: settings
+	 * in that order, each only when it isn't the default. A default layout is the plain [reference].
+	 */
+	fun reference(imageId: Int, layout: ImageLayout): String {
+		val settings = buildList {
+			layout.widthPercent?.let { add("$WIDTH_KEY=$it") }
+			layout.float?.let { add("$FLOAT_KEY=${it.name.lowercase()}") }
+		}
+		return if (settings.isEmpty()) reference(imageId) else reference(imageId) + "?" + settings.joinToString("&")
+	}
+
+	/**
+	 * The layout a project image source carries, see [reference]. A setting it doesn't understand, or a
+	 * value out of range, is left at its default.
+	 */
+	fun parseLayout(source: String): ImageLayout {
+		if (parseId(source) == null) return ImageLayout.DEFAULT
+		var widthPercent: Int? = null
+		var float: ImageFloat? = null
+		for (setting in source.substringAfter('?', "").split('&')) {
+			val key = setting.substringBefore('=')
+			val value = setting.substringAfter('=', "")
+			when (key) {
+				WIDTH_KEY -> widthPercent = value.toIntOrNull()?.takeIf { it in 1..100 }
+				FLOAT_KEY -> float = ImageFloat.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+			}
+		}
+		return ImageLayout(widthPercent, float)
+	}
+
+	private const val WIDTH_KEY = "w"
+	private const val FLOAT_KEY = "float"
+
+	/**
+	 * The image id an image source such as `hammer://image/3` names, or null when it names none. Layout
+	 * settings after the id (`hammer://image/3?w=50`) don't change which image it names.
+	 */
 	fun parseId(source: String): Int? {
 		if (!source.startsWith(SCHEME_PREFIX)) return null
-		val digits = source.substring(SCHEME_PREFIX.length)
+		val digits = source.substring(SCHEME_PREFIX.length).substringBefore('?')
 		if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return null
 		return digits.toIntOrNull()
 	}
@@ -29,6 +66,10 @@ object ImageReferenceSyntax {
 	private const val ALT = """(?:\\.|[^\[\]\\\r\n]|\[(?:\\.|[^\[\]\\\r\n])*\])*"""
 	private const val TITLE = """(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^()\\\r\n])*\))"""
 	private const val LABEL = """(?:\\.|[^\[\]\\\r\n])+"""
+
+	// Layout settings after an image id, see [reference]. Limited to these characters, so they can never
+	// run into the Markdown around them.
+	private const val SETTINGS = """(?:\?[A-Za-z0-9=&]*)?"""
 
 	// Blockquote markers and indentation in front of a block.
 	private const val LINE_PREFIX = """[ \t]*(?:>[ \t]*)*"""
@@ -157,7 +198,8 @@ object ImageReferenceSyntax {
 	}
 
 	// Captures the id in one of two groups, one per spelling; see [destinationId].
-	private fun destinationPattern(id: String): String = """(?:<hammer://image/($id)>|hammer://image/($id))"""
+	private fun destinationPattern(id: String): String =
+		"""(?:<hammer://image/($id)$SETTINGS>|hammer://image/($id)$SETTINGS)"""
 
 	/** The id [destinationPattern] captured, given the index of its first group, or null when it overflows. */
 	private fun MatchResult.destinationId(firstGroup: Int): Int? =

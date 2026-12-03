@@ -1,5 +1,7 @@
 package repositories.references
 
+import com.darkrockstudios.apps.hammer.common.data.references.ImageFloat
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -300,6 +302,78 @@ class ImageReferenceSyntaxTest {
 		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/-3"))
 		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/99999999999"))
 	}
+
+	// region layout
+
+	@Test
+	fun `parseId reads the id of a source that carries layout settings`() {
+		assertEquals(12, ImageReferenceSyntax.parseId("hammer://image/12?w=50&float=left"))
+		assertEquals(12, ImageReferenceSyntax.parseId("hammer://image/12?"))
+		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/12x?w=50"))
+		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/?w=50"))
+	}
+
+	@Test
+	fun `reference writes layout settings, and a default layout as a plain reference`() {
+		assertEquals(
+			"hammer://image/12?w=50&float=left",
+			ImageReferenceSyntax.reference(12, ImageLayout(widthPercent = 50, float = ImageFloat.LEFT)),
+		)
+		assertEquals("hammer://image/12?w=25", ImageReferenceSyntax.reference(12, ImageLayout(widthPercent = 25)))
+		assertEquals("hammer://image/12?float=right", ImageReferenceSyntax.reference(12, ImageLayout(float = ImageFloat.RIGHT)))
+		assertEquals("hammer://image/12", ImageReferenceSyntax.reference(12, ImageLayout.DEFAULT))
+	}
+
+	@Test
+	fun `parseLayout reads back what reference writes`() {
+		val layout = ImageLayout(widthPercent = 75, float = ImageFloat.RIGHT)
+		assertEquals(layout, ImageReferenceSyntax.parseLayout(ImageReferenceSyntax.reference(4, layout)))
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4"))
+		// Order isn't significant when reading.
+		assertEquals(layout, ImageReferenceSyntax.parseLayout("hammer://image/4?float=right&w=75"))
+	}
+
+	@Test
+	fun `parseLayout ignores settings it does not understand`() {
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=0&float=up"))
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=101"))
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=abc"))
+		assertEquals(ImageLayout(widthPercent = 50), ImageReferenceSyntax.parseLayout("hammer://image/4?w=50&zoom=2"))
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("https://example.com/4.png?w=50"))
+	}
+
+	@Test
+	fun `findIds and remap see an image with layout settings, and remap keeps them`() {
+		val text = "![a](hammer://image/5?w=50&float=left)"
+		assertEquals(setOf(5), ImageReferenceSyntax.findIds(text))
+		assertEquals("![a](hammer://image/9?w=50&float=left)", ImageReferenceSyntax.remap(text, mapOf(5 to 9)))
+	}
+
+	@Test
+	fun `remove drops an image with layout settings, in every spelling`() {
+		assertRemoves("Before\n![a](hammer://image/5?w=50&float=left)\nAfter", "Before\nAfter")
+		assertRemoves("Before\n![a](<hammer://image/5?w=50>)\nAfter", "Before\nAfter")
+		assertRemoves("Before\n![a](hammer://image/5?float=right \"A title\")\nAfter", "Before\nAfter")
+		// As for a plain reference, the definition's line goes and the text before it keeps its newline.
+		assertRemoves("Before\n![a][map]\nAfter\n\n[map]: hammer://image/5?w=25", "Before\nAfter\n")
+		assertRemoves("Before\n![a][map]\nAfter\n\n[map]: hammer://image/5", "Before\nAfter\n")
+	}
+
+	@Test
+	fun `remove leaves a different image with layout settings alone`() {
+		val text = "Before\n![a](hammer://image/55?w=50)\nAfter"
+		assertEquals(text, ImageReferenceSyntax.remove(text, 5))
+	}
+
+	@Test
+	fun `replaceImages sees an image with layout settings`() {
+		assertEquals(
+			"Before\n[5:a]\nAfter",
+			ImageReferenceSyntax.replaceImages("Before\n![a](hammer://image/5?w=50)\nAfter") { id, alt -> "[$id:$alt]" },
+		)
+	}
+
+	// endregion
 
 	private fun assertRemoves(text: String, expected: String, imageId: Int = 5) {
 		assertEquals(expected, ImageReferenceSyntax.remove(text, imageId))

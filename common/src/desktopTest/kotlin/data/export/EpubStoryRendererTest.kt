@@ -216,6 +216,18 @@ class EpubStoryRendererTest {
 	}
 
 	@Test
+	fun `an image with layout settings is embedded at the book's own size`() {
+		val entries = renderEntries(
+			listOf(StoryChapter("Alpha", "Before.\n\n![cat](hammer://image/3?w=50&float=left)\n\nAfter.")),
+			images = mapOf(3 to catImage),
+		)
+
+		val chapter = entries.text("OEBPS/ch1.xhtml")
+		assertTrue("""<img src="images/3.png" alt="cat"/>""" in chapter, chapter)
+		assertTrue("w=50" !in chapter, chapter)
+	}
+
+	@Test
 	fun `special characters in the image name are escaped in the img tag`() {
 		val chapter = renderEntries(
 			listOf(StoryChapter("Alpha", "![image](hammer://image/3)")),
