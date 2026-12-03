@@ -217,6 +217,13 @@ class AotCacheTest {
 	}
 
 	@Test
+	fun `a training run that finds a window open goes on as an ordinary launch`() {
+		launch()
+		windowOpen = true
+		assertFailsWith<Replaced> { startTraining(switchToMain = { throw Replaced() }) }
+	}
+
+	@Test
 	fun `a training run that can neither own the cache nor leave it exits without writing one`() {
 		launch()
 		startTraining(TrainingScreen.Notes)

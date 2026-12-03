@@ -75,7 +75,6 @@ internal fun installOf(launcher: String?, appImage: String?): String {
  *
  * Call before this launch claims the config directory. A launch that will hand its arguments to a
  * running window, as [windowOpen] tells, touches nothing. Returns only when this run goes on as it is.
- * A training run that hands off must leave through [exitWithoutAotCache].
  */
 internal fun startAotTrainingIfDue(
 	args: Array<String>,
@@ -89,17 +88,20 @@ internal fun startAotTrainingIfDue(
 	switchToMain: () -> String = { switchToLauncher(args, MAIN_LAUNCHER, emptyMap()) },
 	exit: (status: Int) -> Nothing = ::exitWithoutAotCache,
 ) {
-	if (dir == null || windowOpen()) return
+	if (dir == null) return
+	// A training run that does not own the cache goes on as an ordinary launch, which writes none.
+	fun leaveTraining(): Nothing {
+		System.err.println("Hammer could not leave its AOT cache training run: ${switchToMain()}")
+		exit(EXIT_LEAVING_TRAINING_FAILED)
+	}
+	if (windowOpen()) {
+		if (trainingVisits != null) leaveTraining()
+		return
+	}
 	dir.mkdirs()
 	if (!Files.isWritable(dir.toPath())) return
 	val held: FileLock? = if (trainingVisits != null) {
-		val lock = runCatching { lockTraining(dir) }.getOrNull()
-		if (lock == null) {
-			// Another training run owns the cache, so this launch goes on as an ordinary one, which writes none.
-			System.err.println("Hammer could not leave its AOT cache training run: ${switchToMain()}")
-			exit(EXIT_LEAVING_TRAINING_FAILED)
-		}
-		trainingLock = lock
+		trainingLock = runCatching { lockTraining(dir) }.getOrNull() ?: leaveTraining()
 		null
 	} else {
 		// Held while this launch works on the folder. A training run whose window has closed can still be
