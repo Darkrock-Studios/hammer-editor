@@ -15,6 +15,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectBaseline
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogI
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.throwIfSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectsApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
@@ -31,6 +32,7 @@ class ProjectAttributeSyncPhase(
 ) {
 	private val placer = LocalProjectPlacer(projectsRepository, strRes)
 
+	/** Returns the projects left unsettled because one of their actions failed. */
 	suspend fun reconcile(
 		syncId: String,
 		serverProjects: Collection<ApiProjectDefinition>,
@@ -40,7 +42,7 @@ class ProjectAttributeSyncPhase(
 		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit,
-	) {
+	): Set<ProjectId> {
 		val tree = projectsRepository.getProjectTree()
 		val plans = reconcileProjectAttributes(
 			local = tree.projects,
@@ -54,6 +56,11 @@ class ProjectAttributeSyncPhase(
 		val current = mutableMapOf<ProjectId, ProjectDef>()
 		val failed = mutableSetOf<ProjectId>()
 
+		// Recorded as each project finishes: a dead session later in the pass must not drop what the server took.
+		fun settle(plan: ProjectReconciliation) {
+			if (plan.local.id !in failed) plan.baseline?.let { ledger.recordProject(plan.local.id, it) }
+		}
+
 		plans.forEach { plan ->
 			val id = plan.local.id
 			plan.actions.forEach { action ->
@@ -66,6 +73,7 @@ class ProjectAttributeSyncPhase(
 				}
 				if (!ok) failed += id
 			}
+			if (plan.actions.none { it.isMove() }) settle(plan)
 		}
 
 		val serverGroupsById = serverGroups.associateBy { it.uuid }
@@ -87,11 +95,9 @@ class ProjectAttributeSyncPhase(
 				}
 				if (!ok) failed += id
 			}
+			if (plan.actions.any { it.isMove() }) settle(plan)
 		}
-
-		plans
-			.filter { it.local.id !in failed }
-			.forEach { plan -> plan.baseline?.let { ledger.recordProject(plan.local.id, it) } }
+		return failed
 	}
 
 	private suspend fun renameOnServer(
@@ -106,6 +112,7 @@ class ProjectAttributeSyncPhase(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_rename_server_success, name)))
 			return true
 		}
+		error.throwIfSyncSessionInvalid()
 		Napier.e("Failed to rename project on server: ${id.id}", error)
 		onLog(syncAccLogE(strRes.get(Res.string.sync_log_account_project_rename_server_failure, name)))
 		if (error.isAuthenticationFailure()) onUnauthorized()
@@ -139,12 +146,16 @@ class ProjectAttributeSyncPhase(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_move_server_success, def.name)))
 			return true
 		}
+		error.throwIfSyncSessionInvalid()
 		Napier.e("Failed to move project on server: ${def.name}", error)
 		onLog(syncAccLogE(strRes.get(Res.string.sync_log_account_project_move_server_failure, def.name)))
 		if (error.isAuthenticationFailure()) onUnauthorized()
 		return false
 	}
 }
+
+private fun ProjectAttributeAction.isMove(): Boolean =
+	this is ProjectAttributeAction.MoveOnServer || this is ProjectAttributeAction.MoveLocally
 
 internal fun CResult<*>.isInUse(): Boolean =
 	((this as? ClientResult.Failure<*>)?.exception as? ProjectRenameFailed)?.reason ==

@@ -13,6 +13,8 @@ import com.darkrockstudios.apps.hammer.common.data.ideasrepository.IdeasReposito
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogI
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.isSyncSessionInvalid
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.throwIfSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLogW
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerIdeasApi
@@ -75,6 +77,7 @@ class ClientIdeasSynchronizer(
 
 		val stateResult = serverIdeasApi.getSyncState(syncId)
 		if (stateResult.isFailure) {
+			stateResult.exceptionOrNull().throwIfSyncSessionInvalid()
 			onLog(
 				syncAccLogE(
 					strRes.get(
@@ -92,96 +95,106 @@ class ClientIdeasSynchronizer(
 		var localIdeas = ideasDatasource.loadIdeas()
 		var allSuccess = true
 
-		// Server tombstones win: prune local copies, and drop any bookkeeping for them.
-		val tombstoned = serverState.deletedIdeas
-		localIdeas.filter { it.id in tombstoned }.forEach { idea ->
-			ideasDatasource.deleteIdea(idea.id)
-			onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_deleted_local, label(idea))))
-		}
-		localIdeas = localIdeas.filterNot { it.id in tombstoned }
-		syncData = syncData.copy(
-			baselines = syncData.baselines - tombstoned,
-			pendingDeletes = syncData.pendingDeletes - tombstoned,
-		)
+		try {
+			// Server tombstones win: prune local copies, and drop any bookkeeping for them.
+			val tombstoned = serverState.deletedIdeas
+			localIdeas.filter { it.id in tombstoned }.forEach { idea ->
+				ideasDatasource.deleteIdea(idea.id)
+				onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_deleted_local, label(idea))))
+			}
+			localIdeas = localIdeas.filterNot { it.id in tombstoned }
+			syncData = syncData.copy(
+				baselines = syncData.baselines - tombstoned,
+				pendingDeletes = syncData.pendingDeletes - tombstoned,
+			)
 
-		yield()
+			yield()
 
-		// Every id we attempt to delete this session, captured before the outbox is drained on
-		// ack — the server's idea list was fetched before these deletes landed, so these ids
-		// must be excluded from the missing-ideas download pass below or they 404.
-		val deletesInFlight = syncData.pendingDeletes
+			// Every id we attempt to delete this session, captured before the outbox is drained on
+			// ack — the server's idea list was fetched before these deletes landed, so these ids
+			// must be excluded from the missing-ideas download pass below or they 404.
+			val deletesInFlight = syncData.pendingDeletes
 
-		// Push this client's pending deletes; erased from the outbox on server ack.
-		for (id in deletesInFlight.toList()) {
-			val result = serverIdeasApi.deleteIdea(id, syncId)
-			if (result.isSuccess) {
-				syncData = syncData.copy(
-					pendingDeletes = syncData.pendingDeletes - id,
-					baselines = syncData.baselines - id,
-				)
-				onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_deleted_server, id.id)))
-			} else {
-				allSuccess = false
-				onLog(
-					syncAccLogE(
-						strRes.get(Res.string.sync_log_ideas_delete_server_failed, id.id)
+			// Push this client's pending deletes; erased from the outbox on server ack.
+			for (id in deletesInFlight.toList()) {
+				val result = serverIdeasApi.deleteIdea(id, syncId)
+				if (result.isSuccess) {
+					syncData = syncData.copy(
+						pendingDeletes = syncData.pendingDeletes - id,
+						baselines = syncData.baselines - id,
 					)
-				)
-			}
-		}
-
-		yield()
-
-		val serverHashes = serverState.ideas.associate { it.id to it.hash }
-
-		for (idea in localIdeas) {
-			val localHash = IdeaHasher.hash(idea)
-			val serverHash = serverHashes[idea.id]
-			val baseline = syncData.baselines[idea.id]
-
-			when {
-				// In agreement — just make sure the baseline is locked.
-				serverHash == localHash -> {
-					if (baseline != localHash) {
-						syncData = syncData.copy(baselines = syncData.baselines + (idea.id to localHash))
-					}
-				}
-
-				// Server-unknown or locally dirty — upload. A stale baseline 409s into conflict
-				// resolution inside uploadIdea.
-				serverHash == null || localHash != baseline -> {
-					val outcome = uploadIdea(idea, localHash, baseline, syncId, onLog, resolveConflict)
-					syncData = outcome.applyTo(syncData)
-					if (!outcome.success) allSuccess = false
-				}
-
-				// Local clean, server changed — take the server copy.
-				else -> {
-					if (!downloadIdea(idea.id, syncId, onLog)) {
-						allSuccess = false
-					} else {
-						syncData = syncData.copy(
-							baselines = syncData.baselines + (idea.id to serverHash),
+					onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_deleted_server, id.id)))
+				} else {
+					result.exceptionOrNull().throwIfSyncSessionInvalid()
+					allSuccess = false
+					onLog(
+						syncAccLogE(
+							strRes.get(Res.string.sync_log_ideas_delete_server_failed, id.id)
 						)
-					}
+					)
 				}
 			}
-			yield()
-		}
 
-		// Ideas the server has that we don't — but never ones we just deleted (the server list
-		// predates our delete, so a just-acked delete would otherwise be re-downloaded and 404).
-		val localIds = localIdeas.map { it.id }.toSet()
-		val missing = serverState.ideas.filter {
-			it.id !in localIds && it.id !in deletesInFlight
-		}
-		for (item in missing) {
-			if (downloadIdea(item.id, syncId, onLog)) {
-				syncData = syncData.copy(baselines = syncData.baselines + (item.id to item.hash))
-			} else {
-				allSuccess = false
-			}
 			yield()
+
+			val serverHashes = serverState.ideas.associate { it.id to it.hash }
+
+			for (idea in localIdeas) {
+				val localHash = IdeaHasher.hash(idea)
+				val serverHash = serverHashes[idea.id]
+				val baseline = syncData.baselines[idea.id]
+
+				when {
+					// In agreement — just make sure the baseline is locked.
+					serverHash == localHash -> {
+						if (baseline != localHash) {
+							syncData = syncData.copy(baselines = syncData.baselines + (idea.id to localHash))
+						}
+					}
+
+					// Server-unknown or locally dirty — upload. A stale baseline 409s into conflict
+					// resolution inside uploadIdea.
+					serverHash == null || localHash != baseline -> {
+						val outcome = uploadIdea(idea, localHash, baseline, syncId, onLog, resolveConflict)
+						syncData = outcome.applyTo(syncData)
+						if (!outcome.success) allSuccess = false
+					}
+
+					// Local clean, server changed — take the server copy.
+					else -> {
+						if (!downloadIdea(idea.id, syncId, onLog)) {
+							allSuccess = false
+						} else {
+							syncData = syncData.copy(
+								baselines = syncData.baselines + (idea.id to serverHash),
+							)
+						}
+					}
+				}
+				yield()
+			}
+
+			// Ideas the server has that we don't — but never ones we just deleted (the server list
+			// predates our delete, so a just-acked delete would otherwise be re-downloaded and 404).
+			val localIds = localIdeas.map { it.id }.toSet()
+			val missing = serverState.ideas.filter {
+				it.id !in localIds && it.id !in deletesInFlight
+			}
+			for (item in missing) {
+				if (downloadIdea(item.id, syncId, onLog)) {
+					syncData = syncData.copy(baselines = syncData.baselines + (item.id to item.hash))
+				} else {
+					allSuccess = false
+				}
+				yield()
+			}
+		} catch (e: HttpFailureException) {
+			// The server already holds what this pass settled, so it is kept for the next sync.
+			if (e.isSyncSessionInvalid()) {
+				ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
+			}
+			ideasRepository.loadIdeas()
+			throw e
 		}
 
 		// Writing the sidecar is also the "has synced ideas" marker for delete recording.
@@ -268,6 +281,7 @@ class ClientIdeasSynchronizer(
 					onLog(syncAccLogW(strRes.get(Res.string.sync_log_ideas_deleted_local, label(idea))))
 					UploadOutcome(success = true, deletedByServer = idea.id)
 				} else {
+					exception.throwIfSyncSessionInvalid()
 					onLog(
 						syncAccLogE(
 							strRes.get(Res.string.sync_log_ideas_upload_failed, label(idea), exception)
@@ -317,6 +331,7 @@ class ClientIdeasSynchronizer(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_conflict_resolved, label(resolved))))
 			UploadOutcome(success = true, syncedIdea = resolved, syncedHash = resolvedHash)
 		} else {
+			result.exceptionOrNull().throwIfSyncSessionInvalid()
 			Napier.e("Failed to upload conflict resolution for idea ${local.id.id}")
 			onLog(
 				syncAccLogE(
@@ -339,6 +354,7 @@ class ClientIdeasSynchronizer(
 			onLog(syncAccLogI(strRes.get(Res.string.sync_log_ideas_downloaded, label(dto.idea))))
 			true
 		} else {
+			result.exceptionOrNull().throwIfSyncSessionInvalid()
 			onLog(
 				syncAccLogE(
 					strRes.get(

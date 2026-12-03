@@ -24,6 +24,7 @@ import com.darkrockstudios.apps.hammer.utilities.requireEntityId
 import com.darkrockstudios.apps.hammer.utilities.requireProjectAccess
 import com.darkrockstudios.apps.hammer.utilities.requireSyncId
 import com.darkrockstudios.apps.hammer.utilities.respondMissingParameter
+import com.darkrockstudios.apps.hammer.utilities.respondSyncSessionInvalid
 import com.github.aymanizz.ktori18n.R
 import com.github.aymanizz.ktori18n.t
 import io.ktor.http.HttpHeaders
@@ -175,6 +176,8 @@ private fun Route.endProjectSync() {
 		if (isSuccess(result)) {
 			log.info("end_sync: success for project=${projectDef.name}")
 			call.respond(result.data)
+		} else if (result.exception is InvalidSyncIdException) {
+			call.respondSyncSessionInvalid()
 		} else {
 			log.warn("end_sync: failed for project=${projectDef.name} - ${result.error}")
 			call.respond(
@@ -248,6 +251,8 @@ private suspend fun RoutingContext.respondUploadEntityFailure(
 	result: ServerResult.Failure<Unit>,
 ) {
 	when (val e = result.exception) {
+		is InvalidSyncIdException -> call.respondSyncSessionInvalid()
+
 		is EntityConflictException -> {
 			if (call.application.developmentMode) {
 				val serverHash = e.entity.hash()
@@ -365,6 +370,8 @@ private suspend fun RoutingContext.respondDownloadFailure(
 	result: ServerResult.Failure<ApiProjectEntity>,
 ) {
 	when (val e = result.exception) {
+		is InvalidSyncIdException -> call.respondSyncSessionInvalid()
+
 		is EntityConflictException -> call.respond(
 			status = HttpStatusCode.Conflict,
 			HttpResponseError(
@@ -541,6 +548,8 @@ private fun Route.deleteEntity() {
 			val e = result.exception
 			if (e is NoEntityTypeFound) {
 				call.respond(HttpStatusCode.OK, DeleteIdsResponse(false))
+			} else if (e is InvalidSyncIdException) {
+				call.respondSyncSessionInvalid()
 			} else {
 				call.respond(
 					status = HttpStatusCode.InternalServerError,

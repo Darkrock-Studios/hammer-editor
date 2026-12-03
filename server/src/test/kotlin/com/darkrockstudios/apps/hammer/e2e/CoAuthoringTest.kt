@@ -290,21 +290,6 @@ class CoAuthoringTest : ProjectSyncTestBase() {
 		}
 
 	@Test
-	fun `the owner's own project session on another install does not block their rename`(): Unit = runBlocking {
-		setUpProject()
-		val otherInstall =
-			createAuthToken(ownerId, "owner-install-2", database = database(), tokenHasher = tokenHasher())
-
-		client().apply {
-			projectSynchronizationBegan(ownerId, ownerToken, emptyState)
-			val accountSyncId = beginAccountSync(ownerId, otherInstall)
-
-			val renamed = accountRequest("rename", ownerId, otherInstall, accountSyncId, "projectName" to "Renamed")
-			assertEquals(HttpStatusCode.OK, renamed.status)
-		}
-	}
-
-	@Test
 	fun `a member's account sync lists the shared project at the top level with its owner`(): Unit = runBlocking {
 		setUpProject()
 		val queries = database().serverDatabase

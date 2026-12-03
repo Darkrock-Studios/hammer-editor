@@ -3,10 +3,14 @@ package synchronizer
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiGroupDefinition
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectDefinition
 import com.darkrockstudios.apps.hammer.base.http.BeginProjectsSyncResponse
 import com.darkrockstudios.apps.hammer.base.http.CreateProjectResponse
+import com.darkrockstudios.apps.hammer.base.http.UpsertGroupResponse
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.data.createProjectScope
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
@@ -20,6 +24,10 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectsSync
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.RenamedProject
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.sync_log_account_project_in_use
+import com.darkrockstudios.apps.hammer.sync_log_session_invalid
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -89,6 +97,27 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		synchronizer(syncIdeas).syncProjects(onLog = {}, onUnauthorized = {})
 
 	private suspend fun baselines() = accountSyncDatasource.load()
+
+	private class LoggedSync(val success: Boolean, val logs: List<SyncLogMessage>, val ideasResults: List<Boolean>)
+
+	private suspend fun loggedSync(syncIdeas: suspend () -> Boolean = { true }): LoggedSync {
+		val logs = mutableListOf<SyncLogMessage>()
+		val ideasResults = mutableListOf<Boolean>()
+		val success = synchronizer(syncIdeas).syncProjects(
+			onLog = { logs += it },
+			onUnauthorized = {},
+			onIdeasSyncResult = { ideasResults += it },
+		)
+		return LoggedSync(success, logs, ideasResults)
+	}
+
+	/** The run failed with one error line, the dead session's, and ended its server session once. */
+	private fun assertStoppedOnDeadSession(run: LoggedSync) {
+		assertFalse(run.success)
+		assertEquals(1, run.logs.count { it.level == SyncLogLevel.ERROR })
+		assertEquals(1, strRes.requested.count { it == Res.string.sync_log_session_invalid })
+		coVerify(exactly = 1) { serverProjectsApi.endProjectsSync("sync-1") }
+	}
 
 	private fun acceptCreate(id: ProjectId, groupId: GroupId? = null) {
 		coEvery { serverProjectsApi.createProject(any(), id, "sync-1", groupId) } returns
@@ -249,6 +278,66 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), baselines().projectBaselines[def.id])
 	}
 
+	private fun projectSyncInProgress() = HttpFailureException(
+		statusCode = HttpStatusCode.Conflict,
+		error = HttpResponseError(
+			error = "Conflict",
+			displayMessage = "busy",
+			errorCode = ApiErrorCode.PROJECT_SYNC_IN_PROGRESS,
+		),
+	)
+
+	@Test
+	fun `a rename refused while the project syncs is sent again next session`() = runTest {
+		val def = project("Renamed")
+		stored(ProjectsSynchronizationData(projectBaselines = mapOf(def.id to ProjectBaseline("Original"))))
+		serverState(projects = setOf(ApiProjectDefinition("Original", def.id)))
+		coEvery { serverProjectsApi.renameProject(def.id, "sync-1", "Renamed") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		assertEquals("Renamed", repo.findProject(def.id)?.name)
+		assertEquals(ProjectBaseline("Original"), baselines().projectBaselines[def.id])
+
+		sync()
+
+		coVerify(exactly = 2) { serverProjectsApi.renameProject(def.id, "sync-1", "Renamed") }
+		assertEquals(ProjectBaseline("Renamed"), baselines().projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a move refused while the project syncs is sent again next session`() = runTest {
+		val shelf = group("Shelf")
+		val def = project("Book", shelf)
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(def.id to ProjectBaseline("Book")),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Book", def.id)),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.moveProject(def.id, testGroupId("Shelf"), "sync-1") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		assertTrue(ffs.exists(shelf / "Book"))
+		assertEquals(ProjectBaseline("Book"), baselines().projectBaselines[def.id])
+
+		sync()
+
+		coVerify(exactly = 2) { serverProjectsApi.moveProject(def.id, testGroupId("Shelf"), "sync-1") }
+		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), baselines().projectBaselines[def.id])
+	}
+
 	@Test
 	fun `a project in a group that failed to reach the server is neither moved nor settled`() = runTest {
 		val def = project("Book", group("Shelf"))
@@ -333,6 +422,59 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 		val after = baselines()
 		assertTrue(after.groupBaselines.isEmpty())
 		assertEquals(ProjectBaseline("Book"), after.projectBaselines[def.id])
+	}
+
+	private suspend fun moveOutOfDeletedGroup(): Pair<ProjectId, ApiGroupDefinition> {
+		val def = project("Book", group("Shelf"))
+		val gone = ApiGroupDefinition(GroupId("gone"), "Gone")
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(gone.uuid to GroupBaseline("Gone"), testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(def.id to ProjectBaseline("Book", gone.uuid)),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Book", def.id, gone.uuid)),
+			groups = setOf(gone, ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.deleteGroup(gone.uuid, "sync-1") } returns Result.success("ok")
+		return def.id to gone
+	}
+
+	@Test
+	fun `a group whose project was refused its move out waits for the next session to be deleted`() = runTest {
+		val (id, gone) = moveOutOfDeletedGroup()
+		coEvery { serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1") } returnsMany listOf(
+			Result.failure(projectSyncInProgress()),
+			Result.success("ok"),
+		)
+
+		sync()
+
+		coVerify(exactly = 0) { serverProjectsApi.deleteGroup(any(), any()) }
+		assertEquals(ProjectBaseline("Book", gone.uuid), baselines().projectBaselines[id])
+		assertEquals(GroupBaseline("Gone"), baselines().groupBaselines[gone.uuid])
+
+		sync()
+
+		coVerifyOrder {
+			serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1")
+			serverProjectsApi.deleteGroup(gone.uuid, "sync-1")
+		}
+		val after = baselines()
+		assertNull(after.groupBaselines[gone.uuid])
+		assertEquals(ProjectBaseline("Book", testGroupId("Shelf")), after.projectBaselines[id])
+	}
+
+	@Test
+	fun `a group whose project failed to move out is not deleted on the server`() = runTest {
+		val (id, gone) = moveOutOfDeletedGroup()
+		coEvery { serverProjectsApi.moveProject(id, testGroupId("Shelf"), "sync-1") } returns Result.failure(serverError())
+
+		sync()
+
+		coVerify(exactly = 0) { serverProjectsApi.deleteGroup(any(), any()) }
+		assertEquals(ProjectBaseline("Book", gone.uuid), baselines().projectBaselines[id])
 	}
 
 	@Test
@@ -440,6 +582,146 @@ class AccountSyncGroupsTest : ProjectsDirSyncTest() {
 
 		assertEquals(setOf(def.id), baselines().resumedProjects)
 		assertEquals(ProjectBaseline("Book"), baselines().projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a dead session stops the account sync at its first refused request`() = runTest {
+		val doomed = ProjectId("doomed")
+		group("Shelf")
+		val def = project("Renamed")
+		stored(
+			ProjectsSynchronizationData(
+				projectsToDelete = setOf(doomed),
+				projectBaselines = mapOf(def.id to ProjectBaseline("Original")),
+			)
+		)
+		serverState(projects = setOf(ApiProjectDefinition("Doomed", doomed), ApiProjectDefinition("Original", def.id)))
+		coEvery { serverProjectsApi.deleteProject(doomed, "sync-1") } returns Result.failure(sessionGone())
+		var ideasRan = false
+
+		val run = loggedSync(syncIdeas = { ideasRan = true; true })
+
+		assertStoppedOnDeadSession(run)
+		coVerify(exactly = 0) { serverProjectsApi.upsertGroup(any(), any()) }
+		coVerify(exactly = 0) { serverProjectsApi.renameProject(any(), any(), any()) }
+		assertFalse(ideasRan)
+		assertEquals(setOf(doomed), baselines().projectsToDelete)
+	}
+
+	@Test
+	fun `a dead session in the group phase stops the sync and keeps the groups it settled`() = runTest {
+		val shelf = group("Shelf")
+		group("Inner", shelf)
+		val def = project("Renamed")
+		stored(ProjectsSynchronizationData(projectBaselines = mapOf(def.id to ProjectBaseline("Original"))))
+		serverState(projects = setOf(ApiProjectDefinition("Original", def.id)))
+		coEvery { serverProjectsApi.upsertGroup(match { it.name == "Shelf" }, "sync-1") } returns
+			Result.success(UpsertGroupResponse(testGroupId("Shelf"), alreadyExisted = false))
+		coEvery { serverProjectsApi.upsertGroup(match { it.name == "Inner" }, "sync-1") } returns
+			Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		coVerify(exactly = 0) { serverProjectsApi.renameProject(any(), any(), any()) }
+		assertEquals(setOf(testGroupId("Shelf")), baselines().groupBaselines.keys)
+		assertEquals(ProjectBaseline("Original"), baselines().projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a dead session in the attribute phase stops the sync and keeps the baselines settled before it`() = runTest {
+		group("Shelf")
+		val def = project("Renamed")
+		project("Fresh")
+		stored(ProjectsSynchronizationData(projectBaselines = mapOf(def.id to ProjectBaseline("Original"))))
+		serverState(projects = setOf(ApiProjectDefinition("Original", def.id)))
+		acceptUpserts()
+		coEvery { serverProjectsApi.renameProject(def.id, "sync-1", "Renamed") } returns Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any(), any()) }
+		assertEquals(setOf(testGroupId("Shelf")), baselines().groupBaselines.keys)
+		assertEquals(ProjectBaseline("Original"), baselines().projectBaselines[def.id])
+	}
+
+	@Test
+	fun `a dead session on a rename keeps the baselines of the renames the server already took`() = runTest {
+		val shelf = group("Shelf")
+		val renamed = project("Alpha")
+		val awaitingMove = project("Charlie", shelf)
+		val refused = project("Beta")
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(
+					renamed.id to ProjectBaseline("OldAlpha"),
+					awaitingMove.id to ProjectBaseline("OldCharlie"),
+					refused.id to ProjectBaseline("OldBeta"),
+				),
+			)
+		)
+		serverState(
+			projects = setOf(
+				ApiProjectDefinition("OldAlpha", renamed.id),
+				ApiProjectDefinition("OldCharlie", awaitingMove.id),
+				ApiProjectDefinition("OldBeta", refused.id),
+			),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.renameProject(renamed.id, "sync-1", "Alpha") } returns Result.success("ok")
+		coEvery { serverProjectsApi.renameProject(awaitingMove.id, "sync-1", "Charlie") } returns Result.success("ok")
+		coEvery { serverProjectsApi.renameProject(refused.id, "sync-1", "Beta") } returns Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		coVerify(exactly = 0) { serverProjectsApi.moveProject(any(), any(), any()) }
+		val after = baselines().projectBaselines
+		assertEquals(ProjectBaseline("Alpha"), after[renamed.id])
+		assertEquals(ProjectBaseline("OldCharlie"), after[awaitingMove.id])
+		assertEquals(ProjectBaseline("OldBeta"), after[refused.id])
+	}
+
+	@Test
+	fun `a dead session on a move keeps the baselines of the moves the server already took`() = runTest {
+		val shelf = group("Shelf")
+		val moved = project("Alpha", shelf)
+		val refused = project("Beta", shelf)
+		stored(
+			ProjectsSynchronizationData(
+				groupBaselines = mapOf(testGroupId("Shelf") to GroupBaseline("Shelf")),
+				projectBaselines = mapOf(moved.id to ProjectBaseline("Alpha"), refused.id to ProjectBaseline("Beta")),
+			)
+		)
+		serverState(
+			projects = setOf(ApiProjectDefinition("Alpha", moved.id), ApiProjectDefinition("Beta", refused.id)),
+			groups = setOf(ApiGroupDefinition(testGroupId("Shelf"), "Shelf")),
+		)
+		coEvery { serverProjectsApi.moveProject(moved.id, testGroupId("Shelf"), "sync-1") } returns Result.success("ok")
+		coEvery { serverProjectsApi.moveProject(refused.id, testGroupId("Shelf"), "sync-1") } returns
+			Result.failure(sessionGone())
+
+		val run = loggedSync()
+
+		assertStoppedOnDeadSession(run)
+		val after = baselines().projectBaselines
+		assertEquals(ProjectBaseline("Alpha", testGroupId("Shelf")), after[moved.id])
+		assertEquals(ProjectBaseline("Beta"), after[refused.id])
+	}
+
+	@Test
+	fun `a dead session in the ideas phase stops the account sync and fails the ideas`() = runTest {
+		group("Shelf")
+		serverState()
+		acceptUpserts()
+
+		val run = loggedSync(syncIdeas = { throw sessionGone() })
+
+		assertStoppedOnDeadSession(run)
+		assertEquals(listOf(false), run.ideasResults)
+		assertEquals(setOf(testGroupId("Shelf")), baselines().groupBaselines.keys)
 	}
 
 	@Test

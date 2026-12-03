@@ -140,7 +140,7 @@ private suspend fun ApplicationCall.respondConflict(messageKey: String, errorCod
 /** Handles common failure exceptions for sync-id-based operations. */
 internal suspend fun ApplicationCall.respondSyncFailure(exception: Throwable?) {
 	when (exception) {
-		is InvalidSyncIdException -> respondBadRequest(ERROR_GENERIC, t(R(ERR_KEY_INVALID_SYNC_ID)))
+		is InvalidSyncIdException -> respondSyncSessionInvalid()
 		is InvalidProjectName -> respondNotAcceptable(ERR_KEY_INVALID_PROJECT_NAME)
 
 		is ProjectDeletedException -> respondConflict(ERR_KEY_PROJECT_CREATE_DELETED, ApiErrorCode.PROJECT_DELETED)
@@ -272,6 +272,8 @@ private suspend fun RoutingContext.handleEndProjectsSync(projectsRepository: Pro
 	val result = projectsRepository.endProjectsSync(principal.id, syncId)
 	if (isSuccess(result)) {
 		call.respond("Okay")
+	} else if (result.exception is InvalidSyncIdException) {
+		call.respondSyncSessionInvalid()
 	} else {
 		call.respondBadRequest(
 			ERROR_GENERIC,

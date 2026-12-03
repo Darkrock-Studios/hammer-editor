@@ -144,7 +144,7 @@ class ClientAccountSynchronizer(
 				)
 				ledger.seedProjects(legacySeeds)
 				legacyRenamesSeeded = true
-				projectAttributeSyncPhase.reconcile(
+				val unsettledProjects = projectAttributeSyncPhase.reconcile(
 					syncId = serverSyncData.syncId,
 					serverProjects = liveServerProjects,
 					serverGroups = serverSyncData.groups,
@@ -169,19 +169,27 @@ class ClientAccountSynchronizer(
 
 				yield()
 
-				// After the project phases, so the groups are already empty on both sides.
-				groupSyncPhase.applyDeletions(serverSyncData.syncId, pendingGroupDeletes, ledger, onLog, onUnauthorized)
+				// After the project phases, so the groups are already empty on both sides. A server group
+				// still holding a project that did not move out is deleted by a later session.
+				val stillHolding = liveServerProjects.filter { it.uuid in unsettledProjects }.mapNotNullTo(mutableSetOf()) { it.groupId }
+				val groupDeletes = pendingGroupDeletes.copy(onServer = pendingGroupDeletes.onServer.filter { it.uuid !in stillHolding })
+				groupSyncPhase.applyDeletions(serverSyncData.syncId, groupDeletes, ledger, onLog, onUnauthorized)
 
 				yield()
 
 				// Ideas phase rides the same session. Its outcome is reported to the caller but
 				// does not gate project sync — the manuscript is more important than the ideas.
-				val ideasSuccess = ideasSynchronizer.syncIdeas(
-					syncId = syncId,
-					onLog = onLog,
-					resolveConflict = onIdeaConflict,
-					serverIdeasStateHash = serverSyncData.ideasStateHash,
-				)
+				val ideasSuccess = try {
+					ideasSynchronizer.syncIdeas(
+						syncId = syncId,
+						onLog = onLog,
+						resolveConflict = onIdeaConflict,
+						serverIdeasStateHash = serverSyncData.ideasStateHash,
+					)
+				} catch (e: HttpFailureException) {
+					if (e.isSyncSessionInvalid()) onIdeasSyncResult(false)
+					throw e
+				}
 				onIdeasSyncResult(ideasSuccess)
 
 				yield()
@@ -226,6 +234,7 @@ class ClientAccountSynchronizer(
 			throw e
 		} catch (e: Exception) {
 			Napier.e("Projects sync failed", e)
+			if (e.isSyncSessionInvalid()) onLog(syncAccLogE(strRes.get(Res.string.sync_log_session_invalid)))
 
 			syncId?.let {
 				storeSettledBaselines(ledger, legacyRenamesSeeded)
@@ -526,6 +535,7 @@ class ClientAccountSynchronizer(
 				}
 			} else {
 				val exception = result.exceptionOrNull()
+				exception.throwIfSyncSessionInvalid()
 				Napier.e("Failed to delete project: $projectId", exception)
 
 				onLog(
@@ -850,6 +860,7 @@ class ClientAccountSynchronizer(
 				ServerCreateOutcome.SharedProject -> Napier.w("'$projectName' is shared with this account, not created")
 
 				is ServerCreateOutcome.Failed -> {
+					outcome.error.throwIfSyncSessionInvalid()
 					Napier.e("Failed to create project on server: $projectName", outcome.error)
 					onLog(
 						syncAccLogE(

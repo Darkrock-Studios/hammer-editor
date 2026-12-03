@@ -2,6 +2,11 @@ package synchronizer
 
 import ENCYCLOPEDIA_ONLY_PROJECT_NAME
 import com.darkrockstudios.apps.hammer.base.http.SaveEntityResponse
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
+import io.ktor.http.HttpStatusCode
+import kotlin.test.assertFailsWith
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
@@ -541,6 +546,64 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 
 		assertFalse(result)
 		assertTrue(synced.isEmpty())
+	}
+
+	@Test
+	fun `uploadEntity fails the sync when the server no longer has its session`() = runTest {
+		val sync = newSynchronizer()
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), any(), any(), any())
+		} returns Result.failure(sessionGone)
+
+		val thrown = assertFailsWith<HttpFailureException> {
+			sync.uploadEntity(
+				id = entry1().id,
+				syncId = "sync",
+				originalHash = null,
+				onConflict = { error("no conflict expected") },
+				onLog = {},
+			)
+		}
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+	}
+
+	@Test
+	fun `uploadEntity fails the sync when the server loses its session during a conflict resolution`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(text = "merged resolution")
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.failure(sessionGone)
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val thrown = assertFailsWith<HttpFailureException> {
+			sync.uploadEntity(
+				id = entry1().id,
+				syncId = "sync",
+				originalHash = "old-hash",
+				onConflict = {},
+				onLog = {},
+				onSynced = { id, hash -> synced.add(id to hash) },
+			)
+		}
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		assertTrue(synced.isEmpty())
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
 	}
 
 	@Test

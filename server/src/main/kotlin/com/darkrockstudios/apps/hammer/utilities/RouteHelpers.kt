@@ -13,6 +13,8 @@ import com.github.aymanizz.ktori18n.t
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.principal
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.*
 import org.koin.ktor.ext.get
 import kotlin.uuid.Uuid
@@ -40,6 +42,22 @@ suspend fun ApplicationCall.respondBadRequest(error: String, displayMessage: Str
 	respond(
 		status = HttpStatusCode.BadRequest,
 		HttpResponseError(error = error, displayMessage = displayMessage),
+	)
+}
+
+/**
+ * Responds 400 BadRequest with [ApiErrorCode.SYNC_SESSION_INVALID]: the request's sync id names no live
+ * session. Expiry, a restart or a newer sync from the same install all cause it, so it is no server fault.
+ */
+suspend fun ApplicationCall.respondSyncSessionInvalid() {
+	application.log.info("Sync session invalid: ${request.httpMethod.value} ${request.path()}")
+	respond(
+		status = HttpStatusCode.BadRequest,
+		HttpResponseError(
+			error = "Invalid Sync ID",
+			displayMessage = t(R(ERR_KEY_INVALID_SYNC_ID)),
+			errorCode = ApiErrorCode.SYNC_SESSION_INVALID,
+		),
 	)
 }
 

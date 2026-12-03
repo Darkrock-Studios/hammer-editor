@@ -3,9 +3,11 @@ package com.darkrockstudios.apps.hammer.project.repository
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.OwnerSyncInProgressException
 import com.darkrockstudios.apps.hammer.project.ProjectEntityRepository
+import com.darkrockstudios.apps.hammer.project.ProjectSyncBusyException
 import com.darkrockstudios.apps.hammer.project.ProjectSyncData
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
+import com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager
 import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.mockk.coEvery
@@ -13,8 +15,10 @@ import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.security.SecureRandom
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
@@ -78,15 +82,65 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectsSessionManager.hasActiveSyncSession(memberId) } returns false
 		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } returnsMany listOf(false, true)
 		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
-		every { projectSessionManager.terminateSession(any()) } returns true
+		every { projectSessionManager.terminateSession(any(), any()) } returns true
 		mockCreateSession("sync-id")
 
 		createProjectRepository().apply {
 			val result = beginProjectSync(memberId, owner, projectDefinition, clientState, false)
 
 			assertTrue(result is ServerResult.Failure && result.exception is OwnerSyncInProgressException)
-			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid)) }
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid), "sync-id") }
 		}
+	}
+
+	@Test
+	fun `Begin Project Sync gives the slot back when the caller's own account sync began meanwhile`() = runTest {
+		val owner = OwnerId.unchecked(userId)
+
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } returnsMany listOf(false, true)
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		every { projectSessionManager.terminateSession(any(), any()) } returns true
+		mockCreateSession("sync-id")
+
+		createProjectRepository().apply {
+			val result = beginProjectSync(userId, owner, projectDefinition, clientState, false)
+
+			assertTrue(result is ServerResult.Failure && result.exception is ProjectSyncBusyException)
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid), "sync-id") }
+		}
+	}
+
+	@Test
+	fun `Begin Project Sync that gives the slot back leaves a newer session from the same install alone`() = runTest {
+		val installId = "install-1"
+		val owner = OwnerId.unchecked(userId)
+		val sessions = SyncSessionManager<ProjectSyncKey, ProjectSynchronizationSession>(clock, SecureRandom())
+		projectSessionManager = sessions
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		coEvery { projectEntityDatasource.loadProjectSyncData(owner, projectDefinition) } returns
+			ProjectSyncData(lastSync = clock.now(), lastId = 1, deletedIds = emptySet())
+		val repository = createProjectRepository()
+		var retrySyncId: String? = null
+		var checks = 0
+		// A retry from the same install begins between the first begin's claim and its second check,
+		// and the account session starts just after the retry's checks.
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } coAnswers {
+			checks++
+			if (checks == 2) {
+				val retry = repository.beginProjectSync(userId, owner, projectDefinition, clientState, false, installId)
+				if (isSuccess(retry)) retrySyncId = retry.data.syncId
+				true
+			} else {
+				false
+			}
+		}
+
+		val first = repository.beginProjectSync(userId, owner, projectDefinition, clientState, false, installId)
+
+		assertTrue(first is ServerResult.Failure)
+		val retried = retrySyncId
+		assertNotNull(retried)
+		assertTrue(sessions.validateSyncId(ProjectSyncKey(projectDefinition.uuid), retried))
 	}
 
 	@Test

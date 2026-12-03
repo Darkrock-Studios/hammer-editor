@@ -94,12 +94,14 @@ Renames are not queued: a project's name is reconciled against its sync baseline
 (see [Project groups phase](#project-groups-phase)), so a project renamed outside the app syncs too.
 Older clients queued renames; the first sync after upgrading turns each queued rename into a baseline
 holding the server's current name, which makes the local name win, and drops one whose ID the server
-does not list.
+does not list. A rename or move the server refuses, such as with `409` `project_sync_in_progress`,
+leaves the baseline as it was, so the next session tries it again.
 
 Queued deletes name a project by ID, so one the server cannot act on is dropped without being sent
 rather than retried every session: a **delete** queued against an ID the server does not know is
 dropped. The project was deleted before it ever reached the server, and a tombstone for its ID would
-only refuse a later create of that ID.
+only refuse a later create of that ID. A delete answered `409` `project_sync_in_progress`, because
+a device or co-author is syncing the project, stays queued and is sent again next session.
 
 Any given user account may only have one sync in progress at a time. Attempting to start a sync when
 one is already in progress will result in a failure to begin the sync (`400 Bad Request`).
@@ -226,7 +228,9 @@ The groups phase runs inside the account sync session, in this order:
 | `POST /api/projects/{userId}/move` | `?projectId=`, optional `?groupId=` (absent = top level) | `200` | `400` missing or malformed id; `403` `not_owner` (co-author) or `not_member`; `404` unknown project; `409` `project_sync_in_progress` |
 | `POST /api/projects/{userId}/create` | adds optional `?groupId=` | `CreateProjectResponse` gains `groupId` | as above |
 
-All of them require the session's `syncId` header, and every id is a UUID.
+All of them require the session's `syncId` header, and every id is a UUID. A `syncId` that is not the
+account's live session answers `400` with `sync_session_invalid` (see
+[Invalid session](#invalid-session-400-sync_session_invalid)).
 
 Server rules:
 
@@ -285,8 +289,8 @@ the owner does.
 |---|---|---|---|---|
 | Project routes (`/api/project/…`) | as usual | as usual, on the owner's data | `403` `not_member` | `410 Gone` |
 | `create` | as usual | `alreadyExisted = true`, `groupId` null | `403` `not_member` | creates it |
-| `rename`, `move` | as usual; `409` `project_sync_in_progress` while a co-author holds the project session | `403` `not_owner` | `403` `not_member` | `404` |
-| `delete` | deletes; `409` `project_sync_in_progress` while a co-author holds the project session | leave (below) | `403` `not_member` | tombstones the ID for the caller |
+| `rename`, `move` | as usual; `409` `project_sync_in_progress` while any account, the owner included, holds the project session | `403` `not_owner` | `403` `not_member` | `404` |
+| `delete` | deletes; `409` `project_sync_in_progress` while any account, the owner included, holds the project session | leave (below) | `403` `not_member` | tombstones the ID for the caller |
 
 `sync_probe` compares a shared project against the owner's rows, and leaves out any project the
 caller cannot access. A project whose owner's account is inactive or deleted answers co-authors as
@@ -296,10 +300,11 @@ for another account, and is not listed.
 (`ProjectSyncKey(projectId)`), so a second account asking while it is live gets `409` with
 `project_sync_in_progress` and `Retry-After`, like another install of the same account. A co-author's
 project `begin_sync` also answers it while the owner's account session is live, since that session can
-rename or delete the project. The server checks again after claiming the slot, so the owner's
-delete cannot slip in between. In the other direction, the owner's `delete`, `rename` and `move`
-answer `409` with `project_sync_in_progress` while a co-author holds the project session. The
-requests within a project session check only the caller's own account session, not the owner's.
+rename or delete the project. The server checks the caller's and the owner's account sessions again
+after claiming the slot, so a delete cannot slip in between. In the other direction, the owner's
+`delete`, `rename` and `move` answer `409` with `project_sync_in_progress` while any project session
+on the project is live, the owner's own on another device included. The requests within a project session check only that session's
+`syncID`: an account session opened meanwhile, by any account, does not stop them.
 On the client a busy project `begin_sync` is waited out (see
 [Busy project](#busy-project-409-project_sync_in_progress)); any other `409` here fails that project's
 sync, and the next sync retries it.
@@ -426,7 +431,8 @@ coordination.
 
 ### Endpoints
 
-All under `/api/ideas/{userId}/…`, all requiring the account session's `syncId` header:
+All under `/api/ideas/{userId}/…`, all requiring the account session's `syncId` header (`400` with
+`sync_session_invalid` when it is not the account's live session):
 
 | Endpoint | Verb | Purpose |
 | --- | --- | --- |
@@ -601,6 +607,19 @@ The install is identified server-side from the authenticated bearer token (never
 
 The client also fires `end_sync` even when its sync is cancelled, so sessions are normally released cleanly; reclaim is the safety net for the cases where that request can't be delivered.
 
+#### Invalid session (`400`, `sync_session_invalid`)
+
+A request whose `syncID` is not a live session of the right kind answers `400 Bad Request` with
+`sync_session_invalid`: the session expired, the server restarted (sessions live in memory), or the
+same install began a newer sync that replaced it. This holds for every route that takes a `syncID`:
+`upload_entity`, `download_entity`, `delete_entity` and `end_sync` here, the account routes and the
+Story Ideas routes. It is not a server fault, and the server logs it at info.
+
+The client ends a project sync at the first entity request answered this way, and an account sync,
+Story Ideas phase included, at the first account or ideas request. The sync log says once that the
+server no longer has the sync's session and to sync again. What the stopped sync had already settled
+is stored and anything still pending stays queued; the client does not retry on its own.
+
 #### Busy project (`409`, `project_sync_in_progress`)
 
 `begin_sync` answers `409 Conflict` with `project_sync_in_progress` and `Retry-After: 5` whenever
@@ -645,7 +664,7 @@ project from inside the project itself. A shared project never takes this path: 
 
 You may however have `syncID`s for multiple different projects simultaneously.
 
-These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin. Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
+These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin; a Project level session that began first carries on, and the Account level `delete`, `rename` and `move` of its project wait for it (see [Project membership](#project-membership)). Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
 
 ### Entity Update Sequence
 The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash). The client synchronizes those IDs in that order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
@@ -848,7 +867,7 @@ Note that the resolved `ApiProjectEntity` in the `force` request does not have t
 
 The stored hash column can be stale (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)), and the conflict check reads the column, not the content. So on a mismatch `ServerEntitySynchronizer.checkForConflict` loads the stored Entity and recomputes its hash; when that equals the client's `original hash`, the client saw exactly this version, the upload is accepted, and storing it rewrites the column. Only when the recomputed hash also differs is it a conflict. This keeps an Entity whose hash algorithm or shape changed (an encyclopedia entry that lost its inline image, for example) from conflicting on its first upload after the change, whether or not a download has repaired the column first.
 
-Uploads carry an `X-Entity-Type` header (the server rejects an upload without one, and answers `409` on a type mismatch, a distinct conflict from the hash conflict above). Before the conflict check, and for `force` uploads too, the type's `ServerEntitySynchronizer.validate` may reject the Entity: `400 Bad Request` for `EntityValidationException`, `413 Payload Too Large` for `EntityTooLargeException` (see [Images](#images)). An upload may also fail with `413` when the encrypted content exceeds the server's row cap, or `417 Expectation Failed` for a non-conflict save failure.
+Uploads carry an `X-Entity-Type` header (the server rejects an upload without one, and answers `409` on a type mismatch, a distinct conflict from the hash conflict above). Before the conflict check, and for `force` uploads too, the type's `ServerEntitySynchronizer.validate` may reject the Entity: `400 Bad Request` for `EntityValidationException`, `413 Payload Too Large` for `EntityTooLargeException` (see [Images](#images)). An upload may also fail with `413` when the encrypted content exceeds the server's row cap, `400` with `sync_session_invalid` when its `syncID` is no live session, or `417 Expectation Failed` for any other non-conflict save failure.
 
 ## Images
 

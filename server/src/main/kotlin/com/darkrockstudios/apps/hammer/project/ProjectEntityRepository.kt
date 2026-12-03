@@ -55,15 +55,9 @@ class ProjectEntityRepository(
 
 		val syncKey = ProjectSyncKey(projectDef.uuid)
 
-		// An in-progress account-level sync (creating/renaming/deleting projects) must not be
-		// raced by a project sync, so it still blocks beginning one.
-		if (projectsSessions.hasActiveSyncSession(callerId)) {
-			return SResult.failure(
-				"begin sync failure: existing account session",
-				Msg.r("api_project_sync_begin_error_session", callerId),
-				ProjectSyncBusyException("this account's account sync is running"),
-			)
-		}
+		// A project session cannot begin while the caller's account session, which can create, rename
+		// or delete projects, is live.
+		if (projectsSessions.hasActiveSyncSession(callerId)) return accountSyncingFailure(callerId)
 		if (ownerAccountSyncing(callerId, owner)) return ownerSyncingFailure(callerId, projectDef)
 
 		if (projectEntityDatasource.checkProjectExists(owner, projectDef).not()) {
@@ -88,10 +82,14 @@ class ProjectEntityRepository(
 			ProjectSyncBusyException("another install or account holds the project's session"),
 		)
 
-		// The owner may have begun an account sync since the check above. Their delete, rename and
-		// move refuse while this session is live, so checking again after the claim closes the gap.
+		// An account sync may have begun since the checks above. Its delete, rename and move refuse while
+		// this session is live, so checking again after the claim closes the gap.
+		if (projectsSessions.hasActiveSyncSession(callerId)) {
+			sessionManager.terminateSession(syncKey, newSyncId)
+			return accountSyncingFailure(callerId)
+		}
 		if (ownerAccountSyncing(callerId, owner)) {
-			sessionManager.terminateSession(syncKey)
+			sessionManager.terminateSession(syncKey, newSyncId)
 			return ownerSyncingFailure(callerId, projectDef)
 		}
 
@@ -126,13 +124,15 @@ class ProjectEntityRepository(
 		return if (session == null) {
 			SResult.failure(
 				"begin sync failure: existing session",
-				Msg.r("api_project_sync_begin_error_session", callerId)
+				Msg.r("api_project_sync_begin_error_session", callerId),
+				InvalidSyncIdException(),
 			)
 		} else {
 			if (session.syncId != syncId) {
 				SResult.failure(
 					"end sync failure: invalid session id",
-					Msg.r("api_project_sync_end_invalidid", callerId)
+					Msg.r("api_project_sync_end_invalidid", callerId),
+					InvalidSyncIdException(),
 				)
 			} else {
 				// Update sync data if it was sent
@@ -157,10 +157,11 @@ class ProjectEntityRepository(
 		projectDef: ProjectDefinition,
 		syncId: String
 	): SResult<ProjectServerState> {
-		if (validateSyncId(callerId, projectDef, syncId).not())
+		if (validateSyncId(projectDef, syncId).not())
 			return SResult.failure(
 				"end sync failure: invalid session id",
-				Msg.r("api_project_sync_end_invalidid", callerId)
+				Msg.r("api_project_sync_end_invalidid", callerId),
+				InvalidSyncIdException(),
 			)
 
 		return if (projectEntityDatasource.checkProjectExists(owner, projectDef)) {
@@ -188,7 +189,7 @@ class ProjectEntityRepository(
 		syncId: String,
 		force: Boolean
 	): SResult<Unit> {
-		if (validateSyncId(callerId, projectDef, syncId).not())
+		if (validateSyncId(projectDef, syncId).not())
 			return SResult.failure("Invalid SyncId", exception = InvalidSyncIdException())
 
 		val existingType = projectEntityDatasource.findEntityType(entity.id, owner, projectDef)
@@ -262,7 +263,7 @@ class ProjectEntityRepository(
 		entityId: Int,
 		syncId: String,
 	): SResult<Unit> {
-		if (validateSyncId(callerId, projectDef, syncId).not())
+		if (validateSyncId(projectDef, syncId).not())
 			return SResult.failure("Invalid Sync ID", exception = InvalidSyncIdException())
 
 		val entityType: ApiProjectEntity.Type? =
@@ -324,7 +325,7 @@ class ProjectEntityRepository(
 		entityId: Int,
 		syncId: String
 	): SResult<ApiProjectEntity> {
-		if (validateSyncId(callerId, projectDef, syncId).not())
+		if (validateSyncId(projectDef, syncId).not())
 			return SResult.failure("Invalid sync id", exception = InvalidSyncIdException())
 
 		val type = projectEntityDatasource.findEntityType(entityId, owner, projectDef)
@@ -368,6 +369,12 @@ class ProjectEntityRepository(
 	private fun ownerAccountSyncing(callerId: Long, owner: OwnerId): Boolean =
 		owner.id != callerId && projectsSessions.hasActiveSyncSession(owner.id)
 
+	private fun accountSyncingFailure(callerId: Long) = SResult.failure<ProjectSynchronizationBegan>(
+		"begin sync failure: existing account session",
+		Msg.r("api_project_sync_begin_error_session", callerId),
+		ProjectSyncBusyException("this account's account sync is running"),
+	)
+
 	private fun ownerSyncingFailure(callerId: Long, projectDef: ProjectDefinition) = SResult.failure<ProjectSynchronizationBegan>(
 		"begin sync failure: owner's account session",
 		Msg.r("api_project_sync_begin_error_session", callerId),
@@ -375,18 +382,11 @@ class ProjectEntityRepository(
 	)
 
 	/**
-	 * Checks the caller's own account session, not the owner's: checking the owner would fail every
-	 * co-author request while the owner has the app open.
+	 * Ignores account sessions: an account operation that could pull the project out from under this
+	 * session refuses while it is live instead.
 	 */
-	private fun validateSyncId(
-		callerId: Long,
-		projectDef: ProjectDefinition,
-		syncId: String
-	): Boolean {
-		val syncKey = ProjectSyncKey(projectDef.uuid)
-		return !projectsSessions.hasActiveSyncSession(callerId) &&
-			sessionManager.validateSyncId(syncKey, syncId)
-	}
+	private fun validateSyncId(projectDef: ProjectDefinition, syncId: String): Boolean =
+		sessionManager.validateSyncId(ProjectSyncKey(projectDef.uuid), syncId)
 
 	private suspend fun getUpdateSequence(
 		owner: OwnerId,

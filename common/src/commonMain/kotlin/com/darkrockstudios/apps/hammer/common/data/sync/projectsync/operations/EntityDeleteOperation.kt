@@ -59,7 +59,9 @@ class EntityDeleteOperation(
 			onLog(syncLogI(strRes.get(Res.string.sync_log_entity_delete_success, id), projectDef))
 			true
 		} else {
-			val message = result.exceptionOrNull()?.message
+			val exception = result.exceptionOrNull()
+			if (exception.isSyncSessionInvalid()) throw exception!!
+			val message = exception?.message
 
 			onLog(
 				syncLogE(

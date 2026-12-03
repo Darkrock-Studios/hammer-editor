@@ -81,10 +81,12 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 						false
 					}
 				} else {
+					resolveResult.exceptionOrNull().throwIfSyncSessionInvalid()
 					onLog(syncLogE("Scene conflict resolution failed for $id", projectDef))
 					false
 				}
 			} else {
+				if (exception.isSyncSessionInvalid()) throw exception!!
 				onLog(syncLogE("Failed to upload scene $id", projectDef))
 				false
 			}

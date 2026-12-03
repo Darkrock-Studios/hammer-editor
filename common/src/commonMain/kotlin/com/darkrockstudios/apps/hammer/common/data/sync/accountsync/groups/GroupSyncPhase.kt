@@ -20,6 +20,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.apiErrorCode
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncAccLog
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.throwIfSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectsApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
@@ -197,6 +198,7 @@ class GroupSyncPhase(
 		}
 
 	private suspend fun failCreate(group: GroupDef, session: Session, error: Throwable?) {
+		error.throwIfSyncSessionInvalid()
 		session.failed += group.id
 		error?.let { Napier.e("Failed to create group on server: ${group.name}", it) }
 		session.onLog.log(SyncLogLevel.ERROR, Res.string.sync_log_account_group_create_server_failure, group.name)
@@ -334,6 +336,7 @@ class GroupSyncPhase(
 			return true
 		}
 
+		error.throwIfSyncSessionInvalid()
 		Napier.e("Failed to update group on server: ${group.name}", error)
 		val message = when (error.apiErrorCode()) {
 			ApiErrorCode.GROUP_CYCLE -> Res.string.sync_log_account_group_update_server_cycle
@@ -363,6 +366,7 @@ class GroupSyncPhase(
 				ledger.retireGroup(group.uuid)
 				onLog.log(SyncLogLevel.INFO, Res.string.sync_log_account_group_delete_server_success, group.name)
 			} else {
+				error.throwIfSyncSessionInvalid()
 				Napier.e("Failed to delete group on server: ${group.name}", error)
 				onLog.log(SyncLogLevel.ERROR, Res.string.sync_log_account_group_delete_server_failure, group.name)
 				if (error.isAuthenticationFailure()) onUnauthorized()
