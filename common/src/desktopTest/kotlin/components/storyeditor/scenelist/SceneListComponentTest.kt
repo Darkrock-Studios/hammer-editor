@@ -1,10 +1,14 @@
 package components.storyeditor.scenelist
 
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.archived_scenes_restore_failed_snackbar
+import com.darkrockstudios.apps.hammer.archived_scenes_restored_snackbar
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
 import com.darkrockstudios.apps.hammer.common.components.actions.ChordKey
 import com.darkrockstudios.apps.hammer.common.components.actions.KeyChord
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.scenelist.SceneList
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.scenelist.SceneListComponent
+import com.darkrockstudios.apps.hammer.common.data.ClientMessage
 import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
@@ -55,6 +59,7 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -324,6 +329,38 @@ class SceneListComponentTest : ComponentTest() {
 
 		assertTrue(openedScenes.isEmpty())
 		assertTrue(comp.state.value.showArchivedDialog)
+	}
+
+	@Test
+	fun `A restore that fails tells the user the scene could not be restored`() = runTest(mainTestDispatcher) {
+		val archived = sceneItem(8).copy(archived = true)
+		coEvery { sceneEditor.unarchiveScene(archived) } returns null
+
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.showArchivedScenes()
+		val message = assertIs<ClientMessage.Resource>(comp.unarchiveScene(archived))
+		advanceUntilIdle()
+
+		assertEquals(Res.string.archived_scenes_restore_failed_snackbar, message.getStringResource())
+		assertEquals(listOf<Any>(archived.name), message.getArgs().toList())
+	}
+
+	@Test
+	fun `A restore that succeeds tells the user the scene was restored`() = runTest(mainTestDispatcher) {
+		val archived = sceneItem(8).copy(archived = true)
+		coEvery { sceneEditor.unarchiveScene(archived) } returns archived.copy(archived = false)
+
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		val message = assertIs<ClientMessage.Resource>(comp.unarchiveScene(archived))
+		advanceUntilIdle()
+
+		assertEquals(Res.string.archived_scenes_restored_snackbar, message.getStringResource())
 	}
 
 	@Test

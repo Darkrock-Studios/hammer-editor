@@ -37,6 +37,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneSummary
 import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import com.darkrockstudios.apps.hammer.common.data.tree.Tree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
+import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.storyeditor.scenelist.SceneItem
 import com.darkrockstudios.apps.hammer.common.storyeditor.scenelist.SceneListUi
 import kotlinx.collections.immutable.persistentListOf
@@ -312,7 +313,7 @@ private fun fakeComponent(state: SceneList.State) = object : SceneList {
 	override fun showOutlineOverview() {}
 	override fun showReaderMode() {}
 	override suspend fun archiveScene(scene: SceneItem) {}
-	override suspend fun unarchiveScene(scene: SceneItem) {}
+	override suspend fun unarchiveScene(scene: SceneItem) = "".toMsg()
 	override fun showArchivedScenes() {}
 	override fun dismissArchivedDialog() {}
 	override fun dismissHint(hint: NuxHint) {}

@@ -560,6 +560,16 @@ class SceneDatasource(
 		return targetPath
 	}
 
+	fun renameArchivedScene(scene: SceneItem, newName: String): HPath {
+		val currentPath = resolveScenePathFromFilesystemIncludingArchived(scene.id)
+			?: error("Scene ${scene.id} not found in archive")
+
+		val targetPath = (getArchivedDirectory().toOkioPath() / buildArchivedSceneFileName(newName, scene.id)).toHPath()
+
+		moveScene(currentPath, targetPath)
+		return targetPath
+	}
+
 	fun unarchiveScene(scene: SceneItem, newOrder: Int): HPath {
 		val currentPath = resolveScenePathFromFilesystemIncludingArchived(scene.id)
 			?: error("Scene ${scene.id} not found in archive")

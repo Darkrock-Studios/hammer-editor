@@ -943,6 +943,10 @@ class SceneRepository(
 		return true
 	}
 
+	/** Renames archived [scene]'s file to [newName]; for sync, so it is not marked for sync. */
+	fun renameSyncedArchivedScene(scene: SceneItem, newName: String): HPath =
+		sceneDatasource.renameArchivedScene(scene, newName)
+
 	/**
 	 * Unarchive a scene, moving it from the .archived directory back to the scenes root.
 	 * The scene will be added at the end of the root level.
@@ -956,6 +960,12 @@ class SceneRepository(
 		// Calculate new order (append at end of root)
 		val lastOrder = getLastOrderNumber(null)
 		val newOrder = lastOrder + 1
+
+		val isGroup = scene.type == SceneItem.Type.Group
+		if (!canWriteSyncedSceneName(scene.name, scene.id, newOrder, null, isGroup, archived = false)) {
+			Napier.w("Scene ${scene.id} cannot be unarchived: no active file can hold its name")
+			return null
+		}
 
 		sceneDatasource.unarchiveScene(scene, newOrder)
 
