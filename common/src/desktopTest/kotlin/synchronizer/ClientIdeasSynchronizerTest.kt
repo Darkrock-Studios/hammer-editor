@@ -533,4 +533,24 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 
 		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
 	}
+
+	@Test
+	fun `A cancelled pass whose progress can't be stored is still cancelled`() = runTest {
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData())
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns
+			Result.success(SavedIdeaDto(local, IdeaHasher.hash(local)))
+		coEvery { api.downloadIdea(serverOnly.id, syncId) } coAnswers {
+			// A directory where the sidecar was makes storing it fail.
+			val sidecar = syncDatasource.getSyncDataPath().toOkioPath()
+			ffs.delete(sidecar)
+			ffs.createDirectory(sidecar)
+			throw CancellationException("cancelled")
+		}
+
+		assertFailsWith<CancellationException> { sync() }
+	}
 }
