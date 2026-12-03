@@ -103,8 +103,14 @@ class MarkdownPlainTextTest {
 	}
 
 	@Test
-	fun `an unresolved reference link is kept as written`() {
+	fun `an unresolved reference link keeps its brackets`() {
 		assertEquals("See [Sea][site] and [c].", plain("See [Sea][site] and [c]."))
+		assertEquals("[bold][missing]", plain("[**bold**][missing]"))
+	}
+
+	@Test
+	fun `unpadded table cells are separated`() {
+		assertEquals("a b\n1 2", plain("|a|b|\n|---|---|\n|1|2|"))
 	}
 
 	@Test

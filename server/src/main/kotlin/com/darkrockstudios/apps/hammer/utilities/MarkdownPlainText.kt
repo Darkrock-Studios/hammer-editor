@@ -40,11 +40,11 @@ object MarkdownPlainText {
 					?.children?.drop(1)?.dropLast(1)?.forEach { walk(it, text, links, out, inCode) }
 			}
 
-			// A reference link without a matching definition is just bracketed prose, so it stays as written.
+			// A reference link without a matching definition is just bracketed prose, so its brackets stay.
 			type == MarkdownElementTypes.FULL_REFERENCE_LINK || type == MarkdownElementTypes.SHORT_REFERENCE_LINK -> {
 				val label = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_LABEL }
 				if (label == null || links.getLinkInfo(label.getTextInNode(text)) == null) {
-					out.append(node.getTextInNode(text).decoded())
+					node.children.forEach { walk(it, text, links, out, inCode) }
 				} else {
 					val shown = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT } ?: label
 					shown.children.drop(1).dropLast(1).forEach { walk(it, text, links, out, inCode) }
@@ -74,6 +74,7 @@ object MarkdownPlainText {
 				}
 				when (type) {
 					in BLOCKS, GFMElementTypes.ROW, GFMElementTypes.HEADER -> out.append('\n')
+					GFMTokenTypes.CELL -> out.append(' ')
 				}
 			}
 		}
