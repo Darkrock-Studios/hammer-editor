@@ -85,11 +85,11 @@ class ProjectEntityRepository(
 		// An account sync may have begun since the checks above. Its delete, rename and move refuse while
 		// this session is live, so checking again after the claim closes the gap.
 		if (projectsSessions.hasActiveSyncSession(callerId)) {
-			sessionManager.terminateSession(syncKey)
+			sessionManager.terminateSession(syncKey, newSyncId)
 			return accountSyncingFailure(callerId)
 		}
 		if (ownerAccountSyncing(callerId, owner)) {
-			sessionManager.terminateSession(syncKey)
+			sessionManager.terminateSession(syncKey, newSyncId)
 			return ownerSyncingFailure(callerId, projectDef)
 		}
 
