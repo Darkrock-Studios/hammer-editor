@@ -203,6 +203,7 @@ class ClientIdeasSynchronizer(
 			} catch (storeFailure: IOException) {
 				e.addSuppressed(storeFailure)
 			}
+			ideasRepository.loadIdeas()
 			throw e
 		} catch (e: HttpFailureException) {
 			if (e.isSyncSessionInvalid()) {
