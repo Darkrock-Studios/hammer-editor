@@ -63,8 +63,8 @@ kotlin {
 				implementation(libs.clikt)
 				implementation(libs.nucleus.darkmode.detector)
 				implementation(libs.nucleus.application)
-				implementation(libs.nucleus.decorated.window.tao)
-				implementation(libs.nucleus.decorated.window.material3)
+				implementation(libs.nucleus.window.runtime)
+				implementation(libs.nucleus.window.material3)
 				implementation(libs.nucleus.launcher.windows)
 				implementation(libs.nucleus.launcher.linux)
 				implementation(libs.nucleus.launcher.macos)
@@ -256,13 +256,13 @@ val extractMacosNativeLibs = tasks.register("extractMacosNativeLibs") {
 		Triple("net.java.dev.jna", "jna", "com/sun/jna/darwin-aarch64/libjnidispatch.jnilib"),
 		Triple("dev.nucleusframework", "nucleus.launcher-macos", "nucleus/native/darwin-aarch64/libnucleus_launcher_macos.dylib"),
 		Triple("dev.nucleusframework", "nucleus.darkmode-detector", "nucleus/native/darwin-aarch64/libnucleus_darkmode.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-core", "nucleus/native/darwin-aarch64/libnucleus_layout_direction.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_dnd.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_deco.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_native_view.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_popup.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_metal.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-core", "nucleus/native/darwin-aarch64/libnucleus_layout_direction.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_dnd.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_deco.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_native_view.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_popup.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_metal.dylib"),
 	)
 
 	val runtime = configurations.named("jvmRuntimeClasspath")
