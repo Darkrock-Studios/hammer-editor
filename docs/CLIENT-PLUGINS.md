@@ -562,7 +562,10 @@ data class ExportStrings(
   `keepBlankLines` do not apply.
 - **Images.** Chapter markdown embeds a project image as a line of its own,
   `![image](hammer://image/<id>)`, which only Hammer can resolve: the app, and
-  the server's web reader, which serves the image itself. The alt text carries
+  the server's web reader, which serves the image itself. The reference may
+  carry the image's layout in the editor and on the web reader,
+  `hammer://image/<id>?w=50&float=left`; every format ignores it and draws the
+  image at its own size, and an exporter can too. The alt text carries
   no meaning: Hammer shows the image's current name wherever alt text would be
   displayed, and the web reader passes the alt text through as written. The
   EPUB format packages each referenced image in the book and writes an `img`
@@ -1470,9 +1473,9 @@ The Hammer-specific parts:
   id, as `{"id", "name", "extension", "mimeType", "content"}`: `image.get`'s
   result with `mimeType` added, `content` encoded the same way, the file in
   standard base64 with padding (RFC 4648 section 4). A markdown exporter
-  matches an image's destination, `hammer://image/<id>`, in `scenes` (the
-  alt text is arbitrary, as under [Exporters](#exporters)) and looks its id
-  up in `images`. `images` is built from every reference the host finds,
+  matches an image's destination, `hammer://image/<id>` with any `?` and
+  layout settings after it, in `scenes` (the alt text is arbitrary, as under
+  [Exporters](#exporters)) and looks its id up in `images`. `images` is built from every reference the host finds,
   one in a code span or a bare link included. With `cover = true` too, the
   cover is among `images` and `coverImageId` is its id; it is null when the
   project has no cover or its file could not be read. Any other exporter
