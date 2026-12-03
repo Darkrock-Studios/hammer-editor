@@ -40,6 +40,7 @@ class IdConflictResolutionOperation(
 				state.clientSyncData,
 				state.serverSyncData,
 				state.collatedIds.rewrittenIds,
+				state.collatedIds.dirtyEntities,
 				changes,
 				onLog,
 			)
@@ -81,11 +82,15 @@ class IdConflictResolutionOperation(
 		}
 	}
 
-	/** Adds each re-ID to [changes] as it is made, and the ids of entities they rewrote to [rewrittenIds]. */
+	/**
+	 * Adds each re-ID to [changes] as it is made, and the ids of entities they rewrote to [rewrittenIds].
+	 * [collatedDirty], which transfer and finalize read, takes the same dirty changes as the returned data.
+	 */
 	private suspend fun handleIdConflicts(
 		clientSyncData: ProjectSynchronizationData,
 		serverSyncData: ProjectSynchronizationBegan,
 		rewrittenIds: MutableSet<Int>,
+		collatedDirty: MutableList<EntityOriginalState>,
 		changes: MutableList<EntityIdChange>,
 		onLog: OnSyncLog
 	): ProjectSynchronizationData {
@@ -155,6 +160,10 @@ class IdConflictResolutionOperation(
 							updatedDirty[dirtyIndex] =
 								clientSyncData.dirty[dirtyIndex].copy(id = newId)
 						}
+						val collatedIndex = collatedDirty.indexOfFirst { it.id == id }
+						if (collatedIndex > -1) {
+							collatedDirty[collatedIndex] = collatedDirty[collatedIndex].copy(id = newId)
+						}
 					}
 				}
 
@@ -163,6 +172,9 @@ class IdConflictResolutionOperation(
 				for (referrer in referrers) {
 					if (updatedDirty.none { it.id == referrer }) {
 						updatedDirty += EntityOriginalState(referrer, syncedHashes[referrer])
+					}
+					if (collatedDirty.none { it.id == referrer }) {
+						collatedDirty += EntityOriginalState(referrer, syncedHashes[referrer])
 					}
 				}
 				rewrittenIds += referrers
