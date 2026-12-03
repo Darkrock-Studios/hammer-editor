@@ -228,14 +228,24 @@ function userChangePlugin(onChange) {
 	}));
 }
 
-// Markdown tables can't hold spans, and a huge pasted colspan or rowspan makes the table code build a grid
-// that size and hang the tab.
-function stripCellSpans(html) {
-	if (!/colspan|rowspan/i.test(html)) return html;
+// The table code builds a rows x widest-row grid, so a huge span or a lopsided pasted table hangs the tab.
+// Markdown tables can't hold spans, and nothing that large fits the About's length limit.
+const MAX_PASTED_TABLE_CELLS = 5000;
+
+function limitPastedTables(html) {
+	if (!/<t[dhr]\b/i.test(html)) return html;
 	const { body } = new DOMParser().parseFromString(html, 'text/html');
 	body.querySelectorAll('td, th').forEach((cell) => {
 		cell.removeAttribute('colspan');
 		cell.removeAttribute('rowspan');
+	});
+	body.querySelectorAll('table').forEach((table) => {
+		let widest = 0;
+		for (const row of table.rows) widest = Math.max(widest, row.cells.length);
+		if (table.rows.length * widest <= MAX_PASTED_TABLE_CELLS) return;
+		const text = body.ownerDocument.createElement('p');
+		text.textContent = table.textContent;
+		table.replaceWith(text);
 	});
 	return body.innerHTML;
 }
@@ -327,7 +337,7 @@ async function mount(host, options) {
 	const attributes = { 'role': 'textbox', 'aria-multiline': 'true' };
 	if (options.labelledBy) attributes['aria-labelledby'] = options.labelledBy;
 	crepe.editor
-		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: stripCellSpans })))
+		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: limitPastedTables })))
 		.config(skipEmptyParagraphs)
 		.config((ctx) => {
 			// Tab must leave the editor, so list items nest with the Mod-] / Mod-[ alternatives only.
