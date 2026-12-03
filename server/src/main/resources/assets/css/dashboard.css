@@ -5,9 +5,9 @@
    ======================================== */
 
 .pen-name-section {
-	margin: 1.25rem 0;
+	margin: 1.5rem 0;
 	padding: 1.25rem;
-	background: linear-gradient(135deg, rgba(255, 253, 250, 0.9) 0%, rgba(255, 250, 245, 0.95) 100%);
+	background: white;
 	border: 2px solid var(--neutral-200);
 	border-radius: 0.5rem;
 	position: relative;
@@ -16,7 +16,9 @@
 
 .pen-name-header {
 	margin: 0 0 0.75rem 0;
-	color: var(--text-primary);
+	font-family: 'Kingthings Typewriter', monospace;
+	font-size: 1.1rem;
+	color: var(--text-secondary);
 }
 
 .pen-name-section::before {
@@ -569,11 +571,11 @@
 }
 
 .account-admin-delete-note {
-	margin-top: 1.5rem;
+	margin: 0 0 0.75rem 0;
 	font-family: 'Lora', Georgia, serif;
 	font-size: 0.9375rem;
 	font-style: italic;
-	color: var(--neutral-500);
+	color: #7f1d1d;
 }
 
 /* Projects and Account containers */
@@ -775,7 +777,7 @@
 .bio-section {
 	margin: 1.5rem 0;
 	padding: 1.5rem;
-	background: var(--paper-white);
+	background: white;
 	border: 2px solid var(--neutral-200);
 	border-radius: 0.5rem;
 	box-shadow: var(--shadow-sm);
@@ -1240,12 +1242,17 @@
 	}
 }
 
-/* The account summary: email and created on the left, the author portrait to their right. */
-.account-summary {
+/* The pen name card: the name and its controls on the left, the author portrait to their right. */
+.pen-name-section__body {
 	display: flex;
 	justify-content: space-between;
 	align-items: flex-start;
 	gap: 1.5rem;
+}
+
+.pen-name-section__details {
+	flex: 1;
+	min-width: 0;
 }
 
 .portrait-section {
@@ -1329,11 +1336,11 @@
 }
 
 @media (max-width: 640px) {
-	.account-summary {
+	.pen-name-section__body {
 		flex-direction: column;
 	}
 
-	.account-summary__portrait {
+	.pen-name-section__portrait {
 		align-self: flex-start;
 	}
 }

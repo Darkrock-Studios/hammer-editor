@@ -12,48 +12,50 @@
 				</div>
 				<div class="account-container">
 					<div class="account-info">
-						<div class="account-summary">
-							<div class="account-summary__details">
-								<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
-								<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+						<p><strong>{{msg.dashboard_account_email}}:</strong> {{email}}</p>
+						<p><strong>{{msg.dashboard_account_created}}:</strong> {{accountCreated}}</p>
+					</div>
+					<div class="pen-name-section" id="pen-name-section"
+						 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"
+						 data-label="{{msg.penname_label}}">
+						<div class="pen-name-section__body">
+							<div class="pen-name-section__details">
+								<p class="pen-name-header"><strong>{{msg.penname_label}}</strong></p>
+								{{> penname-display}}
+								{{> penname-edit}}
+								{{> penname-release}}
 							</div>
-							<div class="account-summary__portrait" id="portrait-container"
+							<div class="pen-name-section__portrait" id="portrait-container"
 								 {{^penName}}style="display:none;"{{/penName}}>
 								{{> partials/portrait-section}}
 							</div>
 						</div>
-						<div class="pen-name-section" id="pen-name-section"
-							 data-has-penname="{{#penName}}true{{/penName}}{{^penName}}false{{/penName}}"
-							 data-label="{{msg.penname_label}}">
-							<p class="pen-name-header"><strong>{{msg.penname_label}}</strong></p>
-							{{> penname-display}}
-							{{> penname-edit}}
-							{{> penname-release}}
-						</div>
-						<div class="bio-section" id="bio-section" {{^penName}}style="display:none;"{{/penName}}>
-							{{> partials/bio-section}}
-						</div>
-						{{#communityEnabled}}
-							<div class="community-section" id="community-section"
-								 {{^penName}}style="display:none;"{{/penName}}>
-								{{> partials/community-section}}
-							</div>
-						{{/communityEnabled}}
 					</div>
+					<div class="bio-section" id="bio-section" {{^penName}}style="display:none;"{{/penName}}>
+						{{> partials/bio-section}}
+					</div>
+					{{#communityEnabled}}
+						<div class="community-section" id="community-section"
+							 {{^penName}}style="display:none;"{{/penName}}>
+							{{> partials/community-section}}
+						</div>
+					{{/communityEnabled}}
 				</div>
 
-				<!-- Danger Zone (admin accounts cannot be deleted) -->
-				{{^isAdmin}}
-					<div class="account-danger-zone">
-						<div class="danger-zone">
-							<div class="danger-zone-header">
-								<span class="danger-icon">&#9888;</span>
-								<h3>{{msg.account_delete_title}}</h3>
-							</div>
-							<div class="danger-zone-content">
-								<p class="danger-warning">{{msg.account_delete_warning}}</p>
-							</div>
-							<div class="danger-zone-actions">
+				<div class="account-danger-zone">
+					<div class="danger-zone">
+						<div class="danger-zone-header">
+							<span class="danger-icon">&#9888;</span>
+							<h3>{{msg.account_delete_title}}</h3>
+						</div>
+						<div class="danger-zone-content">
+							<p class="danger-warning">{{msg.account_delete_warning}}</p>
+							{{#isAdmin}}
+								<p class="account-admin-delete-note" id="admin-delete-note">{{msg.account_delete_error_admin}}</p>
+							{{/isAdmin}}
+						</div>
+						<div class="danger-zone-actions">
+							{{^isAdmin}}
 								<button type="button"
 										class="btn btn--danger"
 										hx-get="/dashboard/delete-account-dialog"
@@ -61,13 +63,17 @@
 										hx-swap="innerHTML">
 									{{msg.account_delete_button}}
 								</button>
-							</div>
+							{{/isAdmin}}
+							{{#isAdmin}}
+								<button type="button" class="btn btn--danger" disabled aria-describedby="admin-delete-note">
+									{{msg.account_delete_button}}
+								</button>
+							{{/isAdmin}}
 						</div>
 					</div>
+				</div>
+				{{^isAdmin}}
 					<div id="delete-account-dialog-container"></div>
-				{{/isAdmin}}
-				{{#isAdmin}}
-					<p class="account-admin-delete-note">{{msg.account_delete_error_admin}}</p>
 				{{/isAdmin}}
 			</section>
 		</div>
