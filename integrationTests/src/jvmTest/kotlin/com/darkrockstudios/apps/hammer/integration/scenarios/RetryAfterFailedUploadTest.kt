@@ -94,6 +94,23 @@ class RetryAfterFailedUploadTest : RoundTripTestBase() {
 
 	@Test
 	@Timeout(value = 60)
+	fun `a retry deletes an uploaded note that was deleted before it`() = runBlocking {
+		val a = syncedClient()
+		a.createNotes("First", "Second")
+		failing("/upload_entity/2") { assertFalse(a.syncNoConflict()) }
+		assertEquals(setOf(1), serverEntityHashes(project).keys)
+		a.scope.get<NotesRepository>().deleteNote(1)
+
+		assertTrue(a.syncNoConflict(), "A retries")
+		val b = downloadOnSecondDevice(a)
+
+		assertEquals(mapOf(2 to "Second"), a.notes())
+		assertEquals(mapOf(2 to "Second"), b.notes())
+		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 60)
 	fun `a retry keeps both notes when another device replaced the uploaded one`() = runBlocking {
 		val a = syncedClient()
 		val b = secondDeviceFor(a, "retry B")
@@ -106,6 +123,25 @@ class RetryAfterFailedUploadTest : RoundTripTestBase() {
 		assertTrue(b.syncNoConflict(), "B downloads A's notes")
 
 		assertEquals(mapOf(1 to "Theirs", 2 to "Second", 3 to "First"), a.notes())
+		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a retry keeps another device's note that replaced an uploaded one deleted since`() = runBlocking {
+		val a = syncedClient()
+		val b = secondDeviceFor(a, "retry B")
+		b.createNotes("Theirs")
+		a.createNotes("First", "Second")
+		failing("/upload_entity/2") { assertFalse(a.syncNoConflict()) }
+		assertTrue(b.syncNoConflict(), "B uploads over A's note")
+		a.scope.get<NotesRepository>().deleteNote(1)
+
+		assertTrue(a.syncNoConflict(), "A retries")
+		assertTrue(b.syncNoConflict(), "B downloads A's note")
+
+		assertEquals(mapOf(1 to "Theirs", 2 to "Second"), a.notes())
+		assertEquals(mapOf(1 to "Theirs", 2 to "Second"), b.notes())
 		assertConverged(project, a, b)
 	}
 

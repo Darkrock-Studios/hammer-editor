@@ -107,14 +107,30 @@ class SyncJournal(
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
 		updateInvalidatingProjectHash(atLeastLastId = deletedId) { syncData ->
-			val withoutSyncedHash = syncData.copy(syncedHashes = syncData.syncedHashes - deletedId)
-			if (withoutSyncedHash.newIds.contains(deletedId)) {
-				// Brand-new entity the server never saw: drop the claim so it can't
-				// become a phantom newId. Nothing to tell the server to delete.
-				withoutSyncedHash.copy(newIds = withoutSyncedHash.newIds - deletedId)
+			if (syncData.newIds.contains(deletedId)) {
+				// Drop the claim so it can't become a phantom newId. A synced hash means a sync that didn't
+				// finish uploaded it: the hash stays so the delete can check the server's copy is still it.
+				val withoutClaim = syncData.copy(newIds = syncData.newIds - deletedId)
+				if (deletedId in syncData.syncedHashes) {
+					withoutClaim.copy(deletedIds = withoutClaim.deletedIds + deletedId)
+				} else {
+					withoutClaim
+				}
 			} else {
-				withoutSyncedHash.copy(deletedIds = withoutSyncedHash.deletedIds + deletedId)
+				syncData.copy(
+					syncedHashes = syncData.syncedHashes - deletedId,
+					deletedIds = syncData.deletedIds + deletedId,
+				)
 			}
+		}
+	}
+
+	/** Drops the recorded deletion of [id], and its synced hash: the server's copy is another device's entity. */
+	suspend fun forgetDeletion(id: Int) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		update { syncData ->
+			syncData.copy(deletedIds = syncData.deletedIds - id, syncedHashes = syncData.syncedHashes - id)
 		}
 	}
 

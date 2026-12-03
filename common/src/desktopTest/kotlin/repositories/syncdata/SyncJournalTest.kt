@@ -312,7 +312,7 @@ class SyncJournalTest : BaseTest() {
 		assertTrue(isSuccess(collated))
 		val collatedIds = assertIs<CollateIdsState>(collated.data).collatedIds
 		val serverProjectApi = mockk<ServerProjectApi>(relaxed = true)
-		EntityDeleteOperation(projectDef, serverProjectApi, TestStrRes()).execute(
+		EntityDeleteOperation(projectDef, serverProjectApi, TestStrRes(), repo).execute(
 			state = IdConflictResolutionState(
 				onlyNew = false,
 				clientSyncData = clientSyncData,
@@ -675,6 +675,55 @@ class SyncJournalTest : BaseTest() {
 		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(emptyList<Int>(), loadedData?.newIds)
 		assertFalse(loadedData?.deletedIds?.contains(26) ?: true)
+	}
+
+	@Test
+	fun `Record deleted ID of a new entity a failed sync uploaded keeps its hash to delete it with`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(
+			ProjectSynchronizationData(
+				lastId = 25,
+				newIds = listOf(26, 27),
+				lastSync = Instant.DISTANT_PAST,
+				dirty = emptyList(),
+				deletedIds = emptySet(),
+				syncedHashes = mapOf(26 to "synced-26"),
+			)
+		)
+
+		repo.recordIdDeletion(26)
+
+		val loadedData = repo.loadSyncData()
+		assertEquals(listOf(27), loadedData.newIds)
+		assertEquals(setOf(26), loadedData.deletedIds)
+		assertEquals(mapOf(26 to "synced-26"), loadedData.syncedHashes)
+	}
+
+	@Test
+	fun `Forgetting a deletion drops it and its synced hash`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 27,
+			newIds = listOf(27),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = setOf(24, 26),
+			syncedHashes = mapOf(3 to "synced-3", 26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetDeletion(26)
+
+		assertEquals(
+			syncData.copy(deletedIds = setOf(24), syncedHashes = mapOf(3 to "synced-3")),
+			repo.loadSyncData(),
+		)
 	}
 
 	@Test
