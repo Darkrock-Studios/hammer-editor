@@ -231,7 +231,14 @@ function userChangePlugin(onChange) {
 // Markdown tables can't hold spans, and a huge pasted colspan or rowspan makes the table code build a grid
 // that size and hang the tab.
 function stripCellSpans(html) {
-	return html.replace(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => tag.replace(/\s(?:colspan|rowspan)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
+	if (!/colspan|rowspan/i.test(html)) return html;
+	const template = document.createElement('template');
+	template.innerHTML = html;
+	template.content.querySelectorAll('td, th').forEach((cell) => {
+		cell.removeAttribute('colspan');
+		cell.removeAttribute('rowspan');
+	});
+	return template.innerHTML;
 }
 
 // An empty paragraph (Enter twice) is left out of the markdown instead of adding blank lines.
