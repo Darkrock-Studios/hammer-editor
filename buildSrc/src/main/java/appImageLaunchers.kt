@@ -12,6 +12,10 @@ enum class AppImageLayout(private val launcherDir: String, private val cfgDir: S
 	fun cfg(appImage: File, name: String): File = appImage.resolve(cfgDir).resolve("$name.cfg")
 }
 
+/** The `.app` bundle jpackage made in [dir], a macOS app image's directory. */
+fun macAppBundle(dir: File): File =
+	dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull() ?: error("No .app bundle found in $dir")
+
 /**
  * Adds launcher [name] beside [launcher] in the jpackage app image at [appImage]: a copy of its binary,
  * as [binary] changes it, with its own copy of the launcher's `.cfg`, each JVM option replaced by the

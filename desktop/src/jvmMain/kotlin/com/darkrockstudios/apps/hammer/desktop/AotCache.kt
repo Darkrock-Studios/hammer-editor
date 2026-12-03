@@ -2,12 +2,11 @@ package com.darkrockstudios.apps.hammer.desktop
 
 import com.darkrockstudios.apps.hammer.common.HostOs
 import com.darkrockstudios.apps.hammer.common.hostOs
+import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import com.sun.jna.Native
-import java.security.MessageDigest
 import kotlin.system.exitProcess
 
 /** Set by packaged builds to the directory of this version's AOT cache. */
@@ -21,7 +20,7 @@ private const val MAIN_LAUNCHER = "hammer"
 /** The cache the main launcher reads. Each cache has a `.visits` file beside it, naming the screens its run showed. */
 private const val CACHE = "hammer.aot"
 
-/** What a training run's JVM writes at exit when a cache exists, and the screens that run visited. */
+/** What a training run's JVM writes at exit when a cache exists. */
 private const val TRAINED = "training.aot"
 
 /** Where a training run's JVM writes its cache; the training launcher's .cfg reads it. */
@@ -31,21 +30,20 @@ private const val OUTPUT_ENV = "HAMMER_AOT_OUTPUT"
 private const val INFO = "hammer.aot.info"
 internal const val MAX_TRAINING_RUNS = 3
 
+/** A training run retries a promotion while the launch that started it, which may map the cache, exits. */
+private const val PROMOTION_ATTEMPTS = 10
+private const val PROMOTION_RETRY_MS = 200L
+private const val EXIT_STARTED_BY_HAND = 2
+
 /** The screens a training run should show, so the cache covers them. */
 internal enum class TrainingScreen { SceneEditor, Notes, Encyclopedia, Timeline }
 
-private fun cacheDir(): File? = System.getProperty(CACHE_DIR_PROPERTY)?.let(::File)
-
-private fun classPath(): String = System.getProperty("java.class.path").orEmpty()
-
 internal fun isAotTrainingRun(): Boolean = System.getProperty(TRAINING_PROPERTY) == "true"
 
-/** Where this training run notes the screens it shows, beside the cache its JVM writes. */
+/** Where this training run notes the screens it shows, beside the cache its JVM writes; null in any other run. */
 private fun trainingVisits(): File? = System.getenv(OUTPUT_ENV)?.takeIf { isAotTrainingRun() }?.let { visitsOf(File(it)) }
 
 private fun visitsOf(cache: File): File = cache.resolveSibling("${cache.name}.visits")
-
-private fun install(): String = installOf(System.getProperty("jpackage.app-path"), System.getenv("APPIMAGE"))
 
 /**
  * The install a [launcher] belongs to, named by its main launcher. The AppImage mounts somewhere new
@@ -73,10 +71,9 @@ internal fun installOf(launcher: String?, appImage: String?): String {
 internal fun startAotTrainingIfDue(
 	args: Array<String>,
 	windowOpen: () -> Boolean,
-	dir: File? = cacheDir(),
-	install: String = install(),
-	classPath: String = classPath(),
-	training: Boolean = isAotTrainingRun(),
+	dir: File? = System.getProperty(CACHE_DIR_PROPERTY)?.let(::File),
+	install: String = installOf(System.getProperty("jpackage.app-path"), System.getenv("APPIMAGE")),
+	classPath: String = System.getProperty("java.class.path").orEmpty(),
 	trainingVisits: File? = trainingVisits(),
 	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
 	switchToTraining: (output: File) -> String = { switchToTrainingLauncher(args, it) },
@@ -88,35 +85,36 @@ internal fun startAotTrainingIfDue(
 		?.filter { it != dir && readInfo(it)?.isFrom(install) != false }
 		?.forEach { it.deleteRecursively() }
 
-	val fingerprint = fingerprint(classPath)
 	val info = readInfo(dir)
 	if (info != null && !info.isFrom(install)) return
+	val cache = File(dir, CACHE)
+	// The JVM checks the jars' sizes and times itself before it loads a cache.
+	val loaded = trainingVisits == null && cache.exists() && !cacheRejected()
+	val fingerprint = info?.fingerprint?.takeIf { loaded } ?: fingerprint(classPath)
 	val tries = if (info?.fingerprint == fingerprint) info.tries else {
 		// A cache of other jars is one the JVM ignores. Windows cannot delete one this run has mapped.
 		dir.listFiles()?.forEach { it.delete() }
 		0
 	}
-	writeInfo(dir, CacheInfo(install, fingerprint, tries))
-	val cache = File(dir, CACHE)
-	if (!training) {
-		if (cache.exists() && cacheRejected()) {
-			cache.delete()
-			visitsOf(cache).delete()
-		}
-		// What a training run's JVM leaves when it is killed before writing its cache.
-		File(dir, "$CACHE.config").delete()
-		File(dir, "$TRAINED.config").delete()
-	}
-	// A training run's JVM maps no cache, so it can replace one that a main launch on Windows could not.
-	val promoted = keepBetterCache(dir, attempts = if (training) PROMOTION_ATTEMPTS else 1)
-	if (training) {
-		trainingVisits?.delete()
+	writeInfo(dir, info, CacheInfo(install, fingerprint, tries))
+
+	if (trainingVisits != null) {
+		// A training run's JVM maps no cache, so it can replace one that a main launch on Windows could not.
+		keepBetterCache(dir, PROMOTION_ATTEMPTS)
+		trainingVisits.delete()
 		return
 	}
-	if (promoted) {
-		if (cache.exists() && visits(visitsOf(cache)).size == TrainingScreen.entries.size) return
+	if (cache.exists() && !loaded) {
+		cache.delete()
+		visitsOf(cache).delete()
+	}
+	// What a training run's JVM leaves when it is killed before writing its cache.
+	File(dir, "$CACHE.config").delete()
+	File(dir, "$TRAINED.config").delete()
+	if (keepBetterCache(dir, attempts = 1)) {
+		if (cache.exists() && visitedScreens(cache).size == TrainingScreen.entries.size) return
 		if (tries >= MAX_TRAINING_RUNS) return
-		writeInfo(dir, CacheInfo(install, fingerprint, tries + 1))
+		writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))
 	}
 	val output = if (cache.exists()) File(dir, TRAINED) else cache
 	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output)}")
@@ -125,12 +123,19 @@ internal fun startAotTrainingIfDue(
 /** With an AOT cache configured, the JVM shares classes only when it could load it. */
 private fun cacheRejectedByJvm(): Boolean = "sharing" !in System.getProperty("java.vm.info").orEmpty()
 
-/** Notes that this training run showed [screen], in [visits]; null outside a training run. */
+/** Notes that this training run showed [screen], in [file]; null outside a training run. */
 @Synchronized
-internal fun recordTrainingVisit(screen: TrainingScreen, visits: File? = trainingVisits()) {
-	if (visits == null) return
-	if (screen !in visits(visits)) runCatching { visits.appendText("${screen.name}\n") }
+internal fun recordTrainingVisit(screen: TrainingScreen, file: File? = trainingVisits()) {
+	if (file == null) return
+	if (screen !in screensIn(file)) runCatching { file.appendText("${screen.name}\n") }
 }
+
+private fun visitedScreens(cache: File): Set<TrainingScreen> = screensIn(visitsOf(cache))
+
+private fun screensIn(file: File): Set<TrainingScreen> =
+	runCatching { file.readLines() }.getOrDefault(emptyList())
+		.mapNotNull { line -> TrainingScreen.entries.find { it.name == line } }
+		.toSet()
 
 /**
  * Replaces the cache with the last training run's when that run visited more. False when that could not
@@ -139,23 +144,19 @@ internal fun recordTrainingVisit(screen: TrainingScreen, visits: File? = trainin
  */
 private fun keepBetterCache(dir: File, attempts: Int): Boolean {
 	val trained = File(dir, TRAINED)
-	val trainedVisits = visitsOf(trained)
 	val cache = File(dir, CACHE)
-	if (trained.exists() && (!cache.exists() || visits(trainedVisits).size > visits(visitsOf(cache)).size)) {
+	if (trained.exists() && (!cache.exists() || visitedScreens(trained).size > visitedScreens(cache).size)) {
 		val moved = (1..attempts).any { attempt ->
 			if (attempt > 1) Thread.sleep(PROMOTION_RETRY_MS)
 			runCatching { Files.move(trained.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
 		}
 		if (!moved) return false
-		runCatching { Files.move(trainedVisits.toPath(), visitsOf(cache).toPath(), StandardCopyOption.REPLACE_EXISTING) }
+		runCatching { Files.move(visitsOf(trained).toPath(), visitsOf(cache).toPath(), StandardCopyOption.REPLACE_EXISTING) }
 	}
 	trained.delete()
-	trainedVisits.delete()
+	visitsOf(trained).delete()
 	return true
 }
-
-private const val PROMOTION_ATTEMPTS = 10
-private const val PROMOTION_RETRY_MS = 200L
 
 /**
  * Ends this run without its JVM writing an AOT cache, which it would otherwise do at exit in a training
@@ -164,7 +165,7 @@ private const val PROMOTION_RETRY_MS = 200L
 internal fun exitWithoutAotCache(status: Int): Nothing {
 	System.out.flush()
 	System.err.flush()
-	Native.load("c", LibC::class.java)._exit(status)
+	libc._exit(status)
 	error("_exit returned")
 }
 
@@ -179,13 +180,6 @@ internal fun exitIfTrainingLauncherStartedByHand() {
 	System.err.println("$TRAINING_LAUNCHER is started by Hammer itself. Run $MAIN_LAUNCHER instead.")
 	exitWithoutAotCache(EXIT_STARTED_BY_HAND)
 }
-
-private const val EXIT_STARTED_BY_HAND = 2
-
-private fun visits(file: File): Set<TrainingScreen> =
-	runCatching { file.readLines() }.getOrDefault(emptyList())
-		.mapNotNull { line -> TrainingScreen.entries.find { it.name == line } }
-		.toSet()
 
 /**
  * Replaces or, on Windows, follows this process with the training launcher, whose JVM writes its cache
@@ -219,19 +213,16 @@ private fun readInfo(dir: File): CacheInfo? =
 		?.takeIf { it.size == 3 }
 		?.let { (install, fingerprint, tries) -> tries.toIntOrNull()?.let { CacheInfo(install, fingerprint, it) } }
 
-private fun writeInfo(dir: File, info: CacheInfo) {
-	runCatching { File(dir, INFO).writeText("${info.install}\n${info.fingerprint}\n${info.tries}") }
+/** Writes [info] unless it is what the file already holds, [old]. */
+private fun writeInfo(dir: File, old: CacheInfo?, info: CacheInfo) {
+	if (info != old) runCatching { File(dir, INFO).writeText("${info.install}\n${info.fingerprint}\n${info.tries}") }
 }
 
 /**
  * The JVM rejects a cache when a jar's size or modification time differs, but accepts the same jars
  * at another path.
  */
-private fun fingerprint(classPath: String): String {
-	val digest = MessageDigest.getInstance("SHA-256")
-	classPath.split(File.pathSeparator).filter { it.isNotEmpty() }.forEach { entry ->
-		val file = File(entry)
-		digest.update("${file.name} ${file.length()} ${file.lastModified()}\n".toByteArray())
-	}
-	return digest.digest().joinToString("") { "%02x".format(it) }
-}
+private fun fingerprint(classPath: String): String =
+	classPath.split(File.pathSeparator).filter { it.isNotEmpty() }
+		.joinToString("") { entry -> File(entry).let { "${it.name} ${it.length()} ${it.lastModified()}\n" } }
+		.encodeUtf8().sha256().hex()

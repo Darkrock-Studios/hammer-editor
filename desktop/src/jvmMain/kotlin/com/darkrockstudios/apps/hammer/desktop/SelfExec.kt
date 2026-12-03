@@ -15,11 +15,7 @@ import java.nio.file.Paths
  * on failure, with why. On Linux the arguments are the raw bytes of `/proc/self/cmdline`, which Java may
  * have decoded lossily.
  */
-internal fun execSelf(
-	env: Map<String, String?>,
-	libc: LibC = Native.load("c", LibC::class.java),
-	launcher: String? = null,
-): String {
+internal fun execSelf(env: Map<String, String>, launcher: String? = null): String {
 	val (path, argv) = when (hostOs) {
 		HostOs.Linux -> {
 			val args = splitCmdline(Files.readAllBytes(Paths.get("/proc/self/cmdline")))
@@ -32,7 +28,7 @@ internal fun execSelf(
 		}
 		else -> return "unsupported on $hostOs"
 	}
-	env.forEach { (name, value) -> if (value == null) libc.unsetenv(name) else libc.setenv(name, value, 1) }
+	env.forEach { (name, value) -> libc.setenv(name, value, 1) }
 	// The jpackage launcher marks its process with this; a process that inherits it is taken for the
 	// launcher's own JVM restart, and its arguments for java's, so `mcp` becomes a main class.
 	libc.unsetenv(JPACKAGE_LAUNCHER_ENV)
@@ -64,6 +60,8 @@ private fun nativeArgv(args: List<ByteArray>): Array<Pointer?> {
 	}
 	return (pointers + null).toTypedArray()
 }
+
+internal val libc: LibC by lazy { Native.load("c", LibC::class.java) }
 
 internal interface LibC : Library {
 	fun setenv(name: String, value: String, overwrite: Int): Int

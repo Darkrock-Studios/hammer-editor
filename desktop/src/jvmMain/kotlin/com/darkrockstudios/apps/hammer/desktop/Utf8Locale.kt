@@ -2,7 +2,6 @@ package com.darkrockstudios.apps.hammer.desktop
 
 import com.darkrockstudios.apps.hammer.common.HostOs
 import com.darkrockstudios.apps.hammer.common.hostOs
-import com.sun.jna.Native
 
 /**
  * Java fixes the encoding of file names from the locale as it starts, and nothing set later changes
@@ -15,7 +14,6 @@ internal fun relaunchUnderUtf8LocaleIfNeeded() {
 	if (!needsUtf8Relaunch(hostOs, System.getProperty("sun.jnu.encoding"), System.getenv(RELAUNCHED_ENV) != null)) return
 	@Suppress("TooGenericExceptionCaught") // any failure leaves Hammer running as it is, which is no worse
 	try {
-		val libc = Native.load("c", LibC::class.java)
 		val locale = UTF8_LOCALES.firstOrNull { libc.hasLocale(it) } ?: return
 		val env = buildMap {
 			put("LC_CTYPE", locale)
@@ -23,7 +21,7 @@ internal fun relaunchUnderUtf8LocaleIfNeeded() {
 			if (!System.getenv("LC_ALL").isNullOrEmpty()) put("LC_ALL", locale)
 			put(RELAUNCHED_ENV, "1")
 		}
-		val failure = execSelf(env, libc)
+		val failure = execSelf(env)
 		System.err.println("Hammer could not restart under $locale ($failure)")
 	} catch (t: Throwable) {
 		System.err.println("Hammer could not restart under a UTF-8 locale: $t")

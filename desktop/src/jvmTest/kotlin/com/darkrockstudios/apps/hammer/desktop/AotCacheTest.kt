@@ -41,7 +41,7 @@ class AotCacheTest {
 		output = null
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, install.launcher.path, install.jar.path,
-			training = false, trainingVisits = null, cacheRejected = { rejected },
+			trainingVisits = null, cacheRejected = { rejected },
 		) {
 			output = it
 			"switched"
@@ -53,7 +53,7 @@ class AotCacheTest {
 	private fun train(vararg screens: TrainingScreen, killed: Boolean = false) {
 		val output = checkNotNull(output)
 		val visits = File(output.path + ".visits")
-		startAotTrainingIfDue(emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, training = true, trainingVisits = visits) {
+		startAotTrainingIfDue(emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits) {
 			error("A training run never switches")
 		}
 		screens.forEach { recordTrainingVisit(it, visits) }
@@ -184,6 +184,8 @@ class AotCacheTest {
 			train(TrainingScreen.Notes)
 		}
 		opt.jar.writeText("other classes")
+		// As the JVM does with a cache of other jars.
+		rejected = true
 		assertTrue(launch())
 		assertFalse(cache.exists())
 	}

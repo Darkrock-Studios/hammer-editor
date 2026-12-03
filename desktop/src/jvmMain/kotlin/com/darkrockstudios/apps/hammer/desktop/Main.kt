@@ -187,12 +187,12 @@ fun main(args: Array<String>) {
 		exitProcess(runCli(Cli.commandArgs(args)))
 	}
 	configureJnaForPackagedRuntime()
-	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 	val launchArgs = handleArguments(args)
 	// Normal and --dev runs share the AOT cache, so a window of either keeps it as it is.
 	startAotTrainingIfDue(args, windowOpen = {
 		getAllConfigDirectories().map(::File).filter { it.isDirectory }.any { AppInstance.isOpen(it) }
 	})
+	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 
 	val appScope = CoroutineScope(Dispatchers.Default)
 	setupLogging(appScope)

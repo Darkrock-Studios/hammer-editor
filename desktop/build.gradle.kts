@@ -2,6 +2,7 @@ import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
 import com.darkrockstudios.build.AppImageLayout
 import com.darkrockstudios.build.addLauncher
+import com.darkrockstudios.build.macAppBundle
 import com.darkrockstudios.build.withConsoleSubsystem
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -372,12 +373,12 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 		val java = image.resolve(javaExe)
 		File(packagingJavaHome, javaExe).copyTo(java, overwrite = true)
 		java.setExecutable(true, false)
-		execOps.exec { commandLine(java.absolutePath, nativeAccessArg, "-Xshare:dump") }.result.get()
+		fun dump(vararg options: String) {
+			execOps.exec { commandLine(java.absolutePath, nativeAccessArg, *options, "-Xshare:dump") }.result.get()
+		}
+		dump()
 		// Used when the default heap is too large for compressed oops (machines with 128 GB or more).
-		val noCoops = image.resolve("lib/server/classes_nocoops.jsa").absolutePath
-		execOps.exec {
-			commandLine(java.absolutePath, nativeAccessArg, "-XX:-UseCompressedOops", "-XX:SharedArchiveFile=$noCoops", "-Xshare:dump")
-		}.result.get()
+		dump("-XX:-UseCompressedOops", "-XX:SharedArchiveFile=${image.resolve("lib/server/classes_nocoops.jsa").absolutePath}")
 	}
 }
 // Nothing expands $HOME outside the jpackage launcher.
@@ -409,9 +410,7 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
 	val execOps = project.providers
 	doLast {
-		val dir = appDir.get().asFile
-		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
-			?: error("No .app bundle found in $dir after createReleaseDistributable")
+		val app = macAppBundle(appDir.get().asFile)
 		execOps.exec {
 			executable = "xattr"
 			args("-dr", "com.apple.quarantine", app.absolutePath)
@@ -431,9 +430,20 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 	val signingIdentity = "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
 	val execOps = project.providers
 	doLast {
-		val dir = appDir.get().asFile
-		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
-			?: error("No .app bundle found in $dir")
+		val app = macAppBundle(appDir.get().asFile)
+		fun codesign(file: File, entitlements: File) {
+			execOps.exec {
+				executable = "codesign"
+				args(
+					"--force",
+					"--options", "runtime",
+					"--timestamp",
+					"--entitlements", entitlements.absolutePath,
+					"--sign", signingIdentity,
+					file.absolutePath
+				)
+			}.result.get()
+		}
 		val resourcesDir = app.resolve("Contents/app/resources")
 		if (resourcesDir.isDirectory) {
 			resourcesDir.walkTopDown().filter {
@@ -442,47 +452,15 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 					it.name.endsWith(".so"))
 			}.forEach { f ->
 				logger.lifecycle("Re-signing ${f.relativeTo(app)}")
-				execOps.exec {
-					executable = "codesign"
-					args(
-						"--force",
-						"--options", "runtime",
-						"--timestamp",
-						"--entitlements", runtimeEntitlements.absolutePath,
-						"--sign", signingIdentity,
-						f.absolutePath
-					)
-				}.result.get()
+				codesign(f, runtimeEntitlements)
 			}
 		}
 		// The AOT cache's training launcher, added after jpackage signed the bundle.
-		val trainer = app.resolve("Contents/MacOS/hammer-train")
-		if (trainer.isFile) {
-			execOps.exec {
-				executable = "codesign"
-				args(
-					"--force",
-					"--options", "runtime",
-					"--timestamp",
-					"--entitlements", appEntitlements.absolutePath,
-					"--sign", signingIdentity,
-					trainer.absolutePath
-				)
-			}.result.get()
-		}
+		val trainer = AppImageLayout.MacOs.launcher(app, "hammer-train")
+		if (trainer.isFile) codesign(trainer, appEntitlements)
 		// Re-seal the outermost bundle (no --deep) to pick up the new hashes.
 		logger.lifecycle("Re-sealing ${app.name}")
-		execOps.exec {
-			executable = "codesign"
-			args(
-				"--force",
-				"--options", "runtime",
-				"--timestamp",
-				"--entitlements", appEntitlements.absolutePath,
-				"--sign", signingIdentity,
-				app.absolutePath
-			)
-		}.result.get()
+		codesign(app, appEntitlements)
 	}
 }
 // jpackage gives the app one launcher. The AOT cache's training run gets a hidden second one, and on
@@ -493,10 +471,11 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 		val os = org.gradle.internal.os.OperatingSystem.current()
 		val variant = if (name == "createReleaseDistributable") "main-release" else "main"
 		val appDir = project.layout.buildDirectory.dir("installers/$variant/app").get().asFile
-		val (appImage, layout) = when {
-			os.isWindows -> appDir.resolve("hammer") to AppImageLayout.Windows
-			os.isMacOsX -> appDir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }!!.single() to AppImageLayout.MacOs
-			else -> appDir.resolve("hammer") to AppImageLayout.Linux
+		val appImage = if (os.isMacOsX) macAppBundle(appDir) else appDir.resolve("hammer")
+		val layout = when {
+			os.isWindows -> AppImageLayout.Windows
+			os.isMacOsX -> AppImageLayout.MacOs
+			else -> AppImageLayout.Linux
 		}
 		addLauncher(appImage, layout, launcher = "hammer", name = "hammer-train") { option ->
 			if (option == aotCacheArg) aotTrainingArgs else listOf(option)
