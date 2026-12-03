@@ -117,6 +117,7 @@
 
 
 	<string name="sync_conflict_title_scene_field_name">Name</string>
+	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
 	<string name="sync_conflict_title_scene_field_content">Scene Content</string>
 	<string name="sync_conflict_title_scene_field_outline">Outline</string>
 	<string name="sync_conflict_title_scene_field_notes">Notes</string>
@@ -285,6 +286,7 @@
 		name="sync_log_entity_conflict">Encountered conflict for new Entity, this should not be possible! ID: %1$d TYPE: %2$s
 	</string>
 	<string name="sync_log_entity_failed">Sync failed: %1$s</string>
+	<string name="sync_log_session_invalid">Sync failed: the server no longer has this sync's session. Sync again.</string>
 	<string name="sync_log_duplicate_ids">Some files in this project share an id. Reopen the project to choose which copies to keep.</string>
 	<string name="sync_log_entities_transferred">Entities transferred</string>
 	<string name="sync_log_finalized">Sync finalized</string>
@@ -294,6 +296,7 @@
 
 	<string name="sync_draft_rejected_invalid_name">Rejected draft %1$d from server: unsafe draft name</string>
 	<string name="sync_image_rejected_invalid">Rejected image %1$d from server: not a supported image or unsafe name</string>
+	<string name="sync_encyclopedia_rejected_invalid">Rejected encyclopedia entry %1$d from server: invalid name, tag or alias</string>
 
 	<string name="sync_encyclopedia_deleted">Deleted Encyclopedia ID %1$d from client</string>
 	<string name="sync_note_deleted">Deleted note ID %1$d from client</string>
@@ -310,6 +313,7 @@
 	<string name="sync_scene_downloading">Downloaded scene content for: %1$d</string>
 	<string name="sync_scene_moved_parent">Moved scene %1$d to new parent %2$d</string>
 	<string name="sync_scene_store_content_failed">Failed to save downloaded scene content for: %1$d</string>
+	<string name="sync_scene_rejected_invalid_name">Rejected scene %1$d from server: unsafe scene name</string>
 
 	<string name="sync_scene_group_creating">Creating new group %1$d</string>
 	<string name="sync_scene_group_downloading">Downloaded scene content for: %1$d</string>
