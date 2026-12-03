@@ -308,13 +308,13 @@ class AuthorPortraitTest : WebEndToEndTest() {
 	}
 
 	@Test
-	fun `the dashboard shows the author their own portrait`(): Unit = runBlocking {
+	fun `the account tab shows the author their own portrait`(): Unit = runBlocking {
 		doStartServer()
 		seedWhitelistedAccount(email, password, penName = "Test Author")
 		val authed = login(email, password)
 		authed.uploadPortrait(jpeg())
 
-		val dashboard = authed.get(route("dashboard")).bodyAsText().decodedAttributes()
+		val dashboard = authed.get(route("dashboard/account")).bodyAsText().decodedAttributes()
 		val thumbnail = assertNotNull(Regex("""/dashboard/portrait\?v=\d+""").find(dashboard)).value
 
 		val own = authed.get(route(thumbnail.removePrefix("/")))

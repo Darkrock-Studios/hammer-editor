@@ -1,0 +1,14 @@
+<div class="page-header">
+	<div class="page-header__content">
+		<h1 class="page-header__title">{{msg.dashboard_title}}</h1>
+		<p class="page-header__subtitle">{{msg.dashboard_subtitle}} {{sessionUsername}}</p>
+	</div>
+	<div class="page-header__actions">
+		{{#isAdmin}}
+			<a href="/admin" class="manage-server-button">{{msg.dashboard_manage_server}}</a>
+		{{/isAdmin}}
+		<form action="/logout" method="get" class="logout-form">
+			<button type="submit" class="logout-button">{{msg.admin_logout_button}}</button>
+		</form>
+	</div>
+</div>

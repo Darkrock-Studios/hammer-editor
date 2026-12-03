@@ -86,41 +86,48 @@ fun Route.dashboardPage(
 		route("/dashboard") {
 			get {
 				val session = call.sessions.requireUser()
+				val invites = visibleInvites(session.userId)
+				// The pen name only shapes the invite forms.
+				val hasPenName = invites.isNotEmpty() && hasPenName(accountsRepository, session.userId)
+
+				val model = call.dashboardTabModel(
+					DashboardTab.STORIES,
+					mapOf(
+						"page_stylesheet" to "/assets/css/dashboard.css",
+						"projects" to projectsPage(call, projectsRepository, session.userId),
+					)
+				)
+				model.putAll(call.invitesModel(invites, hasPenName))
+				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
+
+				call.respond(MustacheContent("dashboard.mustache", model))
+			}
+
+			get("/account") {
+				val session = call.sessions.requireUser()
 				val account = accountsRepository.getAccount(session.userId)
-				val projectsModel = getProjectsModel(call, projectsRepository, session.userId)
-				val projects = projectsModel["projects"] ?: error("Projects model not found")
-				val hasPenName = !account.pen_name.isNullOrBlank()
-				val invitesModel = call.invitesModel(visibleInvites(session.userId), hasPenName)
-				val sharedModel = call.sharedProjectsModel(projectAccessResolver, session.userId)
-
 				val penNameUrl = account.pen_name?.let { ProjectName.penNameForUrl(it) }
-
-				// Parse bio markdown to sanitized HTML
 				val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it) }
 
-				val model = call.withDefaults(
+				val model = call.dashboardTabModel(
+					DashboardTab.ACCOUNT,
 					mapOf(
 						"page_stylesheet" to "/assets/css/dashboard.css",
 						"page_script" to "/assets/js/dashboard.js",
 						"page_pre_script" to "/assets/js/pen-name-logic.js",
-						"username" to session.username,
 						"email" to account.email,
 						"penName" to (account.pen_name ?: ""),
 						"penNameUrl" to (penNameUrl ?: ""),
 						"bio" to (account.bio ?: ""),
 						"bioHtml" to (bioHtml ?: ""),
 						"accountCreated" to formatSyncDate(account.created),
-						"isAdmin" to session.isAdmin,
-						"projects" to projects,
 						"communityEnabled" to serverConfig.communityEnabled,
 						"communityMember" to account.community_member,
 						"portraitUrl" to ownPortraitUrl(portraitService, session.userId),
 					)
 				)
-				model.putAll(invitesModel)
-				model.putAll(sharedModel)
 
-				call.respond(MustacheContent("dashboard.mustache", model))
+				call.respond(MustacheContent("dashboard-account.mustache", model))
 			}
 
 			// The author's own portrait, for the dashboard; the public copy is on the author page.
@@ -193,7 +200,7 @@ fun Route.dashboardPage(
 
 			hx.get("/projects-fragment") {
 				val session = call.sessions.requireUser()
-				val model = getProjectsModel(call, projectsRepository, session.userId)
+				val model = call.withDefaults(mapOf("projects" to projectsPage(call, projectsRepository, session.userId)))
 				call.respond(MustacheContent("partials/projects.mustache", model))
 			}
 
@@ -211,6 +218,14 @@ fun Route.dashboardPage(
 						status = HttpStatusCode.NotFound,
 					)
 					return@post
+				}
+
+				// Only an empty own-stories list changes: its empty message depends on there being no shared stories.
+				// Read before any write, so a failed read leaves the pen name and invite untouched.
+				val emptyOwnProjects = if (projectsRepository.getProjectsCount(session.userId) == 0L) {
+					projectsPage(call, projectsRepository, session.userId)
+				} else {
+					null
 				}
 
 				// Accepting needs a pen name, so an account without one sets it here first.
@@ -236,12 +251,6 @@ fun Route.dashboardPage(
 				}
 
 				val accepted = projectMemberRepository.acceptInvite(session.userId, invite.id)
-				// A new pen name shows across the page (account section, bio, community), so reload it.
-				if (setPenName) {
-					call.response.header(HxResponseHeaders.Refresh, "true")
-					call.respond(HttpStatusCode.NoContent)
-					return@post
-				}
 				if (accepted !is ServerResult.Success) {
 					respondTemplateWithToast(
 						templatePath = INVITES_FRAGMENT,
@@ -258,8 +267,14 @@ fun Route.dashboardPage(
 				val model = call.withDefaults(call.invitesModel(visibleInvites(session.userId), hasPenName = true))
 				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
 				model["sharedProjectsOob"] = true
+				var content = renderTemplate(INVITES_FRAGMENT, model) + renderTemplate(SHARED_PROJECTS_FRAGMENT, model)
+				if (emptyOwnProjects != null) {
+					model["projects"] = emptyOwnProjects
+					model["projectsOob"] = true
+					content += renderTemplate(PROJECTS_LIST_FRAGMENT, model)
+				}
 				respondHtmlWithToast(
-					content = renderTemplate(INVITES_FRAGMENT, model) + renderTemplate(SHARED_PROJECTS_FRAGMENT, model),
+					content = content,
 					message = call.msg("dashboard_invite_accepted", invite.projectName),
 				)
 			}
@@ -568,12 +583,13 @@ fun Route.dashboardPage(
 	}
 }
 
-private suspend fun getProjectsModel(
+/** One page of the account's own projects, for the projects partial's `projects` key. */
+private suspend fun projectsPage(
 	call: ApplicationCall,
 	projectsRepository: ProjectsRepository,
 	userId: Long,
 	page: Int? = null
-): MutableMap<String, Any> {
+): Map<String, Any> {
 	val queryPage = call.request.queryParameters["page"]?.toIntOrNull()
 	val actualPage = page ?: queryPage ?: 0
 
@@ -604,14 +620,12 @@ private suspend fun getProjectsModel(
 	projectsModel["hasProjects"] = projectsForTemplate.isNotEmpty()
 	projectsModel["isPaged"] = totalPages > 1
 
-	val model = call.withDefaults()
-	model["projects"] = projectsModel
-
-	return model
+	return projectsModel
 }
 
 private const val INVITES_FRAGMENT = "partials/coauthor-invites.mustache"
 private const val SHARED_PROJECTS_FRAGMENT = "partials/shared-projects.mustache"
+private const val PROJECTS_LIST_FRAGMENT = "partials/projects-list.mustache"
 
 private suspend fun hasPenName(accountsRepository: AccountsRepository, userId: Long): Boolean =
 	!accountsRepository.getAccount(userId).pen_name.isNullOrBlank()
