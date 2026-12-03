@@ -195,8 +195,12 @@ class ClientIdeasSynchronizer(
 			}
 		} catch (e: CancellationException) {
 			// The server already holds what this pass settled, so it is kept for the next sync.
-			withContext(NonCancellable) {
-				ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
+			try {
+				withContext(NonCancellable) {
+					ideasSyncDatasource.update { current -> withDeletesRecordedDuringPass(syncData, startData, current) }
+				}
+			} catch (storeFailure: Exception) {
+				e.addSuppressed(storeFailure)
 			}
 			throw e
 		} catch (e: HttpFailureException) {
