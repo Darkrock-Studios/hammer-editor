@@ -13,3 +13,10 @@
 	outline: 2px solid var(--crepe-color-primary, currentColor);
 	outline-offset: 2px;
 }
+
+.milkdown .milkdown-top-bar .top-bar-item:disabled,
+.milkdown .milkdown-top-bar .top-bar-item[aria-disabled='true'] {
+	opacity: 0.4;
+	cursor: default;
+	background: none;
+}
