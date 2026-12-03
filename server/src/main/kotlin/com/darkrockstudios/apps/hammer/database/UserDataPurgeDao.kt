@@ -42,6 +42,7 @@ class UserDataPurgeDao(
 			db.storyMatureWarningQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllForUser(userId)
 			db.publishedStoryReaderQueries.deleteAllTotalsForUser(userId)
+			db.publishedStoryReaderQueries.deleteAllSignedForUser(userId)
 			db.deletedEntityQueries.deleteAllForUser(userId)
 			db.projectAccessSceneQueries.deleteAllForUser(userId)
 			db.projectAccessQueries.deleteAllAccessForUser(userId)

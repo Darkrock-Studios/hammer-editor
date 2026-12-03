@@ -462,6 +462,7 @@ fun Route.publicStoryPage(
 							projectId = projectId,
 							clientIp = call.request.origin.remoteAddress,
 							userAgent = call.request.userAgent(),
+							readerAccountId = viewerId,
 						)
 					}
 				}
