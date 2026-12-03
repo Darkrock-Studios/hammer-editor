@@ -90,7 +90,7 @@ internal fun startAotTrainingIfDue(
 	if (dir == null || windowOpen()) return
 	dir.mkdirs()
 	if (!Files.isWritable(dir.toPath())) return
-	if (trainingVisits != null) {
+	val held: FileLock? = if (trainingVisits != null) {
 		val lock = runCatching { lockTraining(dir) }.getOrNull()
 		if (lock == null) {
 			// Another training run owns the cache, so this launch goes on as an ordinary one, which writes none.
@@ -98,9 +98,31 @@ internal fun startAotTrainingIfDue(
 			return
 		}
 		trainingLock = lock
-	} else if (trainingRunLive(dir)) {
-		return
+		null
+	} else {
+		// Held while this launch works on the folder. A training run whose window has closed can still be
+		// writing its cache; a lock that cannot be taken at all stops nothing.
+		runCatching { lockTraining(dir) ?: return }.getOrNull()
 	}
+	try {
+		maintainCache(dir, install, classPath, trainingVisits, cacheRejected) { output ->
+			held?.channel()?.close()
+			switchToTraining(output)
+		}
+	} finally {
+		held?.channel()?.close()
+	}
+}
+
+/** The rest of [startAotTrainingIfDue], once this launch may work on [dir]. */
+private fun maintainCache(
+	dir: File,
+	install: String,
+	classPath: String,
+	trainingVisits: File?,
+	cacheRejected: () -> Boolean,
+	switchToTraining: (output: File) -> String,
+) {
 	dir.parentFile?.listFiles()
 		?.filter { it != dir && readInfo(it)?.isFrom(install) != false && !trainingRunLive(it) }
 		?.forEach { it.deleteRecursively() }

@@ -190,7 +190,8 @@ fun main(args: Array<String>) {
 	val launchArgs = handleArguments(args)
 	// Normal and --dev runs share the AOT cache, so a window of either keeps it as it is.
 	startAotTrainingIfDue(args, windowOpen = {
-		getAllConfigDirectories().map(::File).filter { it.isDirectory }.any { AppInstance.isOpen(it) }
+		// One that cannot be checked counts as open, so the launch goes on without training.
+		getAllConfigDirectories().map(::File).filter { it.isDirectory }.any { runCatching { AppInstance.isOpen(it) }.getOrDefault(true) }
 	})
 	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 
