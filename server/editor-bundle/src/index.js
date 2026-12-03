@@ -300,7 +300,8 @@ function alignIcon(shortLeft) {
 
 function alignmentOf(table) {
 	const header = table.rect.table.nodeAt(table.rect.map.map[table.rect.left]);
-	return header ? header.attrs.alignment : null;
+	// A plain --- column parses as null and displays left-aligned.
+	return header ? header.attrs.alignment || 'left' : null;
 }
 
 function tableAt(state) {
