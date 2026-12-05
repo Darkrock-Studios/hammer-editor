@@ -168,6 +168,7 @@ internal class ProjectRootRouter(
 			onShowScene = showScene,
 			onShowEntry = showEntry,
 			onCloseProject = onCloseProject,
+			updateShouldClose = updateShouldClose,
 		)
 	}
 

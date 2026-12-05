@@ -749,6 +749,48 @@ class ProjectRootComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `A note draft restored below Home after process death still counts as unsaved`() =
+		runTest(mainTestDispatcher) {
+			val comp = newComponent()
+			context.resume()
+			comp.showNotes()
+			assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+				.component.showCreateNote()
+			comp.showHome()
+			advanceUntilIdle()
+
+			val restoredContext = context.saveAndRecreate()
+			context.destroy()
+			val restored = ProjectRootComponent(
+				componentContext = restoredContext,
+				projectDef = projectDef,
+				onCloseProject = {},
+				initialDeepLink = null,
+			)
+			restoredContext.resume()
+			advanceUntilIdle()
+
+			assertIs<ProjectRoot.Destination.HomeDestination>(restored.routerState.value.active.instance)
+			assertTrue(restored.unsavedEdits.value)
+		}
+
+	@Test
+	fun `Back at Home is left to Home while its settings are open`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		val home = assertIs<ProjectRoot.Destination.HomeDestination>(comp.routerState.value.active.instance).component
+
+		home.showProjectSettings()
+		advanceUntilIdle()
+		assertFalse(comp.backEnabled.value)
+
+		home.showProjectStats()
+		advanceUntilIdle()
+		assertTrue(comp.backEnabled.value)
+	}
+
+	@Test
 	fun `Back from a destination reached from Home returns to Home`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()

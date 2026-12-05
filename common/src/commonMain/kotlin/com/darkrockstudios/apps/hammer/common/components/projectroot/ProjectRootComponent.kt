@@ -209,6 +209,7 @@ class ProjectRootComponent(
 	override fun onCreate() {
 		super.onCreate()
 
+		updateCloseConfirmRequirement()
 		_unsavedBuffers.value = sceneEditor.hasDirtyBuffers()
 		sceneEditor.subscribeToBufferUpdates(null, scope) {
 			_unsavedBuffers.value = sceneEditor.hasDirtyBuffers()
@@ -469,7 +470,7 @@ class ProjectRootComponent(
 	}
 
 	private fun updateCloseConfirmRequirement() {
-		_backEnabled.value = router.isAtRoot()
+		_backEnabled.value = router.isAtRoot() && router.state.value.active.instance.isAtRoot()
 		_unsavedEdits.value = router.shouldConfirmClose().isNotEmpty()
 	}
 
