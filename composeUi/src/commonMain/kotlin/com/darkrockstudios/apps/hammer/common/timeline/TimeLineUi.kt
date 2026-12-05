@@ -124,6 +124,8 @@ fun TimeLineUi(
 					}
 
 					is TimeLine.Destination.ViewEventDestination -> {
+						val eventId = dest.component.eventId
+						val canFrame = remember(dest.component) { component.canFrameEvent(eventId) }
 						ViewTimeLineEventUi(
 							modifier = Modifier.align(Alignment.TopCenter)
 								.escapeToContainer(PaneId.Detail)
@@ -134,6 +136,11 @@ fun TimeLineUi(
 							sharedTransitionScope = this@SharedTransitionLayout,
 							animatedVisibilityScope = this@ChildStack,
 							fromMark = compact && overDrawing,
+							onFrame = if (canFrame) {
+								{ component.frameEvent(eventId) }
+							} else {
+								null
+							},
 						)
 					}
 
