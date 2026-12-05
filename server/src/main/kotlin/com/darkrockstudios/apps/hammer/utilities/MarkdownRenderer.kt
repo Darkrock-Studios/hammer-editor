@@ -190,11 +190,14 @@ class MarkdownRenderer {
 				}
 			}
 			val style = buildList {
-				width?.let { add("width:$it%") }
+				// An aligned image takes the editor's default width, as it does in the editor and exports.
+				(width ?: align?.let { DEFAULT_IMAGE_WIDTH_PERCENT })?.let { add("width:$it%") }
 				align?.let { add("margin-$it:0") }
 			}
 			return style.joinToString(";").ifEmpty { null }
 		}
+
+		private const val DEFAULT_IMAGE_WIDTH_PERCENT = 70
 
 		private val PROSE_ALIGNMENT: Pattern = Pattern.compile("align-(?:left|center|right|justify)")
 	}

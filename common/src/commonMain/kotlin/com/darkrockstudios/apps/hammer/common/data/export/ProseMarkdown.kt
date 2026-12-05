@@ -92,18 +92,23 @@ fun parseProseMarkdown(
 }
 
 /**
- * The layout of [image], an image node in [text], when it is one the prose formats lay out: an inline
- * image that is the only thing on its line of a top-level paragraph. Null for one in a list or a quote,
- * or used through a reference, which is written as its name.
+ * The images the prose formats lay out in one parsed document of [text]: each inline image that is the
+ * only thing on its line of a top-level paragraph. One in a list or a quote, or used through a
+ * reference, is written as its name.
  */
-internal fun standaloneImageLayout(image: ASTNode, text: CharSequence): ImageLayout? {
-	val paragraph = image.parent?.takeIf { it.type == MarkdownElementTypes.PARAGRAPH } ?: return null
-	if (paragraph.parent?.type != MarkdownElementTypes.MARKDOWN_FILE) return null
-	if (lineNodes(paragraph).none { loneImage(it) === image }) return null
-	return imageLayout(image, text)
+internal class StandaloneImages(val text: CharSequence) {
+	private val loneImages = mutableMapOf<ASTNode, List<ASTNode>>()
+
+	/** [image]'s layout when it is one of these images, else null. */
+	fun layoutOf(image: ASTNode): ImageLayout? {
+		val paragraph = image.parent?.takeIf { it.type == MarkdownElementTypes.PARAGRAPH } ?: return null
+		if (paragraph.parent?.type != MarkdownElementTypes.MARKDOWN_FILE) return null
+		val lone = loneImages.getOrPut(paragraph) { lineNodes(paragraph).mapNotNull(::loneImage) }
+		return if (lone.any { it === image }) imageLayout(image, text) else null
+	}
 }
 
-/** Where in [markdown] each image [standaloneImageLayout] lays out starts, with its layout. */
+/** Where in [markdown] each image [StandaloneImages] lays out starts, with its layout. */
 internal fun standaloneImageLayouts(markdown: String): Map<Int, ImageLayout> =
 	MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown).children
 		.filter { it.type == MarkdownElementTypes.PARAGRAPH }

@@ -529,12 +529,12 @@ class MarkdownRendererTest {
 	}
 
 	@Test
-	fun `markdownToSafeHtml aligns an image right without sizing it`() {
+	fun `markdownToSafeHtml draws an image aligned without a width at the editor's default width`() {
 		val result = renderImages("![Map](hammer://image/12?align=RIGHT)")
 
 		assertTrue(result.contains("""src="hammer://image/12""""), result)
+		assertTrue(result.contains("width:70%"), result)
 		assertTrue(result.contains("margin-right:0"), result)
-		assertFalse(result.contains("width"), result)
 	}
 
 	@Test

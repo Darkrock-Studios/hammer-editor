@@ -266,14 +266,16 @@ private class EpubImageProvider(
 	private val images: Map<Int, PackagedImage>,
 	private val imageNames: Map<Int, String>,
 ) : ImageGeneratingProvider(linkMap, null) {
+	private var standalone = StandaloneImages("")
+
 	override fun renderLink(
 		visitor: HtmlGenerator.HtmlGeneratingVisitor,
 		text: String,
 		node: ASTNode,
 		info: RenderInfo,
 	) {
-		val source = info.destination.toString()
-		val imageId = ImageReferenceSyntax.parseId(source)
+		if (standalone.text !== text) standalone = StandaloneImages(text)
+		val imageId = ImageReferenceSyntax.parseId(unescapeXml(info.destination.toString()))
 		val image = imageId?.let(images::get)
 		when {
 			// Written as an HTML void tag; selfCloseHtmlVoidTags closes it for XHTML.
@@ -281,7 +283,7 @@ private class EpubImageProvider(
 				val attributes = listOfNotNull(
 					"src=\"${image.href}\"",
 					"alt=\"${escapeXml(image.name)}\"",
-					standaloneImageLayout(node, text)?.let(::layoutStyle)?.let { "style=\"$it\"" },
+					standalone.layoutOf(node)?.let(::layoutStyle)?.let { "style=\"$it\"" },
 				)
 				visitor.consumeTagOpen(node, "img", *attributes.toTypedArray())
 			}
@@ -305,6 +307,13 @@ internal fun escapeXml(value: String): String = value
 	.replace("<", "&lt;")
 	.replace(">", "&gt;")
 	.replace("\"", "&quot;")
+
+// The generator hands a destination over HTML-escaped.
+private fun unescapeXml(value: String): String = value
+	.replace("&quot;", "\"")
+	.replace("&gt;", ">")
+	.replace("&lt;", "<")
+	.replace("&amp;", "&")
 
 private fun packageImage(image: ExportImage): PackagedImage? {
 	val extension = image.fileExtension.lowercase()

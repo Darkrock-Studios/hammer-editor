@@ -305,6 +305,24 @@ class ImageReferenceSyntaxTest {
 	// endregion
 
 	@Test
+	fun `parseId names no image for settings the rewriter cannot match`() {
+		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/5?w=50%20"))
+		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/5?w=5.0"))
+		assertEquals(5, ImageReferenceSyntax.parseId("hammer://image/5?w=50&align=left"))
+		assertEquals(5, ImageReferenceSyntax.parseId("hammer://image/5?"))
+	}
+
+	@Test
+	fun `remove drops every image parseId resolves`() {
+		val text = "Before\n![a](hammer://image/5?w=50&align=left)\n![b](hammer://image/5?w=50%20)\nAfter"
+
+		val removed = ImageReferenceSyntax.remove(text, 5)
+
+		val resolved = Regex("""\((hammer://image/[^)]*)\)""").findAll(removed).mapNotNull { ImageReferenceSyntax.parseId(it.groupValues[1]) }
+		assertEquals(emptyList(), resolved.toList(), removed)
+	}
+
+	@Test
 	fun `parseId reads the id of a hammer image source`() {
 		assertEquals(3, ImageReferenceSyntax.parseId("hammer://image/3"))
 		assertEquals(42, ImageReferenceSyntax.parseId(ImageReferenceSyntax.reference(42)))

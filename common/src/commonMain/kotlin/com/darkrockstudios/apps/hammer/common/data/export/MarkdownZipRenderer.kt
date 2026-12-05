@@ -23,7 +23,7 @@ private const val DESTINATION_ENCODED = " ()%#`"
  * Renders the story as a zip of `<project>.md` and, under [MARKDOWN_IMAGES_DIRECTORY], the file of
  * each project image it shows, named as in the project ([ImagesDatasource.getFilename]) and with its
  * bytes unchanged. Each project image in the story points at its file, with the image's name as alt
- * text, and the cover leads the document. An image the other formats lay out ([standaloneImageLayout])
+ * text, and the cover leads the document. An image the other formats lay out ([StandaloneImages])
  * with a size or side set is written as an HTML `img` in a `p` instead, since Markdown has no syntax
  * for either. An image missing from [ExportInput.images] is written as its name, and one with no
  * name is dropped.

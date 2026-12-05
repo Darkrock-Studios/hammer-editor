@@ -49,14 +49,10 @@ object ImageReferenceSyntax {
 
 	/**
 	 * The image id an image source such as `hammer://image/3` names, or null when it names none. Layout
-	 * settings after the id (`hammer://image/3?w=50`) don't change which image it names.
+	 * settings after the id (`hammer://image/3?w=50`) don't change which image it names. Settings the
+	 * rewriter can't match name none, so no image shows that [remove] would leave behind.
 	 */
-	fun parseId(source: String): Int? {
-		if (!source.startsWith(SCHEME_PREFIX)) return null
-		val digits = source.substring(SCHEME_PREFIX.length).substringBefore('?')
-		if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return null
-		return digits.toIntOrNull()
-	}
+	fun parseId(source: String): Int? = SOURCE.matchEntire(source)?.groupValues?.get(1)?.toIntOrNull()
 
 	// The id runs to the last digit and must not continue into a word ("hammer://image/12x" is not
 	// image 12), and the scheme must not be the tail of a longer one.
@@ -70,6 +66,8 @@ object ImageReferenceSyntax {
 	// Layout settings after an image id, see [reference]. Limited to these characters, so they can never
 	// run into the Markdown around them.
 	private const val SETTINGS = """(?:\?[A-Za-z0-9=&]*)?"""
+
+	private val SOURCE = Regex("""hammer://image/(\d+)$SETTINGS""")
 
 	// Blockquote markers and indentation in front of a block.
 	private const val LINE_PREFIX = """[ \t]*(?:>[ \t]*)*"""
