@@ -1,8 +1,20 @@
 package com.darkrockstudios.apps.hammer.desktop
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import com.arkivanov.decompose.Cancellation
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.StoryEditor
+
+/** Tells the AOT cache this launch got as far as drawing a window, once this one draws its first frame. */
+@Composable
+internal fun ConfirmAotCacheLaunch() {
+	LaunchedEffect(Unit) {
+		withFrameNanos { }
+		confirmAotCacheLaunch()
+	}
+}
 
 /** Reports each [TrainingScreen] that [root]'s window shows. */
 internal fun watchTrainingVisits(root: ProjectRoot, record: (TrainingScreen) -> Unit = ::recordTrainingVisit): Cancellation {

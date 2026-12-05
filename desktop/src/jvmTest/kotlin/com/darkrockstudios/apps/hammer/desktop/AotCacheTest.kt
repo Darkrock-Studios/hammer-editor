@@ -17,10 +17,21 @@ class AotCacheTest {
 	private val aot = File(root, "cache/aot")
 	private val dir = File(aot, "4.0.0")
 	private val cache = File(dir, "hammer.aot")
+	private val trained = File(dir, "training.aot")
+	private val dropPending = File(dir, "drop.pending")
 	private var windowOpen = false
 
 	/** Whether the JVM of the next launch could not load the cache. */
 	private var rejected = false
+
+	/** Whether the next launch runs with the off switch. */
+	private var disabled = false
+
+	/** Whether the next launch was handed back by a training run sent to drop the cache. */
+	private var dropHanded = false
+
+	/** Where the last launch sent a training run to drop the cache, if it did. */
+	private var dropOutput: File? = null
 
 	/** Where the training run the last launch switched to writes its cache. */
 	private var output: File? = null
@@ -40,18 +51,23 @@ class AotCacheTest {
 		root.deleteRecursively()
 	}
 
-	/** A launch through the main launcher; true when it switched to the training launcher. */
-	private fun launch(install: Install = opt, dir: File = this.dir): Boolean {
+	/**
+	 * A launch through the main launcher, which draws its first frame unless it crashes before [drawn];
+	 * true when it switched to the training launcher.
+	 */
+	private fun launch(install: Install = opt, dir: File = this.dir, drawn: Boolean = true): Boolean {
 		output = null
+		dropOutput = null
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, install.launcher.path, install.jar.path,
-			trainingVisits = null, cacheRejected = { rejected },
-			switchToTraining = {
-				output = it
+			trainingVisits = null, cacheRejected = { rejected }, disabledByUser = disabled, dropHanded = dropHanded,
+			switchToTraining = { switchedTo, dropping ->
+				if (dropping) dropOutput = switchedTo else output = switchedTo
 				"switched"
 			},
 			switchToMain = { error("A main launch never switches to the main launcher") },
 		)
+		if (drawn && output == null && dropOutput == null) confirmAotCacheLaunch(dir)
 		return output != null
 	}
 
@@ -71,9 +87,11 @@ class AotCacheTest {
 		val visits = File(output.path + ".visits")
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits,
-			switchToTraining = { error("A training run never switches to training") }, switchToMain = switchToMain,
+			switchToTraining = { _, _ -> error("A training run never switches to training") }, switchToMain = switchToMain,
 			exit = { throw Exited(it) },
 		)
+		// Its window draws, as every window does.
+		confirmAotCacheLaunch(dir)
 		screens.forEach { recordTrainingVisit(it, visits) }
 	}
 
@@ -138,6 +156,76 @@ class AotCacheTest {
 		assertEquals("Notes", cache.readText())
 	}
 
+	/** A cache that visited every screen, read by one launch that drew its first frame. */
+	private fun trainedCache() {
+		launch()
+		train(*every)
+		launch()
+	}
+
+	/** Stands in for Windows refusing to delete or replace a cache a running JVM has mapped. */
+	private fun mapCache() {
+		cache.delete()
+		File(cache, "mapped").apply { parentFile.mkdirs(); writeText("") }
+	}
+
+	@Test
+	fun `a launch that drew its first frame keeps the cache`() {
+		trainedCache()
+		launch()
+		assertTrue(cache.exists())
+	}
+
+	@Test
+	fun `a cache whose last launch never drew a frame is dropped for good`() {
+		trainedCache()
+		launch(drawn = false)
+		assertFalse(launch())
+		assertFalse(cache.exists())
+		assertFalse(launch())
+	}
+
+	@Test
+	fun `the off switch drops the cache for good`() {
+		trainedCache()
+		disabled = true
+		assertFalse(launch())
+		assertFalse(cache.exists())
+		disabled = false
+		assertFalse(launch())
+	}
+
+	@Test
+	fun `a cache that cannot be deleted is handed to the training launcher to drop`() {
+		trainedCache()
+		launch(drawn = false)
+		mapCache()
+		launch()
+		assertEquals(trained, dropOutput)
+		assertTrue(dropPending.exists())
+	}
+
+	@Test
+	fun `a launch handed back by a training run that could not drop the cache does not hand it off again`() {
+		trainedCache()
+		dropPending.writeText("")
+		mapCache()
+		dropHanded = true
+		assertFalse(launch())
+		assertEquals(null, dropOutput)
+		assertTrue(dropPending.exists())
+	}
+
+	@Test
+	fun `the training launcher drops a cache it was handed and goes on as an ordinary launch`() {
+		trainedCache()
+		dropPending.writeText("")
+		output = trained
+		assertFailsWith<Replaced> { startTraining(switchToMain = { throw Replaced() }) }
+		assertFalse(cache.exists())
+		assertFalse(dropPending.exists())
+	}
+
 	@Test
 	fun `the first training run writes the cache the next launch reads`() {
 		launch()
@@ -149,7 +237,7 @@ class AotCacheTest {
 		launch()
 		train(TrainingScreen.Notes)
 		launch()
-		assertEquals(File(dir, "training.aot"), output)
+		assertEquals(trained, output)
 	}
 
 	@Test
@@ -187,11 +275,11 @@ class AotCacheTest {
 		}
 		launch()
 		train(*every)
-		// Stands in for Windows refusing to replace a cache a running JVM has mapped.
-		cache.delete()
-		File(cache, "mapped").apply { parentFile.mkdirs(); writeText("") }
+		mapCache()
 		assertTrue(launch())
-		assertEquals(File(dir, "training.aot"), output)
+		assertEquals(trained, output)
+		// Its training run draws, as every run does.
+		confirmAotCacheLaunch(dir)
 		assertFalse(launch())
 	}
 
@@ -201,10 +289,10 @@ class AotCacheTest {
 		train(TrainingScreen.Notes)
 		launch()
 		startTraining(*every)
-		File(dir, "training.aot").writeText("half written")
+		trained.writeText("half written")
 		assertFalse(launch())
 		assertEquals("Notes", cache.readText())
-		assertTrue(File(dir, "training.aot").exists())
+		assertTrue(trained.exists())
 	}
 
 	@Test

@@ -35,7 +35,19 @@ private const val INFO = "hammer.aot.info"
 
 /** Held by a training run until its process ends, which is after its JVM has written the cache. */
 private const val TRAINING_LOCK = "training.lock"
+
+/** Made by a launch that loaded the cache, and deleted once it draws its first frame. */
+private const val UNCONFIRMED = "launch.unconfirmed"
+
+/** A cache to drop that a launch could not delete, as its JVM had it mapped. */
+private const val DROP = "drop.pending"
+
+/** Set on a launch handed to the training launcher to drop the cache, which hands it back, so it does so once. */
+private const val DROP_HANDED_ENV = "HAMMER_AOT_DROP_HANDED"
 internal const val MAX_TRAINING_RUNS = 3
+
+/** Stored as the runs started for jars whose cache was dropped, so they train no more. */
+private const val NO_MORE_TRAINING = Int.MAX_VALUE
 
 /** A training run retries a promotion while the launch that started it, which may map the cache, exits. */
 private const val PROMOTION_ATTEMPTS = 10
@@ -47,6 +59,15 @@ private const val EXIT_LEAVING_TRAINING_FAILED = 1
 internal enum class TrainingScreen { SceneEditor, Notes, Encyclopedia, Timeline }
 
 internal fun isAotTrainingRun(): Boolean = System.getProperty(TRAINING_PROPERTY) == "true"
+
+private fun cacheDir(): File? = System.getProperty(CACHE_DIR_PROPERTY)?.let(::File)
+
+/**
+ * The off switch: `-XX:AOTMode=off` in `_JAVA_OPTIONS` or `JAVA_TOOL_OPTIONS`. Only a JVM option takes
+ * effect before the JVM loads the cache, which a cache that crashes it needs.
+ */
+private fun aotDisabledByUser(): Boolean =
+	listOf("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS").any { System.getenv(it)?.contains("-XX:AOTMode=off") == true }
 
 /** Where this training run notes the screens it shows, beside the cache its JVM writes; null in any other run. */
 private fun trainingVisits(): File? = System.getenv(OUTPUT_ENV)?.takeIf { isAotTrainingRun() }?.let { visitsOf(File(it)) }
@@ -73,18 +94,26 @@ internal fun installOf(launcher: String?, appImage: String?): String {
  * visited the most. A cache the JVM could not load, such as one cut short at exit, is dropped. One run
  * past the limit may still be spent on a better cache that this launch could not swap in.
  *
+ * A launch that loaded the cache and never drew a frame, as when the cache crashes the JVM, has the
+ * cache dropped, as does [disabledByUser]; either way these jars train no more.
+ *
  * Call before this launch claims the config directory. A launch that will hand its arguments to a
  * running window, as [windowOpen] tells, touches nothing. Returns only when this run goes on as it is.
  */
 internal fun startAotTrainingIfDue(
 	args: Array<String>,
 	windowOpen: () -> Boolean,
-	dir: File? = System.getProperty(CACHE_DIR_PROPERTY)?.let(::File),
+	dir: File? = cacheDir(),
 	install: String = installOf(System.getProperty("jpackage.app-path"), System.getenv("APPIMAGE")),
 	classPath: String = System.getProperty("java.class.path").orEmpty(),
 	trainingVisits: File? = trainingVisits(),
 	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
-	switchToTraining: (output: File) -> String = { switchToLauncher(args, TRAINING_LAUNCHER, mapOf(OUTPUT_ENV to it.path)) },
+	disabledByUser: Boolean = aotDisabledByUser(),
+	dropHanded: Boolean = System.getenv(DROP_HANDED_ENV) != null,
+	switchToTraining: (output: File, dropping: Boolean) -> String = { output, dropping ->
+		val env = mapOf(OUTPUT_ENV to output.path) + if (dropping) mapOf(DROP_HANDED_ENV to "1") else emptyMap()
+		switchToLauncher(args, TRAINING_LAUNCHER, env)
+	},
 	switchToMain: () -> String = { switchToLauncher(args, MAIN_LAUNCHER, emptyMap()) },
 	exit: (status: Int) -> Nothing = ::exitWithoutAotCache,
 ) {
@@ -102,37 +131,50 @@ internal fun startAotTrainingIfDue(
 	if (!Files.isWritable(dir.toPath())) return
 	val held: FileLock? = if (trainingVisits != null) {
 		trainingLock = runCatching { lockTraining(dir) }.getOrNull() ?: leaveTraining()
+		val drop = File(dir, DROP)
+		if (drop.exists()) {
+			// Sent here only to delete a cache, which the launch before had mapped and may still while it exits.
+			if (retrying(PROMOTION_ATTEMPTS) { dropCaches(dir) }) drop.delete()
+			leaveTraining()
+		}
 		null
 	} else {
 		// Held while this launch works on the folder. A training run whose window has closed can still be
 		// writing its cache; a lock that cannot be taken at all stops nothing.
 		runCatching { lockTraining(dir) ?: return }.getOrNull()
 	}
-	try {
-		maintainCache(dir, install, classPath, trainingVisits, cacheRejected) { output ->
-			held?.channel()?.close()
-			switchToTraining(output)
+	val release = { held?.channel()?.close() }
+	val goesOnWithCache = try {
+		maintainCache(dir, install, classPath, trainingVisits, cacheRejected, disabledByUser, dropHanded) { output, dropping ->
+			release()
+			switchToTraining(output, dropping)
 		}
 	} finally {
-		held?.channel()?.close()
+		release()
 	}
+	if (goesOnWithCache) File(dir, UNCONFIRMED).createNewFile()
 }
 
-/** The rest of [startAotTrainingIfDue], once this launch may work on [dir]. */
+/**
+ * The rest of [startAotTrainingIfDue], once this launch may work on [dir]. True when this launch goes on
+ * with the cache its JVM loaded; a switch to another launcher that works does not return.
+ */
 private fun maintainCache(
 	dir: File,
 	install: String,
 	classPath: String,
 	trainingVisits: File?,
 	cacheRejected: () -> Boolean,
-	switchToTraining: (output: File) -> String,
-) {
+	disabledByUser: Boolean,
+	dropHanded: Boolean,
+	switchToTraining: (output: File, dropping: Boolean) -> String,
+): Boolean {
 	dir.parentFile?.listFiles()
 		?.filter { it != dir && readInfo(it)?.isFrom(install) != false && !trainingRunLive(it) }
 		?.forEach { it.deleteRecursively() }
 
 	val info = readInfo(dir)
-	if (info != null && !info.isFrom(install)) return
+	if (info != null && !info.isFrom(install)) return false
 	val cache = File(dir, CACHE)
 	// The JVM checks the jars' sizes and times itself before it loads a cache.
 	val loaded = trainingVisits == null && cache.exists() && !cacheRejected()
@@ -142,34 +184,73 @@ private fun maintainCache(
 		dir.listFiles()?.filter { it.name != TRAINING_LOCK }?.forEach { it.delete() }
 		0
 	}
-	writeInfo(dir, info, CacheInfo(install, fingerprint, tries))
+	val current = CacheInfo(install, fingerprint, tries)
+	writeInfo(dir, info, current)
 
 	if (trainingVisits != null) {
 		// A training run's JVM maps no cache, so it can replace one that a main launch on Windows could not.
 		keepBetterCache(dir, PROMOTION_ATTEMPTS)
 		trainingVisits.delete()
-		return
+		return false
 	}
-	if (cache.exists() && !loaded) {
-		cache.delete()
-		visitsOf(cache).delete()
+	val unconfirmed = File(dir, UNCONFIRMED)
+	val drop = File(dir, DROP)
+	if (disabledByUser || drop.exists() || (loaded && unconfirmed.exists())) {
+		unconfirmed.delete()
+		writeInfo(dir, current, current.copy(tries = NO_MORE_TRAINING))
+		if (dropCaches(dir)) {
+			drop.delete()
+		} else {
+			// Windows cannot delete a cache this run has mapped; the training launcher's JVM maps none. When
+			// it could not either, another process has it mapped, and a later launch tries again.
+			drop.createNewFile()
+			if (!dropHanded) System.err.println("Hammer could not hand its AOT cache to be dropped: ${switchToTraining(File(dir, TRAINED), true)}")
+		}
+		return false
 	}
+	if (cache.exists() && !loaded) deleteWithVisits(cache)
 	// What a training run's JVM leaves when it is killed before writing its cache.
 	File(dir, "$CACHE.config").delete()
 	File(dir, "$TRAINED.config").delete()
 	if (keepBetterCache(dir, attempts = 1)) {
-		if (cache.exists() && visitedScreens(cache).size == TrainingScreen.entries.size) return
-		if (tries >= MAX_TRAINING_RUNS) return
+		if (cache.exists() && visitedScreens(cache).size == TrainingScreen.entries.size) return loaded
+		if (tries >= MAX_TRAINING_RUNS) return loaded
 	} else if (tries > MAX_TRAINING_RUNS) {
-		return
+		return loaded
 	}
 	// A run that cannot count itself could repeat forever.
-	if (!writeInfo(dir, null, CacheInfo(install, fingerprint, tries + 1))) return
+	if (!writeInfo(dir, null, current.copy(tries = tries + 1))) return loaded
 	val output = if (cache.exists()) File(dir, TRAINED) else cache
-	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output)}")
+	System.err.println("Hammer could not start its AOT cache training run: ${switchToTraining(output, false)}")
+	return loaded
 }
 
 private var trainingLock: FileLock? = null
+
+/** Deletes the cache and any trained one waiting to replace it; false when the cache is still there. */
+private fun dropCaches(dir: File): Boolean {
+	val cache = File(dir, CACHE)
+	deleteWithVisits(cache)
+	deleteWithVisits(File(dir, TRAINED))
+	return !cache.exists()
+}
+
+private fun deleteWithVisits(cache: File) {
+	cache.delete()
+	visitsOf(cache).delete()
+}
+
+/** Runs [action] up to [attempts] times, [PROMOTION_RETRY_MS] apart, until it returns true. */
+private fun retrying(attempts: Int, action: () -> Boolean): Boolean =
+	(1..attempts).any { attempt ->
+		if (attempt > 1) Thread.sleep(PROMOTION_RETRY_MS)
+		action()
+	}
+
+/** Called once this launch has drawn its first frame, which shows the cache it loaded did not break it. */
+internal fun confirmAotCacheLaunch(dir: File? = cacheDir()) {
+	dir?.let { File(it, UNCONFIRMED).delete() }
+}
 
 /** Whether a training run holds [dir]'s lock; one whose window has closed can still be writing its cache. */
 private fun trainingRunLive(dir: File): Boolean =
@@ -219,15 +300,13 @@ private fun keepBetterCache(dir: File, attempts: Int): Boolean {
 	val trained = File(dir, TRAINED)
 	val cache = File(dir, CACHE)
 	if (trained.exists() && (!cache.exists() || visitedScreens(trained).size > visitedScreens(cache).size)) {
-		val moved = (1..attempts).any { attempt ->
-			if (attempt > 1) Thread.sleep(PROMOTION_RETRY_MS)
+		val moved = retrying(attempts) {
 			runCatching { Files.move(trained.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
 		}
 		if (!moved) return false
 		runCatching { Files.move(visitsOf(trained).toPath(), visitsOf(cache).toPath(), StandardCopyOption.REPLACE_EXISTING) }
 	}
-	trained.delete()
-	visitsOf(trained).delete()
+	deleteWithVisits(trained)
 	return true
 }
 
