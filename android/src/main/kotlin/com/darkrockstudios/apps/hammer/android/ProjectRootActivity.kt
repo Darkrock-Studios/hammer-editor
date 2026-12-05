@@ -205,10 +205,12 @@ class ProjectRootActivity : AppCompatActivity() {
 		val imageLoader: ImageLoader = getKoin().get()
 		setSingletonImageLoaderFactory { imageLoader }
 
-		// Only intercept back when at Home AND there's potential unsaved work to confirm
+		// Only intercept back when at Home AND there's potential unsaved work to confirm,
+		// including in destinations kept below Home.
 		// Otherwise, let Android's default back behavior close the activity
 		val unsavedBuffers by component.unsavedBuffers.subscribeAsState()
-		BackHandler(enabled = backEnabled && (unsavedBuffers || shouldConfirmClose.isNotEmpty())) {
+		val unsavedEdits by component.unsavedEdits.subscribeAsState()
+		BackHandler(enabled = backEnabled && (unsavedBuffers || unsavedEdits || shouldConfirmClose.isNotEmpty())) {
 			component.requestClose()
 		}
 

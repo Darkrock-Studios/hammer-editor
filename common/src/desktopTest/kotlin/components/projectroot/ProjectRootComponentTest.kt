@@ -15,12 +15,16 @@ import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequest
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickResult
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import com.darkrockstudios.apps.hammer.common.components.notes.Notes
+import com.darkrockstudios.apps.hammer.common.components.encyclopedia.Encyclopedia
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.components.projectroot.CloseConfirm
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectDeepLink
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRootComponent
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRootModalRouter
 import com.darkrockstudios.apps.hammer.common.components.projectroot.confirmingProjectRootComponent
+import com.darkrockstudios.apps.hammer.common.components.storyeditor.DetailsRouter
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
@@ -46,6 +50,9 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConfli
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
 import com.darkrockstudios.apps.hammer.common.data.references.AutoConfirmReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.ScrubInvalidReferencesUseCase
+import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexService
+import com.darkrockstudios.apps.hammer.common.data.references.BackfillEntryReferencesUseCase
+import com.darkrockstudios.apps.hammer.common.data.references.CleanupReferencesOnEntryDeleteUseCase
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
@@ -209,6 +216,9 @@ class ProjectRootComponentTest : ComponentTest() {
 				scoped { ProjectDataConflictBroker(projectDef) }
 				scoped<AutoConfirmReferencesUseCase> { mockk(relaxed = true) }
 				scoped<ScrubInvalidReferencesUseCase> { mockk(relaxed = true) }
+				scoped<ReferenceIndexService> { mockk(relaxed = true) }
+				scoped<BackfillEntryReferencesUseCase> { mockk(relaxed = true) }
+				scoped<CleanupReferencesOnEntryDeleteUseCase> { mockk(relaxed = true) }
 				scoped { sceneEditor }
 				scoped { syncJournal }
 				scoped { duplicateIdService }
@@ -570,6 +580,229 @@ class ProjectRootComponentTest : ComponentTest() {
 			assertIs<ProjectRoot.Destination.EditorDestination>(active)
 			assertTrue(active.component.isDetailShown())
 		}
+
+	private fun ProjectRootComponent.tripHome(back: ProjectRoot.DestinationTypes) {
+		showHome()
+		showDestination(back)
+	}
+
+	@Test
+	fun `The open scene is still open after a trip to Home`() = runTest(mainTestDispatcher) {
+		val scene = sceneItem(3)
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+			.component.showScene(scene)
+		advanceUntilIdle()
+
+		comp.tripHome(ProjectRoot.DestinationTypes.Editor)
+		advanceUntilIdle()
+
+		val editor = assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+		assertEquals(
+			DetailsRouter.Config.SceneEditor(scene),
+			editor.component.detailsRouterState.value.active.configuration,
+		)
+	}
+
+	@Test
+	fun `The open scene survives several trips through Home and other destinations`() = runTest(mainTestDispatcher) {
+		val scene = sceneItem(3)
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+			.component.showScene(scene)
+		advanceUntilIdle()
+
+		comp.showHome()
+		comp.showHome()
+		comp.showNotes()
+		comp.onBack()
+		comp.showNotes()
+		comp.showHome()
+		comp.showEditor()
+		advanceUntilIdle()
+
+		val editor = assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+		assertEquals(
+			DetailsRouter.Config.SceneEditor(scene),
+			editor.component.detailsRouterState.value.active.configuration,
+		)
+	}
+
+	@Test
+	fun `The open note is still open after a trip to Home`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showNotes()
+		assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+			.component.showViewNote(5)
+		advanceUntilIdle()
+
+		comp.tripHome(ProjectRoot.DestinationTypes.Notes)
+		advanceUntilIdle()
+
+		val notes = assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+		assertEquals(Notes.Config.ViewNoteConfig(5), notes.component.stack.value.active.configuration)
+	}
+
+	@Test
+	fun `The open encyclopedia entry is still open after a trip to Home`() = runTest(mainTestDispatcher) {
+		val entry = EntryDef(projectDef, id = 4, type = EntryType.PERSON, name = "Hayes")
+		val comp = newComponent()
+		context.resume()
+		comp.showEncyclopedia()
+		assertIs<ProjectRoot.Destination.EncyclopediaDestination>(comp.routerState.value.active.instance)
+			.component.showViewEntry(entry)
+		advanceUntilIdle()
+
+		comp.tripHome(ProjectRoot.DestinationTypes.Encyclopedia)
+		advanceUntilIdle()
+
+		val encyclopedia = assertIs<ProjectRoot.Destination.EncyclopediaDestination>(comp.routerState.value.active.instance)
+		assertEquals(Encyclopedia.Config.ViewEntryConfig(entry), encyclopedia.component.stack.value.active.configuration)
+	}
+
+	@Test
+	fun `The open timeline event dialog is still open after a trip to Home`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showTimeLine()
+		assertIs<ProjectRoot.Destination.TimeLineDestination>(comp.routerState.value.active.instance)
+			.component.showEventDialog(7)
+		advanceUntilIdle()
+
+		comp.tripHome(ProjectRoot.DestinationTypes.TimeLine)
+		advanceUntilIdle()
+
+		val timeline = assertIs<ProjectRoot.Destination.TimeLineDestination>(comp.routerState.value.active.instance)
+		assertEquals(TimeLine.EventDialogConfig(projectDef, 7), timeline.component.eventDialog.value.child?.configuration)
+	}
+
+	@Test
+	fun `Back from Home goes nowhere after visiting other destinations`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		comp.showNotes()
+		comp.showHome()
+		advanceUntilIdle()
+
+		assertTrue(comp.routerState.value.backStack.isEmpty())
+		comp.onBack()
+		advanceUntilIdle()
+
+		assertIs<ProjectRoot.Destination.HomeDestination>(comp.routerState.value.active.instance)
+		assertTrue(comp.isAtRoot())
+	}
+
+	@Test
+	fun `Destinations kept below Home stay live and leave once popped`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		val editorKey = comp.routerState.value.active.key
+		comp.showHome()
+		comp.showNotes()
+		val notesKey = comp.routerState.value.active.key
+		advanceUntilIdle()
+		assertTrue(editorKey in comp.liveDestinationKeys.value)
+		assertTrue(notesKey in comp.liveDestinationKeys.value)
+
+		comp.onBack()
+		advanceUntilIdle()
+
+		assertTrue(editorKey in comp.liveDestinationKeys.value)
+		assertFalse(notesKey in comp.liveDestinationKeys.value)
+	}
+
+	@Test
+	fun `A note left unsaved below Home counts as unsaved edits at Home`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showNotes()
+		assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+			.component.showCreateNote()
+		advanceUntilIdle()
+
+		comp.showHome()
+		advanceUntilIdle()
+
+		assertTrue(comp.unsavedEdits.value)
+	}
+
+	@Test
+	fun `Destinations below Home with nothing unsaved leave no unsaved edits`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showNotes()
+		assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+			.component.showCreateNote()
+		advanceUntilIdle()
+		comp.onBack()
+		comp.showHome()
+		advanceUntilIdle()
+
+		assertFalse(comp.unsavedEdits.value)
+	}
+
+	@Test
+	fun `A note draft restored below Home after process death still counts as unsaved`() =
+		runTest(mainTestDispatcher) {
+			val comp = newComponent()
+			context.resume()
+			comp.showNotes()
+			assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+				.component.showCreateNote()
+			comp.showHome()
+			advanceUntilIdle()
+
+			val restoredContext = context.saveAndRecreate()
+			context.destroy()
+			val restored = ProjectRootComponent(
+				componentContext = restoredContext,
+				projectDef = projectDef,
+				onCloseProject = {},
+				initialDeepLink = null,
+			)
+			restoredContext.resume()
+			advanceUntilIdle()
+
+			assertIs<ProjectRoot.Destination.HomeDestination>(restored.routerState.value.active.instance)
+			assertTrue(restored.unsavedEdits.value)
+		}
+
+	@Test
+	fun `Back at Home is left to Home while its settings are open`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		val home = assertIs<ProjectRoot.Destination.HomeDestination>(comp.routerState.value.active.instance).component
+
+		home.showProjectSettings()
+		advanceUntilIdle()
+		assertFalse(comp.backEnabled.value)
+
+		home.showProjectStats()
+		advanceUntilIdle()
+		assertTrue(comp.backEnabled.value)
+	}
+
+	@Test
+	fun `Back from a destination reached from Home returns to Home`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		comp.tripHome(ProjectRoot.DestinationTypes.Notes)
+		advanceUntilIdle()
+
+		comp.onBack()
+		advanceUntilIdle()
+
+		assertIs<ProjectRoot.Destination.HomeDestination>(comp.routerState.value.active.instance)
+	}
 
 	@Test
 	fun `Protocol mismatch notification surfaces the modal`() = runTest(mainTestDispatcher) {

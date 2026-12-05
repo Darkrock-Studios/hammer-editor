@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.arkivanov.decompose.extensions.compose.stack.Children
 import com.arkivanov.decompose.extensions.compose.stack.animation.fade
 import com.arkivanov.decompose.extensions.compose.stack.animation.predictiveback.predictiveBackAnimation
 import com.arkivanov.decompose.extensions.compose.stack.animation.stackAnimation
@@ -139,9 +138,11 @@ fun FeatureContent(
 	navWidth: Dp = Dp.Unspecified,
 ) {
 	val routerState by component.routerState.subscribeAsState()
-	Children(
+	val liveDestinationKeys by component.liveDestinationKeys.subscribeAsState()
+	DestinationChildren(
 		modifier = modifier,
 		stack = routerState,
+		liveKeys = liveDestinationKeys,
 		animation = predictiveBackAnimation(
 			backHandler = component.backHandler,
 			fallbackAnimation = stackAnimation { _ -> fade() },

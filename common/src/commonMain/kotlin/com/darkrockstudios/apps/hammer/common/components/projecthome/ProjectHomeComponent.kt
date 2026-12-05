@@ -5,6 +5,7 @@ import com.arkivanov.decompose.router.stack.ChildStack
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
+import com.arkivanov.decompose.value.subscribe
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.ComponentToasterImpl
@@ -58,6 +59,7 @@ class ProjectHomeComponent(
 	private val onShowScene: (SceneItem) -> Unit,
 	private val onShowEntry: (EntryDef) -> Unit,
 	private val onCloseProject: (() -> Unit)? = null,
+	private val updateShouldClose: () -> Unit = {},
 ) : ProjectComponentBase(projectDef, componentContext), ProjectHome,
 	ComponentToaster by ComponentToasterImpl() {
 
@@ -83,7 +85,7 @@ class ProjectHomeComponent(
 
 	private val contentRouter = ProjectHomeContentRouter(componentContext, projectDef)
 	override val contentRouterState: Value<ChildStack<ProjectHomeContentRouter.Config, ProjectHome.ContentDestination>> =
-		contentRouter.state
+		contentRouter.state.also { it.subscribe(lifecycle) { updateShouldClose() } }
 
 	private val _state = MutableValue(
 		ProjectHome.State(
@@ -438,7 +440,7 @@ class ProjectHomeComponent(
 		}
 	}
 
-	override fun isAtRoot() = true
+	override fun isAtRoot() = contentRouter.isAtRoot()
 	override fun shouldConfirmClose() = emptySet<CloseConfirm>()
 	override fun getExportStoryFileName(format: String) =
 		exportFileName(projectDef.name, exporters.forFormatOrDefault(format, disabledPlugins).fileExtension)

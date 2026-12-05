@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.common.components.projectroot
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.router.stack.*
 import com.arkivanov.decompose.value.Value
+import com.arkivanov.decompose.value.operator.map
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.Encyclopedia
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.EncyclopediaComponent
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
@@ -47,7 +48,7 @@ internal class ProjectRootRouter(
 
 	private val navigation = StackNavigation<Config>()
 
-	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
+	private val fullStack: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
 		componentContext.childStack(
 			source = navigation,
 			initialStack = {
@@ -63,6 +64,14 @@ internal class ProjectRootRouter(
 			childFactory = ::createChild,
 			serializer = Config.serializer()
 		)
+
+	// Destinations left for Home stay below it, so they return as they were left; Back stops at Home.
+	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> = fullStack.map { stack ->
+		val home = stack.backStack.indexOfLast { it.configuration is Config.HomeConfig }
+		stack.copy(backStack = if (home < 0) emptyList() else stack.backStack.drop(home))
+	}
+
+	val liveDestinationKeys: Value<Set<String>> = fullStack.map { stack -> stack.items.mapTo(HashSet()) { it.key } }
 
 	private fun createChild(
 		config: Config,
@@ -159,6 +168,7 @@ internal class ProjectRootRouter(
 			onShowScene = showScene,
 			onShowEntry = showEntry,
 			onCloseProject = onCloseProject,
+			updateShouldClose = updateShouldClose,
 		)
 	}
 
@@ -181,7 +191,7 @@ internal class ProjectRootRouter(
 	}
 
 	fun showHome() {
-		navigation.popWhile { it !is Config.HomeConfig }
+		navigation.bringToFront(Config.HomeConfig(projectDef = projectDef))
 	}
 
 	override fun isAtRoot(): Boolean {
@@ -189,17 +199,17 @@ internal class ProjectRootRouter(
 	}
 
 	override fun shouldConfirmClose(): Set<CloseConfirm> {
-		return state.value.items.flatMap {
+		return fullStack.value.items.flatMap {
 			it.instance.shouldConfirmClose()
 		}.toSet()
 	}
 
 	override fun discardUnsaved(item: CloseConfirm) {
-		state.value.items.forEach { it.instance.discardUnsaved(item) }
+		fullStack.value.items.forEach { it.instance.discardUnsaved(item) }
 	}
 
 	fun onBack() {
-		navigation.pop()
+		if (!isAtRoot()) navigation.pop()
 	}
 
 	init {
