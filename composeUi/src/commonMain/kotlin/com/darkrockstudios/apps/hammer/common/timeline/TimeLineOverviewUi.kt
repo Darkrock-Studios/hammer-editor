@@ -125,7 +125,7 @@ fun TimeLineOverviewUi(
 	switcher: TimelineSwitcherActions,
 	sharedTransitionScope: SharedTransitionScope,
 	animatedVisibilityScope: AnimatedVisibilityScope,
-	openEvent: (eventId: Int) -> Unit = viewEvent,
+	openEventDialog: ((eventId: Int) -> Unit)? = null,
 	openedEventId: Int? = null,
 	lastLayout: LastTimelineLayout = remember { LastTimelineLayout() },
 	onOrphansLeft: (left: Int) -> Unit = {},
@@ -136,6 +136,9 @@ fun TimeLineOverviewUi(
 	val screen = LocalScreenCharacteristic.current
 	val isWide = screen.isWide
 	val isExpanded = screen.windowWidthClass == WindowWidthSizeClass.Expanded
+	// A phone has no room for the dialog, so there an event opened from the drawing opens full screen.
+	val dialogOpen = openEventDialog.takeIf { screen.windowWidthClass != WindowWidthSizeClass.Compact }
+	val openEvent: (eventId: Int) -> Unit = dialogOpen ?: viewEvent
 
 	var showSearchBar by rememberSaveable { mutableStateOf(false) }
 
@@ -169,7 +172,7 @@ fun TimeLineOverviewUi(
 	val words = rememberStoryDateWords()
 
 	val branch = when {
-		dated && state.filtered.drawingRows.isNotEmpty() -> OverviewContent.Drawing
+		state.showsDrawing -> OverviewContent.Drawing
 		visibleRows.isEmpty() -> OverviewContent.Empty
 		else -> OverviewContent.List
 	}
@@ -460,15 +463,23 @@ fun TimeLineOverviewUi(
 									else -> target.eventId?.let(openEvent)
 								}
 							},
-							// The event's mark hands its bounds to the dialog opened from it, and takes them back.
-							// Its own visibility transition is what drives the shrink back into it on close.
+							// The event's mark hands its bounds to the event opened from it, and takes them back.
 							eventSource = { id ->
-								EventMarkSource(
-									eventId = id,
-									visible = openedEventId != id,
-									sharedTransitionScope = sharedTransitionScope,
-									modifier = Modifier.matchParentSize(),
-								)
+								if (dialogOpen != null) {
+									EventMarkSource(
+										eventId = id,
+										visible = openedEventId != id,
+										sharedTransitionScope = sharedTransitionScope,
+										modifier = Modifier.matchParentSize(),
+									)
+								} else {
+									FullScreenEventMarkSource(
+										eventId = id,
+										sharedTransitionScope = sharedTransitionScope,
+										animatedVisibilityScope = animatedVisibilityScope,
+										modifier = Modifier.matchParentSize(),
+									)
+								}
 							},
 							previews = component.previews,
 							requestPreview = component::requestPreview,
@@ -557,3 +568,7 @@ fun TimeLineOverviewUi(
 }
 
 private enum class OverviewContent { Drawing, Empty, List }
+
+/** Whether the overview shows the timeline's drawing rather than its list. */
+internal val TimeLineOverview.State.showsDrawing: Boolean
+	get() = mode == TimelineMode.DATED && filtered.drawingRows.isNotEmpty()

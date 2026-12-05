@@ -241,6 +241,9 @@ class TimeLineComponent(
 		if (!onSelectedTimeline(eventId)) return
 		overview?.setFrame(TimelineFrame.Band(eventId))
 		dialogNavigation.dismiss()
+		if ((stack.value.active.configuration as? TimeLine.Config.ViewEventConfig)?.eventId == eventId) {
+			showOverview()
+		}
 	}
 
 	override fun selectTimeline(selection: TimelineSelection) {

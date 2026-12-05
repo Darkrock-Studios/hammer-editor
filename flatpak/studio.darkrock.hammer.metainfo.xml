@@ -32,6 +32,11 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+        <release version="3.13.0" date="2026-12-05">
+            <description>
+                <p>RELEASE PIPELINE TESTING</p>
+            </description>
+        </release>
         <release version="3.12.2" date="2026-11-21">
             <description>
                 <p>- Projects with several files claiming the same id now open. Identical copies are merged automatically, and a new dialog lets you choose which of the rest to keep. Sync waits until they are resolved</p>

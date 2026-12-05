@@ -419,10 +419,34 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 	val execOps = project.providers
 	doLast {
 		val app = macAppBundle(appDir.get().asFile)
-		execOps.exec {
+		// xattr -d has exited 1 on GitHub's macOS runners for reasons its swallowed output never
+		// showed, so its exit code is not trusted; the listing below is. -s acts on symlinks
+		// themselves instead of following them.
+		val delete = execOps.exec {
 			executable = "xattr"
-			args("-dr", "com.apple.quarantine", app.absolutePath)
-		}.result.get()
+			args("-drs", "com.apple.quarantine", app.absolutePath)
+			isIgnoreExitValue = true
+		}
+		val deleteExit = delete.result.get().exitValue
+		if (deleteExit != 0) {
+			logger.warn("xattr -d exited $deleteExit: ${delete.standardError.asText.get().trim()}")
+		}
+		// Lists "<path>: <name>" for every attribute, zero-length ones included, and exits
+		// non-zero if any file cannot be read; find -xattrname treats both as a non-match.
+		val list = execOps.exec {
+			executable = "xattr"
+			args("-rs", app.absolutePath)
+			isIgnoreExitValue = true
+		}
+		val listExit = list.result.get().exitValue
+		if (listExit != 0) {
+			error("Could not check ${app.name} for quarantine (xattr exited $listExit): ${list.standardError.asText.get().trim()}")
+		}
+		val remaining = list.standardOutput.asText.get().lines()
+			.filter { it.endsWith(": com.apple.quarantine") }
+		if (remaining.isNotEmpty()) {
+			error("Quarantine attribute still set on:\n${remaining.joinToString("\n")}")
+		}
 	}
 }
 // Compose Desktop doesn't sign files under Contents/app/resources/ — they

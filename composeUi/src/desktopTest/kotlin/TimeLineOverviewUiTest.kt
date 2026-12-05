@@ -213,6 +213,7 @@ class TimeLineOverviewUiTest : BaseTest() {
 		shown: () -> Boolean = { true },
 		layoutHost: TimelineLayoutHost = TimelineLayoutHost(EmptyCoroutineContext),
 		lastLayout: LastTimelineLayout? = null,
+		openEventDialog: ((Int) -> Unit)? = null,
 		switcher: TimelineSwitcherActions = TimelineSwitcherActions.None,
 		uiScope: CoroutineScope = scope,
 		onOrphansLeft: (Int) -> Unit = {},
@@ -228,6 +229,7 @@ class TimeLineOverviewUiTest : BaseTest() {
 								component = component,
 								scope = uiScope,
 								viewEvent = viewEvent,
+								openEventDialog = openEventDialog,
 								switcher = switcher,
 								sharedTransitionScope = this@SharedTransitionLayout,
 								animatedVisibilityScope = this@AnimatedVisibility,
@@ -770,6 +772,43 @@ class TimeLineOverviewUiTest : BaseTest() {
 
 		assertEquals(listOf(3), opened)
 		assertEquals(before, besideTheSiege())
+	}
+
+	@Test
+	fun `On a phone a drawn event opens full screen rather than in the dialog`() {
+		val viewed = mutableListOf<Int>()
+		val dialogs = mutableListOf<Int>()
+		showOverview(
+			siegeBesideTheMoat(),
+			viewEvent = { viewed += it },
+			screen = phoneScreen,
+			size = DpSize(360.dp, 760.dp),
+			openEventDialog = { dialogs += it },
+		)
+
+		compose.onNodeWithTag(HitTarget.Band(3).testTag()).performClick()
+		compose.waitForIdle()
+
+		assertEquals(listOf(3), viewed)
+		assertEquals(emptyList(), dialogs)
+	}
+
+	@Test
+	fun `On a desktop a drawn event opens in the dialog`() {
+		val viewed = mutableListOf<Int>()
+		val dialogs = mutableListOf<Int>()
+		showOverview(
+			siegeBesideTheMoat(),
+			viewEvent = { viewed += it },
+			screen = desktopScreen,
+			openEventDialog = { dialogs += it },
+		)
+
+		compose.onNodeWithTag(HitTarget.Band(3).testTag()).performClick()
+		compose.waitForIdle()
+
+		assertEquals(listOf(3), dialogs)
+		assertEquals(emptyList(), viewed)
 	}
 
 	@Test

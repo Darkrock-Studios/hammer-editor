@@ -243,6 +243,76 @@ class TimeLineComponentTest : TimelineComponentTestBase() {
 		assertFalse(component.canFrameEvent(siege.id), "already framed")
 	}
 
+	@Test
+	fun `framing from a full-screen event frames the drawing on its band and returns to it`() = runTest(mainTestDispatcher) {
+		givenProject()
+		timelineService.switchToDated(TimelineDef.MAIN_ID, CalendarDef())
+		val siege = (timelineService.createEvent(
+			TimelineEventDraft(title = "Siege", start = StoryDate(mapOf("year" to 1L)), end = StoryDate(mapOf("year" to 4L)))
+		) as TimelineResult.Ok).event!!
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		component.showViewEvent(siege.id)
+		advanceUntilIdle()
+
+		assertTrue(component.canFrameEvent(siege.id))
+		component.frameEvent(siege.id)
+		advanceUntilIdle()
+
+		val overview = assertIs<TimeLine.Destination.TimeLineOverviewDestination>(component.stack.value.active.instance).component
+		assertEquals(TimelineFrame.Band(siege.id), overview.state.value.frame)
+	}
+
+	@Test
+	fun `framing from a full-screen event over another returns to the drawing`() = runTest(mainTestDispatcher) {
+		givenProject()
+		timelineService.switchToDated(TimelineDef.MAIN_ID, CalendarDef())
+		val siege = (timelineService.createEvent(
+			TimelineEventDraft(title = "Siege", start = StoryDate(mapOf("year" to 1L)), end = StoryDate(mapOf("year" to 4L)))
+		) as TimelineResult.Ok).event!!
+		val truce = (timelineService.createEvent(
+			TimelineEventDraft(title = "Truce", start = StoryDate(mapOf("year" to 5L)))
+		) as TimelineResult.Ok).event!!
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		component.showViewEvent(truce.id)
+		component.showViewEvent(siege.id)
+		advanceUntilIdle()
+
+		component.frameEvent(siege.id)
+		advanceUntilIdle()
+
+		val overview = assertIs<TimeLine.Destination.TimeLineOverviewDestination>(component.stack.value.active.instance).component
+		assertEquals(TimelineFrame.Band(siege.id), overview.state.value.frame)
+	}
+
+	@Test
+	fun `framing from a dialog leaves a different full-screen event open`() = runTest(mainTestDispatcher) {
+		givenProject()
+		timelineService.switchToDated(TimelineDef.MAIN_ID, CalendarDef())
+		val siege = (timelineService.createEvent(
+			TimelineEventDraft(title = "Siege", start = StoryDate(mapOf("year" to 1L)), end = StoryDate(mapOf("year" to 4L)))
+		) as TimelineResult.Ok).event!!
+		val truce = (timelineService.createEvent(
+			TimelineEventDraft(title = "Truce", start = StoryDate(mapOf("year" to 5L)))
+		) as TimelineResult.Ok).event!!
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		component.showViewEvent(truce.id)
+		component.showEventDialog(siege.id)
+		advanceUntilIdle()
+
+		component.frameEvent(siege.id)
+		advanceUntilIdle()
+
+		val open = assertIs<TimeLine.Destination.ViewEventDestination>(component.stack.value.active.instance).component
+		assertEquals(truce.id, open.eventId)
+		assertNull(component.eventDialog.value.child)
+	}
+
 	// region Selection
 
 	@Test

@@ -143,7 +143,7 @@ internal fun TimelineRailRow(
 			modifier = Modifier
 				.fillMaxWidth()
 				.sharedElement(
-					sharedContentState = rememberSharedContentState(key = "timeline-card-${event.id}"),
+					sharedContentState = rememberSharedContentState(eventCardKey(event.id)),
 					animatedVisibilityScope = animatedVisibilityScope,
 				)
 				.clickable(onClick = onClick)

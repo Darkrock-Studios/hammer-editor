@@ -234,6 +234,8 @@ powerAssert {
 	}
 }
 tasks.named<Test>("desktopTest") {
+	// The suite needs more than Gradle's 512 MB default heap.
+	maxHeapSize = "2g"
 	val doc = rootProject.file("docs/KEYBOARD-SHORTCUTS.md")
 	inputs.file(doc)
 	systemProperty("hammer.keyboardShortcutsDoc", doc.absolutePath)
