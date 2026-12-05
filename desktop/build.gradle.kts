@@ -111,18 +111,20 @@ val runtimeModules: List<String> = providers.exec {
 
 // The app's JVM reads this AOT cache, and the training launcher's JVM writes it (see AotCache.kt).
 // The jpackage launcher expands environment variables in its .cfg.
+// Forward slashes everywhere, Windows included: jpackage takes a backslash in a java option as an escape
+// and drops it, which left `$LOCALAPPDATADarkrockStudioshammerCache...` in the .cfg. The JVM reads either.
 val aotCacheDir: String = run {
 	val os = org.gradle.internal.os.OperatingSystem.current()
 	val version = libs.versions.app.get()
 	when {
-		os.isWindows -> "\$LOCALAPPDATA\\DarkrockStudios\\hammer\\Cache\\aot\\$version"
+		os.isWindows -> "\$LOCALAPPDATA/DarkrockStudios/hammer/Cache/aot/$version"
 		os.isMacOsX -> "\$HOME/Library/Caches/hammer/aot/$version"
 		else -> "\$HOME/.cache/hammer/aot/$version"
 	}
 }
 // Also given to the base archive's dump: a module option that differs at run time turns off its module graph.
 val nativeAccessArg = "--enable-native-access=ALL-UNNAMED"
-val aotCacheArg = "-XX:AOTCache=$aotCacheDir${File.separator}hammer.aot"
+val aotCacheArg = "-XX:AOTCache=$aotCacheDir/hammer.aot"
 val aotCacheArgs = listOf(aotCacheArg, "-Dhammer.aot.dir=$aotCacheDir")
 // The JVM refuses to start with both AOTCache and AOTCacheOutput. Hammer sets where a training run writes.
 val aotTrainingArgs = listOf("-XX:AOTCacheOutput=\$HAMMER_AOT_OUTPUT", "-Dhammer.aot.training=true")
