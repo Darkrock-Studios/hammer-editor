@@ -218,7 +218,7 @@ class EpubStoryRendererTest {
 	@Test
 	fun `an image with layout settings is embedded at the book's own size`() {
 		val entries = renderEntries(
-			listOf(StoryChapter("Alpha", "Before.\n\n![cat](hammer://image/3?w=50&float=left)\n\nAfter.")),
+			listOf(StoryChapter("Alpha", "Before.\n\n![cat](hammer://image/3?w=50&align=left)\n\nAfter.")),
 			images = mapOf(3 to catImage),
 		)
 

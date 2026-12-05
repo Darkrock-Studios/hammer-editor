@@ -139,7 +139,7 @@ class MarkdownZipExporterTest {
 	fun `an image with layout settings points at its file, without the settings`() {
 		val images = mapOf(image(1, "Cat"))
 
-		val text = render("Before.\n\n![image](hammer://image/1?w=50&float=left)\n\nAfter.", images).markdown()
+		val text = render("Before.\n\n![image](hammer://image/1?w=50&align=left)\n\nAfter.", images).markdown()
 
 		assertEquals("${STORY_ONE}Before.\n\n![Cat](images/1~Cat.png)\n\nAfter.\n", text)
 	}

@@ -588,7 +588,7 @@ class MarkdownProjector(
 			i++
 		}
 		if (i == digitsStart || i >= end) return -1
-		// Layout settings (`?w=50&float=left`), in the characters ImageReferenceSyntax allows for them.
+		// Layout settings (`?w=50&align=left`), in the characters ImageReferenceSyntax allows for them.
 		if (src[i] == '?') {
 			i++
 			while (i < end && src[i].isImageSettingChar()) i++

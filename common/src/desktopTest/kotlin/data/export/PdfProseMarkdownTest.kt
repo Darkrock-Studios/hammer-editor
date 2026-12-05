@@ -290,7 +290,7 @@ class PdfProseMarkdownTest {
 	@Test
 	fun `a project image with layout settings is still an image block`() {
 		val names = mapOf(3 to "Cheshire Cat")
-		val blocks = parseProseMarkdown("![image](hammer://image/3?w=25&float=right)", imageName = names::get)
+		val blocks = parseProseMarkdown("![image](hammer://image/3?w=25&align=right)", imageName = names::get)
 
 		assertEquals(listOf<ProseBlock>(ProseBlock.Image(3, "Cheshire Cat")), blocks)
 	}

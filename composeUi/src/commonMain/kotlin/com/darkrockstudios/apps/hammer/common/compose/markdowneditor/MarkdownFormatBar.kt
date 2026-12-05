@@ -77,7 +77,7 @@ import com.darkrockstudios.apps.hammer.common.compose.italicShortcutModifier
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.strikethroughShortcutModifier
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
-import com.darkrockstudios.apps.hammer.common.data.references.ImageFloat
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
 import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.apps.hammer.markdown_format_bar_blockquote
@@ -93,9 +93,6 @@ import com.darkrockstudios.apps.hammer.markdown_format_bar_alignment
 import com.darkrockstudios.apps.hammer.markdown_format_bar_highlight
 import com.darkrockstudios.apps.hammer.markdown_format_bar_horizontal_rule
 import com.darkrockstudios.apps.hammer.markdown_format_bar_image
-import com.darkrockstudios.apps.hammer.markdown_format_bar_image_center
-import com.darkrockstudios.apps.hammer.markdown_format_bar_image_float_left
-import com.darkrockstudios.apps.hammer.markdown_format_bar_image_float_right
 import com.darkrockstudios.apps.hammer.markdown_format_bar_image_layout
 import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_default
 import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_full
@@ -454,9 +451,9 @@ private fun ImageLayoutMenu(state: TextEditorState) {
 				item(label.get(), current.widthPercent == width, current.copy(widthPercent = width))
 			}
 			HorizontalDivider()
-			item(Res.string.markdown_format_bar_image_float_left.get(), current.float == ImageFloat.LEFT, current.copy(float = ImageFloat.LEFT))
-			item(Res.string.markdown_format_bar_image_center.get(), current.float == null, current.copy(float = null))
-			item(Res.string.markdown_format_bar_image_float_right.get(), current.float == ImageFloat.RIGHT, current.copy(float = ImageFloat.RIGHT))
+			item(Res.string.markdown_format_bar_align_left.get(), current.align == ImageAlign.LEFT, current.copy(align = ImageAlign.LEFT))
+			item(Res.string.markdown_format_bar_align_center.get(), current.align == null, current.copy(align = null))
+			item(Res.string.markdown_format_bar_align_right.get(), current.align == ImageAlign.RIGHT, current.copy(align = ImageAlign.RIGHT))
 		}
 	}
 }

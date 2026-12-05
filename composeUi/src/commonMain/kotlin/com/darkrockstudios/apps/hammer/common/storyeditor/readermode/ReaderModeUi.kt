@@ -365,6 +365,7 @@ private fun ReadingColumn(
 					modifier = Modifier.fillMaxWidth().testTag(readerSceneBodyTag(row.scene.id)),
 					importDuringComposition = true,
 					isSelectable = true,
+					imageLayouts = true,
 				)
 
 				ReaderRow.EmptyChapter -> Text(

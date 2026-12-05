@@ -22,7 +22,7 @@ fun loadSceneContent(markdown: MarkdownExtension, sceneContent: SceneContent?) {
 
 fun loadSceneContent(markdown: MarkdownExtension, sceneMarkdown: String) {
 	markdown.importMarkdown(sceneMarkdown)
-	// The import draws every image at the default size; size each to its layout.
+	// The import draws every image at the default size, centred.
 	applyImageLayouts(markdown.editorState)
 }
 

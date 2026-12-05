@@ -1,6 +1,6 @@
 package repositories.references
 
-import com.darkrockstudios.apps.hammer.common.data.references.ImageFloat
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
 import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import org.junit.jupiter.api.Test
@@ -307,7 +307,7 @@ class ImageReferenceSyntaxTest {
 
 	@Test
 	fun `parseId reads the id of a source that carries layout settings`() {
-		assertEquals(12, ImageReferenceSyntax.parseId("hammer://image/12?w=50&float=left"))
+		assertEquals(12, ImageReferenceSyntax.parseId("hammer://image/12?w=50&align=left"))
 		assertEquals(12, ImageReferenceSyntax.parseId("hammer://image/12?"))
 		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/12x?w=50"))
 		assertEquals(null, ImageReferenceSyntax.parseId("hammer://image/?w=50"))
@@ -316,26 +316,26 @@ class ImageReferenceSyntaxTest {
 	@Test
 	fun `reference writes layout settings, and a default layout as a plain reference`() {
 		assertEquals(
-			"hammer://image/12?w=50&float=left",
-			ImageReferenceSyntax.reference(12, ImageLayout(widthPercent = 50, float = ImageFloat.LEFT)),
+			"hammer://image/12?w=50&align=left",
+			ImageReferenceSyntax.reference(12, ImageLayout(widthPercent = 50, align = ImageAlign.LEFT)),
 		)
 		assertEquals("hammer://image/12?w=25", ImageReferenceSyntax.reference(12, ImageLayout(widthPercent = 25)))
-		assertEquals("hammer://image/12?float=right", ImageReferenceSyntax.reference(12, ImageLayout(float = ImageFloat.RIGHT)))
+		assertEquals("hammer://image/12?align=right", ImageReferenceSyntax.reference(12, ImageLayout(align = ImageAlign.RIGHT)))
 		assertEquals("hammer://image/12", ImageReferenceSyntax.reference(12, ImageLayout.DEFAULT))
 	}
 
 	@Test
 	fun `parseLayout reads back what reference writes`() {
-		val layout = ImageLayout(widthPercent = 75, float = ImageFloat.RIGHT)
+		val layout = ImageLayout(widthPercent = 75, align = ImageAlign.RIGHT)
 		assertEquals(layout, ImageReferenceSyntax.parseLayout(ImageReferenceSyntax.reference(4, layout)))
 		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4"))
 		// Order isn't significant when reading.
-		assertEquals(layout, ImageReferenceSyntax.parseLayout("hammer://image/4?float=right&w=75"))
+		assertEquals(layout, ImageReferenceSyntax.parseLayout("hammer://image/4?align=right&w=75"))
 	}
 
 	@Test
 	fun `parseLayout ignores settings it does not understand`() {
-		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=0&float=up"))
+		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=0&align=up"))
 		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=101"))
 		assertEquals(ImageLayout.DEFAULT, ImageReferenceSyntax.parseLayout("hammer://image/4?w=abc"))
 		assertEquals(ImageLayout(widthPercent = 50), ImageReferenceSyntax.parseLayout("hammer://image/4?w=50&zoom=2"))
@@ -344,16 +344,16 @@ class ImageReferenceSyntaxTest {
 
 	@Test
 	fun `findIds and remap see an image with layout settings, and remap keeps them`() {
-		val text = "![a](hammer://image/5?w=50&float=left)"
+		val text = "![a](hammer://image/5?w=50&align=left)"
 		assertEquals(setOf(5), ImageReferenceSyntax.findIds(text))
-		assertEquals("![a](hammer://image/9?w=50&float=left)", ImageReferenceSyntax.remap(text, mapOf(5 to 9)))
+		assertEquals("![a](hammer://image/9?w=50&align=left)", ImageReferenceSyntax.remap(text, mapOf(5 to 9)))
 	}
 
 	@Test
 	fun `remove drops an image with layout settings, in every spelling`() {
-		assertRemoves("Before\n![a](hammer://image/5?w=50&float=left)\nAfter", "Before\nAfter")
+		assertRemoves("Before\n![a](hammer://image/5?w=50&align=left)\nAfter", "Before\nAfter")
 		assertRemoves("Before\n![a](<hammer://image/5?w=50>)\nAfter", "Before\nAfter")
-		assertRemoves("Before\n![a](hammer://image/5?float=right \"A title\")\nAfter", "Before\nAfter")
+		assertRemoves("Before\n![a](hammer://image/5?align=right \"A title\")\nAfter", "Before\nAfter")
 		// As for a plain reference, the definition's line goes and the text before it keeps its newline.
 		assertRemoves("Before\n![a][map]\nAfter\n\n[map]: hammer://image/5?w=25", "Before\nAfter\n")
 		assertRemoves("Before\n![a][map]\nAfter\n\n[map]: hammer://image/5", "Before\nAfter\n")

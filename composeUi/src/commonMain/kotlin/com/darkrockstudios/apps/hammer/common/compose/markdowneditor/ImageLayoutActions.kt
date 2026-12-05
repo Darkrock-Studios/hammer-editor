@@ -1,41 +1,49 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
 import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.richstyle.IMAGE_PLACEHOLDER
+import com.darkrockstudios.texteditor.richstyle.ImageBlockAlignment
 import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.texteditor.richstyle.ImageBlockSpanStyle
 import com.darkrockstudios.texteditor.richstyle.ImageLength
 import com.darkrockstudios.texteditor.richstyle.RichSpan
 import com.darkrockstudios.texteditor.state.TextEditorState
 
-/** The size [this] layout draws an image at in the editor, or null for the editor's default size. */
 fun ImageLayout.blockSize(): ImageBlockSize? =
 	widthPercent?.let { ImageBlockSize(maxWidth = ImageLength.Fraction(it / 100f), upscale = true) }
 
-/**
- * Draws each image at the width its source's layout asks for. The editor's Markdown import gives
- * every image the default size, so call this after loading text. It changes only how images are
- * drawn, not the text: there is nothing to save, and nothing to undo.
- */
-fun applyImageLayouts(state: TextEditorState) {
-	val unsized = state.richSpanManager.getAllRichSpans().filter { span ->
-		val style = span.style as? ImageBlockSpanStyle ?: return@filter false
-		style.size != ImageReferenceSyntax.parseLayout(style.source).blockSize()
-	}
-	if (unsized.isEmpty()) return
-	val sized = unsized.map { span ->
-		val style = span.style as ImageBlockSpanStyle
-		RichSpan(span.range, style.copy(size = ImageReferenceSyntax.parseLayout(style.source).blockSize()))
-	}
-	state.updateRichSpans(unsized, sized)
+fun ImageLayout.blockAlignment(): ImageBlockAlignment = when (align) {
+	ImageAlign.LEFT -> ImageBlockAlignment.Left
+	ImageAlign.RIGHT -> ImageBlockAlignment.Right
+	null -> ImageBlockAlignment.Center
 }
 
-/** The image block on the cursor's line, or null when there is none. */
+/** [this] image drawn as its source's layout asks. */
+private fun ImageBlockSpanStyle.laidOut(): ImageBlockSpanStyle {
+	val layout = ImageReferenceSyntax.parseLayout(source)
+	return copy(size = layout.blockSize(), align = layout.blockAlignment())
+}
+
+/**
+ * Draws each image as its source's layout asks. The editor's Markdown import draws every image at
+ * the default size, centred, so call this after loading text. It changes only how images are drawn,
+ * not the text: there is nothing to save, and nothing to undo.
+ */
+fun applyImageLayouts(state: TextEditorState) {
+	val stale = state.richSpanManager.getAllRichSpans().filter { span ->
+		val style = span.style as? ImageBlockSpanStyle ?: return@filter false
+		style != style.laidOut()
+	}
+	if (stale.isEmpty()) return
+	val laidOut = stale.map { span -> RichSpan(span.range, (span.style as ImageBlockSpanStyle).laidOut()) }
+	state.updateRichSpans(stale, laidOut)
+}
+
 fun imageAtCursor(state: TextEditorState): RichSpan? = imageOnLine(state, state.cursorPosition.line)
 
-/** The image block on [line], or null when there is none. */
 fun imageOnLine(state: TextEditorState, line: Int): RichSpan? =
 	state.richSpanManager.getAllRichSpans().firstOrNull { it.style is ImageBlockSpanStyle && it.range.start.line == line }
 
@@ -60,7 +68,7 @@ fun setImageLayout(state: TextEditorState, image: RichSpan, layout: ImageLayout)
 		state.addRichSpan(
 			start = start,
 			end = CharLineOffset(start.line, start.char + IMAGE_PLACEHOLDER.length),
-			style = style.copy(source = ImageReferenceSyntax.reference(imageId, layout), size = layout.blockSize()),
+			style = style.copy(source = ImageReferenceSyntax.reference(imageId, layout)).laidOut(),
 		)
 	}
 }

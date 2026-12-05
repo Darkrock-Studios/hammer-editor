@@ -139,18 +139,18 @@ class StoryImagesTest : WebEndToEndTest() {
 	}
 
 	@Test
-	fun `an image with layout settings is sized and floated and still links through a signed url`(): Unit = runBlocking {
+	fun `an image with layout settings is sized and aligned and still links through a signed url`(): Unit = runBlocking {
 		doStartServer()
-		seedStory("The road north.\n![Map](hammer://image/2?w=40&float=right)\nThey set out.")
+		seedStory("The road north.\n![Map](hammer://image/2?w=40&align=right)\nThey set out.")
 		grantAccess(password = null)
 
 		val body = client().get(storyPath()).bodyAsText()
 		val image = assertNotNull(Regex("""<img[^>]*/image/2\?s=[^>]*>""").find(body), body).value
 
 		assertTrue(image.contains("width:40%"), image)
-		assertTrue(image.contains("float:right"), image)
+		assertTrue(image.contains("margin-right:0"), image)
 		assertFalse(body.contains("hammer://"), "no reference may reach the browser unresolved")
-		assertFalse(body.contains("float=right"), "the settings never reach the browser")
+		assertFalse(body.contains("align=right"), "the settings never reach the browser")
 		assertEquals(HttpStatusCode.OK, client().get(linkedImageUrl(storyPath(), 2)).status)
 	}
 

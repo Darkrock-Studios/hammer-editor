@@ -3,12 +3,13 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownCon
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.applyImageLayouts
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.imageAtCursor
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.setImageLayout
-import com.darkrockstudios.apps.hammer.common.data.references.ImageFloat
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
 import com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor.loadSceneContent
 import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.texteditor.CharLineOffset
 import com.darkrockstudios.texteditor.markdown.MarkdownExtension
 import com.darkrockstudios.texteditor.markdown.withMarkdown
+import com.darkrockstudios.texteditor.richstyle.ImageBlockAlignment
 import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.texteditor.richstyle.ImageBlockSpanStyle
 import com.darkrockstudios.texteditor.richstyle.ImageLength
@@ -42,21 +43,23 @@ class ImageLayoutEditorTest {
 	private fun fraction(f: Float) = ImageBlockSize(maxWidth = ImageLength.Fraction(f), upscale = true)
 
 	@Test
-	fun `a loaded image is drawn at the width its settings ask for`() = runTest {
-		val editor = newEditor("Above\n![a](hammer://image/12?w=50&float=left)\nBelow")
+	fun `a loaded image is drawn at the width and on the side its settings ask for`() = runTest {
+		val editor = newEditor("Above\n![a](hammer://image/12?w=50&align=left)\nBelow")
 
 		applyImageLayouts(editor.editorState)
 
 		assertEquals(fraction(0.5f), editor.imageStyle().size)
+		assertEquals(ImageBlockAlignment.Left, editor.imageStyle().align)
 	}
 
 	@Test
 	fun `a loaded image without a width keeps the editor's default size`() = runTest {
-		val editor = newEditor("Above\n![a](hammer://image/12?float=right)\nBelow")
+		val editor = newEditor("Above\n![a](hammer://image/12?align=right)\nBelow")
 
 		applyImageLayouts(editor.editorState)
 
 		assertNull(editor.imageStyle().size)
+		assertEquals(ImageBlockAlignment.Right, editor.imageStyle().align)
 	}
 
 	@Test
@@ -103,12 +106,13 @@ class ImageLayoutEditorTest {
 		advanceUntilIdle()
 		val image = assertNotNull(editor.editorState.richSpanManager.getAllRichSpans().single { it.style is ImageBlockSpanStyle })
 
-		setImageLayout(editor.editorState, image, ImageLayout(widthPercent = 25, float = ImageFloat.LEFT))
+		setImageLayout(editor.editorState, image, ImageLayout(widthPercent = 25, align = ImageAlign.LEFT))
 		advanceUntilIdle()
 
 		assertTrue(edits > 0, "No edit was made, so nothing would be saved")
-		assertEquals("![a](hammer://image/12?w=25&float=left)", editor.imageLine())
+		assertEquals("![a](hammer://image/12?w=25&align=left)", editor.imageLine())
 		assertEquals(fraction(0.25f), editor.imageStyle().size)
+		assertEquals(ImageBlockAlignment.Left, editor.imageStyle().align)
 		assertEquals(listOf("Above", "Below"), editor.exportAsMarkdown().lines().filter { it.isNotBlank() && "hammer" !in it }.map { it.trim() })
 		watching.cancel()
 	}
@@ -119,7 +123,7 @@ class ImageLayoutEditorTest {
 		applyImageLayouts(editor.editorState)
 		val image = editor.editorState.richSpanManager.getAllRichSpans().single { it.style is ImageBlockSpanStyle }
 
-		setImageLayout(editor.editorState, image, ImageLayout(float = ImageFloat.RIGHT))
+		setImageLayout(editor.editorState, image, ImageLayout(align = ImageAlign.RIGHT))
 		editor.editorState.undo()
 
 		assertEquals("![a](hammer://image/12?w=50)", editor.imageLine())
@@ -127,12 +131,13 @@ class ImageLayoutEditorTest {
 
 	@Test
 	fun `clearing an image's layout writes the plain reference again`() = runTest {
-		val editor = newEditor("Above\n![a](hammer://image/12?w=50&float=left)\nBelow")
+		val editor = newEditor("Above\n![a](hammer://image/12?w=50&align=left)\nBelow")
 		val image = editor.editorState.richSpanManager.getAllRichSpans().single { it.style is ImageBlockSpanStyle }
 
 		setImageLayout(editor.editorState, image, ImageLayout.DEFAULT)
 
 		assertEquals("![a](hammer://image/12)", editor.imageLine())
 		assertNull(editor.imageStyle().size)
+		assertEquals(ImageBlockAlignment.Center, editor.imageStyle().align)
 	}
 }

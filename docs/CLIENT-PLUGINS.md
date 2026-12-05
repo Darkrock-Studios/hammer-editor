@@ -564,7 +564,7 @@ data class ExportStrings(
   `![image](hammer://image/<id>)`, which only Hammer can resolve: the app, and
   the server's web reader, which serves the image itself. The reference may
   carry the image's layout in the editor and on the web reader,
-  `hammer://image/<id>?w=50&float=left`; every format ignores it and draws the
+  `hammer://image/<id>?w=50&align=left`; every format ignores it and draws the
   image at its own size, and an exporter can too. The alt text carries
   no meaning: Hammer shows the image's current name wherever alt text would be
   displayed, and the web reader passes the alt text through as written. The

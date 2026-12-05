@@ -14,13 +14,13 @@ object ImageReferenceSyntax {
 	fun reference(imageId: Int): String = "$SCHEME_PREFIX$imageId"
 
 	/**
-	 * The source for [imageId] laid out as [layout], e.g. `hammer://image/12?w=50&float=left`: settings
+	 * The source for [imageId] laid out as [layout], e.g. `hammer://image/12?w=50&align=left`: settings
 	 * in that order, each only when it isn't the default. A default layout is the plain [reference].
 	 */
 	fun reference(imageId: Int, layout: ImageLayout): String {
 		val settings = buildList {
 			layout.widthPercent?.let { add("$WIDTH_KEY=$it") }
-			layout.float?.let { add("$FLOAT_KEY=${it.name.lowercase()}") }
+			layout.align?.let { add("$ALIGN_KEY=${it.name.lowercase()}") }
 		}
 		return if (settings.isEmpty()) reference(imageId) else reference(imageId) + "?" + settings.joinToString("&")
 	}
@@ -32,20 +32,20 @@ object ImageReferenceSyntax {
 	fun parseLayout(source: String): ImageLayout {
 		if (parseId(source) == null) return ImageLayout.DEFAULT
 		var widthPercent: Int? = null
-		var float: ImageFloat? = null
+		var align: ImageAlign? = null
 		for (setting in source.substringAfter('?', "").split('&')) {
 			val key = setting.substringBefore('=')
 			val value = setting.substringAfter('=', "")
 			when (key) {
 				WIDTH_KEY -> widthPercent = value.toIntOrNull()?.takeIf { it in 1..100 }
-				FLOAT_KEY -> float = ImageFloat.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+				ALIGN_KEY -> align = ImageAlign.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
 			}
 		}
-		return ImageLayout(widthPercent, float)
+		return ImageLayout(widthPercent, align)
 	}
 
 	private const val WIDTH_KEY = "w"
-	private const val FLOAT_KEY = "float"
+	private const val ALIGN_KEY = "align"
 
 	/**
 	 * The image id an image source such as `hammer://image/3` names, or null when it names none. Layout

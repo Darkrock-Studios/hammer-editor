@@ -72,10 +72,10 @@ class ImageLayoutMenuTest {
 		optionsButton().performClick()
 		compose.onNodeWithText("Small (25%)").performClick()
 		optionsButton().performClick()
-		compose.onNodeWithText("Float left").performClick()
+		compose.onNodeWithText("Align left").performClick()
 		compose.waitForIdle()
 
 		val saved = editor!!.exportAsMarkdown()
-		assertTrue("![a](hammer://image/12?w=25&float=left)" in saved, saved)
+		assertTrue("![a](hammer://image/12?w=25&align=left)" in saved, saved)
 	}
 }
