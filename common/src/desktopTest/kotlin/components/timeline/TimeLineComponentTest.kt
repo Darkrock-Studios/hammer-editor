@@ -264,6 +264,30 @@ class TimeLineComponentTest : TimelineComponentTestBase() {
 		assertEquals(TimelineFrame.Band(siege.id), overview.state.value.frame)
 	}
 
+	@Test
+	fun `framing from a full-screen event over another returns to the drawing`() = runTest(mainTestDispatcher) {
+		givenProject()
+		timelineService.switchToDated(TimelineDef.MAIN_ID, CalendarDef())
+		val siege = (timelineService.createEvent(
+			TimelineEventDraft(title = "Siege", start = StoryDate(mapOf("year" to 1L)), end = StoryDate(mapOf("year" to 4L)))
+		) as TimelineResult.Ok).event!!
+		val truce = (timelineService.createEvent(
+			TimelineEventDraft(title = "Truce", start = StoryDate(mapOf("year" to 5L)))
+		) as TimelineResult.Ok).event!!
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		component.showViewEvent(truce.id)
+		component.showViewEvent(siege.id)
+		advanceUntilIdle()
+
+		component.frameEvent(siege.id)
+		advanceUntilIdle()
+
+		val overview = assertIs<TimeLine.Destination.TimeLineOverviewDestination>(component.stack.value.active.instance).component
+		assertEquals(TimelineFrame.Band(siege.id), overview.state.value.frame)
+	}
+
 	// region Selection
 
 	@Test

@@ -20,6 +20,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import com.arkivanov.decompose.extensions.compose.experimental.stack.animation.s
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.components.timeline.TimeLine
+import com.darkrockstudios.apps.hammer.common.components.timeline.TimeLineOverview
 import com.darkrockstudios.apps.hammer.common.compose.LocalRootFabState
 import com.darkrockstudios.apps.hammer.common.compose.LocalScreenCharacteristic
 import com.darkrockstudios.apps.hammer.common.compose.RootSnackbarHostState
@@ -75,8 +77,10 @@ fun TimeLineUi(
 	val lastLayout = remember(component, selection) { LastTimelineLayout() }
 	val switcher = remember(component) { TimelineSwitcherActions.of(component) }
 	val compact = LocalScreenCharacteristic.current.windowWidthClass == WindowWidthSizeClass.Compact
+	val overview = overviewState(state)
 	// On a phone the event over the drawing is full screen, and morphs out of its mark and back into it.
-	val overDrawing = overDrawing(state)
+	// Derived, so the timeline recomposes only when the answer changes, not on every overview update.
+	val overDrawing by remember(overview) { derivedStateOf { overview?.value?.showsDrawing == true } }
 	// A dialog the window has narrowed under moves to full screen, unless it holds an edit.
 	val dialogEvent = dialog.child?.instance
 	LaunchedEffect(compact, dialogEvent) {
@@ -125,7 +129,13 @@ fun TimeLineUi(
 
 					is TimeLine.Destination.ViewEventDestination -> {
 						val eventId = dest.component.eventId
-						val canFrame = remember(dest.component) { component.canFrameEvent(eventId) }
+						// Asked again as the overview changes, since the event's rows may load after it opens.
+						val canFrame by remember(dest.component, overview) {
+							derivedStateOf {
+								overview?.value
+								component.canFrameEvent(eventId)
+							}
+						}
 						ViewTimeLineEventUi(
 							modifier = Modifier.align(Alignment.TopCenter)
 								.escapeToContainer(PaneId.Detail)
@@ -208,16 +218,13 @@ private fun SharedTransitionScope.EventDialog(
 }
 
 
-/** Whether the timeline's overview, under whatever covers it, shows the drawing. */
+/** The state of the timeline's overview, under whatever covers it. */
 @Composable
-private fun overDrawing(stack: com.arkivanov.decompose.router.stack.ChildStack<*, TimeLine.Destination>): Boolean {
-	val overview = stack.items.firstNotNullOfOrNull { (it.instance as? TimeLine.Destination.TimeLineOverviewDestination)?.component }
-		?: return false
-	val overviewState = overview.state.subscribeAsState()
-	// Derived, so the timeline recomposes only when the answer changes, not on every overview update.
-	val showsDrawing by remember(overviewState) { derivedStateOf { overviewState.value.showsDrawing } }
-	return showsDrawing
-}
+private fun overviewState(
+	stack: com.arkivanov.decompose.router.stack.ChildStack<*, TimeLine.Destination>,
+): State<TimeLineOverview.State>? =
+	stack.items.firstNotNullOfOrNull { (it.instance as? TimeLine.Destination.TimeLineOverviewDestination)?.component }
+		?.state?.subscribeAsState()
 
 /**
  * Follows a predictive back gesture over [dialog] while it is [isOpen] and not editing: the progress

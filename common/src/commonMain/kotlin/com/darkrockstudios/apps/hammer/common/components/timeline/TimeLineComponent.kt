@@ -242,7 +242,7 @@ class TimeLineComponent(
 		overview?.setFrame(TimelineFrame.Band(eventId))
 		dialogNavigation.dismiss()
 		if ((stack.value.active.configuration as? TimeLine.Config.ViewEventConfig)?.eventId == eventId) {
-			navigation.pop()
+			showOverview()
 		}
 	}
 
