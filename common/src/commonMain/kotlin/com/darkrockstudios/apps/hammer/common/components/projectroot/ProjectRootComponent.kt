@@ -131,6 +131,7 @@ class ProjectRootComponent(
 		::showFocusMode,
 		::showEncyclopediaEntry,
 		::showEditorScene,
+		{ sceneEditor.getSceneItemFromId(it) },
 		::showTimelineSettings,
 		::showTimelineEvent,
 		onCloseProject,

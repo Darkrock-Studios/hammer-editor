@@ -197,6 +197,9 @@ internal class DetailsRouter(
 		selectedSceneItem.tryEmit(null)
 	}
 
+	fun openScene(): SceneItem? =
+		stack.value.items.firstNotNullOfOrNull { (it.configuration as? Config.SceneEditor)?.sceneDef }
+
 	fun isShown(): Boolean =
 		when (stack.value.active.configuration) {
 			is Config.None -> false

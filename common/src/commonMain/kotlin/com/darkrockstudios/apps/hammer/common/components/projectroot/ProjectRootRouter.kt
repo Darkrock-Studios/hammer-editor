@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlin.coroutines.CoroutineContext
 
 internal class ProjectRootRouter(
@@ -37,6 +38,7 @@ internal class ProjectRootRouter(
 	private val showFocusMode: (SceneItem) -> Unit,
 	private val showEntry: (EntryDef) -> Unit,
 	private val showScene: (SceneItem) -> Unit,
+	private val findScene: (sceneId: Int) -> SceneItem?,
 	private val showTimelineSettings: (timelineId: String) -> Unit,
 	private val showTimelineEvent: (eventId: Int) -> Unit,
 	private val onCloseProject: (() -> Unit),
@@ -46,6 +48,9 @@ internal class ProjectRootRouter(
 ) : Router {
 
 	private val navigation = StackNavigation<Config>()
+
+	// Leaving the editor for Home destroys it, so the scene it had open is reopened when it returns.
+	private var sceneLeftOpen: Int? = componentContext.stateKeeper.consume(SCENE_LEFT_OPEN_KEY, Int.serializer())
 
 	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
 		componentContext.childStack(
@@ -164,7 +169,21 @@ internal class ProjectRootRouter(
 
 
 	fun showEditor() {
+		val recreating = editor() == null
 		navigation.bringToFront(Config.EditorConfig(projectDef = projectDef))
+
+		val sceneId = sceneLeftOpen
+		sceneLeftOpen = null
+		if (recreating && sceneId != null) {
+			findScene(sceneId)?.let { editor()?.showScene(it) }
+		}
+	}
+
+	private fun editor(): StoryEditor? =
+		state.value.items.firstNotNullOfOrNull { (it.instance as? ProjectRoot.Destination.EditorDestination)?.component }
+
+	private fun rememberEditorScene() {
+		sceneLeftOpen = editor()?.openScene()?.id
 	}
 
 	fun showNotes() {
@@ -181,6 +200,7 @@ internal class ProjectRootRouter(
 	}
 
 	fun showHome() {
+		rememberEditorScene()
 		navigation.popWhile { it !is Config.HomeConfig }
 	}
 
@@ -199,11 +219,13 @@ internal class ProjectRootRouter(
 	}
 
 	fun onBack() {
+		rememberEditorScene()
 		navigation.pop()
 	}
 
 	init {
 		navigation.subscribe { updateShouldClose() }
+		componentContext.stateKeeper.register(SCENE_LEFT_OPEN_KEY, Int.serializer()) { sceneLeftOpen }
 	}
 
 	@Serializable
@@ -222,5 +244,9 @@ internal class ProjectRootRouter(
 
 		@Serializable
 		data class HomeConfig(val projectDef: ProjectDef) : Config()
+	}
+
+	private companion object {
+		const val SCENE_LEFT_OPEN_KEY = "ProjectRootRouter.sceneLeftOpen"
 	}
 }

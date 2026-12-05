@@ -21,6 +21,7 @@ import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRootComponent
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRootModalRouter
 import com.darkrockstudios.apps.hammer.common.components.projectroot.confirmingProjectRootComponent
+import com.darkrockstudios.apps.hammer.common.components.storyeditor.DetailsRouter
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
@@ -570,6 +571,61 @@ class ProjectRootComponentTest : ComponentTest() {
 			assertIs<ProjectRoot.Destination.EditorDestination>(active)
 			assertTrue(active.component.isDetailShown())
 		}
+
+	@Test
+	fun `The open scene is still open after a trip to Home`() = runTest(mainTestDispatcher) {
+		val scene = sceneItem(3)
+		every { sceneEditor.getSceneItemFromId(3) } returns scene
+
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.showEditor()
+		advanceUntilIdle()
+		val editor = comp.routerState.value.active.instance
+		assertIs<ProjectRoot.Destination.EditorDestination>(editor)
+		editor.component.showScene(scene)
+		advanceUntilIdle()
+
+		comp.showHome()
+		advanceUntilIdle()
+		comp.showEditor()
+		advanceUntilIdle()
+
+		val active = comp.routerState.value.active.instance
+		assertIs<ProjectRoot.Destination.EditorDestination>(active)
+		assertEquals(
+			DetailsRouter.Config.SceneEditor(scene),
+			active.component.detailsRouterState.value.active.configuration,
+		)
+	}
+
+	@Test
+	fun `A scene deleted while on Home is not reopened`() = runTest(mainTestDispatcher) {
+		val scene = sceneItem(3)
+		every { sceneEditor.getSceneItemFromId(3) } returns scene
+
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.showEditor()
+		advanceUntilIdle()
+		(comp.routerState.value.active.instance as ProjectRoot.Destination.EditorDestination)
+			.component.showScene(scene)
+		advanceUntilIdle()
+
+		comp.showHome()
+		advanceUntilIdle()
+		every { sceneEditor.getSceneItemFromId(3) } returns null
+		comp.showEditor()
+		advanceUntilIdle()
+
+		val active = comp.routerState.value.active.instance
+		assertIs<ProjectRoot.Destination.EditorDestination>(active)
+		assertFalse(active.component.isDetailShown())
+	}
 
 	@Test
 	fun `Protocol mismatch notification surfaces the modal`() = runTest(mainTestDispatcher) {

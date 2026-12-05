@@ -199,6 +199,8 @@ class StoryEditorComponent(
 		showDetailsPane()
 	}
 
+	override fun openScene(): SceneItem? = detailsRouter.openScene()
+
 	override fun showReader(sceneItem: SceneItem?) {
 		detailsRouter.showReader(sceneItem)
 		showDetailsPane()
