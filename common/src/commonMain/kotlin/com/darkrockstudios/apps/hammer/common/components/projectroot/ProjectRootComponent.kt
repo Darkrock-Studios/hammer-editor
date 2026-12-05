@@ -112,6 +112,9 @@ class ProjectRootComponent(
 	private val _unsavedBuffers = MutableValue(false)
 	override val unsavedBuffers: Value<Boolean> = _unsavedBuffers
 
+	private val _unsavedEdits = MutableValue(false)
+	override val unsavedEdits: Value<Boolean> = _unsavedEdits
+
 	override fun onBack() {
 		router.onBack()
 	}
@@ -467,6 +470,7 @@ class ProjectRootComponent(
 
 	private fun updateCloseConfirmRequirement() {
 		_backEnabled.value = router.isAtRoot()
+		_unsavedEdits.value = router.shouldConfirmClose().isNotEmpty()
 	}
 
 	override fun closeRequestDealtWith(item: CloseConfirm) {

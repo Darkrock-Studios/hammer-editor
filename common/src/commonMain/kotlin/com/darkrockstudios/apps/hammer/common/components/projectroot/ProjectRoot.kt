@@ -47,6 +47,12 @@ interface ProjectRoot : AppCloseManager, HammerComponent, BackHandlerOwner, Comp
 
 	/** Observable form of [hasUnsavedBuffers]. */
 	val unsavedBuffers: Value<Boolean>
+
+	/**
+	 * Whether a destination holds unsaved edits, as of the last navigation. Exact at Home, where
+	 * the destinations kept below it are stopped and their edits cannot change.
+	 */
+	val unsavedEdits: Value<Boolean>
 	val projectTheme: Value<ProjectThemeState>
 
 	/** Ids of the plugins turned off for this project on this device. */

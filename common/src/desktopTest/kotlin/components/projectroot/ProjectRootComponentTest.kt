@@ -719,6 +719,36 @@ class ProjectRootComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `A note left unsaved below Home counts as unsaved edits at Home`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showNotes()
+		assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+			.component.showCreateNote()
+		advanceUntilIdle()
+
+		comp.showHome()
+		advanceUntilIdle()
+
+		assertTrue(comp.unsavedEdits.value)
+	}
+
+	@Test
+	fun `Destinations below Home with nothing unsaved leave no unsaved edits`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showNotes()
+		assertIs<ProjectRoot.Destination.NotesDestination>(comp.routerState.value.active.instance)
+			.component.showCreateNote()
+		advanceUntilIdle()
+		comp.onBack()
+		comp.showHome()
+		advanceUntilIdle()
+
+		assertFalse(comp.unsavedEdits.value)
+	}
+
+	@Test
 	fun `Back from a destination reached from Home returns to Home`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()
