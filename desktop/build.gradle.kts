@@ -365,23 +365,33 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		val dir = appDir.get().asFile
 		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
 			?: error("No .app bundle found in $dir after createReleaseDistributable")
-		// xattr has exited 1 on GitHub's macOS runners for reasons its swallowed output never
-		// showed, so its exit code is not trusted; the check below is.
-		val run = execOps.exec {
+		// xattr -d has exited 1 on GitHub's macOS runners for reasons its swallowed output never
+		// showed, so its exit code is not trusted; the listing below is. -s acts on symlinks
+		// themselves instead of following them.
+		val delete = execOps.exec {
 			executable = "xattr"
-			args("-dr", "com.apple.quarantine", app.absolutePath)
+			args("-drs", "com.apple.quarantine", app.absolutePath)
 			isIgnoreExitValue = true
 		}
-		val exit = run.result.get().exitValue
-		if (exit != 0) {
-			logger.warn("xattr exited $exit: ${run.standardError.asText.get().trim()}")
+		val deleteExit = delete.result.get().exitValue
+		if (deleteExit != 0) {
+			logger.warn("xattr -d exited $deleteExit: ${delete.standardError.asText.get().trim()}")
 		}
-		val remaining = execOps.exec {
-			executable = "find"
-			args(app.absolutePath, "-xattrname", "com.apple.quarantine")
-		}.standardOutput.asText.get().trim()
+		// Lists "<path>: <name>" for every attribute, zero-length ones included, and exits
+		// non-zero if any file cannot be read; find -xattrname treats both as a non-match.
+		val list = execOps.exec {
+			executable = "xattr"
+			args("-rs", app.absolutePath)
+			isIgnoreExitValue = true
+		}
+		val listExit = list.result.get().exitValue
+		if (listExit != 0) {
+			error("Could not check ${app.name} for quarantine (xattr exited $listExit): ${list.standardError.asText.get().trim()}")
+		}
+		val remaining = list.standardOutput.asText.get().lines()
+			.filter { it.endsWith(": com.apple.quarantine") }
 		if (remaining.isNotEmpty()) {
-			error("Quarantine attribute still set on:\n$remaining")
+			error("Quarantine attribute still set on:\n${remaining.joinToString("\n")}")
 		}
 	}
 }
