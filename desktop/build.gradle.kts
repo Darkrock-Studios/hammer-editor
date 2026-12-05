@@ -365,8 +365,8 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		val dir = appDir.get().asFile
 		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
 			?: error("No .app bundle found in $dir after createReleaseDistributable")
-		// Best effort: a fresh build rarely carries the attribute, and xattr has exited 1 on
-		// GitHub's macOS runners for reasons its swallowed output never showed.
+		// xattr has exited 1 on GitHub's macOS runners for reasons its swallowed output never
+		// showed, so its exit code is not trusted; the check below is.
 		val run = execOps.exec {
 			executable = "xattr"
 			args("-dr", "com.apple.quarantine", app.absolutePath)
@@ -375,6 +375,13 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		val exit = run.result.get().exitValue
 		if (exit != 0) {
 			logger.warn("xattr exited $exit: ${run.standardError.asText.get().trim()}")
+		}
+		val remaining = execOps.exec {
+			executable = "find"
+			args(app.absolutePath, "-xattrname", "com.apple.quarantine")
+		}.standardOutput.asText.get().trim()
+		if (remaining.isNotEmpty()) {
+			error("Quarantine attribute still set on:\n$remaining")
 		}
 	}
 }
