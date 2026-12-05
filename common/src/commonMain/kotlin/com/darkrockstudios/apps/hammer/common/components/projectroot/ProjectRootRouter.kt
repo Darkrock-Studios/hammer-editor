@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.common.components.projectroot
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.router.stack.*
 import com.arkivanov.decompose.value.Value
+import com.arkivanov.decompose.value.operator.map
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.Encyclopedia
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.EncyclopediaComponent
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
@@ -23,7 +24,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.serializer
 import kotlin.coroutines.CoroutineContext
 
 internal class ProjectRootRouter(
@@ -38,7 +38,6 @@ internal class ProjectRootRouter(
 	private val showFocusMode: (SceneItem) -> Unit,
 	private val showEntry: (EntryDef) -> Unit,
 	private val showScene: (SceneItem) -> Unit,
-	private val findScene: (sceneId: Int) -> SceneItem?,
 	private val showTimelineSettings: (timelineId: String) -> Unit,
 	private val showTimelineEvent: (eventId: Int) -> Unit,
 	private val onCloseProject: (() -> Unit),
@@ -49,10 +48,7 @@ internal class ProjectRootRouter(
 
 	private val navigation = StackNavigation<Config>()
 
-	// Leaving the editor for Home destroys it, so the scene it had open is reopened when it returns.
-	private var sceneLeftOpen: Int? = componentContext.stateKeeper.consume(SCENE_LEFT_OPEN_KEY, Int.serializer())
-
-	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
+	private val fullStack: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
 		componentContext.childStack(
 			source = navigation,
 			initialStack = {
@@ -68,6 +64,12 @@ internal class ProjectRootRouter(
 			childFactory = ::createChild,
 			serializer = Config.serializer()
 		)
+
+	// Destinations left for Home stay below it, so they return as they were left; Back stops at Home.
+	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> = fullStack.map { stack ->
+		val home = stack.backStack.indexOfLast { it.configuration is Config.HomeConfig }
+		stack.copy(backStack = if (home < 0) emptyList() else stack.backStack.drop(home))
+	}
 
 	private fun createChild(
 		config: Config,
@@ -169,21 +171,7 @@ internal class ProjectRootRouter(
 
 
 	fun showEditor() {
-		val recreating = editor() == null
 		navigation.bringToFront(Config.EditorConfig(projectDef = projectDef))
-
-		val sceneId = sceneLeftOpen
-		sceneLeftOpen = null
-		if (recreating && sceneId != null) {
-			findScene(sceneId)?.let { editor()?.showScene(it) }
-		}
-	}
-
-	private fun editor(): StoryEditor? =
-		state.value.items.firstNotNullOfOrNull { (it.instance as? ProjectRoot.Destination.EditorDestination)?.component }
-
-	private fun rememberEditorScene() {
-		sceneLeftOpen = editor()?.openScene()?.id
 	}
 
 	fun showNotes() {
@@ -200,8 +188,7 @@ internal class ProjectRootRouter(
 	}
 
 	fun showHome() {
-		rememberEditorScene()
-		navigation.popWhile { it !is Config.HomeConfig }
+		navigation.bringToFront(Config.HomeConfig(projectDef = projectDef))
 	}
 
 	override fun isAtRoot(): Boolean {
@@ -209,23 +196,21 @@ internal class ProjectRootRouter(
 	}
 
 	override fun shouldConfirmClose(): Set<CloseConfirm> {
-		return state.value.items.flatMap {
+		return fullStack.value.items.flatMap {
 			it.instance.shouldConfirmClose()
 		}.toSet()
 	}
 
 	override fun discardUnsaved(item: CloseConfirm) {
-		state.value.items.forEach { it.instance.discardUnsaved(item) }
+		fullStack.value.items.forEach { it.instance.discardUnsaved(item) }
 	}
 
 	fun onBack() {
-		rememberEditorScene()
-		navigation.pop()
+		if (!isAtRoot()) navigation.pop()
 	}
 
 	init {
 		navigation.subscribe { updateShouldClose() }
-		componentContext.stateKeeper.register(SCENE_LEFT_OPEN_KEY, Int.serializer()) { sceneLeftOpen }
 	}
 
 	@Serializable
@@ -244,9 +229,5 @@ internal class ProjectRootRouter(
 
 		@Serializable
 		data class HomeConfig(val projectDef: ProjectDef) : Config()
-	}
-
-	private companion object {
-		const val SCENE_LEFT_OPEN_KEY = "ProjectRootRouter.sceneLeftOpen"
 	}
 }

@@ -39,9 +39,6 @@ interface StoryEditor : AppCloseManager, Router, HammerComponent, BackHandlerOwn
 	fun closeDetails(): Boolean
 	fun showScene(sceneItem: SceneItem)
 
-	/** The scene in the scene editor, including when its drafts are open over it. */
-	fun openScene(): SceneItem?
-
 	/** Opens the reader at [sceneItem], or at the start of the story when null. */
 	fun showReader(sceneItem: SceneItem?)
 
