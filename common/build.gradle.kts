@@ -29,7 +29,11 @@ kotlin {
 	}
 	android {
 		namespace = "com.darkrockstudios.apps.hammer.common"
-		compileSdk = libs.versions.android.sdk.compile.get().toInt()
+		compileSdk {
+			version = release(libs.versions.android.sdk.compile.get().toInt()) {
+				minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+			}
+		}
 		minSdk = libs.versions.android.sdk.min.get().toInt()
 
 		androidResources {

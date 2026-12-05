@@ -67,7 +67,11 @@ dependencies {
 
 android {
 	namespace = "com.darkrockstudios.apps.hammer.android"
-	compileSdk = libs.versions.android.sdk.compile.get().toInt()
+	compileSdk {
+		version = release(libs.versions.android.sdk.compile.get().toInt()) {
+			minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+		}
+	}
 	defaultConfig {
 		applicationId = "com.darkrockstudios.apps.hammer.android"
 		minSdk = libs.versions.android.sdk.min.get().toInt()
