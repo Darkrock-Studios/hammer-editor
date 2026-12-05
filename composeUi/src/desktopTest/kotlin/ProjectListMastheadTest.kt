@@ -127,7 +127,7 @@ class ProjectListMastheadTest : BaseTest() {
 					compose.waitForIdle()
 
 					val controls = with(compose.density) {
-						(bounds(CreateProjectButtonTestTag).right - bounds(SEARCH_TOGGLE_TAG).left).toDp()
+						(bounds(CreateGroupButtonTestTag).right - bounds(SEARCH_TOGGLE_TAG).left).toDp()
 					}
 					// Both side paddings, plus the gap before the shrinkable title slot.
 					val required = controls + Ui.Padding.XXL * 2 + Ui.Padding.L

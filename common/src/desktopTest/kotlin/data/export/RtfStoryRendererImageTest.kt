@@ -157,6 +157,22 @@ class RtfStoryRendererImageTest {
 	}
 
 	@Test
+	fun `an image takes the width and side its layout asks`() {
+		val image = ExportImage(3, "Cheshire Cat", "png", encoded("png"))
+		fun pict(source: String) = picts(render(image, "Before.\n\n![image]($source)\n\nAfter.")).single()
+
+		val half = pict("hammer://image/3?w=50&align=left")
+		assertEquals(4320 to 2160, half.goalWidth to half.goalHeight)
+		assertEquals("", half.paragraph, "left is the default alignment")
+
+		val right = pict("hammer://image/3?align=right")
+		assertEquals(6048 to 3024, right.goalWidth to right.goalHeight)
+		assertEquals("\\qr", right.paragraph)
+
+		assertEquals("\\qc", pict("hammer://image/3?w=50").paragraph)
+	}
+
+	@Test
 	fun `an image used twice is embedded twice`() {
 		val image = ExportImage(3, "Cheshire Cat", "webp", webp())
 		val rtf = render(image, "![image](hammer://image/3)\n\nMiddle.\n\n![image](hammer://image/3)")

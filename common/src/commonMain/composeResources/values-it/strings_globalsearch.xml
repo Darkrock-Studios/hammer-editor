@@ -3,8 +3,9 @@
 	<string name="global_search_button">Cerca nel progetto</string>
 	<string name="global_search_placeholder">Digita per cercare, usa #tag per filtrare…</string>
 	<string name="global_search_clear">Cancella la ricerca</string>
-	<string name="global_search_no_results">Nessun risultato</string>
-	<string name="global_search_too_short">Digita almeno 2 caratteri per cercare</string>
+	<string name="global_search_close">Chiudi la ricerca</string>
+	<string name="global_search_no_results">Nothing matches.</string>
+	<string name="global_search_too_short">Type at least 2 characters.</string>
 	<string name="global_search_results_count">%1$d risultati</string>
 	<string name="global_search_source_scene">Scena</string>
 	<string name="global_search_source_note">Nota</string>

@@ -48,7 +48,6 @@ import com.darkrockstudios.apps.hammer.operations.OperationRegistry
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginRegistry
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.RuntimePlugins
 import dev.nucleusframework.application.NucleusApplicationScope
-import dev.nucleusframework.application.NucleusBackend
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
 import dev.nucleusframework.window.NucleusDecoratedWindowTheme
@@ -265,7 +264,6 @@ fun main(args: Array<String>) {
 	Napier.i("Startup: entering Compose application")
 	nucleusApplication(
 		args = args,
-		backend = NucleusBackend.Tao,
 		enableSingleInstance = false,
 	) {
 		LaunchedEffect(Unit) {

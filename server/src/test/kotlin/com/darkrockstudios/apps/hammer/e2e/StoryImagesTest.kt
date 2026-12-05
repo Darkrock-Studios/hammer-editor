@@ -58,7 +58,9 @@ class StoryImagesTest : WebEndToEndTest() {
 		route("a/$penName/$projectSegment/image/$imageId$query")
 
 	/** Scene 1 shows images 2 and 4; image 3 is in the project but no prose refers to it. */
-	private fun seedStory() = runBlocking {
+	private fun seedStory(
+		content: String = "The road north.\n\n![Map](hammer://image/2)\n\n![Seal](hammer://image/4)\n\nThey set out.",
+	) = runBlocking {
 		seedWhitelistedAccount(email, password, penName)
 		E2eTestData.createProject(TestProject(name = projectNameText, uuid = projectUuid, userId = userId()), database())
 		insert(
@@ -68,7 +70,7 @@ class StoryImagesTest : WebEndToEndTest() {
 				order = 0,
 				name = "Chapter One",
 				path = listOf(0),
-				content = "The road north.\n\n![Map](hammer://image/2)\n\n![Seal](hammer://image/4)\n\nThey set out.",
+				content = content,
 			)
 		)
 		insert(image(2, "Map", "png", png))
@@ -134,6 +136,22 @@ class StoryImagesTest : WebEndToEndTest() {
 		assertTrue(body.contains("/a/$penName/$projectSegment/image/2?s="), body)
 		assertFalse(body.contains("hammer://"), "no reference may reach the browser unresolved")
 		assertFalse(body.contains("/image/3"), "an unreferenced image is never linked")
+	}
+
+	@Test
+	fun `an image with layout settings is sized and aligned and still links through a signed url`(): Unit = runBlocking {
+		doStartServer()
+		seedStory("The road north.\n![Map](hammer://image/2?w=40&align=right)\nThey set out.")
+		grantAccess(password = null)
+
+		val body = client().get(storyPath()).bodyAsText()
+		val image = assertNotNull(Regex("""<img[^>]*/image/2\?s=[^>]*>""").find(body), body).value
+
+		assertTrue(image.contains("width:40%"), image)
+		assertTrue(image.contains("margin-right:0"), image)
+		assertFalse(body.contains("hammer://"), "no reference may reach the browser unresolved")
+		assertFalse(body.contains("align=right"), "the settings never reach the browser")
+		assertEquals(HttpStatusCode.OK, client().get(linkedImageUrl(storyPath(), 2)).status)
 	}
 
 	@Test

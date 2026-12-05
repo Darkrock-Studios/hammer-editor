@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.FormatAlignCenter
@@ -76,6 +77,9 @@ import com.darkrockstudios.apps.hammer.common.compose.italicShortcutModifier
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.strikethroughShortcutModifier
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
+import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.apps.hammer.markdown_format_bar_blockquote
 import com.darkrockstudios.apps.hammer.markdown_format_bar_bold
 import com.darkrockstudios.apps.hammer.markdown_format_bar_bullet_list
@@ -89,6 +93,12 @@ import com.darkrockstudios.apps.hammer.markdown_format_bar_alignment
 import com.darkrockstudios.apps.hammer.markdown_format_bar_highlight
 import com.darkrockstudios.apps.hammer.markdown_format_bar_horizontal_rule
 import com.darkrockstudios.apps.hammer.markdown_format_bar_image
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_layout
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_default
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_full
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_large
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_medium
+import com.darkrockstudios.apps.hammer.markdown_format_bar_image_size_small
 import com.darkrockstudios.apps.hammer.markdown_format_bar_justify
 import com.darkrockstudios.apps.hammer.markdown_format_bar_increase_text_size
 import com.darkrockstudios.apps.hammer.markdown_format_bar_italic
@@ -118,6 +128,7 @@ import com.darkrockstudios.texteditor.markdown.MarkdownExtension
 import com.darkrockstudios.texteditor.markdown.markdownKeepsAlignment
 import com.darkrockstudios.texteditor.richstyle.BlockquoteSpanStyle
 import com.darkrockstudios.texteditor.richstyle.BulletListSpanStyle
+import com.darkrockstudios.texteditor.richstyle.ImageBlockSpanStyle
 import com.darkrockstudios.texteditor.richstyle.OrderedListSpanStyle
 import com.darkrockstudios.texteditor.richstyle.TableAlignment
 import com.darkrockstudios.texteditor.state.TextEditorState
@@ -143,11 +154,13 @@ import com.darkrockstudios.texteditor.state.toggleSpanStyle
 
 const val MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG = "markdown-format-bar-insert-image"
 const val MARKDOWN_FORMAT_BAR_TABLE_TAG = "markdown-format-bar-table"
+const val MARKDOWN_FORMAT_BAR_IMAGE_LAYOUT_TAG = "markdown-format-bar-image-layout"
 
 /**
  * The editor's format bar. [extended] adds highlight, task lists and tables, which the
  * exporters don't render as Hammer shows them: for text that is never exported (notes,
  * entries, ideas, events), not scenes. [onInsertImage] adds an insert image button.
+ * [imageLayouts] offers a size and position menu while the caret is on an image.
  */
 @Composable
 fun MarkdownFormatBar(
@@ -159,6 +172,7 @@ fun MarkdownFormatBar(
 	resetTextSize: (() -> Unit)? = null,
 	onFindReplace: (() -> Unit)? = null,
 	onInsertImage: (() -> Unit)? = null,
+	imageLayouts: Boolean = false,
 ) {
 	var isBoldActive by remember { mutableStateOf(false) }
 	var isItalicActive by remember { mutableStateOf(false) }
@@ -174,6 +188,7 @@ fun MarkdownFormatBar(
 	var ruleRefused by remember { mutableStateOf(false) }
 	var currentAlignment by remember { mutableStateOf<TextAlign?>(null) }
 	var alignmentRefused by remember { mutableStateOf(false) }
+	var onImage by remember { mutableStateOf(false) }
 
 	val state = remember(markdownState) { markdownState.editorState }
 
@@ -188,6 +203,7 @@ fun MarkdownFormatBar(
 		alignmentRefused = selectedLines(line, selection).none { state.markdownKeepsAlignment(it) }
 		// A foreign `align="left"` reads as Left, which the menu offers as the default.
 		currentAlignment = state.paragraphFormat(line)?.textAlign?.takeUnless { it == TextAlign.Left }
+		onImage = imageLayouts && imageOnLine(state, line) != null
 	}
 
 	LaunchedEffect(Unit) {
@@ -249,6 +265,7 @@ fun MarkdownFormatBar(
 				blocksRefused = blocksRefused,
 				ruleRefused = ruleRefused,
 				onInsertImage = onInsertImage,
+				showImageLayout = onImage,
 				currentAlignment = currentAlignment,
 				alignmentRefused = alignmentRefused,
 				onAlign = { align ->
@@ -288,6 +305,7 @@ private fun RowScope.FormatButtons(
 	blocksRefused: Boolean,
 	ruleRefused: Boolean,
 	onInsertImage: (() -> Unit)?,
+	showImageLayout: Boolean,
 	currentAlignment: TextAlign?,
 	alignmentRefused: Boolean,
 	onAlign: (TextAlign?) -> Unit,
@@ -397,8 +415,56 @@ private fun RowScope.FormatButtons(
 			}
 		}
 	}
+	if (showImageLayout) ImageLayoutMenu(state)
 	if (extended) TableMenu(state, tableLine)
 }
+
+/** Size and position for the image on the caret's line, each choice an undoable edit. */
+@Composable
+private fun ImageLayoutMenu(state: TextEditorState) {
+	var open by remember { mutableStateOf(false) }
+	Box {
+		EditorTooltip(Res.string.markdown_format_bar_image_layout.get()) {
+			Box(modifier = Modifier.testTag(MARKDOWN_FORMAT_BAR_IMAGE_LAYOUT_TAG)) {
+				EditorAction(icon = Icons.Default.AspectRatio, active = false) {
+					open = true
+				}
+			}
+		}
+		// Not focusable, so the editor keeps focus.
+		HdDropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = PopupProperties(focusable = false)) {
+			val current = (imageAtCursor(state)?.style as? ImageBlockSpanStyle)
+				?.let { ImageReferenceSyntax.parseLayout(it.source) }
+				?: ImageLayout.DEFAULT
+
+			@Composable
+			fun item(label: String, selected: Boolean, layout: ImageLayout) = DropdownMenuItem(
+				text = { Text(label) },
+				leadingIcon = { if (selected) Icon(imageVector = Icons.Default.Check, contentDescription = null) },
+				onClick = {
+					open = false
+					imageAtCursor(state)?.let { setImageLayout(state, it, layout) }
+				},
+			)
+
+			IMAGE_WIDTHS.forEach { (width, label) ->
+				item(label.get(), current.widthPercent == width, current.copy(widthPercent = width))
+			}
+			HorizontalDivider()
+			item(Res.string.markdown_format_bar_align_left.get(), current.align == ImageAlign.LEFT, current.copy(align = ImageAlign.LEFT))
+			item(Res.string.markdown_format_bar_align_center.get(), current.align == null, current.copy(align = null))
+			item(Res.string.markdown_format_bar_align_right.get(), current.align == ImageAlign.RIGHT, current.copy(align = ImageAlign.RIGHT))
+		}
+	}
+}
+
+private val IMAGE_WIDTHS = listOf(
+	null to Res.string.markdown_format_bar_image_size_default,
+	25 to Res.string.markdown_format_bar_image_size_small,
+	50 to Res.string.markdown_format_bar_image_size_medium,
+	75 to Res.string.markdown_format_bar_image_size_large,
+	100 to Res.string.markdown_format_bar_image_size_full,
+)
 
 /**
  * The table button: off a table it inserts one; in a table it adds and removes rows

@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor
 
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.applyImageLayouts
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.texteditor.markdown.MarkdownExtension
 import com.darkrockstudios.texteditor.richstyle.HorizontalRuleSpanStyle
@@ -21,6 +22,8 @@ fun loadSceneContent(markdown: MarkdownExtension, sceneContent: SceneContent?) {
 
 fun loadSceneContent(markdown: MarkdownExtension, sceneMarkdown: String) {
 	markdown.importMarkdown(sceneMarkdown)
+	// The import draws every image at the default size, centred.
+	applyImageLayouts(markdown.editorState)
 }
 
 /**

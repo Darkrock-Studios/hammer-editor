@@ -136,6 +136,96 @@ class MarkdownZipExporterTest {
 	}
 
 	@Test
+	fun `an image with layout settings is an html img in an aligned paragraph, without the settings`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("Before.\n\n![image](hammer://image/1?w=50&align=left)\n\nAfter.", images).markdown()
+
+		assertEquals(
+			"${STORY_ONE}Before.\n\n<p align=\"left\"><img src=\"images/1~Cat.png\" alt=\"Cat\" width=\"50%\"></p>\n\n\nAfter.\n",
+			text,
+		)
+	}
+
+	@Test
+	fun `an image set to a side only, or a width only, is aligned centre or sized by itself`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val right = render("![image](hammer://image/1?align=right)", images).markdown()
+		val sized = render("![image](hammer://image/1?w=25)", images).markdown()
+
+		assertEquals("${STORY_ONE}<p align=\"right\"><img src=\"images/1~Cat.png\" alt=\"Cat\" width=\"70%\"></p>\n\n", right)
+		assertEquals("${STORY_ONE}<p align=\"center\"><img src=\"images/1~Cat.png\" alt=\"Cat\" width=\"25%\"></p>\n\n", sized)
+	}
+
+	@Test
+	fun `an image used through a reference definition stays a plain markdown image, as other formats leave it`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("![image][cat]\n\n[cat]: hammer://image/1?w=50", images).markdown()
+
+		assertEquals("${STORY_ONE}![Cat](images/1~Cat.png)\n", text)
+	}
+
+	@Test
+	fun `a laid out image in a list item stays a plain markdown image`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("- Item\n  ![image](hammer://image/1?w=50)", images).markdown()
+
+		assertEquals("${STORY_ONE}- Item\n  ![Cat](images/1~Cat.png)\n", text)
+	}
+
+	@Test
+	fun `a laid out image leaves a blank line after it, so the prose below stays markdown`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("Above\n![image](hammer://image/1?w=50)\n*Below*", images).markdown()
+
+		assertEquals(
+			"${STORY_ONE}Above\n<p align=\"center\"><img src=\"images/1~Cat.png\" alt=\"Cat\" width=\"50%\"></p>\n\n*Below*\n",
+			text,
+		)
+	}
+
+	@Test
+	fun `a laid out image in a quote stays a plain markdown image, so the quote holds together`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("> Quote\n> ![image](hammer://image/1?w=50)\n> More", images).markdown()
+
+		assertEquals("${STORY_ONE}> Quote\n> ![Cat](images/1~Cat.png)\n> More\n", text)
+	}
+
+	@Test
+	fun `a laid out image inside a line of prose stays a plain markdown image`() {
+		val images = mapOf(image(1, "Cat"))
+
+		val text = render("He saw ![image](hammer://image/1?align=left) there.", images).markdown()
+
+		assertEquals("${STORY_ONE}He saw ![Cat](images/1~Cat.png) there.\n", text)
+	}
+
+	@Test
+	fun `an image name is escaped in the html attributes`() {
+		val images = mapOf(image(1, "Tom & \"Jerry\" <3"))
+
+		val text = render("![image](hammer://image/1?w=50)", images).markdown()
+
+		assertTrue("alt=\"Tom &amp; &quot;Jerry&quot; &lt;3\"" in text, text)
+	}
+
+	@Test
+	fun `brackets in an image name are escaped, so a reference in the name is left alone`() {
+		val images = mapOf(image(1, "![cat]"), image(2, "Dog"))
+
+		val text = render("![image](hammer://image/1?w=50)\n\n[cat]: hammer://image/2", images).markdown()
+
+		assertTrue("alt=\"!&#91;cat&#93;\"" in text, text)
+		assertTrue("Dog" !in text, text)
+	}
+
+	@Test
 	fun `the cover is the first line, above the title`() {
 		val images = mapOf(image(5, "Front"))
 
