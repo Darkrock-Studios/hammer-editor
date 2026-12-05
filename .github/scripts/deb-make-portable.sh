@@ -33,8 +33,13 @@ portable="$(
 )"
 sed -i "s/^Depends: .*/Depends: $portable/" "$control"
 
+# prerm wraps its call: do_if_file_belongs_to_single_package <file> xdg-desktop-menu uninstall ...
 for script in postinst prerm; do
-	sed -i 's/^\(xdg-desktop-menu .*\)$/\1 || true/' "pkg/$script"
+	sed -i 's/^\(\(do_if_file_belongs_to_single_package [^ ]* \)\{0,1\}xdg-desktop-menu .*\)$/\1 || true/' "pkg/$script"
+	if grep -v '|| true$' "pkg/$script" | grep -q 'xdg-desktop-menu'; then
+		echo "Error: an xdg-desktop-menu call in $script was not made non-fatal." >&2
+		exit 1
+	fi
 done
 
 # dpkg reads an uncompressed control.tar too, which needs no compressor on the build machine.
