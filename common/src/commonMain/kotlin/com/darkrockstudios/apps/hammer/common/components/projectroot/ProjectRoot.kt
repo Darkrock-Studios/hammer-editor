@@ -35,6 +35,9 @@ interface ProjectRoot : AppCloseManager, HammerComponent, BackHandlerOwner, Comp
 	/** Every project action; platform hosts dispatch key chords here. */
 	val actions: ActionRegistry
 	val routerState: Value<ChildStack<*, Destination<*>>>
+
+	/** Keys of every destination still alive, including those kept below Home. */
+	val liveDestinationKeys: Value<Set<String>>
 	val modalRouterState: Value<ChildSlot<ProjectRootModalRouter.Config, ModalDestination>>
 
 	/** The palette or cheat sheet; it shows over any modal. */

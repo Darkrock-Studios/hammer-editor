@@ -71,6 +71,8 @@ internal class ProjectRootRouter(
 		stack.copy(backStack = if (home < 0) emptyList() else stack.backStack.drop(home))
 	}
 
+	val liveDestinationKeys: Value<Set<String>> = fullStack.map { stack -> stack.items.mapTo(HashSet()) { it.key } }
+
 	private fun createChild(
 		config: Config,
 		componentContext: ComponentContext

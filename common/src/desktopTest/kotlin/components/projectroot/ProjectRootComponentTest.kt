@@ -699,6 +699,26 @@ class ProjectRootComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `Destinations kept below Home stay live and leave once popped`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		val editorKey = comp.routerState.value.active.key
+		comp.showHome()
+		comp.showNotes()
+		val notesKey = comp.routerState.value.active.key
+		advanceUntilIdle()
+		assertTrue(editorKey in comp.liveDestinationKeys.value)
+		assertTrue(notesKey in comp.liveDestinationKeys.value)
+
+		comp.onBack()
+		advanceUntilIdle()
+
+		assertTrue(editorKey in comp.liveDestinationKeys.value)
+		assertFalse(notesKey in comp.liveDestinationKeys.value)
+	}
+
+	@Test
 	fun `Back from a destination reached from Home returns to Home`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()

@@ -150,6 +150,9 @@ class ProjectRootComponent(
 	override val routerState: Value<ChildStack<*, ProjectRoot.Destination<*>>>
 		get() = router.state
 
+	override val liveDestinationKeys: Value<Set<String>>
+		get() = router.liveDestinationKeys
+
 	override val modalRouterState: Value<ChildSlot<ProjectRootModalRouter.Config, ProjectRoot.ModalDestination>>
 		get() = modalRouter.state
 
