@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
@@ -48,7 +49,9 @@ fun TopBar(
 			modifier = Modifier.weight(1f),
 			text = title.value,
 			textAlign = TextAlign.Center,
-			fontWeight = FontWeight.Bold
+			fontWeight = FontWeight.Bold,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
 		)
 
 		if (extraViews != null) {

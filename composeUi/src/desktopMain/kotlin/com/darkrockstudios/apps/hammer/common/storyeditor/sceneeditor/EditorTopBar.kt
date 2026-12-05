@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.SceneEditor
@@ -77,10 +78,12 @@ actual fun EditorTopBar(
 				)
 					.weight(1f),
 				onClick = { component.beginSceneNameEdit() },
+				maxLines = 1,
+				overflow = TextOverflow.Ellipsis,
 				style = MaterialTheme.typography.headlineSmall
 					.copy(
 						color = MaterialTheme.colorScheme.onBackground,
-											),
+					),
 			)
 
 			val unsaved = state.sceneBuffer?.dirty == true
