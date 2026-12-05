@@ -32,6 +32,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.NapierLogger
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.appModule
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.imageLoadingModule
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.mainModule
+import com.darkrockstudios.apps.hammer.common.getAllConfigDirectories
 import com.darkrockstudios.apps.hammer.common.getConfigDirectory
 import com.darkrockstudios.apps.hammer.common.getInDevelopmentMode
 import com.darkrockstudios.apps.hammer.common.getLogDirectory
@@ -169,6 +170,8 @@ private fun openAppInstance(appScope: CoroutineScope, args: Array<String>, launc
 	)
 	if (!instance.open(appScope, args.toList())) {
 		Napier.i { "Hammer is already running; handed this launch to it" }
+		confirmAotCacheLaunch()
+		if (isAotTrainingRun()) exitWithoutAotCache(0)
 		exitProcess(0)
 	}
 	return instance
@@ -179,19 +182,28 @@ private fun openAppInstance(appScope: CoroutineScope, args: Array<String>, launc
 @ExperimentalComposeApi
 fun main(args: Array<String>) {
 	relaunchUnderUtf8LocaleIfNeeded()
+	exitIfTrainingLauncherStartedByHand()
 	if (Cli.isInvocation(args)) {
 		setInDevelopmentMode(Cli.isDevInvocation(args))
 		exitProcess(runCli(Cli.commandArgs(args)))
 	}
 	configureJnaForPackagedRuntime()
-	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 	val launchArgs = handleArguments(args)
+	// Normal and --dev runs share the AOT cache, so a window of either keeps it as it is.
+	startAotTrainingIfDue(args, windowOpen = {
+		// One that cannot be checked counts as open, so the launch goes on without training.
+		getAllConfigDirectories().map(::File).filter { it.isDirectory }.any { runCatching { AppInstance.isOpen(it) }.getOrDefault(true) }
+	})
+	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 
 	val appScope = CoroutineScope(Dispatchers.Default)
 	setupLogging(appScope)
 	// Buffered, since a launch can be handed over before the window is up to take it.
 	val launches = Channel<DesktopLaunchArgs>(HANDED_OFF_LAUNCHES)
 	val appInstance = openAppInstance(appScope, args, launches)
+	// Every exit, not only a return from main, stops taking launches before the JVM exits, which in an AOT
+	// cache training run takes seconds after the window is gone.
+	Runtime.getRuntime().addShutdownHook(Thread(appInstance::close, "Close app instance"))
 	logStartupBanner()
 	installGlobalExceptionHandler()
 
