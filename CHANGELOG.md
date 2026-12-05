@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.13.0] - 2026-12-5
+
+RELEASE PIPELINE TESTING
+
+
 ## [4.0.0] - Unreleased
 
 New features

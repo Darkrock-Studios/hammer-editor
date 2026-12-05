@@ -1,0 +1,4 @@
+RELEASE PIPELINE TESTING
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v3.13.0
