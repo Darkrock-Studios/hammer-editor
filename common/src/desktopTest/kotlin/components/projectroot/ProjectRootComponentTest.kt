@@ -607,6 +607,32 @@ class ProjectRootComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `The open scene survives several trips through Home and other destinations`() = runTest(mainTestDispatcher) {
+		val scene = sceneItem(3)
+		val comp = newComponent()
+		context.resume()
+		comp.showEditor()
+		assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+			.component.showScene(scene)
+		advanceUntilIdle()
+
+		comp.showHome()
+		comp.showHome()
+		comp.showNotes()
+		comp.onBack()
+		comp.showNotes()
+		comp.showHome()
+		comp.showEditor()
+		advanceUntilIdle()
+
+		val editor = assertIs<ProjectRoot.Destination.EditorDestination>(comp.routerState.value.active.instance)
+		assertEquals(
+			DetailsRouter.Config.SceneEditor(scene),
+			editor.component.detailsRouterState.value.active.configuration,
+		)
+	}
+
+	@Test
 	fun `The open note is still open after a trip to Home`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()
