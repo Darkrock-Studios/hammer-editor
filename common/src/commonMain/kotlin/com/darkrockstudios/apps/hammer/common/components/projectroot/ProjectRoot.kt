@@ -35,6 +35,9 @@ interface ProjectRoot : AppCloseManager, HammerComponent, BackHandlerOwner, Comp
 	/** Every project action; platform hosts dispatch key chords here. */
 	val actions: ActionRegistry
 	val routerState: Value<ChildStack<*, Destination<*>>>
+
+	/** Keys of every destination still alive, including those kept below Home. */
+	val liveDestinationKeys: Value<Set<String>>
 	val modalRouterState: Value<ChildSlot<ProjectRootModalRouter.Config, ModalDestination>>
 
 	/** The palette or cheat sheet; it shows over any modal. */
@@ -44,6 +47,12 @@ interface ProjectRoot : AppCloseManager, HammerComponent, BackHandlerOwner, Comp
 
 	/** Observable form of [hasUnsavedBuffers]. */
 	val unsavedBuffers: Value<Boolean>
+
+	/**
+	 * Whether a destination holds unsaved edits, as of the last navigation. Exact at Home, where
+	 * the destinations kept below it are stopped and their edits cannot change.
+	 */
+	val unsavedEdits: Value<Boolean>
 	val projectTheme: Value<ProjectThemeState>
 
 	/** Ids of the plugins turned off for this project on this device. */
