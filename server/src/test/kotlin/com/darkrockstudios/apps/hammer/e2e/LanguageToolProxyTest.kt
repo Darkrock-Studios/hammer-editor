@@ -8,6 +8,8 @@ import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData.createAccount
 import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData.createAuthToken
 import com.darkrockstudios.apps.hammer.e2e.util.EndToEndTest
 import com.darkrockstudios.apps.hammer.e2e.util.TestAccount
+import com.darkrockstudios.apps.hammer.monitoring.ActivityType
+import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -23,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.koin.core.context.GlobalContext
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -219,5 +222,47 @@ class LanguageToolProxyTest : EndToEndTest() {
 
 		assertEquals(HttpStatusCode.PayloadTooLarge, tooLarge.status)
 		assertEquals(HttpStatusCode.OK, check(token).status)
+	}
+
+	private fun languageToolUsers() = GlobalContext.get().get<UserActivityCollector>().drainToKeys()
+		.filter { it.type == ActivityType.LANGUAGETOOL }
+		.map { it.userId }
+
+	@Test
+	fun `A check records the caller as a languagetool user`(): Unit = runBlocking {
+		startUpstream()
+		configure(upstreamConfig())
+		val token = account("a@test.com", userId)
+		doStartServer()
+
+		check(token)
+
+		assertEquals(listOf(userId), languageToolUsers())
+	}
+
+	@Test
+	fun `A rate limited check still records the caller`(): Unit = runBlocking {
+		startUpstream()
+		configure(upstreamConfig(requestsPerMinute = 1))
+		val token = account("a@test.com", userId)
+		doStartServer()
+
+		check(token)
+		languageToolUsers()
+		assertEquals(HttpStatusCode.TooManyRequests, check(token).status)
+
+		assertEquals(listOf(userId), languageToolUsers())
+	}
+
+	@Test
+	fun `A languages request records the caller`(): Unit = runBlocking {
+		startUpstream()
+		configure(upstreamConfig())
+		val token = account("a@test.com", userId)
+		doStartServer()
+
+		client().get(api("services/$userId/languagetool/v2/languages")) { auth(token) }
+
+		assertEquals(listOf(userId), languageToolUsers())
 	}
 }

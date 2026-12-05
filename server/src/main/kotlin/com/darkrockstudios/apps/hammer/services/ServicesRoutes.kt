@@ -5,6 +5,8 @@ import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.SERVICES_ROUTE
 import com.darkrockstudios.apps.hammer.base.http.ServicesResponse
 import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
+import com.darkrockstudios.apps.hammer.monitoring.ActivityType
+import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.plugins.USER_AUTH
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolProxy
@@ -66,6 +68,8 @@ private suspend fun ApplicationCall.activeConfig(proxy: LanguageToolProxy): Lang
 		respondError(HttpStatusCode.NotFound, ERR_KEY_UNAVAILABLE)
 		return null
 	}
+	// Recorded here, ahead of the rate limit, so a throttled user still counts as active.
+	application.inject<UserActivityCollector>().value.record(principal<ServerUserIdPrincipal>()!!.id, ActivityType.LANGUAGETOOL)
 	return config
 }
 
