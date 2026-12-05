@@ -8,7 +8,6 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
-import com.darkrockstudios.apps.hammer.common.fileio.ExternalFileIo
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
 import getProjectDef
@@ -36,8 +35,6 @@ class EncyclopediaEntryNameTest : BaseTest() {
 	@MockK
 	lateinit var idAllocator: IdAllocator
 
-	@MockK
-	lateinit var externalFileIo: ExternalFileIo
 
 	@MockK
 	lateinit var syncJournal: SyncJournal
@@ -63,7 +60,6 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			projectDef = projDef,
 			toml = toml,
 			fileSystem = fileSystem,
-			externalFileIo = externalFileIo,
 		)
 		return EncyclopediaRepository(
 			projectDef = projDef,
@@ -79,7 +75,6 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			type = EntryType.PERSON,
 			text = "text",
 			tags = emptySet(),
-			imagePath = null,
 			forceId = id,
 		)
 
@@ -147,18 +142,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
 			.toOkioPath()
 		val legacyPath = typeDir / "person-77-Old Timer.toml"
-		fileSystem.write(legacyPath) {
-			writeUtf8(
-				"""
-				[entry]
-				id = 77
-				name = "Old Timer"
-				type = "PERSON"
-				text = "legacy"
-				tags = []
-				""".trimIndent()
-			)
-		}
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(77, "Old Timer", "PERSON")) }
 
 		val def = repo.getEntryDef(77)
 		assertEquals("Old Timer", def.name)
@@ -175,18 +159,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
 			.toOkioPath()
 		val legacyPath = typeDir / "person-78-Old Timer.toml"
-		fileSystem.write(legacyPath) {
-			writeUtf8(
-				"""
-				[entry]
-				id = 78
-				name = "Old Timer"
-				type = "PERSON"
-				text = "legacy"
-				tags = []
-				""".trimIndent()
-			)
-		}
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(78, "Old Timer", "PERSON")) }
 
 		val result = repo.updateEntry(
 			oldEntryDef = repo.getEntryDef(78),
@@ -194,10 +167,72 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			text = "legacy",
 			tags = emptySet(),
 			excludeFromDictionary = false,
+			images = emptyList(),
 		)
 
 		assertEquals(EntryError.NONE, result.error)
 		assertFalse(fileSystem.exists(legacyPath))
 		assertTrue(fileSystem.exists(typeDir / "person~78~Old Timer, Esq.toml"))
 	}
+
+	@Test
+	fun `saving a legacy-named entry moves it to the current filename`() = runTest {
+		val repo = createRepository()
+		val typeDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
+			.toOkioPath()
+		val legacyPath = typeDir / "person-79-Old Timer.toml"
+		fileSystem.write(legacyPath) { writeUtf8(entryToml(79, "Old Timer", "PERSON")) }
+
+		val result = repo.updateEntry(
+			oldEntryDef = repo.getEntryDef(79),
+			name = "Old Timer",
+			text = "edited",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+
+		assertEquals(EntryError.NONE, result.error)
+		assertFalse(fileSystem.exists(legacyPath))
+		assertTrue(fileSystem.exists(typeDir / "person~79~Old Timer.toml"))
+		assertEquals("edited", repo.loadEntry(79).entry.text)
+	}
+
+	@Test
+	fun `saving an entry in another type's directory moves it to its own`() = runTest {
+		val repo = createRepository()
+		val placeDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PLACE, fileSystem)
+			.toOkioPath()
+		val personDir = EncyclopediaDatasource
+			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
+			.toOkioPath()
+		val misplacedPath = placeDir / "person~80~Wanderer.toml"
+		fileSystem.write(misplacedPath) { writeUtf8(entryToml(80, "Wanderer", "PERSON")) }
+
+		val result = repo.updateEntry(
+			oldEntryDef = repo.getEntryDef(80),
+			name = "Wanderer",
+			text = "edited",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+
+		assertEquals(EntryError.NONE, result.error)
+		assertFalse(fileSystem.exists(misplacedPath))
+		assertTrue(fileSystem.exists(personDir / "person~80~Wanderer.toml"))
+		assertEquals("edited", repo.loadEntry(80).entry.text)
+	}
+
+	private fun entryToml(id: Int, name: String, type: String) =
+		"""
+		[entry]
+		id = $id
+		name = "$name"
+		type = "$type"
+		text = "legacy"
+		tags = []
+		""".trimIndent()
 }

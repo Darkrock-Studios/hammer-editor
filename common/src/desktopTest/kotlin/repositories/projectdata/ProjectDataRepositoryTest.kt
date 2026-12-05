@@ -1,11 +1,15 @@
 package repositories.projectdata
 
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
@@ -19,24 +23,26 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
+import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
  * Classical-style: drives a real [ProjectDataRepository] over a real [ProjectDataDatasource]
- * backed by a [FakeFileSystem]. Only the sibling [SyncDataDatasource] (its own persistence
+ * backed by a [FakeFileSystem]. Only the sibling [SyncJournalDatasource] (its own persistence
  * concern) is mocked, so hash invalidation can be observed.
  */
 class ProjectDataRepositoryTest : BaseTest() {
 
 	private val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)
 
 	@MockK(relaxed = true)
-	private lateinit var syncDataDatasource: SyncDataDatasource
+	private lateinit var syncJournalDatasource: SyncJournalDatasource
 
 	private lateinit var fileSystem: FakeFileSystem
 	private lateinit var toml: Toml
@@ -55,7 +61,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 		setupKoin(module {
 			scope<ProjectDefScope> {
 				scoped { projectDef }
-				scoped { syncDataDatasource }
+				scoped { syncJournalDatasource }
 			}
 		})
 
@@ -96,7 +102,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 		// A user edit must not disturb the conflict baseline.
 		assertEquals("synced-hash", state?.lastSyncedHash)
 		assertEquals(StoredProjectData(ProjectData(authorName = "New"), "synced-hash"), datasource.load())
-		coVerify(exactly = 1) { syncDataDatasource.invalidateProjectHash() }
+		coVerify(exactly = 1) { syncJournalDatasource.invalidateProjectHash() }
 	}
 
 	@Test
@@ -107,7 +113,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 		repository.updateData { it }
 
 		assertEquals("h", repository.state.value?.lastSyncedHash)
-		coVerify(exactly = 0) { syncDataDatasource.invalidateProjectHash() }
+		coVerify(exactly = 0) { syncJournalDatasource.invalidateProjectHash() }
 	}
 
 	@Test
@@ -119,7 +125,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 		val onDisk = datasource.load()
 		assertEquals(setOf("fantasy", "draft"), onDisk.data.tags)
 		assertEquals("Pat", onDisk.data.authorName)
-		coVerify(exactly = 1) { syncDataDatasource.invalidateProjectHash() }
+		coVerify(exactly = 1) { syncJournalDatasource.invalidateProjectHash() }
 	}
 
 	@Test
@@ -134,13 +140,13 @@ class ProjectDataRepositoryTest : BaseTest() {
 	}
 
 	@Test
-	fun `pre-language project_data toml loads with null language`() = runTest {
+	fun `pre-language project settings toml loads with null language`() = runTest {
 		val legacyToml = """
 			|[data]
 			|authorName = "Legacy"
 			|
 		""".trimMargin()
-		fileSystem.write("/projects/Test Project/project_data.toml".toPath()) {
+		fileSystem.write(datasource.getPath()) {
 			writeUtf8(legacyToml)
 		}
 
@@ -150,14 +156,14 @@ class ProjectDataRepositoryTest : BaseTest() {
 	}
 
 	@Test
-	fun `pre-tags project_data toml loads with empty tags`() = runTest {
+	fun `pre-tags project settings toml loads with empty tags`() = runTest {
 		// A file written before the tags field existed.
 		val legacyToml = """
 			|[data]
 			|authorName = "Legacy"
 			|
 		""".trimMargin()
-		fileSystem.write("/projects/Test Project/project_data.toml".toPath()) {
+		fileSystem.write(datasource.getPath()) {
 			writeUtf8(legacyToml)
 		}
 
@@ -165,6 +171,49 @@ class ProjectDataRepositoryTest : BaseTest() {
 
 		assertEquals("Legacy", loaded.data.authorName)
 		assertEquals(emptySet(), loaded.data.tags)
+	}
+
+	@Test
+	fun `updateData persists timelines and they round-trip through settings toml`() = runTest {
+		datasource.save(StoredProjectData(ProjectData(authorName = "Pat"), "synced-hash"))
+		val timelines = listOf(
+			TimelineDef.DEFAULT.copy(
+				mode = TimelineMode.DATED,
+				calendar = CalendarDef(CalendarPreset.STORY, epochName = "Landing", coarsestUnit = "day"),
+				laneOrder = listOf("Alice", "Bob"),
+			),
+			TimelineDef(
+				id = "b2c3d4e5",
+				name = "Real world",
+				mode = TimelineMode.DATED,
+				calendar = CalendarDef(CalendarPreset.GREGORIAN),
+			),
+		)
+
+		repository.updateData { it.copy(timelines = timelines) }
+
+		val onDisk = datasource.load()
+		assertEquals(timelines, onDisk.data.timelines)
+		assertEquals("Pat", onDisk.data.authorName)
+		coVerify(exactly = 1) { syncJournalDatasource.invalidateProjectHash() }
+	}
+
+	@Test
+	fun `a pre-timelines settings toml loads with empty timelines`() = runTest {
+		val legacyToml = """
+			|[data]
+			|authorName = "Legacy"
+			|tags = ["fantasy"]
+			|
+		""".trimMargin()
+		fileSystem.write(datasource.getPath()) {
+			writeUtf8(legacyToml)
+		}
+
+		val loaded = repository.load()
+
+		assertEquals("Legacy", loaded.data.authorName)
+		assertEquals(emptyList(), loaded.data.timelines)
 	}
 
 	@Test
@@ -182,7 +231,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 			datasource.load(),
 		)
 		// Sync-driven updates never invalidate the project hash.
-		coVerify(exactly = 0) { syncDataDatasource.invalidateProjectHash() }
+		coVerify(exactly = 0) { syncJournalDatasource.invalidateProjectHash() }
 	}
 
 	@Test

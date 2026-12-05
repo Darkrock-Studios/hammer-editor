@@ -16,6 +16,7 @@ import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import testProjectId
 import utils.BaseTest
 import utils.TestClock
 import kotlin.test.assertEquals
@@ -30,6 +31,7 @@ class WritingActivityOrderingTest : BaseTest() {
 	private val clock = TestClock(Clock.System)
 
 	private val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)

@@ -74,6 +74,42 @@ object ProjectDataHasher {
 			}
 		}
 
+		// Zero bytes when null, same rule as tags. -4 marker: -1 through -3 are taken.
+		if (data.coverImageId != null) {
+			d.update(-4, buf)
+			d.update(data.coverImageId, buf)
+		}
+
+		// Zero bytes when empty, same rule as tags. -5 marker: -1 through -4 are taken. List order
+		// is kept: it is the display order. Every string carries its length.
+		if (data.timelines.isNotEmpty()) {
+			d.update(-5, buf)
+			d.update(data.timelines.size, buf)
+			data.timelines.forEach { def ->
+				d.updateSized(def.id, buf)
+				d.updateSized(def.name, buf)
+				d.update(def.mode.code, buf)
+				val calendar = def.calendar
+				if (calendar != null) {
+					d.update(1, buf)
+					d.update(calendar.preset.code, buf)
+					d.updateOptionalSized(calendar.epochName, buf)
+					d.updateOptionalSized(calendar.coarsestUnit, buf)
+				} else {
+					d.update(0, buf)
+				}
+				d.update(def.laneOrder.size, buf)
+				def.laneOrder.forEach { lane -> d.updateSized(lane, buf) }
+			}
+		}
+
+		// Zero bytes when empty, same rule as tags. -6 marker: -1 through -5 are taken.
+		if (data.deletedTimelines.isNotEmpty()) {
+			d.update(-6, buf)
+			d.update(data.deletedTimelines.size, buf)
+			data.deletedTimelines.sorted().forEach { id -> d.updateSized(id, buf) }
+		}
+
 		return d.digest().base64Url
 	}
 }

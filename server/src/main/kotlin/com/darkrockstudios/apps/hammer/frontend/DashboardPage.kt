@@ -1,31 +1,46 @@
 package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
-import com.darkrockstudios.apps.hammer.account.AccountDeletionService
+import com.darkrockstudios.apps.hammer.account.AccountDeletionUseCase
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.account.BioService
-import com.darkrockstudios.apps.hammer.account.PenNameService
-import com.darkrockstudios.apps.hammer.account.PenNameService.PenNameResult
+import com.darkrockstudios.apps.hammer.account.PenNameUseCase
+import com.darkrockstudios.apps.hammer.account.PortraitImage
+import com.darkrockstudios.apps.hammer.account.PortraitService
+import com.darkrockstudios.apps.hammer.account.ReleasePenNameUseCase
+import com.darkrockstudios.apps.hammer.account.PenNameUseCase.PenNameResult
+import com.darkrockstudios.apps.hammer.account.isActive
+import com.darkrockstudios.apps.hammer.admin.WhiteListRepository
 import com.darkrockstudios.apps.hammer.frontend.data.UserSession
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
 import com.darkrockstudios.apps.hammer.frontend.utils.Toast
 import com.darkrockstudios.apps.hammer.frontend.utils.authenticatedOnly
 import com.darkrockstudios.apps.hammer.frontend.utils.formatSyncDate
+import com.darkrockstudios.apps.hammer.frontend.utils.getLocale
+import com.darkrockstudios.apps.hammer.frontend.utils.localizedMsg
 import com.darkrockstudios.apps.hammer.frontend.utils.msg
 import com.darkrockstudios.apps.hammer.frontend.utils.renderTemplate
 import com.darkrockstudios.apps.hammer.frontend.utils.requireUser
 import com.darkrockstudios.apps.hammer.frontend.utils.respondHtmlWithToast
+import com.darkrockstudios.apps.hammer.frontend.utils.respondInlineError
 import com.darkrockstudios.apps.hammer.frontend.utils.respondTemplateWithToast
 import com.darkrockstudios.apps.hammer.frontend.utils.respondToast
+import com.darkrockstudios.apps.hammer.project.ProjectAccessResolver
+import com.darkrockstudios.apps.hammer.project.ProjectMemberRepository
+import com.darkrockstudios.apps.hammer.project.ReceivedInvite
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository
-import com.darkrockstudios.apps.hammer.utilities.MarkdownService
+import com.darkrockstudios.apps.hammer.utilities.MarkdownRenderer
+import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.ktor.htmx.HxResponseHeaders
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.PartData
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.htmx.hx
 import io.ktor.server.mustache.MustacheContent
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.receiveMultipart
 import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -37,6 +52,9 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.sessions.clear
 import io.ktor.server.sessions.sessions
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.ceil
@@ -44,51 +62,245 @@ import kotlin.math.ceil
 fun Route.dashboardPage(
 	projectsRepository: ProjectsRepository,
 	accountsRepository: AccountsRepository,
-	penNameService: PenNameService,
+	penNameUseCase: PenNameUseCase,
+	releasePenName: ReleasePenNameUseCase,
 	bioService: BioService,
-	accountDeletionService: AccountDeletionService,
+	accountDeletionUseCase: AccountDeletionUseCase,
 	serverConfig: ServerConfig,
-	markdownService: MarkdownService
+	markdownRenderer: MarkdownRenderer,
+	projectMemberRepository: ProjectMemberRepository,
+	projectAccessResolver: ProjectAccessResolver,
+	whiteListRepository: WhiteListRepository,
+	portraitService: PortraitService,
 ) {
+	/** An inactive owner's membership grants nothing, so their invites are not offered. */
+	suspend fun visibleInvites(userId: Long): List<ReceivedInvite> {
+		val invites = projectMemberRepository.receivedInvites(userId)
+		val activeOwners = invites.map { it.ownerId }.distinct()
+			.filter { accountsRepository.getAccountOrNull(it)?.isActive(whiteListRepository) == true }
+			.toSet()
+		return invites.filter { it.ownerId in activeOwners }
+	}
+
 	authenticatedOnly {
 		route("/dashboard") {
 			get {
 				val session = call.sessions.requireUser()
+				val invites = visibleInvites(session.userId)
+				// The pen name only shapes the invite forms.
+				val hasPenName = invites.isNotEmpty() && hasPenName(accountsRepository, session.userId)
+
+				val model = call.dashboardTabModel(
+					DashboardTab.STORIES,
+					mapOf(
+						"page_stylesheet" to "/assets/css/dashboard.css",
+						"projects" to projectsPage(call, projectsRepository, session.userId),
+					)
+				)
+				model.putAll(call.invitesModel(invites, hasPenName))
+				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
+
+				call.respond(MustacheContent("dashboard.mustache", model))
+			}
+
+			get("/account") {
+				val session = call.sessions.requireUser()
 				val account = accountsRepository.getAccount(session.userId)
-				val projectsModel = getProjectsModel(call, projectsRepository, session.userId)
-				val projects = projectsModel["projects"] ?: error("Projects model not found")
-
 				val penNameUrl = account.pen_name?.let { ProjectName.penNameForUrl(it) }
+				val bioHtml = account.bio?.let { markdownRenderer.markdownToSafeHtml(it, escapeHtml = true) }
 
-				// Parse bio markdown to sanitized HTML
-				val bioHtml = account.bio?.let { markdownService.markdownToSafeHtml(it) }
-
-				val model = call.withDefaults(
+				val model = call.dashboardTabModel(
+					DashboardTab.ACCOUNT,
 					mapOf(
 						"page_stylesheet" to "/assets/css/dashboard.css",
 						"page_script" to "/assets/js/dashboard.js",
 						"page_pre_script" to "/assets/js/pen-name-logic.js",
-						"username" to session.username,
+						"page_pre_scripts" to listOf(
+							"/assets/js/markdown-format-logic.js",
+							"/assets/js/vendor/hammer-markdown-editor.js",
+							"/assets/js/markdown-editor.js",
+						),
+						"page_stylesheets" to listOf(
+							"/assets/css/vendor/hammer-markdown-editor.css",
+							"/assets/css/markdown-editor.css",
+						),
 						"email" to account.email,
 						"penName" to (account.pen_name ?: ""),
 						"penNameUrl" to (penNameUrl ?: ""),
 						"bio" to (account.bio ?: ""),
 						"bioHtml" to (bioHtml ?: ""),
 						"accountCreated" to formatSyncDate(account.created),
-						"isAdmin" to session.isAdmin,
-						"projects" to projects,
 						"communityEnabled" to serverConfig.communityEnabled,
 						"communityMember" to account.community_member,
+						"portraitUrl" to ownPortraitUrl(portraitService, session.userId),
 					)
 				)
 
-				call.respond(MustacheContent("dashboard.mustache", model))
+				call.respond(MustacheContent("dashboard-account.mustache", model))
+			}
+
+			// The author's own portrait, for the dashboard; the public copy is on the author page.
+			get("/portrait") {
+				val session = call.sessions.requireUser()
+				call.respondPortrait(portraitService, session.userId)
+			}
+
+			hx.post("/portrait") {
+				val session = call.sessions.requireUser()
+				if (accountsRepository.getAccount(session.userId).pen_name == null) {
+					respondToast(call.msg("portrait_error_no_penname"), Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				val tooLarge = call.msg("portrait_error_too_large", PortraitImage.MAX_BYTES / (1024 * 1024))
+				val declaredSize = call.request.contentLength()
+				if (declaredSize != null && declaredSize > MAX_PORTRAIT_REQUEST_BYTES) {
+					respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				val upload = when (val received = call.receivePortraitUpload()) {
+					is PortraitUpload.Received -> received.bytes
+					PortraitUpload.Missing -> {
+						respondToast(call.msg("portrait_error_unsupported"), Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
+
+					PortraitUpload.TooLarge -> {
+						respondToast(tooLarge, Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
+
+					PortraitUpload.Malformed -> {
+						respondToast(call.msg("portrait_error_upload_failed"), Toast.Error, HttpStatusCode.BadRequest)
+						return@post
+					}
+				}
+
+				val error = when (portraitService.setPortrait(session.userId, upload)) {
+					is PortraitImage.Result.Accepted -> null
+					PortraitImage.Result.NotSupported -> call.msg("portrait_error_unsupported")
+					PortraitImage.Result.Unreadable -> call.msg("portrait_error_unreadable")
+					PortraitImage.Result.TooLarge -> tooLarge
+					PortraitImage.Result.TooManyPixels ->
+						call.msg("portrait_error_too_many_pixels", PortraitImage.MAX_MEGAPIXELS)
+					PortraitImage.Result.TooLong -> call.msg("portrait_error_too_long", PortraitImage.MAX_SOURCE_SIDE)
+				}
+				if (error != null) {
+					respondToast(error, Toast.Error, HttpStatusCode.BadRequest)
+					return@post
+				}
+				respondTemplateWithToast(
+					templatePath = "partials/portrait-section.mustache",
+					model = call.withDefaults(mapOf("portraitUrl" to ownPortraitUrl(portraitService, session.userId))),
+					message = call.msg("portrait_toast_saved"),
+					toast = Toast.Success,
+				)
+			}
+
+			hx.delete("/portrait") {
+				val session = call.sessions.requireUser()
+				portraitService.removePortrait(session.userId)
+				respondTemplateWithToast(
+					templatePath = "partials/portrait-section.mustache",
+					model = call.withDefaults(mapOf("portraitUrl" to "")),
+					message = call.msg("portrait_toast_removed"),
+					toast = Toast.Success,
+				)
 			}
 
 			hx.get("/projects-fragment") {
 				val session = call.sessions.requireUser()
-				val model = getProjectsModel(call, projectsRepository, session.userId)
+				val model = call.withDefaults(mapOf("projects" to projectsPage(call, projectsRepository, session.userId)))
 				call.respond(MustacheContent("partials/projects.mustache", model))
+			}
+
+			hx.post("/invites/{inviteId}/accept") {
+				val session = call.sessions.requireUser()
+				val inviteId = call.parameters["inviteId"]?.toLongOrNull()
+				val invites = visibleInvites(session.userId)
+				val invite = invites.find { it.id == inviteId }
+				if (invite == null) {
+					respondTemplateWithToast(
+						templatePath = INVITES_FRAGMENT,
+						model = call.withDefaults(call.invitesModel(invites, hasPenName(accountsRepository, session.userId))),
+						message = call.msg("dashboard_invite_gone"),
+						toast = Toast.Error,
+						status = HttpStatusCode.NotFound,
+					)
+					return@post
+				}
+
+				// Only an empty own-stories list changes: its empty message depends on there being no shared stories.
+				// Read before any write, so a failed read leaves the pen name and invite untouched.
+				val emptyOwnProjects = if (projectsRepository.getProjectsCount(session.userId) == 0L) {
+					projectsPage(call, projectsRepository, session.userId)
+				} else {
+					null
+				}
+
+				// Accepting needs a pen name, so an account without one sets it here first.
+				val setPenName = !hasPenName(accountsRepository, session.userId)
+				if (setPenName) {
+					val penName = call.receiveParameters()["penName"]?.trim().orEmpty()
+					val result = if (penName.isEmpty()) {
+						PenNameResult.TOO_SHORT
+					} else {
+						penNameUseCase.setPenName(session.userId, penName)
+					}
+					if (result != PenNameResult.VALID) {
+						val model = call.invitesModel(
+							invites,
+							hasPenName = false,
+							errorInviteId = invite.id,
+							error = penNameResultToMessage(call, result),
+							penNameDraft = penName,
+						)
+						respondInlineError(renderTemplate(INVITES_FRAGMENT, call.withDefaults(model)))
+						return@post
+					}
+				}
+
+				val accepted = projectMemberRepository.acceptInvite(session.userId, invite.id)
+				if (accepted !is ServerResult.Success) {
+					respondTemplateWithToast(
+						templatePath = INVITES_FRAGMENT,
+						model = call.withDefaults(
+							call.invitesModel(visibleInvites(session.userId), hasPenName(accountsRepository, session.userId))
+						),
+						message = call.msg("dashboard_invite_gone"),
+						toast = Toast.Error,
+						status = HttpStatusCode.NotFound,
+					)
+					return@post
+				}
+
+				val model = call.withDefaults(call.invitesModel(visibleInvites(session.userId), hasPenName = true))
+				model.putAll(call.sharedProjectsModel(projectAccessResolver, session.userId))
+				model["sharedProjectsOob"] = true
+				var content = renderTemplate(INVITES_FRAGMENT, model) + renderTemplate(SHARED_PROJECTS_FRAGMENT, model)
+				if (emptyOwnProjects != null) {
+					model["projects"] = emptyOwnProjects
+					model["projectsOob"] = true
+					content += renderTemplate(PROJECTS_LIST_FRAGMENT, model)
+				}
+				respondHtmlWithToast(
+					content = content,
+					message = call.msg("dashboard_invite_accepted", invite.projectName),
+				)
+			}
+
+			hx.post("/invites/{inviteId}/decline") {
+				val session = call.sessions.requireUser()
+				call.parameters["inviteId"]?.toLongOrNull()?.let {
+					projectMemberRepository.declineInvite(session.userId, it)
+				}
+				respondTemplateWithToast(
+					templatePath = INVITES_FRAGMENT,
+					model = call.withDefaults(
+						call.invitesModel(visibleInvites(session.userId), hasPenName(accountsRepository, session.userId))
+					),
+					message = call.msg("dashboard_invite_declined"),
+					toast = Toast.Info,
+				)
 			}
 
 			hx.post("/penname") {
@@ -106,7 +318,7 @@ fun Route.dashboardPage(
 					return@post
 				}
 
-				when (val result = penNameService.setPenName(session.userId, newPenName)) {
+				when (val result = penNameUseCase.setPenName(session.userId, newPenName)) {
 					PenNameResult.VALID -> {
 						call.response.header(HxResponseHeaders.Trigger, "penNameUpdated")
 						respondHtmlWithToast(
@@ -130,7 +342,7 @@ fun Route.dashboardPage(
 			hx.delete("/penname") {
 				val session = call.sessions.requireUser()
 
-				penNameService.releasePenName(session.userId)
+				releasePenName(session.userId)
 
 				respondToast(call.msg("penname_toast_released"), Toast.Success)
 			}
@@ -153,10 +365,10 @@ fun Route.dashboardPage(
 					return@get
 				}
 
-				val validationResult = penNameService.validatePenName(penName)
+				val validationResult = penNameUseCase.validatePenName(penName)
 				val isValid = validationResult == PenNameResult.VALID
 				val isAvailable = if (isValid) {
-					penNameService.isPenNameAvailable(penName, session.userId)
+					penNameUseCase.isPenNameAvailable(penName, session.userId)
 				} else {
 					false
 				}
@@ -199,7 +411,7 @@ fun Route.dashboardPage(
 					BioService.BioResult.VALID -> {
 						// Re-render the bio section with updated data
 						val updatedAccount = accountsRepository.getAccount(session.userId)
-						val bioHtml = updatedAccount.bio?.let { markdownService.markdownToSafeHtml(it) }
+						val bioHtml = updatedAccount.bio?.let { markdownRenderer.markdownToSafeHtml(it, escapeHtml = true) }
 
 						val model = call.withDefaults(
 							mapOf(
@@ -331,7 +543,7 @@ fun Route.dashboardPage(
 					return@post
 				}
 
-				val result = accountDeletionService.softDelete(session.userId)
+				val result = accountDeletionUseCase.softDelete(session.userId)
 				if (isSuccess(result)) {
 					call.sessions.clear<UserSession>()
 					call.response.header(HxResponseHeaders.Redirect, "/")
@@ -380,12 +592,13 @@ fun Route.dashboardPage(
 	}
 }
 
-private suspend fun getProjectsModel(
+/** One page of the account's own projects, for the projects partial's `projects` key. */
+private suspend fun projectsPage(
 	call: ApplicationCall,
 	projectsRepository: ProjectsRepository,
 	userId: Long,
 	page: Int? = null
-): MutableMap<String, Any> {
+): Map<String, Any> {
 	val queryPage = call.request.queryParameters["page"]?.toIntOrNull()
 	val actualPage = page ?: queryPage ?: 0
 
@@ -416,20 +629,119 @@ private suspend fun getProjectsModel(
 	projectsModel["hasProjects"] = projectsForTemplate.isNotEmpty()
 	projectsModel["isPaged"] = totalPages > 1
 
-	val model = call.withDefaults()
-	model["projects"] = projectsModel
+	return projectsModel
+}
 
-	return model
+private const val INVITES_FRAGMENT = "partials/coauthor-invites.mustache"
+private const val SHARED_PROJECTS_FRAGMENT = "partials/shared-projects.mustache"
+private const val PROJECTS_LIST_FRAGMENT = "partials/projects-list.mustache"
+
+private suspend fun hasPenName(accountsRepository: AccountsRepository, userId: Long): Boolean =
+	!accountsRepository.getAccount(userId).pen_name.isNullOrBlank()
+
+/** [error] shows under the invite [errorInviteId], whose pen name field keeps [penNameDraft]. */
+private suspend fun ApplicationCall.invitesModel(
+	invites: List<ReceivedInvite>,
+	hasPenName: Boolean,
+	errorInviteId: Long? = null,
+	error: String? = null,
+	penNameDraft: String = "",
+): Map<String, Any> {
+	val locale = getLocale()
+	return mapOf(
+		"hasInvites" to invites.isNotEmpty(),
+		"hasPenName" to hasPenName,
+		"invites" to invites.map { invite ->
+			val isErrored = invite.id == errorInviteId
+			buildMap {
+				put("id", invite.id)
+				put("projectName", invite.projectName)
+				put(
+					"ownerLine",
+					localizedMsg(
+						locale,
+						"dashboard_invite_from",
+						invite.ownerName ?: localizedMsg(locale, "dashboard_shared_by_unknown"),
+					),
+				)
+				put("penNameDraft", if (isErrored) penNameDraft else "")
+				put("hasError", isErrored && error != null)
+				put("error", if (isErrored) error.orEmpty() else "")
+			}
+		},
+	)
+}
+
+/** Projects the account co-authors, most recently synced first. */
+private suspend fun ApplicationCall.sharedProjectsModel(
+	projectAccessResolver: ProjectAccessResolver,
+	userId: Long,
+): Map<String, Any> {
+	val locale = getLocale()
+	val shared = projectAccessResolver.memberProjects(userId).sortedByDescending { it.lastSync }
+	return mapOf(
+		"hasSharedProjects" to shared.isNotEmpty(),
+		"sharedProjects" to shared.map {
+			mapOf(
+				"name" to it.projectDef.name,
+				"nameForUrl" to ProjectName.projectSegment(it.projectDef.name, it.projectDef.uuid.id),
+				"sharedBy" to localizedMsg(
+					locale,
+					"dashboard_shared_by",
+					it.ownerName ?: localizedMsg(locale, "dashboard_shared_by_unknown"),
+				),
+				"lastSync" to formatSyncDate(it.lastSync),
+			)
+		},
+	)
 }
 
 private suspend fun penNameResultToMessage(call: ApplicationCall, result: PenNameResult): String {
 	return when (result) {
 		PenNameResult.VALID -> call.msg("penname_validation_valid")
-		PenNameResult.TOO_SHORT -> call.msg("penname_validation_too_short", PenNameService.MIN_PEN_NAME_LENGTH)
-		PenNameResult.TOO_LONG -> call.msg("penname_validation_too_long", PenNameService.MAX_PEN_NAME_LENGTH)
+		PenNameResult.TOO_SHORT -> call.msg("penname_validation_too_short", PenNameUseCase.MIN_PEN_NAME_LENGTH)
+		PenNameResult.TOO_LONG -> call.msg("penname_validation_too_long", PenNameUseCase.MAX_PEN_NAME_LENGTH)
 		PenNameResult.INVALID_CHARACTERS -> call.msg("penname_validation_invalid_chars")
 		PenNameResult.NOT_AVAILABLE -> call.msg("penname_validation_taken")
 	}
+}
+
+/** The dashboard's link to the signed-in author's own portrait, or "" when there is none. */
+private suspend fun ownPortraitUrl(portraitService: PortraitService, userId: Long): String =
+	portraitService.version(userId)?.let { "/dashboard/portrait?v=$it" } ?: ""
+
+// The largest portrait plus room for the multipart wrapping around it. A file just over the portrait
+// limit still fits, so the upload reader is what refuses it.
+private const val MAX_PORTRAIT_REQUEST_BYTES = PortraitImage.MAX_BYTES + 64L * 1024
+
+private sealed interface PortraitUpload {
+	class Received(val bytes: ByteArray) : PortraitUpload
+	data object Missing : PortraitUpload
+	data object TooLarge : PortraitUpload
+	data object Malformed : PortraitUpload
+}
+
+/** Reads the "portrait" file part, stopping as soon as it runs past [PortraitImage.MAX_BYTES]. */
+private suspend fun ApplicationCall.receivePortraitUpload(): PortraitUpload = try {
+	// Ktor's own limit sits above ours, so it only trips on a body that isn't a portrait upload.
+	val multipart = receiveMultipart(formFieldLimit = 2 * MAX_PORTRAIT_REQUEST_BYTES)
+	var upload: PortraitUpload = PortraitUpload.Missing
+	while (upload == PortraitUpload.Missing) {
+		val part = multipart.readPart() ?: break
+		try {
+			if (part is PartData.FileItem && part.name == "portrait") {
+				val bytes = part.provider().readRemaining(PortraitImage.MAX_BYTES + 1L).readByteArray()
+				upload = if (bytes.size > PortraitImage.MAX_BYTES) PortraitUpload.TooLarge else PortraitUpload.Received(bytes)
+			}
+		} finally {
+			part.dispose()
+		}
+	}
+	upload
+} catch (e: CancellationException) {
+	throw e
+} catch (_: Exception) {
+	PortraitUpload.Malformed
 }
 
 /** What the bio endpoint sends back: the swapped-in content plus the toast that goes with it. */

@@ -1,7 +1,16 @@
 package synchronizer.operations
 
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.data.CResult
+import com.darkrockstudios.apps.hammer.common.data.ClientResult
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
+import io.ktor.http.HttpStatusCode
+import okio.IOException
+import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
@@ -15,11 +24,13 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.FinalizeSyncOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
@@ -30,7 +41,11 @@ import utils.TestClock
 import utils.TestStrRes
 import utils.sharedFlow
 import kotlin.test.assertEquals
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -45,8 +60,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var serverProjectApi: ServerProjectApi
 
-	@MockK(relaxed = true)
-	private lateinit var syncDataDatasource: SyncDataDatasource
+	private lateinit var syncJournalDatasource: SyncJournalDatasource
 
 	@MockK(relaxed = true)
 	private lateinit var projectDataDatasource: ProjectDataDatasource
@@ -57,6 +71,9 @@ class FinalizeSyncOperationTest : BaseTest() {
 	private lateinit var strRes: TestStrRes
 
 	private lateinit var clock: TestClock
+
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
 
 	@BeforeEach
 	override fun setup() {
@@ -80,6 +97,9 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 	private fun createOperation(projectDef: ProjectDef): FinalizeSyncOperation {
 		configureKoin(projectDef)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		syncJournalDatasource = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		return FinalizeSyncOperation(
 			projectDef = projectDef,
 			serverProjectApi = serverProjectApi,
@@ -87,9 +107,10 @@ class FinalizeSyncOperationTest : BaseTest() {
 			entitySynchronizers = EntitySynchronizers(projectDef),
 			clock = clock,
 			globalSettingsStore = globalSettingsStore,
-			syncDataDatasource = syncDataDatasource,
+			syncJournalDatasource = syncJournalDatasource,
 			projectDataDatasource = projectDataDatasource,
 			idAllocator = idAllocator,
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 	}
 
@@ -107,12 +128,13 @@ class FinalizeSyncOperationTest : BaseTest() {
 		mockSynchronizers.synchronizers.forEach { synchronizer ->
 			coEvery { synchronizer.finalizeSync() } just Runs
 			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
 		coEvery { projectDataDatasource.load() } returns StoredProjectData()
 		// Per-entity synced hashes were written to disk during transfer; finalize must reload
 		// them and prune the deleted ids (7, 8) rather than clobber them with its snapshot.
-		coEvery { syncDataDatasource.loadSyncData() } returns projectData.copy(
-			syncedHashes = mapOf(1 to "h1", 7 to "h7", 8 to "h8", 10 to "h10")
+		syncJournalDatasource.saveSyncData(
+			projectData.copy(syncedHashes = mapOf(1 to "h1", 7 to "h7", 8 to "h8", 10 to "h10"))
 		)
 		coEvery {
 			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
@@ -127,7 +149,6 @@ class FinalizeSyncOperationTest : BaseTest() {
 			onlyNew = false,
 			clientSyncData = projectData,
 			entityState = entityState,
-			serverProjectId = projId,
 			serverSyncData = beganResponse,
 			collatedIds = collatedIds,
 			maxId = 12,
@@ -151,13 +172,13 @@ class FinalizeSyncOperationTest : BaseTest() {
 			coVerify { synchronizer.finalizeSync() }
 		}
 		coVerify { serverProjectApi.endProjectSync(1L, projId, beganResponse.syncId, 12, clock.now()) }
+		// Whatever the sync changed is recounted once, at the end.
+		coVerify(exactly = 1) { syncStatisticsRefresher.refreshIfStale() }
 		// Downloaded ids may sit above the allocator's sync-start snapshot; it must re-derive.
 		coVerify { idAllocator.findNextId() }
 		coVerify { onComplete(true) }
 
-		val saved = slot<ProjectSynchronizationData>()
-		coVerify { syncDataDatasource.saveSyncData(capture(saved)) }
-		saved.captured.apply {
+		assertNotNull(syncJournalDatasource.loadSyncDataOrNull()).apply {
 			assertNull(currentSyncId)
 			assertEquals(12, lastId)
 			assertEquals(clock.now(), lastSync)
@@ -171,6 +192,444 @@ class FinalizeSyncOperationTest : BaseTest() {
 				cachedProjectHash
 			)
 			assertEquals(ProjectContentHasher.ALGO_VERSION, hashAlgoVersion)
+		}
+	}
+
+	private suspend fun finalizeFlaggedJournal(onlyNew: Boolean): ProjectSynchronizationData {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
+		}
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			coEvery { synchronizer.finalizeSync() } just Runs
+			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+		}
+		coEvery { projectDataDatasource.load() } returns StoredProjectData()
+		val flagged = projectData.copy(verifyAllEntities = true)
+		syncJournalDatasource.saveSyncData(flagged)
+		coEvery {
+			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
+		} returns Result.success("ok")
+
+		val result = op.execute(
+			state = EntityTransferState(
+				onlyNew = onlyNew,
+				clientSyncData = flagged,
+				entityState = entityState,
+				serverSyncData = beganResponse,
+				collatedIds = collatedIds,
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = true,
+			),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+		assertTrue(isSuccess(result))
+
+		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+	}
+
+	@Test
+	fun `A full sync clears the verification flag`() = runTest {
+		assertFalse(finalizeFlaggedJournal(onlyNew = false).verifyAllEntities)
+	}
+
+	@Test
+	fun `A lite sync leaves the verification flag for the next full sync`() = runTest {
+		assertTrue(finalizeFlaggedJournal(onlyNew = true).verifyAllEntities)
+	}
+
+	private suspend fun finalizeLiteSync(
+		leftDirty: List<EntityOriginalState>,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+	): ProjectSynchronizationData {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
+		}
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			coEvery { synchronizer.finalizeSync() } just Runs
+			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+		}
+		coEvery { projectDataDatasource.load() } returns storedProjectData
+		syncJournalDatasource.saveSyncData(projectData)
+		coEvery {
+			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
+		} returns Result.success("ok")
+
+		val result = op.execute(
+			state = EntityTransferState(
+				onlyNew = true,
+				clientSyncData = projectData,
+				entityState = null,
+				serverSyncData = beganResponse.copy(idSequence = emptyList()),
+				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = true,
+			),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+		assertTrue(isSuccess(result))
+
+		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+	}
+
+	@Test
+	fun `A lite sync keeps the dirty marks of entities it never offered the server`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = produceEntityStateList(1, 3))
+
+		assertEquals(produceEntityStateList(1, 3), saved.dirty)
+		assertEquals(emptyList(), saved.newIds)
+	}
+
+	@Test
+	fun `A lite sync that leaves edits pending caches no project hash`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = produceEntityStateList(1, 3))
+
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A lite sync with nothing left dirty caches the project hash`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = emptyList())
+
+		assertEquals(
+			ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())),
+			saved.cachedProjectHash
+		)
+	}
+
+	@Test
+	fun `A lite sync that leaves project data unsynced caches no project hash`() = runTest {
+		val saved = finalizeLiteSync(
+			leftDirty = emptyList(),
+			storedProjectData = StoredProjectData(ProjectData(authorName = "Local Edit"), lastSyncedHash = "stale-hash"),
+		)
+
+		assertNull(saved.cachedProjectHash)
+	}
+
+	/** Finalizes a full sync that began from [projectData] while [onDisk] is what the journal holds by then. */
+	private suspend fun finalizeFullSync(
+		onDisk: ProjectSynchronizationData,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+		hashFails: Boolean = false,
+		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
+		sceneHashes: Map<Int, String> = emptyMap(),
+		onHashed: suspend (Int) -> Unit = {},
+		unreadableScenes: Set<Int> = emptySet(),
+		serverIds: List<Int> = beganResponse.idSequence,
+	): ProjectSynchronizationData {
+		val result = executeFullSync(
+			onDisk,
+			storedProjectData,
+			hashFails,
+			leftDirty = leftDirty,
+			sceneHashes = sceneHashes,
+			onHashed = onHashed,
+			unreadableScenes = unreadableScenes,
+			serverIds = serverIds,
+		)
+		assertTrue(isSuccess(result))
+
+		return assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+	}
+
+	private suspend fun executeFullSync(
+		onDisk: ProjectSynchronizationData,
+		storedProjectData: StoredProjectData = StoredProjectData(),
+		hashFails: Boolean = false,
+		endSync: Result<String> = Result.success("ok"),
+		leftDirty: List<EntityOriginalState> = collatedIds.dirtyEntities,
+		/** The local hashes of the scenes on disk, by id. */
+		sceneHashes: Map<Int, String> = emptyMap(),
+		/** Runs after a scene is hashed, before finalize sees the hash. */
+		onHashed: suspend (Int) -> Unit = {},
+		/** Scenes on disk that fail to hash. */
+		unreadableScenes: Set<Int> = emptySet(),
+		/** The ids the server asked to transfer. */
+		serverIds: List<Int> = beganResponse.idSequence,
+	): CResult<SyncOperationState> {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
+			emit(mockk<ServerSettings>().apply { every { userId } returns 1L })
+		}
+		mockSynchronizers.synchronizers.forEach { synchronizer ->
+			coEvery { synchronizer.finalizeSync() } just Runs
+			if (hashFails) {
+				coEvery { synchronizer.hashEntities(any()) } throws IOException("unreadable")
+			} else {
+				coEvery { synchronizer.hashEntities(any()) } returns emptySet()
+			}
+			coEvery { synchronizer.ownsEntity(any()) } returns false
+		}
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers {
+			firstArg<Int>() in sceneHashes || firstArg<Int>() in unreadableScenes
+		}
+		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(any()) } coAnswers {
+			val id = firstArg<Int>()
+			if (id in unreadableScenes) throw IOException("unreadable")
+			sceneHashes[id].also { onHashed(id) }
+		}
+		coEvery { projectDataDatasource.load() } returns storedProjectData
+		syncJournalDatasource.saveSyncData(onDisk)
+		coEvery {
+			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
+		} returns endSync
+
+		return op.execute(
+			state = EntityTransferState(
+				onlyNew = false,
+				clientSyncData = projectData,
+				entityState = entityState,
+				serverSyncData = beganResponse.copy(idSequence = serverIds),
+				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
+				maxId = 12,
+				newClientIds = listOf(12),
+				allSuccess = true,
+			),
+			onProgress = mockk(relaxed = true),
+			onLog = mockk(relaxed = true),
+			onConflict = mockk(relaxed = true),
+			onComplete = mockk(relaxed = true),
+		)
+	}
+
+	@Test
+	fun `An entity created during the sync stays new`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(newIds = listOf(11, 13)))
+
+		assertEquals(listOf(13), saved.newIds)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity deleted during the sync stays deleted`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(deletedIds = setOf(6, 8, 9)))
+
+		assertEquals(setOf(6, 7, 8, 9), saved.deletedIds)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A server deletion the sync recorded locally leaves nothing pending`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(deletedIds = setOf(7, 8, 9)))
+
+		assertEquals(setOf(7, 8, 9), saved.deletedIds)
+		assertEquals(ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())), saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity edited during the sync stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(dirty = projectData.dirty + produceEntityState(5), syncedHashes = mapOf(5 to "old-hash-5")),
+			sceneHashes = mapOf(5 to "edited-5"),
+		)
+
+		assertEquals(listOf(produceEntityState(5)), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A mark the sync made storing a download is cleared`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(dirty = projectData.dirty + EntityOriginalState(5, null), syncedHashes = mapOf(5 to "server-5")),
+			sceneHashes = mapOf(5 to "server-5"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A full sync that leaves project data unsynced caches no project hash`() = runTest {
+		val saved = finalizeFullSync(
+			projectData,
+			storedProjectData = StoredProjectData(ProjectData(authorName = "Local Edit"), lastSyncedHash = "synced-hash"),
+		)
+
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A project hash that can't be computed still records the finished sync`() = runTest {
+		val saved = finalizeFullSync(projectData.copy(currentSyncId = beganResponse.syncId), hashFails = true)
+
+		assertNull(saved.currentSyncId)
+		assertEquals(12, saved.lastId)
+		assertEquals(clock.now(), saved.lastSync)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A session the server refuses to end fails the sync as an invalid session`() = runTest {
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+
+		val result = executeFullSync(projectData, endSync = Result.failure(sessionGone))
+
+		assertTrue(assertIs<ClientResult.Failure<*>>(result).exception.isSyncSessionInvalid())
+	}
+
+	@Test
+	fun `An entity edited after its upload stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "edited-1"),
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An uploaded entity left as uploaded is clean`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity edited while finalize checks its upload stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+			onHashed = { id -> markDirtyAsAnEditorWould(id) },
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity the server skipped that was edited during the sync stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
+			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
+			sceneHashes = mapOf(3 to "edited-3"),
+		)
+
+		assertEquals(listOf(EntityOriginalState(3, "hash-3")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `An entity the server skipped that is unchanged is clean`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "hash-3")),
+			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
+			sceneHashes = mapOf(3 to "hash-3"),
+		)
+
+		assertEquals(emptyList(), saved.dirty)
+		assertNotNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A skipped entity's baseline becomes what the server held`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "older-3")),
+			leftDirty = produceEntityStateList(3),
+			serverIds = serverIdsWithout3,
+			sceneHashes = mapOf(3 to "edited-3"),
+		)
+
+		// The next sync uploads the edit against what the server holds, so it does not conflict.
+		assertEquals("hash-3", saved.syncedHashes[3])
+		assertEquals(listOf(EntityOriginalState(3, "hash-3")), saved.dirty)
+	}
+
+	@Test
+	fun `An uploaded entity that can't be hashed stays dirty`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			unreadableScenes = setOf(1),
+		)
+
+		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
+		assertNull(saved.cachedProjectHash)
+	}
+
+	@Test
+	fun `A skipped entity deleted while finalize checks it leaves only its tombstone`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(3 to "older-3")),
+			leftDirty = produceEntityStateList(3),
+			sceneHashes = mapOf(3 to "edited-3"),
+			onHashed = { id -> deleteAsAnEditorWould(id) },
+			serverIds = serverIdsWithout3,
+		)
+
+		assertTrue(3 in saved.deletedIds)
+		assertTrue(saved.dirty.none { it.id == 3 })
+		assertNull(saved.syncedHashes[3])
+	}
+
+	@Test
+	fun `A finalize stopped before its check commits verifies every entity next sync`() = runTest {
+		assertFailsWith<CancellationException> {
+			executeFullSync(
+				projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+				leftDirty = produceEntityStateList(3, 9, 11),
+				sceneHashes = mapOf(1 to "edited-1"),
+				onHashed = { throw CancellationException("stopped") },
+			)
+		}
+
+		val saved = assertNotNull(syncJournalDatasource.loadSyncDataOrNull())
+		assertTrue(saved.verifyAllEntities)
+		assertNull(saved.currentSyncId)
+	}
+
+	@Test
+	fun `A finalize whose check commits clears the verification flag`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+		)
+
+		assertFalse(saved.verifyAllEntities)
+	}
+
+	private val serverIdsWithout3 = beganResponse.idSequence - 3
+
+	/** What [SyncJournal.recordIdDeletion] writes for an entity the server knows. */
+	private fun deleteAsAnEditorWould(id: Int) {
+		syncJournalDatasource.update { journal ->
+			journal?.copy(
+				syncedHashes = journal.syncedHashes - id,
+				deletedIds = journal.deletedIds + id,
+				cachedProjectHash = null,
+			)
+		}
+	}
+
+	/** What [SyncJournal.markEntityAsDirty] writes: nothing for an entity already marked. */
+	private fun markDirtyAsAnEditorWould(id: Int) {
+		syncJournalDatasource.update { journal ->
+			journal?.takeIf { current -> current.dirty.none { it.id == id } }
+				?.let { it.copy(dirty = it.dirty + EntityOriginalState(id, it.syncedHashes[id]), cachedProjectHash = null) }
+				?: journal
 		}
 	}
 }

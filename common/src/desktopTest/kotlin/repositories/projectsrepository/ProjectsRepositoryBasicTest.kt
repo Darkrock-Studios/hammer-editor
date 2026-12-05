@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Pr
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectDefinition
 import com.darkrockstudios.apps.hammer.common.data.isFailure
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.loadStoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectCreationFailedException
@@ -24,6 +25,7 @@ import okio.ForwardingFileSystem
 import okio.IOException
 import okio.Path
 import projectNames
+import testProjectId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -189,13 +191,14 @@ class ProjectsRepositoryBasicTest : ProjectsRepositoryBaseTest() {
 		val result2 = repo.createProject(projectName, seedDefaultLanguage = true)
 		assertFalse(result2.isSuccess)
 
-		val newDef = ProjectDef(projectName, actualProjDir.toHPath())
+		val newDef = ProjectDef(testProjectId(projectName), projectName, actualProjDir.toHPath())
 		val metadataDatasource = ProjectMetadataDatasource(ffs, toml)
-		val metadataPath = metadataDatasource.getMetadataPath(newDef)
+		val metadataPath = metadataDatasource.getMetadataPath(newDef.path)
 		assertTrue(
 			ffs.exists(metadataPath.toOkioPath()),
 			"createProject must write ${ProjectMetadata.FILENAME} immediately"
 		)
+		assertTrue(repo.isSyncEnabled(newDef))
 	}
 
 	@Test
@@ -205,7 +208,7 @@ class ProjectsRepositoryBasicTest : ProjectsRepositoryBaseTest() {
 		val projectName = projectNames[0]
 		assertTrue(repo.createProject(projectName, seedDefaultLanguage = true).isSuccess)
 
-		val newDef = ProjectDef(projectName, getProjectsDirectory().div(projectName).toHPath())
+		val newDef = ProjectDef(testProjectId(projectName), projectName, getProjectsDirectory().div(projectName).toHPath())
 		val stored = loadStoredProjectData(newDef, ffs, toml)
 		// Region deliberately dropped from the en-US device locale: the auto-default must
 		// never gate spell check against a same-language dictionary of another region.
@@ -214,14 +217,14 @@ class ProjectsRepositoryBasicTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
-	fun `Create Project without seeding leaves no project_data file`() = scope.runTest {
+	fun `Create Project without seeding leaves no project settings file`() = scope.runTest {
 		val repo = projectsRepository()
 
 		val projectName = projectNames[0]
 		assertTrue(repo.createProject(projectName, seedDefaultLanguage = false).isSuccess)
 
 		// Server-materialized shells must keep the never-synced baseline: no file at all.
-		assertFalse(ffs.exists(getProjectsDirectory().div(projectName).div("project_data.toml")))
+		assertFalse(ffs.exists(getProjectsDirectory().div(projectName).div(ProjectDataDatasource.FILENAME)))
 	}
 
 	@Test
@@ -245,7 +248,7 @@ class ProjectsRepositoryBasicTest : ProjectsRepositoryBaseTest() {
 
 		val projectName = projectNames[0]
 		val projPath = getProjectsDirectory().div(projectName)
-		val projDef = ProjectDefinition(projectName, projPath.toHPath())
+		val projDef = ProjectDefinition(testProjectId(projectName), projectName, projPath.toHPath())
 
 		val deleted = repo.deleteProject(projDef)
 		assertTrue(deleted)
@@ -261,7 +264,7 @@ class ProjectsRepositoryBasicTest : ProjectsRepositoryBaseTest() {
 		createProjectDirectories(ffs)
 		val projectName = projectNames[0]
 		val projPath = getProjectsDirectory().div(projectName)
-		val projDef = ProjectDefinition(projectName, projPath.toHPath())
+		val projDef = ProjectDefinition(testProjectId(projectName), projectName, projPath.toHPath())
 		val failingFileSystem = object : ForwardingFileSystem(ffs) {
 			override fun deleteRecursively(fileOrDirectory: Path, mustExist: Boolean) {
 				if (fileOrDirectory == projPath) throw IOException("Access denied")

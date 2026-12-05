@@ -1,0 +1,9 @@
+-- Migration 16 -> 17: count a signed-in reader once per story. Mirrors the
+-- published_story_signed_reader table of PublishedStoryReader.sq for already-deployed databases.
+
+CREATE TABLE published_story_signed_reader (
+    project_id BIGINT NOT NULL,
+    reader_hash TEXT NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, reader_hash)
+);

@@ -6,8 +6,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
+import com.darkrockstudios.apps.hammer.common.compose.actions.RegisterActions
+import com.darkrockstudios.apps.hammer.common.compose.actions.resetsDoubleShift
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -57,8 +60,9 @@ class AnimatedDialogScope internal constructor(
 
 /**
  * Shared shell that animates a [Dialog] in/out and wires predictive-back. Used by
- * [AnimatedFullScreenDialog] and [SimpleDialog] — most callers should reach for one of those
- * rather than this directly.
+ * [AnimatedFullScreenDialog] and [AnimatedDialog]; most callers should reach for one of those
+ * rather than this directly. The content is kept below the window's own title bar
+ * ([LocalWindowTitleBarHeight]), which the dialog layer would otherwise cover.
  *
  * @param isOpen drives the enter/exit transition. Flip to `false` to start the exit animation.
  * @param onDismissRequest fires when the user requests dismissal (close button via
@@ -67,6 +71,8 @@ class AnimatedDialogScope internal constructor(
  *   false.
  * @param onClosed fires once the exit animation has finished. Use this to actually unmount the
  *   dialog (e.g. clear the rendering state, dismiss the navigation slot).
+ * @param blocksActions while mounted, the dialog is an overlay barrier: only global actions reach
+ *   the screens behind it, and the window's Esc calls [onDismissRequest] while [isOpen].
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -75,6 +81,7 @@ internal fun AnimatedDialogContainer(
 	onDismissRequest: () -> Unit,
 	onClosed: () -> Unit,
 	properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+	blocksActions: Boolean = true,
 	content: @Composable AnimatedDialogScope.() -> Unit,
 ) {
 	val transitionState = remember { MutableTransitionState(false) }
@@ -96,6 +103,15 @@ internal fun AnimatedDialogContainer(
 		onDismissRequest = onDismissRequest,
 		properties = properties,
 	) {
+		// Held through the exit animation too; an Esc then is taken but closes nothing more.
+		RegisterActions(
+			ActionLayer.Overlay,
+			emptyMap(),
+			blocksBelow = true,
+			enabled = blocksActions,
+			onDismiss = { if (isOpen) onDismissRequest() },
+		)
+
 		PredictiveBackHandler(enabled = transitionState.targetState) { events ->
 			try {
 				events.collect { event -> backProgress.snapTo(event.progress) }
@@ -105,26 +121,28 @@ internal fun AnimatedDialogContainer(
 			}
 		}
 
-		AnimatedVisibility(
-			visibleState = transitionState,
-			enter = fadeIn(tween(ENTER_EXIT_MS)) +
-				scaleIn(initialScale = ENTER_INITIAL_SCALE, animationSpec = tween(ENTER_EXIT_MS)),
-			exit = fadeOut(tween(ENTER_EXIT_MS)) +
-				scaleOut(targetScale = ENTER_INITIAL_SCALE, animationSpec = tween(ENTER_EXIT_MS)),
+		Box(
+			modifier = Modifier.fillMaxSize().belowWindowChrome().resetsDoubleShift(),
+			contentAlignment = Alignment.Center,
 		) {
-			scope.content()
+			AnimatedVisibility(
+				visibleState = transitionState,
+				enter = fadeIn(tween(ENTER_EXIT_MS)) +
+					scaleIn(initialScale = ENTER_INITIAL_SCALE, animationSpec = tween(ENTER_EXIT_MS)),
+				exit = fadeOut(tween(ENTER_EXIT_MS)) +
+					scaleOut(targetScale = ENTER_INITIAL_SCALE, animationSpec = tween(ENTER_EXIT_MS)),
+			) {
+				scope.content()
+			}
 		}
 	}
 }
 
 /**
  * Bare animated modal dialog with fade+scale enter/exit and predictive-back support.
- * Unlike [SimpleDialog] this provides no built-in chrome — the caller supplies their own
- * container (Card, Surface, etc.). Useful when the dialog content already has its own
- * header / close affordance and you don't want SimpleDialog's title bar fighting with it.
- *
- * For a card-with-title-bar dialog, use [SimpleDialog]. For a full-screen one, use
- * [AnimatedFullScreenDialog].
+ * It provides no chrome; the caller supplies the card, usually
+ * [com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineDialogShell].
+ * For a full-screen one, use [AnimatedFullScreenDialog].
  *
  * @param visible drives the enter/exit transition. Flip to `false` to start the exit
  *   animation. The dialog stays mounted while the exit plays.
@@ -136,6 +154,7 @@ internal fun AnimatedDialogContainer(
  *   the back gesture.
  * @param onDismissed fires after the exit animation completes — use this if you need to
  *   clean up after the dialog has fully unmounted.
+ * @param blocksActions see [AnimatedDialogContainer].
  * @param content rendered inside the dialog. Call `requestDismiss()` on the receiver
  *   scope to trigger the animated dismiss flow from inside (e.g. a close button).
  */
@@ -147,6 +166,7 @@ fun AnimatedDialog(
 	contentAlignment: Alignment = Alignment.Center,
 	dismissOnTapOutside: Boolean = false,
 	onDismissed: () -> Unit = {},
+	blocksActions: Boolean = true,
 	content: @Composable AnimatedDialogScope.() -> Unit,
 ) {
 	var renderInternal by remember { mutableStateOf(visible) }
@@ -161,31 +181,10 @@ fun AnimatedDialog(
 			renderInternal = false
 			onDismissed()
 		},
+		blocksActions = blocksActions,
 	) {
 		if (dismissOnTapOutside) {
-			Box(
-				modifier = Modifier
-					.fillMaxSize()
-					.clickable(
-						interactionSource = remember { MutableInteractionSource() },
-						indication = null,
-						onClick = { requestDismiss() },
-					),
-				contentAlignment = contentAlignment,
-			) {
-				Box(
-					modifier = modifier
-						.predictiveBackTransform()
-						.clickable(
-							interactionSource = remember { MutableInteractionSource() },
-							indication = null,
-							onClick = {},
-						),
-					contentAlignment = contentAlignment,
-				) {
-					content()
-				}
-			}
+			DismissOnTapOutside(modifier.predictiveBackTransform(), contentAlignment) { content() }
 		} else {
 			Box(
 				modifier = modifier.predictiveBackTransform(),
@@ -226,6 +225,48 @@ fun AnimatedFullScreenDialog(
 				.fillMaxSize()
 				.predictiveBackTransform()
 				.background(backgroundColor)
+		) {
+			content()
+		}
+	}
+}
+
+/**
+ * A dialog that is open for as long as it is composed and owns that state: back, an outside
+ * tap or [AnimatedDialogScope.requestDismiss] plays the exit, then [onClosed] runs.
+ */
+@Composable
+internal fun SelfOwnedDialog(
+	onClosed: () -> Unit,
+	content: @Composable AnimatedDialogScope.() -> Unit,
+) {
+	var isOpen by remember { mutableStateOf(true) }
+	AnimatedDialogContainer(
+		isOpen = isOpen,
+		onDismissRequest = { isOpen = false },
+		onClosed = onClosed,
+	) {
+		DismissOnTapOutside(Modifier, Alignment.Center) { content() }
+	}
+}
+
+/** Fills the dialog window so a tap around [content] dismisses it; taps on [content] itself do not. */
+@Composable
+private fun AnimatedDialogScope.DismissOnTapOutside(
+	modifier: Modifier,
+	contentAlignment: Alignment,
+	content: @Composable () -> Unit,
+) {
+	// Gesture detectors rather than clickable, so the dialog's contents don't merge into one button.
+	Box(
+		modifier = Modifier
+			.fillMaxSize()
+			.pointerInput(Unit) { detectTapGestures { requestDismiss() } },
+		contentAlignment = contentAlignment,
+	) {
+		Box(
+			modifier = modifier.pointerInput(Unit) { detectTapGestures { } },
+			contentAlignment = contentAlignment,
 		) {
 			content()
 		}

@@ -2,6 +2,7 @@ package repositories.ideas
 
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.groupmetadata.GroupMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.ideasrepository.IdeasDatasource
 import com.darkrockstudios.apps.hammer.common.data.ideasrepository.IdeasRepository
 import com.darkrockstudios.apps.hammer.common.data.ideasrepository.PromoteIdeaUseCase
@@ -29,6 +30,7 @@ import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import utils.projectsDirectoryOf
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -66,14 +68,16 @@ class PromoteIdeaUseCaseTest : BaseTest() {
 			fileSystem = ffs,
 			globalSettingsStore = globalSettingsStore,
 			projectsMetadataDatasource = ProjectMetadataDatasource(ffs, toml),
+			groupMetadataDatasource = GroupMetadataDatasource(ffs, toml),
 			toml = toml,
 			json = createJsonSerializer(),
 			deviceLocaleResolver = deviceLocaleResolver,
 		)
-		val ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(toml), globalSettingsStore)
+		val ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(toml), projectsDirectoryOf(globalSettingsStore))
 		ideasRepository = IdeasRepository(
 			ideasDatasource = ideasDatasource,
-			ideasSyncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), ideasDatasource),
+			ideasSyncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore)),
+			globalSettingsStore = globalSettingsStore,
 			clock = FixedClock(Instant.parse("2026-07-04T12:00:00Z")),
 		)
 		promoteIdea = PromoteIdeaUseCase(

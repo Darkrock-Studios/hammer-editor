@@ -1,6 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.data.migrator
 
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
+import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
+import com.darkrockstudios.apps.hammer.common.data.RefreshExampleProjectUseCase
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
@@ -15,6 +17,9 @@ open class DataMigrator(
 	private val globalSettingsStore: GlobalSettingsStore,
 	private val projectsRepository: ProjectsRepository,
 	private val projectMetadataDatasource: ProjectMetadataDatasource,
+	private val entryImagePromoter: EntryImagePromoter,
+	// Lazy: ProjectBackupService, which the use case needs, is built with a DataMigrator.
+	private val refreshExampleProject: Lazy<RefreshExampleProjectUseCase>,
 ) {
 	protected open val latestProjectDataVersion: Int = PROJECT_DATA_VERSION
 	protected open fun getMigrators(): Map<Int, Migration> {
@@ -23,16 +28,12 @@ open class DataMigrator(
 		getKoin().get<Migration0_1>().addToMap(migrators)
 		getKoin().get<Migration1_2>().addToMap(migrators)
 		getKoin().get<Migration2_3>().addToMap(migrators)
+		getKoin().get<Migration3_4>().addToMap(migrators)
+		getKoin().get<Migration4_5>().addToMap(migrators)
+		getKoin().get<Migration5_6>().addToMap(migrators)
 
 		return migrators
 	}
-
-	// Order matters: MigrateInlineAuthTokens rewrites server.json tokenless and in doing so
-	// drops legacy fields, so MigrateInstallIdToGlobal must read installId out of it first.
-	protected open fun getGlobalMigrations(): List<GlobalMigration> = listOf(
-		getKoin().get<MigrateInstallIdToGlobal>(),
-		getKoin().get<MigrateInlineAuthTokens>(),
-	)
 
 	private fun getProjects(): List<ProjectData> {
 		val projDir = globalSettingsStore.globalSettings.projectsDirectory.toPath()
@@ -44,20 +45,25 @@ open class DataMigrator(
 	}
 
 	suspend fun handleDataMigration() {
-		runGlobalMigrations()
+		// Healed projects start at data version 0, so they are migrated below.
+		val healed = projectsRepository.healUnmarkedProjectDirectories()
+		// Before migrating, so an outdated example is replaced rather than migrated.
+		refreshExampleProject.value(projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME))
 
 		if (checkIfMigrationNeeded()) {
 			doMigration()
 		} else {
 			Napier.d("No projects need migration. Skipping.")
 		}
-	}
+		repairMigratedProjects()
 
-	private suspend fun runGlobalMigrations() {
-		getGlobalMigrations().forEach { it.migrate() }
-		// Global migrations may relocate legacy inline tokens into the store; refresh the
-		// store's cached server settings so this session sees them.
-		globalSettingsStore.reloadServerSettings()
+		// Migration3_4 moves a pre-4 settings file, stale sync baseline included, into place only
+		// after the heal reset the project's sync state.
+		healed.forEach { projectsRepository.resetSyncStateAfterRestore(it, serverKnowsProject = false) }
+
+		projectsRepository.resolveDuplicateProjectIds()
+		// Last, once the steps above have put every project where it stays.
+		projectsRepository.removeOrphanedProjectCaches()
 	}
 
 	fun checkIfMigrationNeeded(): Boolean {
@@ -74,6 +80,21 @@ open class DataMigrator(
 
 		projects.forEach { projectData ->
 			migrateProject(projectData, migrators)
+		}
+	}
+
+	/** Finishes what a migration logged and skipped, such as an entry image a sync tool held locked. */
+	private fun repairMigratedProjects() {
+		getProjects()
+			.filter { it.projectMetadata.info.dataVersion >= ENTRY_IMAGES_PROMOTED_VERSION }
+			.forEach { entryImagePromoter.promote(it.projectDef) }
+	}
+
+	/** Brings one project up to the current data version, e.g. one just restored from a backup. */
+	fun migrateProject(projectDef: ProjectDef) {
+		val metadata = projectMetadataDatasource.loadMetadata(projectDef)
+		if (metadata.info.dataVersion < latestProjectDataVersion) {
+			migrateProject(ProjectData(projectDef, metadata), getMigrators())
 		}
 	}
 
@@ -100,6 +121,8 @@ open class DataMigrator(
 		}
 	}
 }
+
+private const val ENTRY_IMAGES_PROMOTED_VERSION = 5
 
 private fun Migration.addToMap(migrators: MutableMap<Int, Migration>) {
 	migrators[toVersion] = this

@@ -1,16 +1,20 @@
 package repositories.syncdata
 
-import PROJECT_1_NAME
+import PROJECT_EMPTY_NAME
 import PROJECT_2_NAME
-import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.base.http.readJson
 import com.darkrockstudios.apps.hammer.base.http.writeJson
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
-import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.*
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource.Companion.SYNC_FILE_NAME
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource.Companion.SYNC_FILE_NAME
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
 import createProject
@@ -20,7 +24,18 @@ import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
+import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.CollateIdsOperation
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EntityDeleteOperation
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
+import okio.Buffer
+import okio.ForwardingFileSystem
+import okio.ForwardingSink
+import okio.IOException
 import okio.Path
+import okio.Sink
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.BeforeEach
@@ -28,8 +43,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.koin.dsl.module
 import utils.BaseTest
+import utils.TestStrRes
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -37,13 +58,7 @@ class SyncJournalTest : BaseTest() {
 
 	lateinit var ffs: FakeFileSystem
 	lateinit var json: Json
-	lateinit var datasource: SyncDataDatasource
-
-	@MockK
-	lateinit var idAllocator: IdAllocator
-
-	@MockK
-	lateinit var entitySynchronizers: EntitySynchronizers
+	lateinit var datasource: SyncJournalDatasource
 
 	@MockK
 	lateinit var globalSettingsStore: GlobalSettingsStore
@@ -61,14 +76,22 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	private fun createRepository(projectDef: ProjectDef): SyncJournal {
-		datasource = SyncDataDatasource(
+		// A missing journal is rebuilt from the entities on disk, found through the project scope
+		setupKoin(module {
+			single { SceneIdDatasource(ffs) }
+			single { NotesIdDatasource(ffs) }
+			single { EncyclopediaIdDatasource(ffs) }
+			single { TimeLineEventIdDatasource(ffs, createTomlSerializer()) }
+			single { SceneDraftIdDatasource(ffs) }
+			single { ImageIdDatasource(ffs) }
+		})
+		datasource = SyncJournalDatasource(
 			projectDef = projectDef,
 			fileSystem = ffs,
 			json = json,
-			idAllocator = idAllocator,
-			entitySynchronizers = entitySynchronizers,
 		)
 		return SyncJournal(
+			projectDef = projectDef,
 			globalSettingsStore = globalSettingsStore,
 			networkConnectivity = networkConnectivity,
 			datasource = datasource,
@@ -91,21 +114,20 @@ class SyncJournalTest : BaseTest() {
 		assertFalse(repo.isServerSynchronized())
 	}
 
+	private fun writeNote(projectDef: ProjectDef, id: Int) {
+		val path = NotesDatasource.getNotePath(id, projectDef, ffs).toOkioPath()
+		ffs.createDirectories(path.parent!!)
+		ffs.write(path) { writeUtf8("") }
+	}
+
 	@Test
-	fun `Create new sync data with missing IDs`() = runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		val projectDef = getProject1Def()
+	fun `Create new sync data infers no deletions from missing IDs`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		writeNote(projectDef, 1)
+		writeNote(projectDef, 3)
 
 		every { globalSettingsStore.serverSettings } returns null
-		every { idAllocator.peekLastId() } returns 4
-		val idSlot = slot<Int>()
-		coEvery { entitySynchronizers.findEntityType(capture(idSlot)) } answers {
-			when (idSlot.captured) {
-				1 -> EntityType.Note
-				3 -> EntityType.Scene
-				else -> null
-			}
-		}
 
 		val repo = createRepository(projectDef)
 		val path = syncPath(projectDef)
@@ -120,14 +142,217 @@ class SyncJournalTest : BaseTest() {
 		assertEquals(
 			ProjectSynchronizationData(
 				currentSyncId = null,
-				lastId = 4,
+				lastId = 3,
 				newIds = emptyList(),
 				lastSync = Instant.DISTANT_PAST,
 				dirty = emptyList(),
-				deletedIds = setOf(2, 4)
+				deletedIds = emptySet(),
+				verifyAllEntities = true,
 			),
 			loadedData
 		)
+	}
+
+	// Test Project 2 holds IDs 1 to 23 with no gaps: scenes and scene groups, drafts, notes,
+	// timeline events and encyclopedia entries.
+	@Test
+	fun `Rebuilding finds every entity type`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		ffs.delete(syncPath(projectDef))
+
+		every { globalSettingsStore.serverSettings } returns null
+
+		val repo = createRepository(projectDef)
+		assertTrue(repo.createSyncData())
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(23, loadedData.lastId)
+		assertEquals(emptySet(), loadedData.deletedIds)
+	}
+
+	@Test
+	fun `Rebuilding counts archived scenes`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		ffs.delete(syncPath(projectDef))
+		ffs.delete(NotesDatasource.getNotePath(13, projectDef, ffs).toOkioPath())
+		val archivedDir = SceneDatasource.getArchivedDirectory(projectDef, ffs).toOkioPath()
+		ffs.write(archivedDir / "Archived Scene-25.md") { writeUtf8("") }
+
+		every { globalSettingsStore.serverSettings } returns null
+
+		val repo = createRepository(projectDef)
+		assertTrue(repo.createSyncData())
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(25, loadedData.lastId)
+		assertEquals(emptySet(), loadedData.deletedIds)
+	}
+
+	@Test
+	fun `A corrupt journal is rebuilt on load`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		ffs.write(syncPath(projectDef)) { writeUtf8("{ not json") }
+
+		val repo = createRepository(projectDef)
+		val rebuilt = repo.loadSyncData()
+
+		assertEquals(23, rebuilt.lastId)
+		assertEquals(emptySet(), rebuilt.deletedIds)
+		assertEquals(rebuilt, ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json))
+	}
+
+	@Test
+	fun `A missing journal is still rebuilt after the project scope has closed`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		ffs.delete(syncPath(projectDef))
+
+		val repo = createRepository(projectDef)
+		val projectScope = ProjectDefScope(projectDef)
+		projectScope.scope.close()
+
+		assertEquals(23, repo.loadSyncData().lastId)
+		assertNull(
+			projectScope.getKoin().getScopeOrNull(projectScope.scopeId),
+			"The rebuild must not bring the closed scope back",
+		)
+	}
+
+	@Test
+	fun `An unreadable timeline infers no deleted IDs`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		writeNote(projectDef, 1)
+		writeNote(projectDef, 3)
+		// ID 2 could be a timeline event that can no longer be read
+		val timelinePath = TimeLineDatasource.getTimelineFilePath(projectDef).toOkioPath()
+		ffs.createDirectories(timelinePath.parent!!)
+		ffs.write(timelinePath) { writeUtf8("not = [valid toml") }
+
+		every { globalSettingsStore.serverSettings } returns null
+
+		val repo = createRepository(projectDef)
+		assertTrue(repo.createSyncData())
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(3, loadedData.lastId)
+		assertEquals(emptySet(), loadedData.deletedIds)
+	}
+
+	@Test
+	fun `Deleting the newest entity with no journal still records its ID`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		writeNote(projectDef, 1)
+		writeNote(projectDef, 3)
+
+		every { globalSettingsStore.isServerSynchronized() } returns true
+
+		val repo = createRepository(projectDef)
+		// Entity 5 was the newest and is already gone from disk
+		repo.recordIdDeletion(5)
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(5, loadedData.lastId)
+		assertEquals(setOf(5), loadedData.deletedIds)
+	}
+
+	@Test
+	fun `Claiming an ID with no journal counts every earlier ID as used`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		writeNote(projectDef, 1)
+		writeNote(projectDef, 3)
+
+		every { globalSettingsStore.isServerSynchronized() } returns true
+
+		val repo = createRepository(projectDef)
+		// IDs 4 and 5 were claimed and deleted before the journal existed
+		repo.recordNewId(6)
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(5, loadedData.lastId)
+		assertEquals(listOf(6), loadedData.newIds)
+		assertEquals(emptySet(), loadedData.deletedIds)
+	}
+
+	@Test
+	fun `A corrupt journal on a partial copy sends no deletions to the server`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		// Downloaded 1 and 3 of the owner's 1 to 5 before the journal was cut short
+		writeNote(projectDef, 1)
+		writeNote(projectDef, 3)
+		ffs.write(syncPath(projectDef)) { writeUtf8("{\"lastId\":5,\"newI") }
+
+		val repo = createRepository(projectDef)
+		val clientSyncData = repo.loadSyncData()
+		val server = ProjectSynchronizationBegan(
+			syncId = "sync-id",
+			lastSync = Instant.fromEpochSeconds(1234567),
+			lastId = 5,
+			idSequence = listOf(1, 2, 3, 4, 5),
+			deletedIds = emptySet(),
+		)
+		val collated = CollateIdsOperation(projectDef, TestStrRes()).execute(
+			state = FetchServerDataState(
+				onlyNew = false,
+				clientSyncData = clientSyncData,
+				entityState = ClientEntityState(emptySet()),
+				serverSyncData = server,
+			),
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+		)
+		assertTrue(isSuccess(collated))
+		val collatedIds = assertIs<CollateIdsState>(collated.data).collatedIds
+		val serverProjectApi = mockk<ServerProjectApi>(relaxed = true)
+		EntityDeleteOperation(projectDef, serverProjectApi, TestStrRes(), repo).execute(
+			state = IdConflictResolutionState(
+				onlyNew = false,
+				clientSyncData = clientSyncData,
+				entityState = ClientEntityState(emptySet()),
+				serverSyncData = server,
+				collatedIds = collatedIds,
+				maxId = 5,
+				newClientIds = emptyList(),
+			),
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = mockk(relaxed = true),
+			onComplete = {},
+		)
+
+		assertEquals(emptySet(), collatedIds.newlyDeletedIds)
+		coVerify(exactly = 0) { serverProjectApi.deleteId(any(), any(), any()) }
+	}
+
+	@Test
+	fun `A journal write cut short leaves the previous journal intact`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val before = ffs.read(syncPath(projectDef)) { readUtf8() }
+		val failingWrites = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink =
+				object : ForwardingSink(super.sink(file, mustCreate)) {
+					override fun write(source: Buffer, byteCount: Long) {
+						super.write(source, byteCount / 2)
+						throw IOException("disk full")
+					}
+				}
+		}
+		val failing = SyncJournalDatasource(projectDef, failingWrites, json)
+		val changed = assertNotNull(failing.loadSyncDataOrNull()).copy(lastId = 99)
+
+		assertFailsWith<IOException> { failing.saveSyncData(changed) }
+
+		assertEquals(before, ffs.read(syncPath(projectDef)) { readUtf8() })
+		assertEquals(listOf(SYNC_FILE_NAME), ffs.list(projectDef.path.toOkioPath()).map { it.name }.filter { "sync" in it })
 	}
 
 	@Test
@@ -136,8 +361,6 @@ class SyncJournalTest : BaseTest() {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 
 		every { globalSettingsStore.serverSettings } returns null
-		every { idAllocator.peekLastId() } returns 4
-		coEvery { entitySynchronizers.findEntityType(any()) } returns null
 
 		val repo = createRepository(projectDef)
 		val path = syncPath(projectDef)
@@ -258,7 +481,6 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		writeDirtyData(syncPath(projectDef))
-		every { idAllocator.peekLastId() } returns 25
 		every { globalSettingsStore.serverIsSetup() } returns false
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns true
 		coEvery { networkConnectivity.hasActiveConnection() } returns true
@@ -292,7 +514,7 @@ class SyncJournalTest : BaseTest() {
 		repo.recordSyncedHash(1, "confirmed-hash")
 		repo.markEntityAsDirty(1)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			listOf(EntityOriginalState(1, "confirmed-hash")),
 			loadedData?.dirty
@@ -310,7 +532,7 @@ class SyncJournalTest : BaseTest() {
 		// null and the server will accept the upload without a conflict check.
 		repo.markEntityAsDirty(1)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			listOf(EntityOriginalState(1, null)),
 			loadedData?.dirty
@@ -318,7 +540,7 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
-	fun `Record new ID`() = runTest {
+	fun `Record new ID, once each`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		every { globalSettingsStore.isServerSynchronized() } returns true
@@ -329,12 +551,81 @@ class SyncJournalTest : BaseTest() {
 
 		repo.recordNewId(newId1)
 		repo.recordNewId(newId2)
+		repo.recordNewId(newId1)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			listOf(newId1, newId2),
 			loadedData?.newIds
 		)
+	}
+
+	@Test
+	fun `Record re-ID moves the new entity and its dirty record to the new ID`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(
+			ProjectSynchronizationData(
+				lastId = 27,
+				newIds = listOf(26, 27),
+				lastSync = Instant.DISTANT_PAST,
+				dirty = listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(26, null)),
+				deletedIds = emptySet(),
+			)
+		)
+
+		repo.recordNewId(28)
+		repo.recordReId(26, 28)
+
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
+		assertEquals(listOf(27, 28), loadedData.newIds)
+		assertEquals(listOf(EntityOriginalState(3, "synced-3"), EntityOriginalState(28, null)), loadedData.dirty)
+	}
+
+	@Test
+	fun `Forgetting synced hashes drops only those given`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 27,
+			newIds = listOf(26, 27),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(3 to "synced-3", 26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetSyncedHashes(setOf(27))
+		assertEquals(syncData, repo.loadSyncData())
+
+		repo.forgetSyncedHashes(setOf(26, 27))
+		assertEquals(syncData.copy(syncedHashes = mapOf(3 to "synced-3")), repo.loadSyncData())
+	}
+
+	@Test
+	fun `Forgetting synced hashes does nothing without a server`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns false
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 26,
+			newIds = listOf(26),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetSyncedHashes(setOf(26))
+
+		assertEquals(syncData, repo.loadSyncData())
 	}
 
 	@Test
@@ -350,7 +641,7 @@ class SyncJournalTest : BaseTest() {
 		repo.recordIdDeletion(newId1)
 		repo.recordIdDeletion(newId2)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			setOf(24, 25, newId1, newId2),
 			loadedData?.deletedIds
@@ -381,9 +672,58 @@ class SyncJournalTest : BaseTest() {
 
 		repo.recordIdDeletion(26)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(emptyList<Int>(), loadedData?.newIds)
 		assertFalse(loadedData?.deletedIds?.contains(26) ?: true)
+	}
+
+	@Test
+	fun `Record deleted ID of a new entity a failed sync uploaded keeps its hash to delete it with`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(
+			ProjectSynchronizationData(
+				lastId = 25,
+				newIds = listOf(26, 27),
+				lastSync = Instant.DISTANT_PAST,
+				dirty = emptyList(),
+				deletedIds = emptySet(),
+				syncedHashes = mapOf(26 to "synced-26"),
+			)
+		)
+
+		repo.recordIdDeletion(26)
+
+		val loadedData = repo.loadSyncData()
+		assertEquals(listOf(27), loadedData.newIds)
+		assertEquals(setOf(26), loadedData.deletedIds)
+		assertEquals(mapOf(26 to "synced-26"), loadedData.syncedHashes)
+	}
+
+	@Test
+	fun `Forgetting a deletion drops it and its synced hash`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns true
+		val repo = createRepository(projectDef)
+		val syncData = ProjectSynchronizationData(
+			lastId = 27,
+			newIds = listOf(27),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = setOf(24, 26),
+			syncedHashes = mapOf(3 to "synced-3", 26 to "synced-26"),
+		)
+		repo.saveSyncData(syncData)
+
+		repo.forgetDeletion(26)
+
+		assertEquals(
+			syncData.copy(deletedIds = setOf(24), syncedHashes = mapOf(3 to "synced-3")),
+			repo.loadSyncData(),
+		)
 	}
 
 	@Test
@@ -425,7 +765,7 @@ class SyncJournalTest : BaseTest() {
 		)
 		repo.saveSyncData(newData)
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			newData,
 			loadedData
@@ -441,7 +781,7 @@ class SyncJournalTest : BaseTest() {
 
 		val deletedIds = repo.deletedIds()
 
-		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)
+		val loadedData = ffs.readJson<ProjectSynchronizationData>(syncPath(projectDef), json)!!
 		assertEquals(
 			loadedData?.deletedIds,
 			deletedIds
@@ -490,6 +830,17 @@ class SyncJournalTest : BaseTest() {
 					dirty = emptyList(),
 					deletedIds = emptySet()
 				), false
+			),
+			Arguments.of(
+				ProjectSynchronizationData(
+					currentSyncId = null,
+					lastId = 4,
+					newIds = emptyList(),
+					lastSync = Instant.DISTANT_PAST,
+					dirty = emptyList(),
+					deletedIds = emptySet(),
+					verifyAllEntities = true,
+				), true
 			),
 		)
 

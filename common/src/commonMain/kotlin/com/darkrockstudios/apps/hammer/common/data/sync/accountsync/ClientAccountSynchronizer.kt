@@ -1,7 +1,10 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.accountsync
 
 import com.darkrockstudios.apps.hammer.*
+import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.ApiGroupDefinition
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectDefinition
 import com.darkrockstudios.apps.hammer.base.http.BeginProjectsSyncResponse
 import com.darkrockstudios.apps.hammer.base.http.ProjectHashItem
@@ -9,11 +12,15 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.SyncedProjectDefinition
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
 import com.darkrockstudios.apps.hammer.common.data.projectdata.loadStoredProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectInUseException
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectTree
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.groups.GroupSyncPhase
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.ClientIdeasSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeaConflictResolver
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
@@ -29,26 +36,33 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
-import okio.Path
+import okio.IOException
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.uuid.Uuid
 
 class ClientAccountSynchronizer(
 	private val fileSystem: FileSystem,
 	private val globalSettingsStore: GlobalSettingsStore,
 	private val projectsRepository: ProjectsRepository,
 	private val serverProjectsApi: ServerProjectsApi,
+	private val accountSyncDatasource: AccountSyncDatasource,
+	private val groupSyncPhase: GroupSyncPhase,
+	private val projectAttributeSyncPhase: ProjectAttributeSyncPhase,
+	private val projectCreateResolver: ProjectCreateResolver,
+	private val sessionLock: AccountSessionLock,
 	private val ideasSynchronizer: ClientIdeasSynchronizer,
+	private val dataMigrator: DataMigrator,
 	private val networkConnectivity: NetworkConnectivity,
 	private val json: Json,
 	private val toml: Toml,
 	private val strRes: StrRes,
 ) {
 	var initialSync = false
+
+	private val placer = LocalProjectPlacer(projectsRepository, strRes)
+	private val parker = SharedProjectParker(projectsRepository, accountSyncDatasource)
 
 	fun isServerSynchronized(): Boolean {
 		return (globalSettingsStore.serverSettings?.userId ?: -1) > -1
@@ -59,7 +73,6 @@ class ClientAccountSynchronizer(
 			networkConnectivity.hasActiveConnection()
 
 	// Must-not-crash sync boundary; any failure logged and reported as false.
-	@Suppress("TooGenericExceptionCaught")
 	suspend fun syncProjects(
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit,
@@ -68,10 +81,22 @@ class ClientAccountSynchronizer(
 		// value: a transient idea failure must not gate the (much more important) project sync,
 		// but the caller still needs it so a failed idea sync doesn't show a success toast.
 		onIdeasSyncResult: (Boolean) -> Unit = {},
+	): Boolean = sessionLock.withSession {
+		syncProjectsInSession(onLog, onUnauthorized, onIdeaConflict, onIdeasSyncResult)
+	}
+
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun syncProjectsInSession(
+		onLog: OnSyncLog,
+		onUnauthorized: suspend () -> Unit,
+		onIdeaConflict: IdeaConflictResolver,
+		onIdeasSyncResult: (Boolean) -> Unit,
 	): Boolean {
 		onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_begin)))
 
 		var syncId: String? = null
+		val ledger = BaselineLedger()
+		var legacyRenamesSeeded = false
 		return try {
 			val result = serverProjectsApi.beginProjectsSync()
 			if (result.isSuccess) {
@@ -80,46 +105,103 @@ class ClientAccountSynchronizer(
 				val serverSyncData = result.getOrThrow()
 				syncId = serverSyncData.syncId
 
-				val clientSyncData = loadSyncData()
+				val clientSyncData = accountSyncDatasource.load()
 				val serverKnownIds = serverSyncData.knownProjectIds()
+				val localProjects = projectsRepository.getProjectTree().projects
+				val excluded = localProjects
+					.filterNot(projectsRepository::isSyncEnabled)
+					.mapTo(mutableSetOf()) { it.id }
+
+				refreshOwners(localProjects, serverSyncData.projects)
+				parkOrResumeSharedProjects(localProjects, serverSyncData, clientSyncData, excluded, ledger, onLog)
 
 				yield()
 
 				// Deletions go first: a project name is unique per account on the server, so a
 				// rename into a name still held by a project queued for deletion is rejected.
-				syncDeletedProjects(clientSyncData, serverSyncData, onLog, onUnauthorized)
+				syncDeletedProjects(clientSyncData, serverSyncData, serverKnownIds, excluded, ledger, onLog, onUnauthorized)
 
 				yield()
 
-				syncRenamedProjects(clientSyncData, serverSyncData, serverKnownIds, onLog, onUnauthorized)
+				// Groups before projects, so a project can be placed in a group created this session.
+				val pendingGroupDeletes = groupSyncPhase.reconcile(
+					syncId = serverSyncData.syncId,
+					serverGroups = serverSyncData.groups,
+					baselines = clientSyncData.groupBaselines,
+					ledger = ledger,
+					onLog = onLog,
+					onUnauthorized = onUnauthorized,
+				)
 
 				yield()
 
-				val updatedServerSyncData = processProjectSyncData(serverSyncData, clientSyncData)
+				val liveServerProjects = serverSyncData.projects
+					.filterNot { it.uuid in clientSyncData.projectsToDelete }
+				val legacySeeds = seedFromLegacyRenames(
+					clientSyncData.projectsToRename,
+					liveServerProjects,
+					clientSyncData.projectBaselines,
+				)
+				ledger.seedProjects(legacySeeds)
+				legacyRenamesSeeded = true
+				val unsettledProjects = projectAttributeSyncPhase.reconcile(
+					syncId = serverSyncData.syncId,
+					serverProjects = liveServerProjects,
+					serverGroups = serverSyncData.groups,
+					baselines = clientSyncData.projectBaselines + legacySeeds,
+					excluded = clientSyncData.projectsToDelete + excluded,
+					ledger = ledger,
+					onLog = onLog,
+					onUnauthorized = onUnauthorized,
+				)
 
-				val localProjects = projectsRepository.getProjects()
+				yield()
+
 				syncCreatedProjects(
-					clientSyncData,
-					updatedServerSyncData,
+					serverSyncData,
+					liveServerProjects,
 					serverKnownIds,
-					localProjects,
+					excluded,
+					ledger,
 					onLog,
 					onUnauthorized,
 				)
 
 				yield()
 
+				// After the project phases, so the groups are already empty on both sides. A server group
+				// still holding a project that did not move out is deleted by a later session.
+				val stillHolding = liveServerProjects.filter { it.uuid in unsettledProjects }.mapNotNullTo(mutableSetOf()) { it.groupId }
+				val groupDeletes = pendingGroupDeletes.copy(onServer = pendingGroupDeletes.onServer.filter { it.uuid !in stillHolding })
+				groupSyncPhase.applyDeletions(serverSyncData.syncId, groupDeletes, ledger, onLog, onUnauthorized)
+
+				yield()
+
 				// Ideas phase rides the same session. Its outcome is reported to the caller but
 				// does not gate project sync — the manuscript is more important than the ideas.
-				val ideasSuccess = ideasSynchronizer.syncIdeas(
-					syncId = syncId,
-					onLog = onLog,
-					resolveConflict = onIdeaConflict,
-					serverIdeasStateHash = serverSyncData.ideasStateHash,
-				)
+				val ideasSuccess = try {
+					ideasSynchronizer.syncIdeas(
+						syncId = syncId,
+						onLog = onLog,
+						resolveConflict = onIdeaConflict,
+						serverIdeasStateHash = serverSyncData.ideasStateHash,
+					)
+				} catch (e: HttpFailureException) {
+					if (e.isSyncSessionInvalid()) onIdeasSyncResult(false)
+					throw e
+				}
 				onIdeasSyncResult(ideasSuccess)
 
 				yield()
+
+				// The legacy rename queue is cleared only in the write that stores its seeds. Ids
+				// turned on during this run stay resumed until the next one.
+				accountSyncDatasource.update {
+					ledger.applyTo(it).copy(
+						projectsToRename = emptySet(),
+						resumedProjects = it.resumedProjects - clientSyncData.resumedProjects,
+					)
+				}
 
 				serverProjectsApi.endProjectsSync(syncId)
 				onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_complete)))
@@ -146,21 +228,43 @@ class ClientAccountSynchronizer(
 			// End the session even while cancelling, or it leaks server-side and blocks the
 			// next begin until it expires.
 			syncId?.let {
+				storeSettledBaselines(ledger, legacyRenamesSeeded)
 				withContext(NonCancellable) { serverProjectsApi.endProjectsSync(it) }
 			}
 			throw e
 		} catch (e: Exception) {
 			Napier.e("Projects sync failed", e)
 
+			// Ahead of the callbacks: a cancelled caller's log callback throws.
 			syncId?.let {
+				storeSettledBaselines(ledger, legacyRenamesSeeded)
 				withContext(NonCancellable) { serverProjectsApi.endProjectsSync(it) }
 			}
+
+			if (e.isSyncSessionInvalid()) onLog(syncAccLogE(strRes.get(Res.string.sync_log_session_invalid)))
 
 			if (e.isAuthenticationFailure()) {
 				onUnauthorized()
 			}
 
 			false
+		}
+	}
+
+	/**
+	 * Stores what a session that did not complete settled, since its changes are already applied on
+	 * both sides. Never throws. The resumed projects stay: the delete phase may not have run.
+	 */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun storeSettledBaselines(ledger: BaselineLedger, legacyRenamesSeeded: Boolean) {
+		try {
+			withContext(NonCancellable) {
+				accountSyncDatasource.update { data ->
+					ledger.applyTo(data).let { if (legacyRenamesSeeded) it.copy(projectsToRename = emptySet()) else it }
+				}
+			}
+		} catch (e: Exception) {
+			Napier.e("Failed to store the baselines of an incomplete sync", e)
 		}
 	}
 
@@ -181,27 +285,29 @@ class ClientAccountSynchronizer(
 	 * recoverable per-project issue into a failure of the surrounding account sync.
 	 */
 	@Suppress("TooGenericExceptionCaught")
-	suspend fun probeUnchangedProjects(projects: List<SyncedProjectDefinition>): Set<ProjectId> {
+	suspend fun probeUnchangedProjects(projects: List<ProjectDef>): Set<ProjectId> {
 		return try {
 			val items = mutableListOf<ProjectHashItem>()
-			for (synced in projects) {
-				val syncData = loadProjectSyncData(synced.projectDef) ?: continue
+			for (projectDef in projects) {
+				val syncData = loadProjectSyncData(projectDef) ?: continue
 				if (syncData.hashAlgoVersion != ProjectContentHasher.ALGO_VERSION) continue
 				val cachedHash = syncData.cachedProjectHash ?: continue
+				// A lite sync can cache a hash without running the restore check; it must still run.
+				if (syncData.verifyAllEntities) continue
 
 				val entityWorkPending = syncData.dirty.isNotEmpty() || syncData.newIds.isNotEmpty()
-				val projectDataDirty = isProjectDataDirty(synced.projectDef)
+				val projectDataDirty = isProjectDataDirty(projectDef)
 				if (entityWorkPending || projectDataDirty) {
 					val kind = if (projectDataDirty) "project-data" else "journal"
 					Napier.e(
-						"Cache/journal inconsistency for project '${synced.projectDef.name}': cached hash " +
+						"Cache/journal inconsistency for project '${projectDef.name}': cached hash " +
 							"present despite pending $kind work. A write path likely bypassed the " +
 							"invalidation hook. Forcing full sync."
 					)
 					continue
 				}
 
-				items += ProjectHashItem(synced.projectId, cachedHash)
+				items += ProjectHashItem(projectDef.id, cachedHash)
 			}
 
 			if (items.isEmpty()) return emptySet()
@@ -240,128 +346,126 @@ class ClientAccountSynchronizer(
 	@Suppress("TooGenericExceptionCaught", "SwallowedException")
 	private suspend fun loadProjectSyncData(projectDef: ProjectDef): ProjectSynchronizationData? =
 		withContext(Dispatchers.IO) {
-			val path = projectDef.path.toOkioPath() / SyncDataDatasource.SYNC_FILE_NAME
-			if (!fileSystem.exists(path)) return@withContext null
 			try {
-				fileSystem.read(path) { json.decodeFromString<ProjectSynchronizationData>(readUtf8()) }
+				readProjectSyncData(projectDef, fileSystem, json)
 			} catch (e: Exception) {
 				Napier.d("Unreadable sync journal for '${projectDef.name}', will full-sync: ${e.message}")
 				null
 			}
 		}
 
-	private fun processProjectSyncData(
-		serverSyncData: BeginProjectsSyncResponse,
-		clientSyncData: ProjectsSynchronizationData
-	): BeginProjectsSyncResponse {
-		// Remove client deleted projects the list of projects to sync
-		var updatedServerSyncData = serverSyncData.copy(
-			projects = serverSyncData.projects.filter { serverProj ->
-				clientSyncData.projectsToDelete.none { clientProj ->
-					clientProj.id == serverProj.uuid.id
-				}
-			}.toSet()
-		)
-
-		// Replace client renamed projects in the list of projects to sync
-		updatedServerSyncData = updatedServerSyncData.copy(
-			projects = updatedServerSyncData.projects.map { serverProj ->
-				val renamed = clientSyncData.projectsToRename
-					.find { (clientProjId, _) -> clientProjId == serverProj.uuid }
-
-				if (renamed != null) {
-					serverProj.copy(name = renamed.newName)
-				} else {
-					serverProj
-				}
-			}.toSet()
-		)
-
-		return updatedServerSyncData
-	}
-
-	private suspend fun syncRenamedProjects(
-		clientSyncData: ProjectsSynchronizationData,
-		serverSyncData: BeginProjectsSyncResponse,
-		serverKnownIds: Set<ProjectId>,
-		onLog: OnSyncLog,
-		onUnauthorized: suspend () -> Unit = {},
-	) {
-		// Rename projects on the server
-		clientSyncData.projectsToRename.forEach { (projectId, newName) ->
-			// The server can't rename an id it never issued, and would fail this every session
-			// forever. Recreation covers the rename anyway: it creates under the local name,
-			// which a local rename has already updated. A tombstoned id is just as unrenamable,
-			// and its local project has already been deleted by syncDeletedProjects.
-			if (projectId !in serverKnownIds || projectId in serverSyncData.deletedProjects) {
-				dropQueuedRename(projectId)
-				return@forEach
-			}
-
-			val result = serverProjectsApi.renameProject(projectId, serverSyncData.syncId, newName)
-			if (result.isSuccess) {
-				onLog(
-					syncAccLogI(
-						strRes.get(
-							Res.string.sync_log_account_project_rename_server_success,
-							projectId.id
-						)
-					)
-				)
-				dropQueuedRename(projectId)
-			} else {
-				val exception = result.exceptionOrNull()
-				Napier.e("Failed to rename project: $projectId", exception)
-
-				onLog(
-					syncAccLogE(
-						strRes.get(
-							Res.string.sync_log_account_project_rename_server_failure,
-							projectId
-						)
-					)
-				)
-
-				if (exception.isAuthenticationFailure()) {
-					onUnauthorized()
-				}
+	/**
+	 * Records the owner, and the owner's current pen name, of every listed project held here, and
+	 * clears a stale owner from one the server lists as this account's own.
+	 */
+	private fun refreshOwners(localProjects: List<ProjectDef>, serverProjects: Collection<ApiProjectDefinition>) {
+		val localById = localProjects.associateBy { it.id }
+		serverProjects.forEach { serverProject ->
+			val local = localById[serverProject.uuid] ?: return@forEach
+			val owner = serverProject.owner()
+			if (owner == null && projectsRepository.getOwner(local) == null) return@forEach
+			if (!projectsRepository.setOwner(local, owner)) {
+				Napier.w("Could not record the owner of '${local.name}'")
 			}
 		}
 	}
 
-	private fun dropQueuedRename(projectId: ProjectId) {
-		updateSyncData { syncData ->
-			syncData.copy(
-				projectsToRename = syncData.projectsToRename
-					.filterNot { it.projectId == projectId }.toSet(),
-			)
+	/**
+	 * Parks every shared project the server no longer lists, whatever the reason: the owner removed
+	 * this account or deleted the project, this account left from another device, or the owner's
+	 * account went inactive. A parked project (shared, sync off) the server lists again is shared
+	 * again and resumes. A project with a leave still queued is left for the delete phase.
+	 */
+	private suspend fun parkOrResumeSharedProjects(
+		localProjects: List<ProjectDef>,
+		serverSyncData: BeginProjectsSyncResponse,
+		clientSyncData: ProjectsSynchronizationData,
+		excluded: MutableSet<ProjectId>,
+		ledger: BaselineLedger,
+		onLog: OnSyncLog,
+	) {
+		val listed = serverSyncData.projects.mapTo(mutableSetOf()) { it.uuid }
+		localProjects
+			.filter { it.id !in clientSyncData.projectsToDelete && projectsRepository.getOwner(it) != null }
+			.forEach { projectDef ->
+				if (projectDef.id !in listed) {
+					excluded += projectDef.id
+					ledger.retireProject(projectDef.id)
+					if (parker.park(projectDef)) {
+						onLog(syncAccLogW(strRes.get(Res.string.sync_log_account_project_parked, projectDef.name)))
+					}
+				} else if (!projectsRepository.isSyncEnabled(projectDef)) {
+					resumeShared(projectDef, excluded, onLog)
+				}
+			}
+	}
+
+	private suspend fun resumeShared(projectDef: ProjectDef, excluded: MutableSet<ProjectId>, onLog: OnSyncLog) {
+		val resumed = try {
+			projectsRepository.resumeSync(projectDef)
+		} catch (_: ProjectInUseException) {
+			placer.logInUse(projectDef, onLog)
+			return
+		}
+		if (resumed) {
+			excluded -= projectDef.id
+			onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_resumed, projectDef.name)))
 		}
 	}
 
 	private suspend fun syncDeletedProjects(
 		clientSyncData: ProjectsSynchronizationData,
 		serverSyncData: BeginProjectsSyncResponse,
+		serverKnownIds: Set<ProjectId>,
+		excluded: MutableSet<ProjectId>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
 	) {
-		deleteServerProjects(clientSyncData, serverSyncData, onLog, onUnauthorized)
-		deleteLocalProjects(clientSyncData, serverSyncData, onLog)
+		deleteServerProjects(clientSyncData, serverSyncData, serverKnownIds, ledger, onLog, onUnauthorized)
+		deleteLocalProjects(clientSyncData, serverSyncData, excluded, ledger, onLog)
 	}
 
 	/**
-	 * Delete local projects which the server has deleted
+	 * Delete local projects which the server has deleted. An excluded project keeps its folder and
+	 * its id is recorded deleted, so turning sync on re-mints it, see [ProjectSyncToggle.turnOn].
+	 * A resumed project is re-minted here instead, and the create phase uploads it as new.
 	 */
 	private suspend fun deleteLocalProjects(
 		clientSyncData: ProjectsSynchronizationData,
 		serverSyncData: BeginProjectsSyncResponse,
+		excluded: MutableSet<ProjectId>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog
 	) {
-		val newlyDeletedProjects = serverSyncData.deletedProjects.filter { project ->
-			clientSyncData.deletedProjects.contains(project).not()
+		serverSyncData.deletedProjects.forEach(ledger::retireProject)
+		// A recorded tombstone still counts for a project turned on while the sync recording it ran.
+		val newlyDeletedProjects = serverSyncData.deletedProjects
+			.filter { id ->
+				id !in clientSyncData.deletedProjects || (id in clientSyncData.resumedProjects && id !in excluded)
+			}
+			.map { it to projectsRepository.findProject(it) }
+			// The server never removes a co-author's copy, and a shared project keeps its id.
+			.filterNot { (_, projectDef) -> projectDef != null && projectsRepository.getOwner(projectDef) != null }
+
+		val (keptProjects, removedProjects) = newlyDeletedProjects.partition { (id, _) -> id in excluded }
+		val (resumedProjects, deletedProjects) = removedProjects.partition { (id, projectDef) ->
+			projectDef != null && id in clientSyncData.resumedProjects
+		}
+		keepExcluded(keptProjects, onLog)
+
+		resumedProjects.mapNotNull { (_, projectDef) -> projectDef }.forEach { projectDef ->
+			try {
+				projectsRepository.setProjectId(projectDef, ProjectId.randomUUID())
+				onLog(syncAccLogW(strRes.get(Res.string.sync_log_account_project_delete_reminted, projectDef.name)))
+			} catch (_: ProjectInUseException) {
+				projectsRepository.setSyncEnabled(projectDef, false)
+				excluded += projectDef.id
+				keepExcluded(listOf(projectDef.id to projectDef), onLog)
+			}
 		}
 
-		newlyDeletedProjects.forEach { projectId ->
-			val projectDef = projectsRepository.findProject(projectId)
+		deletedProjects.forEach { (_, projectDef) ->
 			if (projectDef != null) {
 				onLog(
 					syncAccLogI(
@@ -377,16 +481,39 @@ class ClientAccountSynchronizer(
 		}
 	}
 
+	private suspend fun keepExcluded(kept: List<Pair<ProjectId, ProjectDef?>>, onLog: OnSyncLog) {
+		if (kept.isEmpty()) return
+		accountSyncDatasource.update { it.copy(deletedProjects = it.deletedProjects + kept.map { (id, _) -> id }) }
+		kept.forEach { (_, projectDef) ->
+			projectDef?.let {
+				onLog(syncAccLogW(strRes.get(Res.string.sync_log_account_project_delete_kept_excluded, it.name)))
+			}
+		}
+	}
+
 	/**
-	 * Delete projects on the server which this client deleted locally
+	 * Delete projects on the server which this client deleted locally. An id the server never knew
+	 * belongs to a project deleted before it ever synced: there is nothing to delete, and a
+	 * tombstone for it would only refuse a later create of the same id. A leave this account is no
+	 * longer a member for has nothing left to do either.
 	 */
 	private suspend fun deleteServerProjects(
 		clientSyncData: ProjectsSynchronizationData,
 		serverSyncData: BeginProjectsSyncResponse,
+		serverKnownIds: Set<ProjectId>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
 	) {
 		clientSyncData.projectsToDelete.forEach { projectId ->
+			ledger.retireProject(projectId)
+			if (projectId !in serverKnownIds) {
+				accountSyncDatasource.update { syncData ->
+					syncData.copy(projectsToDelete = syncData.projectsToDelete - projectId)
+				}
+				return@forEach
+			}
+
 			val result = serverProjectsApi.deleteProject(projectId, serverSyncData.syncId)
 			if (result.isSuccess) {
 				onLog(
@@ -397,14 +524,20 @@ class ClientAccountSynchronizer(
 						)
 					)
 				)
-				updateSyncData { syncData ->
+				accountSyncDatasource.update { syncData ->
 					syncData.copy(
 						projectsToDelete = syncData.projectsToDelete - projectId,
 						deletedProjects = syncData.deletedProjects + projectId,
 					)
 				}
+			} else if (result.exceptionOrNull()?.apiErrorCode() == ApiErrorCode.NOT_MEMBER) {
+				Napier.i("Not a member of $projectId, dropping its queued delete")
+				accountSyncDatasource.update { syncData ->
+					syncData.copy(projectsToDelete = syncData.projectsToDelete - projectId)
+				}
 			} else {
 				val exception = result.exceptionOrNull()
+				exception.throwIfSyncSessionInvalid()
 				Napier.e("Failed to delete project: $projectId", exception)
 
 				onLog(
@@ -424,44 +557,40 @@ class ClientAccountSynchronizer(
 	}
 
 	private suspend fun syncCreatedProjects(
-		clientSyncData: ProjectsSynchronizationData,
 		serverSyncData: BeginProjectsSyncResponse,
+		liveServerProjects: List<ApiProjectDefinition>,
 		serverKnownIds: Set<ProjectId>,
-		localProjects: List<ProjectDef>,
+		excluded: Set<ProjectId>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
 	) {
-		val localProjectsWithIds = localProjects.map {
-			val projectId = projectsRepository.getProjectId(it)
-			it to projectId
+		val tree = projectsRepository.getProjectTree()
+		val newServerProjects = liveServerProjects.filter { serverProject ->
+			tree.projects.none { it.id == serverProject.uuid }
 		}
-
-		val serverProjects = serverSyncData.projects
-		val newServerProjects = serverProjects.filter { serverProject ->
-			localProjectsWithIds.none { (_, uuid) ->
-				uuid == serverProject.uuid
-			}
-		}
-
-		renameLocalProjectsFromServerChanges(
-			serverProjects,
-			localProjectsWithIds,
-			clientSyncData,
-			onLog
-		)
 
 		// Claim server projects by name before uploading anything. The other order uploads a
 		// same-named local project as a second server project and only then overwrites its id
 		// with the name match, stranding an orphan duplicate on the server.
-		val liveServerIds = serverProjects.mapTo(mutableSetOf()) { it.uuid }
-		val claimedNames = createLocalProjectsFromServer(newServerProjects, liveServerIds, onLog)
+		val liveServerIds = liveServerProjects.mapTo(mutableSetOf()) { it.uuid }
+		val claimedNames = createLocalProjectsFromServer(
+			newServerProjects,
+			liveServerIds,
+			excluded,
+			tree,
+			serverSyncData.groups.associateBy { it.uuid },
+			ledger,
+			onLog,
+		)
 
 		createProjectsOnServer(
-			localProjectsWithIds,
+			tree,
 			claimedNames,
-			clientSyncData,
 			serverSyncData,
 			serverKnownIds,
+			excluded,
+			ledger,
 			onLog,
 			onUnauthorized,
 		)
@@ -475,19 +604,52 @@ class ClientAccountSynchronizer(
 	 * [liveServerIds]: re-pointing it would abandon the server project holding its content, and
 	 * two server names can sanitize to a single local name. Tombstoned ids are absent from
 	 * [liveServerIds], so a project whose server copy was deleted elsewhere can still be claimed.
+	 * An [excluded] project is never claimed.
+	 *
+	 * Each project goes in its server group, or the nearest ancestor of it this device has. Its
+	 * baseline is recorded only when it lands in the server's group itself.
 	 */
 	private suspend fun createLocalProjectsFromServer(
 		newServerProjects: List<ApiProjectDefinition>,
 		liveServerIds: Set<ProjectId>,
+		excluded: Set<ProjectId>,
+		tree: ProjectTree,
+		serverGroups: Map<GroupId, ApiGroupDefinition>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog
 	): Set<String> {
 		val claimedNames = mutableSetOf<String>()
+		// First holder wins, as a scan of the directory would find it.
+		val localByName = tree.projects.asReversed().associateByTo(mutableMapOf()) { it.name }
 		newServerProjects.forEach { serverProject ->
 			val localName = ProjectsRepository.toLocalSafeName(serverProject.name)
-			val existingProject = projectsRepository.findProject(localName)
+			val target = tree.nearestLocalGroup(serverProject.groupId, serverGroups)
+			val placed = target?.id == serverProject.groupId
+			val baseline = ProjectBaseline(serverProject.name, serverProject.groupId)
+			val existingProject = localByName[localName]
+			// A shared project is never adopted by name and never adopts an unmarked folder: either
+			// would merge an unrelated local story into it.
+			if (serverProject.ownerId != null && (existingProject != null || isTopLevelNameTaken(localName))) {
+				onLog(
+					syncAccLogW(
+						strRes.get(Res.string.sync_log_account_project_create_shared_name_taken, serverProject.name)
+					)
+				)
+				return@forEach
+			}
 			if (existingProject != null) {
-				val existingId = projectsRepository.getProjectId(existingProject)
-				if (existingId != null && existingId in liveServerIds) {
+				if (existingProject.id in excluded) {
+					onLog(
+						syncAccLogW(
+							strRes.get(
+								Res.string.sync_log_account_project_create_client_name_excluded,
+								serverProject.name
+							)
+						)
+					)
+					return@forEach
+				}
+				if (existingProject.id in liveServerIds) {
 					onLog(
 						syncAccLogW(
 							strRes.get(
@@ -499,104 +661,176 @@ class ClientAccountSynchronizer(
 					return@forEach
 				}
 
-				projectsRepository.setProjectId(existingProject, serverProject.uuid)
+				// Claimed even when skipped, so createProjectsOnServer does not upload a duplicate.
 				claimedNames += existingProject.name
+				val adopted = try {
+					projectsRepository.setProjectId(existingProject, serverProject.uuid)
+				} catch (_: ProjectInUseException) {
+					placer.logInUse(existingProject, onLog)
+					return@forEach
+				}
+				localByName[adopted.name] = adopted
 				onLog(
 					syncAccLogI(
 						strRes.get(
-							Res.string.sync_log_account_project_create_client_local,
+							Res.string.sync_log_account_project_create_client,
 							localName
 						)
 					)
 				)
+				val currentGroup = tree.placement[existingProject.id]
+				if (placer.place(adopted, currentGroup, target, serverProject.groupId, onLog)) {
+					ledger.recordProject(serverProject.uuid, baseline)
+				}
 			} else {
-				val createResult = projectsRepository.createProject(localName, seedDefaultLanguage = false)
-				if (isSuccess(createResult)) {
-					val projectDef = createResult.data
-					projectsRepository.setProjectId(projectDef, serverProject.uuid)
-					claimedNames += projectDef.name
-					onLog(
-						syncAccLogI(
-							strRes.get(
-								Res.string.sync_log_account_project_create_client,
-								localName
-							)
+				when (val folder = adoptUnmarkedFolder(localName, serverProject.uuid, onLog)) {
+					UnmarkedFolder.Failed -> claimedNames += localName
+					is UnmarkedFolder.Adopted -> {
+						claimedNames += localName
+						localByName[localName] = folder.projectDef
+						if (placer.place(folder.projectDef, null, target, serverProject.groupId, onLog)) {
+							ledger.recordProject(serverProject.uuid, baseline)
+						}
+					}
+
+					UnmarkedFolder.None -> {
+						val createResult = projectsRepository.createProject(
+							localName,
+							seedDefaultLanguage = false,
+							projectId = serverProject.uuid,
+							group = target,
+							owner = serverProject.owner(),
+							limitEncodedBytes = false,
 						)
-					)
-				} else {
-					onLog(
-						syncAccLogE(
-							strRes.get(
-								Res.string.sync_log_account_project_create_local_failure,
-								serverProject.name,
+						if (isSuccess(createResult)) {
+							val projectDef = createResult.data
+							claimedNames += projectDef.name
+							localByName[projectDef.name] = projectDef
+							if (placed) ledger.recordProject(serverProject.uuid, baseline)
+							onLog(
+								syncAccLogI(
+									strRes.get(
+										Res.string.sync_log_account_project_create_client,
+										localName
+									)
+								)
 							)
-						)
-					)
+						} else {
+							onLog(
+								syncAccLogE(
+									strRes.get(
+										Res.string.sync_log_account_project_create_local_failure,
+										serverProject.name,
+									)
+								)
+							)
+						}
+					}
 				}
 			}
 		}
 		return claimedNames
 	}
 
+	/** Anything at all in the projects directory under [localName]: a folder, marked or not, or a file. */
+	private fun isTopLevelNameTaken(localName: String): Boolean =
+		fileSystem.metadataOrNull(projectsRepository.getProjectDirectory(localName).toOkioPath()) != null
+
 	/**
-	 * Create projects on the server which this client has created locally. A cached [ProjectId]
-	 * absent from [serverKnownIds] is dead (the client last synced against a different or
-	 * since-reset server): recreate it, or per-project sync gets an id it can only 410 on.
+	 * Adopts the directory named [localName] under [serverId] if it has no project.toml, treating
+	 * it like a restored backup. An I/O failure is logged and reported as [UnmarkedFolder.Failed]:
+	 * creating the project there would fail on the same directory, and one project must not abort
+	 * the rest of the account sync.
+	 *
+	 * A failed migration is logged rather than failing the sync: startup retries it, but does not
+	 * reset sync state again, so a pre-4 folder migrated only then keeps its stale `lastSyncedHash`
+	 * (its entities are still conflict-checked).
+	 */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun adoptUnmarkedFolder(localName: String, serverId: ProjectId, onLog: OnSyncLog): UnmarkedFolder {
+		val adopted = try {
+			projectsRepository.adoptUnmarkedDirectory(localName, serverId, serverKnowsProject = true)
+		} catch (e: IOException) {
+			Napier.e("Failed to adopt the folder of '$localName'", e)
+			onLog(syncAccLogE(strRes.get(Res.string.sync_log_account_project_create_local_failure, localName)))
+			return UnmarkedFolder.Failed
+		} ?: return UnmarkedFolder.None
+
+		try {
+			dataMigrator.migrateProject(adopted)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			Napier.e("Adopted '${adopted.name}' but failed to migrate it", e)
+		}
+		// Migration3_4 can move a pre-4 settings file, stale sync baseline included, into place.
+		// The journal was already flagged when the folder was adopted, so a failure here is logged.
+		try {
+			projectsRepository.resetSyncStateAfterRestore(adopted, serverKnowsProject = true)
+		} catch (e: IOException) {
+			Napier.e("Adopted '${adopted.name}' but failed to reset its sync state", e)
+		}
+
+		onLog(syncAccLogI(strRes.get(Res.string.sync_log_account_project_adopt_folder, localName)))
+		return UnmarkedFolder.Adopted(adopted)
+	}
+
+	private sealed interface UnmarkedFolder {
+		data object None : UnmarkedFolder
+		data object Failed : UnmarkedFolder
+		data class Adopted(val projectDef: ProjectDef) : UnmarkedFolder
+	}
+
+	/**
+	 * Create projects on the server which this client has created locally: every local id absent
+	 * from [serverKnownIds]. That covers a project never synced as well as one last synced against
+	 * a different or since-reset server, which per-project sync could only 410 on.
 	 *
 	 * [claimedNames] are local projects that just adopted a server project by name; uploading them
-	 * would duplicate that project on the server.
+	 * would duplicate that project on the server. A project is created in its group only when the
+	 * server holds that group; the next session pushes the placement once it does.
 	 */
 	private suspend fun createProjectsOnServer(
-		localProjectsWithIds: List<Pair<ProjectDef, ProjectId?>>,
+		tree: ProjectTree,
 		claimedNames: Set<String>,
-		clientSyncData: ProjectsSynchronizationData,
 		serverSyncData: BeginProjectsSyncResponse,
 		serverKnownIds: Set<ProjectId>,
+		excluded: Set<ProjectId>,
+		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
 	) {
-		val localOnly = localProjectsWithIds.filter { (def, uuid) ->
-			(uuid == null || uuid !in serverKnownIds) && def.name !in claimedNames
-		}.map { it.first.name }
-
-		// A queued name with no local project was deleted before it ever reached the server.
-		// Creating it would push an empty project to every device, and resolving its definition
-		// would point at a directory that is gone. A queued name that just adopted a server
-		// project is equally dead. Drop both rather than acting on them.
-		val localNames = localProjectsWithIds.mapTo(mutableSetOf()) { it.first.name }
-		val withdrawnCreates = clientSyncData.projectsToCreate
-			.filterTo(mutableSetOf()) { it !in localNames || it in claimedNames }
-		if (withdrawnCreates.isNotEmpty()) {
-			updateSyncData { syncData ->
-				syncData.copy(projectsToCreate = syncData.projectsToCreate - withdrawnCreates)
-			}
+		// A shared project is the owner's: uploading it would fork the owner's book under this account.
+		val localOnly = tree.projects.filter { def ->
+			def.id !in serverKnownIds && def.id !in excluded && def.name !in claimedNames &&
+				projectsRepository.getOwner(def) == null
 		}
 
-		val newLocalProjects = (clientSyncData.projectsToCreate - withdrawnCreates) + localOnly
-		// Create projects on the server
-		newLocalProjects.forEach { projectName ->
-			val result = serverProjectsApi.createProject(projectName, serverSyncData.syncId)
-			if (result.isSuccess) {
-				// Save the newly provisioned project id
-				val response = result.getOrThrow()
-				val projectDef = projectsRepository.getProjectDefinition(projectName)
-				val idSaved = try {
-					projectsRepository.setProjectId(projectDef, response.projectId)
-					true
-				} catch (e: Exception) {
-					Napier.e("Failed to save project id for $projectName", e)
-					onLog(
-						syncAccLogE(
-							strRes.get(
-								Res.string.sync_log_account_project_id_save_failure,
-								projectName
+		localOnly.forEach { projectDef ->
+			val projectName = projectDef.name
+			// Checked up front: the server create runs before any setProjectId that would refuse it.
+			if (projectsRepository.isProjectInUse(projectDef)) {
+				placer.logInUse(projectDef, onLog)
+				return@forEach
+			}
+			val outcome = try {
+				val groupId = tree.placement[projectDef.id]?.takeIf { it in ledger.confirmedGroupIds }
+				projectCreateResolver.create(projectDef, serverSyncData.syncId, groupId)
+			} catch (_: ProjectInUseException) {
+				placer.logInUse(projectDef, onLog)
+				return@forEach
+			}
+
+			when (outcome) {
+				is ServerCreateOutcome.Created -> {
+					ledger.recordProject(outcome.projectId, outcome.baseline)
+					if (outcome.reminted) {
+						onLog(
+							syncAccLogW(
+								strRes.get(Res.string.sync_log_account_project_id_reminted, projectName)
 							)
 						)
-					)
-					false
-				}
-
-				if (idSaved) {
+					}
 					onLog(
 						syncAccLogI(
 							strRes.get(
@@ -605,207 +839,75 @@ class ClientAccountSynchronizer(
 							)
 						)
 					)
-					updateSyncData { syncData ->
-						syncData.copy(
-							projectsToCreate = syncData.projectsToCreate - projectName,
-						)
-					}
 				}
-			} else {
-				onLog(
-					syncAccLogE(
+
+				ServerCreateOutcome.DeletedElsewhere -> onLog(
+					syncAccLogW(
+						strRes.get(Res.string.sync_log_account_project_deleted_elsewhere, projectName)
+					)
+				)
+
+				is ServerCreateOutcome.AdoptConflict -> onLog(
+					syncAccLogW(
 						strRes.get(
-							Res.string.sync_log_account_project_create_server_failure,
-							projectName
+							Res.string.sync_log_account_project_adopt_conflict,
+							projectName,
+							outcome.heldBy.name,
 						)
 					)
 				)
 
-				val exception = result.exceptionOrNull()
-				if (exception.isAuthenticationFailure()) {
-					onUnauthorized()
-				}
-			}
-		}
-	}
+				ServerCreateOutcome.NeedsAccountSync ->
+					error("Account sync may change a project's id, so it never needs account sync")
 
-	/**
-	 * Rename projects on this client which the server has renamed
-	 */
-	private suspend fun renameLocalProjectsFromServerChanges(
-		serverProjects: Set<ApiProjectDefinition>,
-		localProjectsWithIds: List<Pair<ProjectDef, ProjectId?>>,
-		clientSyncData: ProjectsSynchronizationData,
-		onLog: OnSyncLog
-	) {
-		val commonProjectsNotLocallyRenamed = serverProjects.mapNotNull { serverProject ->
-			localProjectsWithIds.find { it.second == serverProject.uuid }?.let { localProject ->
-				ProjectPair(serverProject, localProject.first)
-			}
-		}
-			.filterNot { clientSyncData.projectsToDelete.contains(it.serverProject.uuid) }
-			.filterNot {
-				clientSyncData.projectsToRename
-					.find { renamed -> renamed.projectId == it.serverProject.uuid } != null
-			}
+				ServerCreateOutcome.SharedProject -> Napier.w("'$projectName' is shared with this account, not created")
 
-		// Handle projects that have been renamed on the server, but not on this client
-		commonProjectsNotLocallyRenamed.forEach { (serverProject, localProject) ->
-			val targetName = ProjectsRepository.toLocalSafeName(serverProject.name)
-			if (targetName != localProject.name) {
-				val result = projectsRepository.renameProject(localProject, targetName)
-				if (isSuccess(result)) {
-					onLog(
-						syncAccLogI(
-							strRes.get(
-								Res.string.sync_log_account_project_rename_client_from_server_success,
-								targetName
-							)
-						)
-					)
-				} else {
+				is ServerCreateOutcome.Failed -> {
+					outcome.error.throwIfSyncSessionInvalid()
+					Napier.e("Failed to create project on server: $projectName", outcome.error)
 					onLog(
 						syncAccLogE(
 							strRes.get(
-								Res.string.sync_log_account_project_rename_client_from_server_failure,
-								localProject.name
+								Res.string.sync_log_account_project_create_server_failure,
+								projectName
 							)
 						)
 					)
+
+					if (outcome.error.isAuthenticationFailure()) {
+						onUnauthorized()
+					}
 				}
 			}
 		}
 	}
 
-	fun deleteProject(project: SyncedProjectDefinition) {
-		updateSyncData { syncData ->
+	/** The account has synced this project's name and placement with the server, so the server holds it. */
+	suspend fun hasProjectBaseline(project: ProjectDef): Boolean =
+		project.id in accountSyncDatasource.load().projectBaselines
+
+	suspend fun deleteProject(project: ProjectDef) {
+		accountSyncDatasource.update { syncData ->
 			syncData.copy(
-				projectsToDelete = syncData.projectsToDelete + project.projectId,
-				projectsToCreate = syncData.projectsToCreate - project.projectDef.name,
+				projectsToDelete = syncData.projectsToDelete + project.id,
 				projectsToRename = syncData.projectsToRename
-					.filterNot { it.projectId == project.projectId }
+					.filterNot { it.projectId == project.id }
 					.toSet(),
-			)
-		}
-	}
-
-	fun renameProject(projectId: ProjectId, newName: String) {
-		val renamed = RenamedProject(projectId, newName)
-		updateSyncData { syncData ->
-			// Remove any old renames of this project and add this new one
-			val updated = syncData.projectsToRename
-				.filterNot { it.projectId == projectId } + renamed
-
-			syncData.copy(
-				projectsToRename = updated.toSet(),
-			)
-		}
-	}
-
-	fun createProject(projectName: String) {
-		updateSyncData { syncData ->
-			syncData.copy(
-				projectsToCreate = syncData.projectsToCreate + projectName,
+				projectBaselines = syncData.projectBaselines - project.id,
 			)
 		}
 	}
 
 	/**
-	 * A project deleted before it ever synced has no id to tombstone, only a queued creation to
-	 * withdraw. Left queued, the next sync would create it on the server and push it back to
-	 * every device.
+	 * Forgets the account-level queues and baselines, which describe one particular server and mean
+	 * nothing to another.
 	 */
-	fun deleteUnsyncedProject(projectName: String) {
-		updateSyncData { syncData ->
-			syncData.copy(
-				projectsToCreate = syncData.projectsToCreate - projectName,
-			)
-		}
-	}
-
-	private fun getSyncDataPath(): Path =
-		projectsRepository.getProjectsDirectory().toOkioPath() / SYNC_FILE_NAME
-
-	// Corrupt sync data recovers by recreating it; not an error to surface.
-	@Suppress("SwallowedException")
-	private fun loadSyncData(): ProjectsSynchronizationData {
-		val path = getSyncDataPath()
-		val syncData = if (fileSystem.exists(path)) {
-			fileSystem.read(path) {
-				val syncDataJson = readUtf8()
-				try {
-					json.decodeFromString(syncDataJson)
-				} catch (e: SerializationException) {
-					createAndSaveSyncData()
-				}
-			}
-		} else {
-			createAndSaveSyncData()
-		}
-
-		// Handling migration which replaced project names with UUIDs
-		val projectsToDelete = syncData.projectsToDelete.filter {
-			try {
-				Uuid.parse(it.id)
-				true
-			} catch (e: IllegalArgumentException) {
-				Napier.w("Invalid UUID for deleted project: $it", e)
-				false
-			}
-		}
-		val deletedProjects = syncData.deletedProjects.filter {
-			try {
-				Uuid.parse(it.id)
-				true
-			} catch (e: IllegalArgumentException) {
-				Napier.w("Invalid UUID for deleted project: $it")
-				false
-			}
-		}
-
-		return syncData.copy(
-			projectsToDelete = projectsToDelete.toSet(),
-			deletedProjects = deletedProjects.toSet(),
-		)
-	}
-
-	private fun createAndSaveSyncData(): ProjectsSynchronizationData {
-		val newData = ProjectsSynchronizationData(
-			deletedProjects = emptySet(),
-			projectsToDelete = emptySet(),
-			projectsToRename = emptySet(),
-			projectsToCreate = emptySet(),
-		)
-		saveSyncData(newData)
-
-		return newData
-	}
-
-	private fun saveSyncData(data: ProjectsSynchronizationData) {
-		val path = getSyncDataPath()
-		fileSystem.write(path) {
-			val syncDataJson = json.encodeToString(data)
-			writeUtf8(syncDataJson)
-		}
-	}
-
-	private fun updateSyncData(action: (ProjectsSynchronizationData) -> ProjectsSynchronizationData) {
-		val data = loadSyncData()
-		val update = action(data)
-		saveSyncData(update)
-	}
-
-	companion object {
-		private const val SYNC_FILE_NAME = "sync.json"
+	suspend fun deleteSyncData() {
+		accountSyncDatasource.delete()
 	}
 }
 
-private data class ProjectPair(
-	val serverProject: ApiProjectDefinition,
-	val localProject: ProjectDef,
-)
-
-private fun Throwable?.isAuthenticationFailure(): Boolean =
+internal fun Throwable?.isAuthenticationFailure(): Boolean =
 	(this is HttpFailureException && statusCode == HttpStatusCode.Unauthorized)
 
 /**
@@ -813,5 +915,7 @@ private fun Throwable?.isAuthenticationFailure(): Boolean =
  * begin_sync response: `processProjectSyncData` drops projects this client has queued for
  * deletion, and a project missing for that reason is still known to the server, not dead.
  */
+private fun ApiProjectDefinition.owner(): ProjectOwner? = ownerId?.let { ProjectOwner(it, ownerName) }
+
 private fun BeginProjectsSyncResponse.knownProjectIds(): Set<ProjectId> =
 	projects.mapTo(mutableSetOf()) { it.uuid } + deletedProjects

@@ -79,6 +79,23 @@ class MarkdownProjectionTest {
 	}
 
 	@Test
+	fun `struck and highlighted text lose their marks`() {
+		assertEquals("struck out and marked", projectMarkdownToPlainText("~~struck~~ out and ==marked=="))
+		assertEquals("a == b and x ~ y", projectMarkdownToPlainText("a == b and x ~ y"))
+		assertEquals("a === b ~~~", projectMarkdownToPlainText("a === b ~~~"))
+		assertEquals("an ~~unclosed aside", projectMarkdownToPlainText("an ~~unclosed aside"))
+		assertEquals("~~kept~~ ==too==", projectMarkdownToPlainText("`~~kept~~ ==too==`"))
+	}
+
+	@Test
+	fun `style tags are dropped`() {
+		assertEquals("an underlined word", projectMarkdownToPlainText("an <u>underlined</u> word"))
+		assertEquals("bold struck said", projectMarkdownToPlainText("<STRONG>bold</STRONG> <del>struck</del> <em>said</em>"))
+		assertEquals("a <b> tag", projectMarkdownToPlainText("a <b> tag"))
+		assertEquals("<u>", projectMarkdownToPlainText("\\<u>"))
+	}
+
+	@Test
 	fun `emphasis markers inside a code span are literal`() {
 		assertEquals("call my_func now", projectMarkdownToPlainText("call `my_func` now"))
 	}
@@ -164,5 +181,79 @@ class MarkdownProjectionTest {
 	@Test
 	fun `an emphasized title keeps its words`() {
 		assertEquals("Once upon a time", markdownTitleLine("*Once upon a time*"))
+	}
+
+	private val names = mapOf(3 to "Cheshire Cat")
+
+	@Test
+	fun `a project image projects to its current name`() {
+		assertEquals("Cheshire Cat", projectMarkdownToPlainText("![image](hammer://image/3)", names::get))
+		assertEquals(
+			"Before\n\nCheshire Cat\n\nafter",
+			projectMarkdownToPlainText("Before\n\n![Old](hammer://image/3)\n\nafter", names::get),
+		)
+		assertEquals(
+			"See Cheshire Cat here",
+			projectMarkdownToPlainText("See ![**x**](<hammer://image/3> \"Title\") here", names::get),
+		)
+	}
+
+	@Test
+	fun `a project image without a name projects to nothing`() {
+		assertEquals("", projectMarkdownToPlainText("![image](hammer://image/3)"))
+		assertEquals("Before\n\n\n\nafter", projectMarkdownToPlainText("Before\n\n![Cat](hammer://image/3)\n\nafter"))
+		assertEquals("A  b", projectMarkdownToPlainText("A ![Cat](hammer://image/9) b", names::get))
+	}
+
+	@Test
+	fun `a name longer than its image still projects whole`() {
+		val name = "n".repeat(200)
+		assertEquals("$name tail", projectMarkdownToPlainText("![](hammer://image/3) tail") { name })
+	}
+
+	@Test
+	fun `any other image projects to its alt text with its own markup resolved`() {
+		assertEquals("A big cat", projectMarkdownToPlainText("![A **big** cat](https://e.com/cat.png \"Title\")"))
+		assertEquals("See [x] here", projectMarkdownToPlainText("See ![\\[x\\]](<https://e.com/x.png>) here"))
+		assertEquals("Cat", projectMarkdownToPlainText("![Cat](hammer://image/12x)", names::get))
+	}
+
+	@Test
+	fun `without alt text only a project image's name is left`() {
+		val projector = MarkdownProjector(imageName = names::get, imageAltText = false)
+		projector.project("See ![A **big** cat](https://e.com/cat.png) here ![x](hammer://image/3)")
+		assertEquals("See  here Cheshire Cat", projector.projected())
+	}
+
+	@Test
+	fun `text that is not a whole image is left as written`() {
+		assertEquals("![Cat](hammer://image/3", projectMarkdownToPlainText("![Cat](hammer://image/3"))
+		assertEquals("![Cat](hammer://image/3)", projectMarkdownToPlainText("\\![Cat](hammer://image/3)"))
+		assertEquals("Wow! [link](x)", projectMarkdownToPlainText("Wow! [link](x)"))
+	}
+
+	@Test
+	fun `a title line that opens with an image is the image's name`() {
+		assertEquals("Cheshire Cat", markdownTitleLine("![Cat](hammer://image/3)\n\nBody", names::get))
+		assertEquals("Cheshire…", markdownTitle("![Cat](hammer://image/3)\n\nBody", 8, names::get))
+	}
+
+	@Test
+	fun `a title line that opens with an unnamed image is the next line`() {
+		assertEquals("Body", markdownTitleLine("![Cat](hammer://image/3)\n\nBody"))
+	}
+
+	@Test
+	fun `a note holding only an unnamed image has no title`() {
+		assertEquals("", markdownTitleLine("![image](hammer://image/3)"))
+		assertEquals("", markdownTitleLine("\n![image](hammer://image/3)\n", { id -> if (id == 4) "Dog" else null }))
+	}
+
+	@Test
+	fun `an alignment wrapper's tags are not prose`() {
+		assertEquals(
+			"before\nCentred *line*".replace("*", ""),
+			projectMarkdownToPlainText("before\n<div align=\"center\">\n\nCentred *line*\n\n</div>"),
+		)
 	}
 }

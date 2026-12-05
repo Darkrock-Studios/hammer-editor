@@ -105,6 +105,7 @@ class ServerProjectApi(
 					is ApiProjectEntity.TimelineEventEntity -> setBody(entity)
 					is ApiProjectEntity.EncyclopediaEntryEntity -> setBody(entity)
 					is ApiProjectEntity.SceneDraftEntity -> setBody(entity)
+					is ApiProjectEntity.ImageEntity -> setBody(entity)
 				}
 			},
 			failureHandler = { response ->
@@ -140,6 +141,12 @@ class ServerProjectApi(
 								jsonStr
 							)
 						)
+
+						ApiProjectEntity.Type.IMAGE -> EntityConflictException.ImageConflictException(
+							json.decodeFromString<ApiProjectEntity.ImageEntity>(
+								jsonStr
+							)
+						)
 					}
 				} else {
 					defaultFailureHandler(response, strRes)
@@ -170,20 +177,13 @@ class ServerProjectApi(
 					ApiProjectEntity.Type.TIMELINE_EVENT -> LoadEntityResponse(response.body<ApiProjectEntity.TimelineEventEntity>())
 					ApiProjectEntity.Type.ENCYCLOPEDIA_ENTRY -> LoadEntityResponse(response.body<ApiProjectEntity.EncyclopediaEntryEntity>())
 					ApiProjectEntity.Type.SCENE_DRAFT -> LoadEntityResponse(response.body<ApiProjectEntity.SceneDraftEntity>())
+					ApiProjectEntity.Type.IMAGE -> LoadEntityResponse(response.body<ApiProjectEntity.ImageEntity>())
 				}
 			},
 			failureHandler = { response ->
 				when (response.status) {
 					HttpStatusCode.NotModified -> EntityNotModifiedException(entityId)
 					HttpStatusCode.NotFound -> EntityNotFoundException(entityId)
-					HttpStatusCode.PreconditionFailed -> {
-						val staleHashResponse = response.body<StaleHashResponse>()
-						StaleServerHashException(
-							staleHashResponse.entityId,
-							staleHashResponse.cachedHash,
-							staleHashResponse.computedHash
-						)
-					}
 					else -> defaultFailureHandler(response, strRes)
 				}
 			},
@@ -217,5 +217,3 @@ class ServerProjectApi(
 
 class EntityNotModifiedException(val entityId: Int) : Exception()
 class EntityNotFoundException(val entityId: Int) : Exception()
-class StaleServerHashException(val entityId: Int, val cachedHash: String, val computedHash: String) :
-	Exception("Server cached hash is stale for entity $entityId")

@@ -1,6 +1,5 @@
 package com.darkrockstudios.apps.hammer.common.data.encyclopediarepository
 
-import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidationResult
 import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
@@ -14,7 +13,6 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.tagindex.cleanTags
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
-import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import korlibs.io.async.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -72,14 +70,6 @@ class EncyclopediaRepository(
 		}
 	}
 
-	suspend fun removeEntryImage(entryDef: EntryDef): Boolean {
-		val result = datasource.removeEntryImage(entryDef)
-		if (result) {
-			markForSynchronization(entryDef)
-		}
-		return result
-	}
-
 	suspend fun updateEntry(
 		oldEntryDef: EntryDef,
 		name: String,
@@ -87,6 +77,7 @@ class EncyclopediaRepository(
 		tags: Set<String>,
 		aliases: List<String> = emptyList(),
 		excludeFromDictionary: Boolean,
+		images: List<Int>,
 	): EntryResult {
 		val result = validateEntry(name, oldEntryDef.type, text, tags, aliases)
 		if (result != EntryError.NONE) return EntryResult(result)
@@ -102,6 +93,7 @@ class EncyclopediaRepository(
 			tags = cleanedTags,
 			aliases = cleanedAliases,
 			excludeFromDictionary = excludeFromDictionary,
+			images = images,
 		)
 
 		_entryContentChangedFlow.emit(Unit)
@@ -122,6 +114,12 @@ class EncyclopediaRepository(
 		return entryListFlow.replayCache.firstOrNull().orEmpty()
 	}
 
+	/**
+	 * The entries on disk now, without emitting them. [ensureEntriesLoaded] can be behind, since
+	 * creating, renaming, or deleting an entry does not refresh [entryListFlow].
+	 */
+	suspend fun readEntryDefs(): List<EntryDef> = datasource.loadEntriesImperative()
+
 	fun loadEntry(entryDef: EntryDef): EntryContainer {
 		val path = datasource.getEntryPath(entryDef)
 		return datasource.loadEntry(path)
@@ -139,13 +137,9 @@ class EncyclopediaRepository(
 		tags: Set<String>,
 		aliases: List<String> = emptyList(),
 	): EntryError {
+		val nameError = validateEntryName(name)
 		return when {
-			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
-			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
-			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
-			// bare basename; only the character rules apply.
-			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
-				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			nameError != EntryError.NONE -> nameError
 			tags.any { it.length > MAX_TAG_SIZE } -> EntryError.TAG_TOO_LONG
 			aliases.any { it.trim().length > MAX_NAME_SIZE } -> EntryError.ALIAS_TOO_LONG
 			else -> EntryError.NONE
@@ -163,10 +157,10 @@ class EncyclopediaRepository(
 		type: EntryType,
 		text: String,
 		tags: Set<String>,
-		imagePath: String?,
 		forceId: Int? = null,
 		aliases: List<String> = emptyList(),
 		excludeFromDictionary: Boolean = false,
+		images: List<Int> = emptyList(),
 	): EntryResult {
 		val result = validateEntry(name, type, text, tags, aliases)
 		if (result != EntryError.NONE) return EntryResult(result)
@@ -183,19 +177,46 @@ class EncyclopediaRepository(
 			tags = cleanedTags,
 			aliases = cleanedAliases,
 			excludeFromDictionary = excludeFromDictionary,
+			images = images,
 		)
 		val container = EntryContainer(entry)
 
 		val newDef = datasource.createEntry(container)
 
-		if (imagePath != null) {
-			datasource.setEntryImage(container.toDef(projectDef), imagePath)
-		}
-
 		if (forceId == null) markForSynchronization(newDef)
 
 		_entryContentChangedFlow.emit(Unit)
 		_entryChangedFlow.emit(newId)
+		return EntryResult(container, EntryError.NONE)
+	}
+
+	/**
+	 * Stores [entry] as the server holds it. The input limits of [validateEntry] do not apply, since
+	 * entries that predate them exist; only a name no file can hold is refused. Not marked for
+	 * synchronization: the server already has this content.
+	 */
+	suspend fun storeSyncedEntry(entry: EntryContent): EntryResult {
+		val oldDef = datasource.findEntryDef(entry.id)
+		// An existing entry keeps its type, as it does through updateEntry.
+		val type = oldDef?.type ?: entry.type
+		val error = EncyclopediaDatasource.entryNameWriteProblem(entry.id, type, entry.name)
+		if (error != EntryError.NONE) return EntryResult(error)
+
+		val stored = entry.copy(
+			name = entry.name.trim(),
+			type = type,
+			text = entry.text.trim(),
+			tags = cleanTags(entry.tags),
+			aliases = cleanAliases(entry.aliases, entry.name),
+		)
+		val container = if (oldDef != null) {
+			datasource.writeEntry(oldDef, stored)
+		} else {
+			EntryContainer(stored).also { datasource.createEntry(it) }
+		}
+
+		_entryContentChangedFlow.emit(Unit)
+		_entryChangedFlow.emit(entry.id)
 		return EntryResult(container, EntryError.NONE)
 	}
 
@@ -207,31 +228,53 @@ class EncyclopediaRepository(
 		return true
 	}
 
-	suspend fun setEntryImage(entryDef: EntryDef, imagePath: String?) {
+	suspend fun reIdEntry(oldId: Int, newId: Int) {
+		datasource.reIdEntry(oldId, newId)
+		// Sync looks up which ids are entries in this list, and deletes a new id it can't find.
+		loadEntriesImperative()
+	}
+
+	/** Appends image [imageId] to the entry's images; false when the entry already has it. */
+	suspend fun addEntryImage(entryDef: EntryDef, imageId: Int): Boolean =
+		changeImages(entryDef) { images -> if (imageId in images) images else images + imageId }
+
+	/** Detaches image [imageId] from the entry. The Image entity itself is left alone. */
+	suspend fun removeEntryImage(entryDef: EntryDef, imageId: Int): Boolean =
+		changeImages(entryDef) { images -> images.filterNot { it == imageId } }
+
+	/** Moves image [imageId] to the front of the entry's images; false when the entry does not have it. */
+	suspend fun setPrimaryImage(entryDef: EntryDef, imageId: Int): Boolean =
+		changeImages(entryDef) { images ->
+			if (imageId in images) listOf(imageId) + images.filterNot { it == imageId } else images
+		}
+
+	/** Puts image [imageId] first in the entry's images, adding it when the entry does not have it. */
+	suspend fun addPrimaryImage(entryDef: EntryDef, imageId: Int): Boolean =
+		changeImages(entryDef) { images -> listOf(imageId) + images.filterNot { it == imageId } }
+
+	private suspend fun changeImages(entryDef: EntryDef, change: (List<Int>) -> List<Int>): Boolean =
+		rewriteEntry(entryDef) { entry -> entry.copy(images = change(entry.images)) }
+
+	/**
+	 * Writes [transform] of the entry's stored content without validating it, so a legacy entry that
+	 * would fail [validateEntry] can still be rewritten. The name must not change. False, and nothing
+	 * written, when [transform] returns the content unchanged.
+	 */
+	suspend fun rewriteEntry(entryDef: EntryDef, transform: (EntryContent) -> EntryContent): Boolean {
+		val current = loadEntry(entryDef).entry
+		val updated = transform(current)
+		if (updated == current) return false
+		require(updated.id == current.id && updated.name == current.name && updated.type == current.type) {
+			"rewriteEntry may not change an entry's id, name or type"
+		}
+
 		markForSynchronization(entryDef)
-		datasource.setEntryImage(entryDef, imagePath)
+		datasource.writeEntry(entryDef, updated)
+
+		_entryContentChangedFlow.emit(Unit)
+		_entryChangedFlow.emit(entryDef.id)
+		return true
 	}
-
-	suspend fun reIdEntry(oldId: Int, newId: Int) = datasource.reIdEntry(oldId, newId)
-
-	fun hasEntryImage(entryDef: EntryDef, fileExension: String): Boolean =
-		datasource.hasEntryImage(entryDef, fileExension)
-
-	fun findEntryImagePath(entryDef: EntryDef): HPath? =
-		datasource.findEntryImagePath(entryDef)
-
-	fun findEntryImageExtension(entryDef: EntryDef): String? =
-		datasource.findEntryImageExtension(entryDef)
-
-	suspend fun calculateEntryImageHash(entryDef: EntryDef, fileExension: String): String? {
-		return datasource.hashEntryImage(entryDef, fileExension)
-	}
-
-	fun getEntryImagePath(entryDef: EntryDef, fileExtension: String): HPath =
-		datasource.getEntryImagePath(entryDef, fileExtension)
-
-	fun loadEntryImage(entryDef: EntryDef, fileExtension: String): ByteArray =
-		datasource.loadEntryImage(entryDef, fileExtension)
 
 	fun getEntryDef(id: Int): EntryDef = datasource.getEntryDef(id)
 	fun findEntryDef(id: Int): EntryDef? = datasource.findEntryDef(id)
@@ -254,5 +297,16 @@ class EncyclopediaRepository(
 	companion object {
 		const val MAX_NAME_SIZE = 64
 		const val MAX_TAG_SIZE = 64
+
+		/** The name rules of [validateEntry]. */
+		fun validateEntryName(name: String): EntryError = when {
+			name.trim().isEmpty() -> EntryError.NAME_TOO_SHORT
+			name.trim().length > MAX_NAME_SIZE -> EntryError.NAME_TOO_LONG
+			// The entry name is stored wrapped as `type~id~name`, so it never lands on disk as a
+			// bare basename; only the character rules apply.
+			ProjectNameValidator.validate(name.trim(), usedAsRawFilename = false) !=
+				ProjectNameValidationResult.VALID -> EntryError.NAME_INVALID_CHARACTERS
+			else -> EntryError.NONE
+		}
 	}
 }

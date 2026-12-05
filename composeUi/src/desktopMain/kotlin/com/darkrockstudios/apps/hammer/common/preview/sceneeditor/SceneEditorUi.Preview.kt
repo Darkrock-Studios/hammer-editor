@@ -7,17 +7,17 @@ import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.common.components.ToastMessage
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.SceneEditor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
+import com.darkrockstudios.apps.hammer.common.components.timeline.TimelinePlacementLink
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.PlatformRichText
-import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
-import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_HEIGHT_DP
 import com.darkrockstudios.apps.hammer.common.preview.TABLET_WIDTH_DP
@@ -50,15 +50,6 @@ fun ScreenSceneEditorUiTabletPreview() {
 		}
 	}
 }
-
-private fun fakeProjectDef(): ProjectDef = ProjectDef(
-	name = "Test",
-	path = HPath(
-		name = "Test",
-		path = "/",
-		isAbsolute = true
-	)
-)
 
 internal fun fakeSceneEditor(
 	markdown: String = "The keeper steps off the ferry into a town that already knows his name.",
@@ -98,6 +89,7 @@ internal fun fakeSceneEditor(
 		override fun addTags(input: String) {}
 		override fun removeTag(tag: String) {}
 		override fun showGlobalSearchForTag(tag: String) {}
+		override fun showTimelinePlacement(placement: TimelinePlacementLink) {}
 		override fun suggestTags(prefix: String, limit: Int) = emptyList<String>()
 	}
 
@@ -105,6 +97,7 @@ internal fun fakeSceneEditor(
 	override fun removeEditorMenu() {}
 	override fun loadSceneContent() {}
 	override fun addWordToDictionary(word: String) {}
+	override val imageInsert = FakeImageInsert()
 	override suspend fun storeSceneContent() = true
 	override fun onContentChanged(content: PlatformRichText) {}
 	override fun beginSceneNameEdit() {}

@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.project
 
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.DeleteIdsResponse
@@ -20,9 +21,10 @@ import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.coerceToStorableRange
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import com.darkrockstudios.apps.hammer.utilities.requireEntityId
-import com.darkrockstudios.apps.hammer.utilities.requireProjectDef
+import com.darkrockstudios.apps.hammer.utilities.requireProjectAccess
 import com.darkrockstudios.apps.hammer.utilities.requireSyncId
 import com.darkrockstudios.apps.hammer.utilities.respondMissingParameter
+import com.darkrockstudios.apps.hammer.utilities.respondSyncSessionInvalid
 import com.github.aymanizz.ktori18n.R
 import com.github.aymanizz.ktori18n.t
 import io.ktor.http.HttpHeaders
@@ -46,8 +48,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.koin.core.qualifier.named
 import org.koin.ktor.ext.get
+import java.security.GeneralSecurityException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Instant
+
+/** How long a client should wait before trying again to begin a project sync refused as busy. */
+internal const val SYNC_BUSY_RETRY_AFTER_SECONDS = 5
 
 fun Route.projectRoutes(logger: Logger) {
 	authenticate(USER_AUTH) {
@@ -73,7 +79,8 @@ private fun Route.beginProjectSync() {
 
 	post("/begin_sync") {
 		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@post
+		val access = call.requireProjectAccess() ?: return@post
+		val projectDef = access.projectDef
 		val lite = call.parameters["lite"]?.toBoolean() ?: false
 
 		// Derived from the authenticated token (not client-asserted)
@@ -94,6 +101,7 @@ private fun Route.beginProjectSync() {
 
 		val result = projectEntityRepository.beginProjectSync(
 			principal.id,
+			access.owner,
 			projectDef,
 			clientState,
 			lite,
@@ -102,11 +110,18 @@ private fun Route.beginProjectSync() {
 		if (isSuccess(result)) {
 			call.respond(result.data)
 		} else {
+			// Busy is transient (two devices closing the same book, a co-author mid-sync): say so,
+			// with Retry-After, so the client waits and tries again instead of failing the sync.
+			val busy = result.exception is ProjectSyncBusyException
+			if (busy) {
+				call.response.headers.append(HttpHeaders.RetryAfter, SYNC_BUSY_RETRY_AFTER_SECONDS.toString())
+			}
 			call.respond(
-				status = HttpStatusCode.BadRequest,
+				status = if (busy) HttpStatusCode.Conflict else HttpStatusCode.BadRequest,
 				HttpResponseError(
 					error = "Failed to begin sync",
 					displayMessage = result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+					errorCode = if (busy) ApiErrorCode.PROJECT_SYNC_IN_PROGRESS else null,
 				),
 			)
 		}
@@ -119,7 +134,8 @@ private fun Route.endProjectSync() {
 	post("/end_sync") {
 		val log = call.application.log
 		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@post
+		val access = call.requireProjectAccess() ?: return@post
+		val projectDef = access.projectDef
 		val syncId = call.requireSyncId() ?: return@post
 
 		log.info("end_sync: userId=${principal.id}, project=${projectDef.name}, projectId=${projectDef.uuid}, syncId=$syncId")
@@ -151,6 +167,7 @@ private fun Route.endProjectSync() {
 
 		val result = projectEntityRepository.endProjectSync(
 			principal.id,
+			access.owner,
 			projectDef,
 			syncId,
 			lastSync,
@@ -159,6 +176,8 @@ private fun Route.endProjectSync() {
 		if (isSuccess(result)) {
 			log.info("end_sync: success for project=${projectDef.name}")
 			call.respond(result.data)
+		} else if (result.exception is InvalidSyncIdException) {
+			call.respondSyncSessionInvalid()
 		} else {
 			log.warn("end_sync: failed for project=${projectDef.name} - ${result.error}")
 			call.respond(
@@ -200,14 +219,17 @@ private fun Route.uploadEntity() {
 			ApiProjectEntity.Type.TIMELINE_EVENT -> call.receive<ApiProjectEntity.TimelineEventEntity>()
 			ApiProjectEntity.Type.ENCYCLOPEDIA_ENTRY -> call.receive<ApiProjectEntity.EncyclopediaEntryEntity>()
 			ApiProjectEntity.Type.SCENE_DRAFT -> call.receive<ApiProjectEntity.SceneDraftEntity>()
+			ApiProjectEntity.Type.IMAGE -> call.receive<ApiProjectEntity.ImageEntity>()
 		}
 
-		val projectDef = call.requireProjectDef(principal.id) ?: return@post
+		val access = call.requireProjectAccess() ?: return@post
+		val projectDef = access.projectDef
 		val entityId = call.requireEntityId() ?: return@post
 		val syncId = call.requireSyncId() ?: return@post
 
 		val result = projectEntityRepository.saveEntity(
 			principal.id,
+			access.owner,
 			projectDef,
 			entity,
 			originalHash,
@@ -229,6 +251,8 @@ private suspend fun RoutingContext.respondUploadEntityFailure(
 	result: ServerResult.Failure<Unit>,
 ) {
 	when (val e = result.exception) {
+		is InvalidSyncIdException -> call.respondSyncSessionInvalid()
+
 		is EntityConflictException -> {
 			if (call.application.developmentMode) {
 				val serverHash = e.entity.hash()
@@ -242,6 +266,17 @@ private suspend fun RoutingContext.respondUploadEntityFailure(
 				status = HttpStatusCode.Conflict,
 				HttpResponseError(
 					error = e.message ?: "Entity Type Conflict",
+					displayMessage = result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+				),
+			)
+			log.warn(e.message)
+		}
+
+		is EntityValidationException -> {
+			call.respond(
+				status = HttpStatusCode.BadRequest,
+				HttpResponseError(
+					error = e.message ?: "Invalid entity",
 					displayMessage = result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
 				),
 			)
@@ -278,6 +313,7 @@ private suspend fun RoutingContext.respondConflictedEntity(entity: ApiProjectEnt
 		is ApiProjectEntity.TimelineEventEntity -> call.respond(HttpStatusCode.Conflict, entity)
 		is ApiProjectEntity.EncyclopediaEntryEntity -> call.respond(HttpStatusCode.Conflict, entity)
 		is ApiProjectEntity.SceneDraftEntity -> call.respond(HttpStatusCode.Conflict, entity)
+		is ApiProjectEntity.ImageEntity -> call.respond(HttpStatusCode.Conflict, entity)
 	}
 }
 
@@ -288,11 +324,12 @@ private fun Route.downloadEntity(log: Logger) {
 		val principal = call.principal<ServerUserIdPrincipal>()!!
 		val entityHash = call.request.headers[HEADER_ENTITY_HASH]
 
-		val projectDef = call.requireProjectDef(principal.id) ?: return@get
+		val access = call.requireProjectAccess() ?: return@get
+		val projectDef = access.projectDef
 		val entityId = call.requireEntityId() ?: return@get
 		val syncId = call.requireSyncId() ?: return@get
 
-		val result = projectEntityRepository.loadEntity(principal.id, projectDef, entityId, syncId)
+		val result = projectEntityRepository.loadEntity(principal.id, access.owner, projectDef, entityId, syncId)
 
 		if (isSuccess(result)) {
 			respondDownloadedEntity(log, entityId, entityHash, result.data)
@@ -323,6 +360,7 @@ private suspend fun RoutingContext.respondDownloadedEntity(
 		is ApiProjectEntity.TimelineEventEntity -> call.respond(serverEntity)
 		is ApiProjectEntity.EncyclopediaEntryEntity -> call.respond(serverEntity)
 		is ApiProjectEntity.SceneDraftEntity -> call.respond(serverEntity)
+		is ApiProjectEntity.ImageEntity -> call.respond(serverEntity)
 	}
 }
 
@@ -332,6 +370,8 @@ private suspend fun RoutingContext.respondDownloadFailure(
 	result: ServerResult.Failure<ApiProjectEntity>,
 ) {
 	when (val e = result.exception) {
+		is InvalidSyncIdException -> call.respondSyncSessionInvalid()
+
 		is EntityConflictException -> call.respond(
 			status = HttpStatusCode.Conflict,
 			HttpResponseError(
@@ -354,21 +394,26 @@ private suspend fun RoutingContext.respondDownloadFailure(
 				status = HttpStatusCode.InternalServerError,
 				HttpResponseError(
 					error = "Download Error",
-					result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+					displayMessage = result.displayMessageText(call, R(ERR_KEY_UNKNOWN)),
+					errorCode = if (e.isUnreadableContent()) ApiErrorCode.ENTITY_UNREADABLE else null,
 				),
 			)
 		}
 	}
 }
 
+/** The failures loading an entity reports for its stored content; a SerializationException is an IllegalArgumentException. */
+private fun Throwable?.isUnreadableContent(): Boolean =
+	this is IllegalArgumentException || this is GeneralSecurityException
+
 private fun Route.getWritingActivity() {
 	val repository: ServerWritingActivityRepository = get()
 
 	get("/writing_activity") {
-		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@get
+		val access = call.requireProjectAccess() ?: return@get
+		val projectDef = access.projectDef
 
-		val result = repository.loadAll(principal.id, projectDef)
+		val result = repository.loadAll(access.owner, projectDef)
 		if (isSuccess(result)) {
 			call.respond(result.data)
 		} else {
@@ -385,10 +430,12 @@ private fun Route.getWritingActivity() {
 
 private fun Route.uploadWritingActivity() {
 	val repository: ServerWritingActivityRepository = get()
+	val accountsRepository: AccountsRepository = get()
 
 	post("/writing_activity/{deviceId}") {
 		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@post
+		val access = call.requireProjectAccess() ?: return@post
+		val projectDef = access.projectDef
 		val deviceId = call.parameters["deviceId"]
 		if (deviceId.isNullOrBlank()) {
 			call.respondMissingParameter("api_project_writingactivity_error_deviceidmissing")
@@ -396,7 +443,15 @@ private fun Route.uploadWritingActivity() {
 		}
 
 		val log = call.receive<DeviceLog>()
-		val result = repository.saveDeviceLog(principal.id, projectDef, deviceId, log)
+		val penName = accountsRepository.getAccountOrNull(principal.id)?.pen_name
+		val result = repository.saveDeviceLog(
+			owner = access.owner,
+			projectDef = projectDef,
+			authorId = principal.id,
+			authorName = penName,
+			deviceId = deviceId,
+			log = log,
+		)
 		if (isSuccess(result)) {
 			call.respond(HttpStatusCode.OK)
 		} else {
@@ -415,10 +470,10 @@ private fun Route.getProjectData() {
 	val repository: ServerProjectDataRepository = get()
 
 	get("/project_data") {
-		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@get
+		val access = call.requireProjectAccess() ?: return@get
+		val projectDef = access.projectDef
 
-		val result = repository.load(principal.id, projectDef)
+		val result = repository.load(access.owner, projectDef)
 		if (isSuccess(result)) {
 			val dto = result.data
 			if (dto == null) {
@@ -442,12 +497,12 @@ private fun Route.uploadProjectData() {
 	val repository: ServerProjectDataRepository = get()
 
 	post("/project_data") {
-		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@post
+		val access = call.requireProjectAccess() ?: return@post
+		val projectDef = access.projectDef
 
 		val request = call.receive<RawProjectDataUploadRequest>()
 		val result = repository.save(
-			userId = principal.id,
+			owner = access.owner,
 			projectDef = projectDef,
 			data = request.data,
 			originalHash = request.originalHash,
@@ -480,11 +535,12 @@ private fun Route.deleteEntity() {
 
 	get("/delete_entity/{entityId}") {
 		val principal = call.principal<ServerUserIdPrincipal>()!!
-		val projectDef = call.requireProjectDef(principal.id) ?: return@get
+		val access = call.requireProjectAccess() ?: return@get
+		val projectDef = access.projectDef
 		val entityId = call.requireEntityId(error = ERROR_MISSING_ENTITY_ID) ?: return@get
 		val syncId = call.requireSyncId() ?: return@get
 
-		val result = projectEntityRepository.deleteEntity(principal.id, projectDef, entityId, syncId)
+		val result = projectEntityRepository.deleteEntity(principal.id, access.owner, projectDef, entityId, syncId)
 
 		if (isSuccess(result)) {
 			call.respond(HttpStatusCode.OK, DeleteIdsResponse(true))
@@ -492,6 +548,8 @@ private fun Route.deleteEntity() {
 			val e = result.exception
 			if (e is NoEntityTypeFound) {
 				call.respond(HttpStatusCode.OK, DeleteIdsResponse(false))
+			} else if (e is InvalidSyncIdException) {
+				call.respondSyncSessionInvalid()
 			} else {
 				call.respond(
 					status = HttpStatusCode.InternalServerError,

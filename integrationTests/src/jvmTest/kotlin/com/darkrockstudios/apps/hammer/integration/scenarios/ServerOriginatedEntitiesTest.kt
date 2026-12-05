@@ -50,12 +50,6 @@ class ServerOriginatedEntitiesTest : RoundTripTestBase() {
 		return lastId.toInt()
 	}
 
-	private fun bumpServerLastId(serverNumericProjectId: Long, newLastId: Int) {
-		database().execute(
-			"UPDATE project SET last_id = $newLastId WHERE id = $serverNumericProjectId;"
-		)
-	}
-
 	private fun sceneRewrite(scene: SceneItem, newContent: String) =
 		ApiProjectEntity.SceneEntity(
 			id = scene.id,
@@ -91,7 +85,7 @@ class ServerOriginatedEntitiesTest : RoundTripTestBase() {
 		assertNotNull(numericProjectId)
 		val mintedId = serverLastId(projectName) + 1
 		seedServerEntity(numericProjectId, mintedDraft(mintedId, scene.id, "Original content"))
-		bumpServerLastId(numericProjectId, mintedId)
+		takeIdsOnServer(projectName, mintedId)
 
 		assertTrue(client.syncNoConflict(), "Post-mint sync should succeed")
 
@@ -136,7 +130,7 @@ class ServerOriginatedEntitiesTest : RoundTripTestBase() {
 		)
 
 		seedServerEntity(numericProjectId, mintedDraft(mintedId, scene.id, "First content"))
-		bumpServerLastId(numericProjectId, mintedId)
+		takeIdsOnServer(projectName, mintedId)
 
 		assertTrue(client.syncNoConflict(), "Collision sync should resolve without a conflict")
 
@@ -170,7 +164,7 @@ class ServerOriginatedEntitiesTest : RoundTripTestBase() {
 		// Simulate the commit: reviewed draft minted + working scene rewritten.
 		seedServerEntity(numericProjectId, mintedDraft(mintedId, scene.id, revised))
 		mutateServerEntity(numericProjectId, sceneRewrite(scene, revised))
-		bumpServerLastId(numericProjectId, mintedId)
+		takeIdsOnServer(projectName, mintedId)
 
 		assertTrue(client.syncNoConflict(), "Clean client must absorb the commit without conflict")
 
@@ -201,7 +195,7 @@ class ServerOriginatedEntitiesTest : RoundTripTestBase() {
 
 		seedServerEntity(numericProjectId, mintedDraft(mintedId, scene.id, revised))
 		mutateServerEntity(numericProjectId, sceneRewrite(scene, revised))
-		bumpServerLastId(numericProjectId, mintedId)
+		takeIdsOnServer(projectName, mintedId)
 
 		// Unsynced local edit to the same scene.
 		client.sceneEditor.storeSceneMarkdownRaw(

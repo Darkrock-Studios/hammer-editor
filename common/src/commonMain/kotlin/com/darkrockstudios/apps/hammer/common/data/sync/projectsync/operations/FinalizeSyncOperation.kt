@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations
 
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.common.data.CResult
@@ -13,10 +14,12 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 class FinalizeSyncOperation(
 	projectDef: ProjectDef,
@@ -25,9 +28,10 @@ class FinalizeSyncOperation(
 	private val clock: Clock,
 	private val serverProjectApi: ServerProjectApi,
 	private val globalSettingsStore: GlobalSettingsStore,
-	private val syncDataDatasource: SyncDataDatasource,
+	private val syncJournalDatasource: SyncJournalDatasource,
 	private val projectDataDatasource: ProjectDataDatasource,
 	private val idAllocator: IdAllocator,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : SyncOperation(projectDef) {
 
 	override suspend fun execute(
@@ -41,6 +45,7 @@ class FinalizeSyncOperation(
 		state as EntityTransferState
 
 		var allSuccess = state.allSuccess
+		var endSyncFailure: Throwable? = null
 
 		finalizeSync()
 
@@ -52,99 +57,182 @@ class FinalizeSyncOperation(
 
 		onProgress(0.9f, syncLogI(strRes.get(Res.string.sync_log_finalized), projectDef))
 
-		val newLastId: Int?
-		val syncFinishedAt: Instant?
-		// If we failed, send up nulls
+		// A failed sync's session is ended, and the failure reported, by the synchronizer's failure handling.
 		if (allSuccess) {
 			Napier.d("All success! new maxId: ${state.maxId}")
-			newLastId = state.maxId
-			syncFinishedAt = clock.now()
-		} else {
-			newLastId = null
-			syncFinishedAt = null
-		}
+			val newLastId = state.maxId
+			val syncFinishedAt = clock.now()
 
-		val endSyncResult = serverProjectApi.endProjectSync(
-			userId(),
-			state.serverProjectId,
-			state.serverSyncData.syncId,
-			newLastId,
-			syncFinishedAt,
-		)
+			// The server closes the session before it answers, so the answer must reach the journal.
+			val endSyncResult = withContext(NonCancellable) {
+				serverProjectApi.endProjectSync(
+					userId(),
+					projectDef.id,
+					state.serverSyncData.syncId,
+					newLastId,
+					syncFinishedAt,
+				)
+			}
 
-		yield()
+			if (endSyncResult.isFailure) {
+				endSyncFailure = endSyncResult.exceptionOrNull()
+				Napier.e(strRes.get(Res.string.sync_log_failed), endSyncFailure)
+				allSuccess = false
+			} else {
+				// The server has closed the session and recorded this sync: the journal must follow, even if cancelled.
+				withContext(NonCancellable) {
+					val snapshot = state.clientSyncData
+					val leftDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
+					val uploaded = snapshot.dirty.map { it.id }.filter { it !in leftDirtyIds }
+					// What a full sync clears without visiting: the server held what it was hashed as at the start.
+					val startHashes = state.entityState?.entities?.associate { it.id to it.hash }.orEmpty()
+					val skipped = if (state.onlyNew) emptyMap() else startHashes.filterKeys { it in leftDirtyIds }
 
-		if (endSyncResult.isFailure) {
-			Napier.e(strRes.get(Res.string.sync_log_failed), endSyncResult.exceptionOrNull())
-			allSuccess = false
-		} else {
-			if (allSuccess) {
-				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
+					// After a full sync, any dirty entities left were not processed because the server felt
+					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
+					if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
 
-				// On all success, any dirty entities that weren't processed were not processed because the
-				// server felt they didn't need to be, so we can clear them now
-				state.collatedIds.dirtyEntities.clear()
-
-				if (newLastId != null && syncFinishedAt != null) {
-					// syncedHashes are written to disk per-entity during transfer; reload them here
-					// so this final write (built from the sync-start snapshot) doesn't clobber them.
-					// dirty/newIds come from the in-memory state, which holds the id-conflict
-					// remapping. Prune deleted ids (incl. server-driven deletions that bypass
-					// recordIdDeletion) so stale baselines can't mis-fire if an id is reused.
-					val persistedSyncedHashes = syncDataDatasource.loadSyncData().syncedHashes -
-						state.collatedIds.combinedDeletions
 					// Cache the project-wide hash of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
-					val projectHash = computeProjectHash()
-					val finalSyncData = state.clientSyncData.copy(
-						currentSyncId = null,
-						lastId = newLastId,
-						lastSync = syncFinishedAt,
-						dirty = state.collatedIds.dirtyEntities,
-						newIds = emptyList(),
-						deletedIds = state.collatedIds.combinedDeletions,
-						syncedHashes = persistedSyncedHashes,
-						cachedProjectHash = projectHash,
-						hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
-					)
-					syncDataDatasource.saveSyncData(finalSyncData)
-				} else {
-					onLog(
-						syncLogE(
-							strRes.get(Res.string.sync_log_data_save_failed),
-							projectDef
+					// None while edits are pending: the probe treats a cached hash as a clean project.
+					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
+					val settledVerifyAll = state.onlyNew && snapshot.verifyAllEntities
+					var markedSince = emptyList<Int>()
+					var checkPending = false
+					syncJournalDatasource.update { current ->
+						// Entities created or deleted locally while the sync ran wait for the next sync. The
+						// sync's own records are in the snapshot or this sync's deletions.
+						val createdSince = current?.newIds.orEmpty() - snapshot.newIds.toSet()
+						// Marks made while the sync ran are checked once this write has cleared them: storing
+						// a download can mark the entity it stores.
+						val snapshotDirtyIds = snapshot.dirty.mapTo(HashSet()) { it.id }
+						val keptDirtyIds = state.collatedIds.dirtyEntities.mapTo(HashSet()) { it.id }
+						markedSince = current?.dirty.orEmpty().map { it.id }
+							.filter { it !in snapshotDirtyIds && it !in keptDirtyIds }
+						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
+						val nothingSince = createdSince.isEmpty() && deletedSince.isEmpty()
+						checkPending = uploaded.isNotEmpty() || skipped.isNotEmpty() || markedSince.isNotEmpty()
+						snapshot.copy(
+							currentSyncId = null,
+							lastId = newLastId,
+							lastSync = syncFinishedAt,
+							dirty = state.collatedIds.dirtyEntities,
+							newIds = createdSince,
+							deletedIds = state.collatedIds.combinedDeletions + deletedSince,
+							// syncedHashes are written per entity during transfer, so the journal's are current.
+							// Deleted ids are pruned (incl. server-driven deletions that bypass recordIdDeletion)
+							// so stale baselines can't mis-fire if an id is reused.
+							syncedHashes = current?.syncedHashes.orEmpty() - state.collatedIds.combinedDeletions,
+							cachedProjectHash = projectHash.takeIf { nothingSince },
+							hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
+							// A full sync has just verified every entity; a lite sync leaves that to the next. Until
+							// the check below commits, the next full sync verifies everything in place of the cleared
+							// marks, and the probe ignores the cached hash.
+							verifyAllEntities = settledVerifyAll || checkPending,
 						)
-					)
+					}
+
+					// After the write that cleared their marks: an edit from here on marks the entity itself.
+					if (checkPending) markEditedSinceSync(uploaded, skipped, markedSince, settledVerifyAll)
 				}
-			} else {
-				onLog(syncLogE(strRes.get(Res.string.sync_log_data_save_failed), projectDef))
+
+				onLog(syncLogI(strRes.get(Res.string.sync_log_data_saved), projectDef))
 			}
 		}
+
+		if (!allSuccess) {
+			return CResult.failure(SyncFailedException(strRes.get(Res.string.sync_log_data_save_failed), endSyncFailure))
+		}
+
+		// Recount once if the sync changed anything the statistics count, so the project list is current.
+		syncStatisticsRefresher.refreshIfStale()
 
 		onProgress(1f, null)
 
 		yield()
 
-		onComplete(allSuccess)
-
-		return if (allSuccess) {
-			CResult.success(state)
-		} else {
-			CResult.failure(SyncFailedException())
-		}
+		onComplete(true)
+		return CResult.success(state)
 	}
 
 	private suspend fun finalizeSync() {
 		entitySynchronizers.synchronizers.values.forEach { it.finalizeSync() }
 	}
 
-	private suspend fun computeProjectHash(): String {
-		val entityHashes = entitySynchronizers.synchronizers.values
-			.flatMap { it.hashEntities(emptyList()) }
-			.toSet()
-		val projectDataHash = ProjectDataHasher.hash(projectDataDatasource.load().data)
-		return ProjectContentHasher.hash(entityHashes, projectDataHash)
+	/**
+	 * Marks the entities this sync cleared that differ from what the server holds: [uploaded], against
+	 * what they uploaded, [skipped], against the hash the server held for them, which becomes their
+	 * baseline, and [markedSince], marked while the sync ran, against their baseline. An edit to one
+	 * already marked recorded no mark of its own. One that can't be hashed has nothing local to upload.
+	 * Committing the check sets the verification flag to [verifyAllEntities].
+	 */
+	private suspend fun markEditedSinceSync(
+		uploaded: List<Int>,
+		skipped: Map<Int, String>,
+		markedSince: List<Int>,
+		verifyAllEntities: Boolean,
+	) {
+		val syncedHashes = syncJournalDatasource.loadSyncDataOrNull()?.syncedHashes ?: return
+		val serverHashes: Map<Int, String?> = markedSince.associateWith { syncedHashes[it] } +
+			uploaded.mapNotNull { id -> syncedHashes[id]?.let { id to it } } + skipped
+		val unreadable = HashSet<Int>()
+		val localHashes = serverHashes.keys.mapNotNull { id ->
+			localEntityHash(id, onFailure = { unreadable += id })?.let { id to it }
+		}.toMap()
+		// One that fails to hash keeps its mark: its edit can't be ruled out.
+		val edited = localHashes.filter { (id, hash) -> hash != serverHashes[id] }.keys + unreadable
+		val confirmed = skipped.filterKeys { it in localHashes || it in unreadable }
+
+		syncJournalDatasource.update { current ->
+			current?.let {
+				// An entity deleted since it was hashed is a tombstone now, not an edit.
+				val baselines = it.syncedHashes + confirmed.filterKeys { id -> id !in it.deletedIds }
+				val dirtyIds = it.dirty.mapTo(HashSet()) { entry -> entry.id }
+				val marks = edited.filter { id -> id !in dirtyIds && id !in it.deletedIds }
+					.map { id -> EntityOriginalState(id, baselines[id]) }
+				it.copy(
+					dirty = it.dirty + marks,
+					syncedHashes = baselines,
+					cachedProjectHash = if (edited.isEmpty()) it.cachedProjectHash else null,
+					verifyAllEntities = verifyAllEntities,
+				)
+			}
+		}
+	}
+
+	/** Null when there is no local entity, or when hashing it fails, after calling [onFailure]. */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun localEntityHash(id: Int, onFailure: () -> Unit): String? = try {
+		entitySynchronizers.getLocalEntityHash(id)
+	} catch (e: CancellationException) {
+		throw e
+	} catch (e: Exception) {
+		Napier.w("Failed to hash entity $id after the sync", e)
+		onFailure()
+		null
+	}
+
+	/** Null when it can't be computed: the cache is optional, and the sync is already over on the server. */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun computeProjectHash(): String? = try {
+		val storedProjectData = projectDataDatasource.load()
+		val projectDataHash = ProjectDataHasher.hash(storedProjectData.data)
+		// A lite sync skips project data, and an edit during a full sync's upload is not on the server.
+		val projectDataBaseline = storedProjectData.lastSyncedHash ?: ProjectDataHasher.hash(ProjectData())
+		if (projectDataHash != projectDataBaseline) {
+			null
+		} else {
+			val entityHashes = entitySynchronizers.synchronizers.values
+				.flatMap { it.hashEntities(emptyList()) }
+				.toSet()
+			ProjectContentHasher.hash(entityHashes, projectDataHash)
+		}
+	} catch (e: CancellationException) {
+		throw e
+	} catch (e: Exception) {
+		Napier.e("Failed to hash the project for the sync cache", e)
+		null
 	}
 
 	private suspend fun userId(): Long {
@@ -153,4 +241,4 @@ class FinalizeSyncOperation(
 	}
 }
 
-class SyncFailedException : Exception("Sync failed")
+class SyncFailedException(message: String, cause: Throwable? = null) : Exception(message, cause)

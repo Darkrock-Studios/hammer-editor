@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -54,22 +53,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.base.markdown.countWords
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.BrowseEntries
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
+import com.darkrockstudios.apps.hammer.common.compose.images.rememberImageRequest
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTagChip
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTypeStamp
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTypographicHero
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.rememberMarkdownPreview
 import com.darkrockstudios.apps.hammer.common.compose.rememberIoDispatcher
 import com.darkrockstudios.apps.hammer.common.compose.rememberMainDispatcher
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.encyclopedia_entry_card_open
+import com.darkrockstudios.apps.hammer.encyclopedia_entry_card_words
 import com.darkrockstudios.apps.hammer.encyclopedia_entry_load_error
 import com.kmpalette.color
 import com.kmpalette.loader.FilePathLoader
@@ -122,20 +123,20 @@ internal fun EncyclopediaEntryItem(
 	val paletteState = rememberPaletteState(loader = FilePathLoader)
 
 	LaunchedEffect(entryDef) {
+		entryContent = null
 		entryImagePath = null
 		entryImageHash = null
 		hasImage = null
 		paletteState.reset()
 		loadContentJob?.cancel()
 		loadContentJob = scope.launch(ioDispatcher) {
-			val imagePath = component.getImagePath(entryDef)
-			// The image's filename is stable across replacement, so the cache key must be unique
-			val imageHash = imagePath?.let { component.calculateEntryImageHash(entryDef) }
 			val content = component.loadEntryContent(entryDef)
+			// The image's filename is stable across replacement, so the cache key must be unique
+			val image = component.loadEntryImage(content)
 			withContext(mainDispatcher) {
-				entryImagePath = imagePath
-				entryImageHash = imageHash
-				hasImage = imagePath != null
+				entryImagePath = image?.path?.path
+				entryImageHash = image?.contentHash
+				hasImage = image != null
 				entryContent = content
 				loadContentJob = null
 			}
@@ -203,19 +204,14 @@ internal fun EncyclopediaEntryItem(
 								)
 							}
 
-							val context = LocalPlatformContext.current
 							with(animatedVisibilityScope) {
 								AsyncImage(
-									model = remember(imagePath, entryImageHash) {
-										ImageRequest.Builder(context)
-											.data(imagePath)
-											.memoryCacheKeyExtras(
-												mapOf("hash" to entryImageHash.toString()),
-											)
-											.placeholderMemoryCacheKey(imagePath)
-											.crossfade(300)
-											.build()
-									},
+									model = rememberImageRequest(
+										path = imagePath,
+										version = entryImageHash,
+										placeholderFromPath = true,
+										crossfadeMillis = 300,
+									),
 									contentDescription = null,
 									modifier = Modifier
 										.fillMaxSize()
@@ -310,7 +306,7 @@ internal fun EncyclopediaEntryItem(
 						CircularProgressIndicator()
 					}
 				} else if (content != null) {
-					val previewMarkdown = remember(content.text) { content.text.trim() }
+					val previewMarkdown = rememberMarkdownPreview(content.text)
 					MarkdownView(
 						markdown = previewMarkdown,
 						modifier = Modifier
@@ -379,7 +375,7 @@ internal fun EncyclopediaEntryItem(
 
 			HorizontalDivider(thickness = Dp.Hairline, color = ruleSoft)
 
-			// Footer — mono meta on the left, OPEN affordance on the
+			// Footer — word count on the left, open affordance on the
 			// right. The card itself is the click target; this label
 			// is just a typographic affordance, not a separate button.
 			Row(
@@ -389,14 +385,13 @@ internal fun EncyclopediaEntryItem(
 				verticalAlignment = Alignment.CenterVertically,
 				horizontalArrangement = Arrangement.SpaceBetween,
 			) {
-				val wordCount = entryContent?.text?.let { wordCount(it) } ?: 0
-				val tagCount = tags.size
+				val wordCount = remember(entryContent?.text) { entryContent?.text?.let { countWords(it) } ?: 0 }
 				HdMonoLabel(
-					text = formatEntryMeta(wordCount = wordCount, tagCount = tagCount),
+					text = Res.string.encyclopedia_entry_card_words.get(wordCount),
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 				HdMonoLabel(
-					text = "↗ OPEN",
+					text = Res.string.encyclopedia_entry_card_open.get(),
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			}
@@ -404,36 +399,3 @@ internal fun EncyclopediaEntryItem(
 	}
 }
 
-@Composable
-fun GradientDivider(modifier: Modifier = Modifier) {
-	Box(
-		modifier = modifier
-			.fillMaxWidth()
-			.background(
-				brush = Brush.verticalGradient(
-					colors = listOf(
-						Color.Transparent,
-						Color(0xFF222222),
-					),
-				),
-			),
-	)
-}
-
-private fun wordCount(text: String): Int {
-	if (text.isBlank()) return 0
-	return text.trim().split(Regex("\\s+")).size
-}
-
-private fun formatEntryMeta(wordCount: Int, tagCount: Int): String {
-	return buildString {
-		append(wordCount)
-		append(" W")
-		if (tagCount > 0) {
-			append(" · ")
-			append(tagCount)
-			append(" TAG")
-			if (tagCount != 1) append("S")
-		}
-	}
-}

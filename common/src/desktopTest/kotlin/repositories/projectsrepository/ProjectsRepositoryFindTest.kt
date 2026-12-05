@@ -5,12 +5,17 @@ import PROJECT_1_NAME
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import createProject
+import getProjectsDirectory
 import getProjectDef
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import testProjectId
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ProjectsRepositoryFindTest : ProjectsRepositoryBaseTest() {
 	@Test
@@ -42,8 +47,8 @@ class ProjectsRepositoryFindTest : ProjectsRepositoryBaseTest() {
 
 	@Test
 	fun `Find Project By id, success`() = scope.runTest {
-		val proj1Id = ProjectId("5f1d7446-1f08-4909-a81e-cdc7470a2f63")
-		val proj1Def = getProjectDef(PROJECT_1_NAME)
+		val proj2Id = testProjectId(PROJECT_2_NAME)
+		val proj2Def = getProjectDef(PROJECT_2_NAME)
 
 		createProject(ffs, PROJECT_1_NAME)
 		createProject(ffs, PROJECT_2_NAME)
@@ -51,9 +56,9 @@ class ProjectsRepositoryFindTest : ProjectsRepositoryBaseTest() {
 
 		val repo = projectsRepository()
 
-		val projectDef = repo.findProject(proj1Id)
+		val projectDef = repo.findProject(proj2Id)
 
-		assertEquals(proj1Def, projectDef)
+		assertEquals(proj2Def, projectDef)
 	}
 
 	@Test
@@ -71,20 +76,6 @@ class ProjectsRepositoryFindTest : ProjectsRepositoryBaseTest() {
 		assertNull(projectDef)
 	}
 
-	@Test
-	fun `Get Project By name, success`() = scope.runTest {
-		val proj1Def = getProjectDef(PROJECT_1_NAME)
-		createProject(ffs, PROJECT_1_NAME)
-		createProject(ffs, PROJECT_2_NAME)
-		createProject(ffs, OUT_OF_ORDER_PROJECT_NAME)
-
-		val repo = projectsRepository()
-
-		val projectDef = repo.getProjectDefinition(PROJECT_1_NAME)
-
-		assertEquals(proj1Def, projectDef)
-	}
-
 	// Guards the name-only intent resolution used by ProjectRootActivity: a name that does not
 	// match an on-disk project must resolve to nothing, so a forged intent cannot open an
 	// arbitrary project.
@@ -100,5 +91,39 @@ class ProjectsRepositoryFindTest : ProjectsRepositoryBaseTest() {
 
 		assertEquals(getProjectDef(PROJECT_1_NAME), known)
 		assertNull(forged)
+	}
+
+	@Test
+	fun `Only project, only while nothing else is beside it`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		val repo = projectsRepository()
+
+		val alone = repo.isOnlyProject(PROJECT_1_NAME)
+		createProject(ffs, PROJECT_2_NAME)
+		val withAnother = repo.isOnlyProject(PROJECT_1_NAME)
+
+		assertTrue(alone)
+		assertFalse(withAnother)
+	}
+
+	@Test
+	fun `Not the only project when it is not there at all`() = scope.runTest {
+		ffs.createDirectories(getProjectsDirectory())
+		val repo = projectsRepository()
+
+		val missing = repo.isOnlyProject(PROJECT_1_NAME)
+
+		assertFalse(missing)
+	}
+
+	@Test
+	fun `A folder of project files without its project file still counts as another project`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		ffs.createDirectories(getProjectsDirectory() / "Old Novel" / SceneDatasource.SCENE_DIRECTORY)
+		val repo = projectsRepository()
+
+		val alone = repo.isOnlyProject(PROJECT_1_NAME)
+
+		assertFalse(alone)
 	}
 }

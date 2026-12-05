@@ -1,17 +1,28 @@
 package components.projecthome
 
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectDisabledPluginsUseCase
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.common.components.ToastMessage
-import com.darkrockstudios.apps.hammer.common.components.projecthome.ExportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.data.export.ExportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.components.projecthome.CoverImage
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ProjectHome
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ProjectHomeComponent
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Info
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
-import com.darkrockstudios.apps.hammer.common.data.ExportFormat
+import com.darkrockstudios.apps.hammer.common.data.export.BuiltInExportFormat
+import com.darkrockstudios.apps.hammer.common.data.export.ExportFileName
+import com.darkrockstudios.apps.hammer.common.data.export.ExportInput
+import com.darkrockstudios.apps.hammer.common.data.export.ExporterSource
+import com.darkrockstudios.apps.hammer.common.data.export.StoryExporter
+import com.darkrockstudios.apps.hammer.common.data.export.StoryExporterRegistry
 import com.darkrockstudios.apps.hammer.common.data.ExportOptions
 import com.darkrockstudios.apps.hammer.common.data.ExportableScene
+import com.darkrockstudios.apps.hammer.common.data.ManuscriptContact
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsRepository
 import com.darkrockstudios.apps.hammer.common.data.tree.ImmutableTree
 import com.darkrockstudios.apps.hammer.common.data.tree.Tree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
@@ -21,11 +32,19 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupDef
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupRepository
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImageFileStamp
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.image.ImageDef
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.EntryAppearance
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatistics
+import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsUseCase
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsService
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
@@ -36,26 +55,41 @@ import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityRef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.APP_SCOPE
 import com.darkrockstudios.apps.hammer.project_home_action_backup_toast_failure
 import com.darkrockstudios.apps.hammer.project_home_action_backup_toast_success
+import com.darkrockstudios.apps.hammer.project_home_action_export_toast_contact_failure
 import com.darkrockstudios.libs.platformspellchecker.PlatformSpellCheckerFactory
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineService
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import okio.BufferedSink
+import okio.IOException
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import utils.ComponentTest
+import utils.InMemoryGlobalSettingsDatasource
+import utils.inMemoryGlobalSettingsStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -67,8 +101,15 @@ import kotlin.time.Instant
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectHomeComponentTest : ComponentTest() {
 
+	private val projectSyncEnabled = MutableStateFlow(true)
+	private val projectsRepository = mockk<ProjectsRepository> {
+		every { isSyncEnabled(any()) } answers { projectSyncEnabled.value }
+		every { syncEnabledUpdates(any()) } returns projectSyncEnabled
+		every { getOwner(any()) } returns null
+	}
+
 	private lateinit var globalSettingsStore: GlobalSettingsStore
-	private lateinit var projectBackupRepository: ProjectBackupRepository
+	private lateinit var projectBackupService: ProjectBackupService
 	private lateinit var sceneEditor: SceneEditorService
 	private lateinit var exportStoryUseCase: ExportStoryUseCase
 	private lateinit var encyclopediaService: EncyclopediaService
@@ -76,17 +117,26 @@ class ProjectHomeComponentTest : ComponentTest() {
 	private lateinit var statisticsService: StatisticsService
 	private lateinit var tagIndexService: TagIndexService
 	private lateinit var referenceIndexService: ReferenceIndexService
+	private lateinit var pluginFormats: FakeExporterSource
+	private lateinit var projectPlugins: ProjectPluginsRepository
 
 	private lateinit var statsFlow: MutableSharedFlow<ProjectStatistics>
 	private lateinit var isDirtyFlow: MutableStateFlow<Boolean>
 	private lateinit var isCalculatingFlow: MutableStateFlow<Boolean>
 	private lateinit var tagIndexFlow: MutableStateFlow<TagIndex>
 	private lateinit var syncCompleteChannel: Channel<Boolean>
+	private lateinit var projectDataState: MutableStateFlow<StoredProjectData?>
+	private lateinit var imagesService: ImagesService
+	private lateinit var imageChangedFlow: MutableSharedFlow<Int>
+	private val coverDefs = mutableMapOf<Int, ImageDef>()
+	private val coverStamps = mutableMapOf<Int, ImageFileStamp>()
+	private val coverHashes = mutableMapOf<Int, String>()
 
 	private var loadStatisticsCalls = 0
 
 	private var syncShown = false
 	private var globalSearchShown = false
+	private var imageGalleryShown = false
 	private var searchedTag: String? = null
 	private var shownScene: SceneItem? = null
 	private var shownEntry: EntryDef? = null
@@ -99,17 +149,19 @@ class ProjectHomeComponentTest : ComponentTest() {
 		loadStatisticsCalls = 0
 		syncShown = false
 		globalSearchShown = false
+		imageGalleryShown = false
 		searchedTag = null
 		shownScene = null
 		shownEntry = null
 		projectClosed = false
 
 		globalSettingsStore = mockk(relaxed = true)
+		every { globalSettingsStore.serverSettingsUpdates } returns MutableStateFlow(null)
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
 		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
 		every { globalSettingsStore.serverSettings } returns null
 
-		projectBackupRepository = mockk()
+		projectBackupService = mockk()
 
 		sceneEditor = mockk()
 		coEvery { sceneEditor.getMetadata() } returns ProjectMetadata(
@@ -131,8 +183,8 @@ class ProjectHomeComponentTest : ComponentTest() {
 		every { statisticsService.statsFlow } returns statsFlow
 		every { statisticsService.isDirty } returns isDirtyFlow
 		every { statisticsService.isCalculating } returns isCalculatingFlow
-		coEvery { statisticsService.loadStatistics() } coAnswers { loadStatisticsCalls++; stats() }
-		coEvery { statisticsService.recalculateStatistics() } returns stats()
+		coEvery { statisticsService.loadStatistics(any()) } coAnswers { loadStatisticsCalls++; stats() }
+		coEvery { statisticsService.recalculateStatistics(any()) } returns stats()
 
 		tagIndexFlow = MutableStateFlow(TagIndex.EMPTY)
 		tagIndexService = mockk()
@@ -140,14 +192,40 @@ class ProjectHomeComponentTest : ComponentTest() {
 
 		referenceIndexService = mockk(relaxed = true)
 
+		projectDataState = MutableStateFlow(null)
+		coverDefs.clear()
+		coverStamps.clear()
+		coverHashes.clear()
+		imageChangedFlow = MutableSharedFlow(extraBufferCapacity = 8)
+		imagesService = mockk()
+		every { imagesService.imageChangedFlow } returns imageChangedFlow
+		coEvery { imagesService.ensureImagesLoaded() } answers { coverDefs.values.toList() }
+		every { imagesService.findImage(any()) } answers { coverDefs[firstArg()] }
+		every { imagesService.imagePath(any()) } answers {
+			val def = firstArg<ImageDef>()
+			HPath(path = coverPath(def.id), name = "${def.id}~${def.name}.png", isAbsolute = true)
+		}
+		every { imagesService.cacheVersion(any()) } answers {
+			val id = firstArg<ImageDef>().id
+			coverStamps[id]?.let { stamp -> coverHashes[id] ?: stamp.cacheToken }
+		}
+
+		pluginFormats = FakeExporterSource()
+		projectPlugins = ProjectPluginsRepository(ProjectPluginsDatasource(FakeFileSystem(), createTomlSerializer()))
+
 		setupComponentKoin(module {
 			single { globalSettingsStore }
-			single { projectBackupRepository }
+			single { projectsRepository }
+			single { StoryExporterRegistry(emptyList(), listOf(pluginFormats)) }
+			single { projectPlugins }
+			single { projectBackupService }
 			single<AccountTagService> { mockk(relaxed = true) }
+			single(named(APP_SCOPE)) { CoroutineScope(SupervisorJob()) }
 			single<PlatformSpellCheckerFactory> {
 				mockk { every { availableLocales() } returns emptyList() }
 			}
 			scope<ProjectDefScope> {
+				scoped { ProjectDisabledPluginsUseCase(projectDef, get(), get(), getAll()) }
 				scoped { sceneEditor }
 				scoped { exportStoryUseCase }
 				scoped { encyclopediaService }
@@ -155,11 +233,39 @@ class ProjectHomeComponentTest : ComponentTest() {
 				scoped { statisticsService }
 				scoped { tagIndexService }
 				scoped { referenceIndexService }
+				scoped { ProjectStatisticsUseCase(statisticsService, referenceIndexService) }
 				scoped<ProjectDataRepository> {
-					mockk(relaxed = true) { every { state } returns MutableStateFlow(null) }
+					mockk(relaxed = true) { every { state } returns projectDataState }
+				}
+				scoped { imagesService }
+				scoped { ImagePickRequests() }
+				scoped<TimelineService> {
+					mockk(relaxed = true) { every { timelineFlow(any()) } returns emptyFlow() }
 				}
 			}
 		})
+	}
+
+	private class FakeExporter(override val formatId: String, override val fileExtension: String) : StoryExporter {
+		override val mimeType = "text/plain"
+		override fun render(sink: BufferedSink, input: ExportInput) = Unit
+	}
+
+	/** Formats of plugins that come and go, each owned by the plugin its id is prefixed with. */
+	private class FakeExporterSource : ExporterSource {
+		val formats = MutableStateFlow<List<StoryExporter>>(emptyList())
+		override val changes = formats.map { }
+		override fun exporters(disabledPlugins: Set<String>): List<StoryExporter> =
+			formats.value.filterNot { it.formatId.substringBefore('.') in disabledPlugins }
+	}
+
+	private fun ProjectHomeComponent.rememberFormat(format: String) {
+		beginProjectExport()
+		val options = state.value.exportOptions.copy(format = format)
+		updateExportOptions(options)
+		confirmExportDialog(options)
+		endProjectExport()
+		exportDialogDismissed()
 	}
 
 	private fun newComponent() = ProjectHomeComponent(
@@ -168,6 +274,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		requestProjectSync = { syncShown = true },
 		onShowGlobalSearch = { globalSearchShown = true },
 		onShowGlobalSearchForTag = { searchedTag = it },
+		onShowImageGallery = { imageGalleryShown = true },
 		onShowScene = { shownScene = it },
 		onShowEntry = { shownEntry = it },
 		onCloseProject = { projectClosed = true },
@@ -253,6 +360,19 @@ class ProjectHomeComponentTest : ComponentTest() {
 		assertTrue(comp.state.value.hasServer)
 	}
 
+
+	@Test
+	fun `Project sync toggles are reflected as syncEnabled`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertTrue(comp.state.value.syncEnabled)
+
+		projectSyncEnabled.value = false
+		advanceUntilIdle()
+		assertFalse(comp.state.value.syncEnabled)
+	}
+
 	@Test
 	fun `Export dialog walks through begin confirm and cancel`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
@@ -261,7 +381,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		comp.beginProjectExport()
 		assertTrue(comp.state.value.showExportDialog)
 
-		val options = ExportOptions(treatTopLevelAsChapters = false, format = ExportFormat.Pdf)
+		val options = ExportOptions(treatTopLevelAsChapters = false, format = BuiltInExportFormat.PDF)
 		comp.confirmExportDialog(options)
 		assertEquals(options, comp.state.value.exportOptions)
 		assertTrue(comp.state.value.showExportFilePicker)
@@ -306,6 +426,80 @@ class ProjectHomeComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `beginProjectExport replaces a format that is no longer registered`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+
+		comp.beginProjectExport()
+		comp.updateExportOptions(ExportOptions(format = "removed.fmt"))
+		comp.confirmExportDialog(comp.state.value.exportOptions)
+		comp.endProjectExport()
+
+		comp.beginProjectExport()
+		assertEquals(BuiltInExportFormat.EPUB, comp.state.value.exportOptions.format)
+	}
+
+	@Test
+	fun `A remembered plugin format falls back to the default when its plugin goes away`() = runTest(mainTestDispatcher) {
+		pluginFormats.formats.value = listOf(FakeExporter("fake.fdx", "fdx"))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		comp.rememberFormat("fake.fdx")
+		assertEquals("fake.fdx", comp.state.value.exportOptions.format)
+
+		pluginFormats.formats.value = emptyList()
+		advanceUntilIdle()
+
+		assertEquals(BuiltInExportFormat.EPUB, comp.state.value.exportOptions.format)
+		assertEquals("Test.epub", comp.getExportStoryFileName(comp.state.value.exportOptions.format).fileName)
+		assertEquals("Test.epub", comp.getExportStoryFileName("fake.fdx").fileName)
+	}
+
+	@Test
+	fun `A remembered plugin format falls back to the default when the project turns its plugin off`() =
+		runTest(mainTestDispatcher) {
+			pluginFormats.formats.value = listOf(FakeExporter("fake.fdx", "fdx"))
+			val comp = newComponent()
+			context.resume()
+			advanceUntilIdle()
+			comp.rememberFormat("fake.fdx")
+
+			projectPlugins.setPluginEnabled(projectDef.id, "fake", enabled = false)
+			advanceUntilIdle()
+
+			assertEquals(BuiltInExportFormat.EPUB, comp.state.value.exportOptions.format)
+			assertEquals("Test.epub", comp.getExportStoryFileName("fake.fdx").fileName)
+		}
+
+	@Test
+	fun `Cancelling the dialog does not restore a format whose plugin went away`() = runTest(mainTestDispatcher) {
+		pluginFormats.formats.value = listOf(FakeExporter("fake.fdx", "fdx"))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		comp.rememberFormat("fake.fdx")
+
+		comp.beginProjectExport()
+		pluginFormats.formats.value = emptyList()
+		advanceUntilIdle()
+		comp.cancelExportDialog()
+		comp.exportDialogDismissed()
+
+		assertEquals(BuiltInExportFormat.EPUB, comp.state.value.exportOptions.format)
+	}
+
+	@Test
+	fun `The export file name keeps a dotted extension whole`() = runTest(mainTestDispatcher) {
+		pluginFormats.formats.value = listOf(FakeExporter("fake.tgz", "tar.gz"))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		assertEquals(ExportFileName("Test", "tar.gz"), comp.getExportStoryFileName("fake.tgz"))
+	}
+
+	@Test
 	fun `updateExportOptions persists in-dialog edits in component state`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()
@@ -313,7 +507,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		comp.beginProjectExport()
 		val edited = ExportOptions(
 			treatTopLevelAsChapters = false,
-			format = ExportFormat.Pdf,
+			format = BuiltInExportFormat.PDF,
 			sceneIds = setOf(3, 4),
 		)
 		comp.updateExportOptions(edited)
@@ -324,7 +518,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 
 	@Test
 	fun `confirmExportDialog carries the scene filter through to the use case`() = runTest(mainTestDispatcher) {
-		val options = ExportOptions(format = ExportFormat.Markdown, sceneIds = setOf(3, 6))
+		val options = ExportOptions(format = BuiltInExportFormat.MARKDOWN, sceneIds = setOf(3, 6))
 		val exported = HPath("/out/Test.md", "Test.md", true)
 		coEvery { exportStoryUseCase.execute(any(), any()) } returns exported
 
@@ -351,7 +545,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		advanceUntilIdle()
 		assertTrue(comp.state.value.exportableScenes.isNotEmpty())
 
-		comp.updateExportOptions(ExportOptions(treatTopLevelAsChapters = false, format = ExportFormat.Pdf))
+		comp.updateExportOptions(ExportOptions(treatTopLevelAsChapters = false, format = BuiltInExportFormat.PDF))
 		comp.cancelExportDialog()
 		// The snapshot survives until the close animation finishes, no mid-animation flash.
 		assertTrue(comp.state.value.exportableScenes.isNotEmpty())
@@ -367,7 +561,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		context.resume()
 
 		comp.beginProjectExport()
-		val confirmed = ExportOptions(format = ExportFormat.Rtf, sceneIds = setOf(3))
+		val confirmed = ExportOptions(format = BuiltInExportFormat.RTF, sceneIds = setOf(3))
 		comp.updateExportOptions(confirmed)
 		comp.confirmExportDialog(confirmed)
 		comp.endProjectExport()
@@ -376,9 +570,121 @@ class ProjectHomeComponentTest : ComponentTest() {
 		assertEquals(confirmed, comp.state.value.exportOptions)
 	}
 
+	private val savedContact = ManuscriptContact(
+		legalName = "Ada King",
+		address = "12 St James's Square\nLondon",
+		email = "ada@example.com",
+	)
+
+	/** Swaps the mocked settings for a real store holding [contact]. */
+	private fun useSavedContact(contact: ManuscriptContact): InMemoryGlobalSettingsDatasource {
+		val datasource = InMemoryGlobalSettingsDatasource(
+			GlobalSettings(projectsDirectory = "/projects", manuscriptContact = contact)
+		)
+		globalSettingsStore = inMemoryGlobalSettingsStore(datasource)
+		return datasource
+	}
+
+	@Test
+	fun `beginProjectExport loads the saved manuscript contact`() = runTest(mainTestDispatcher) {
+		useSavedContact(savedContact)
+		val comp = newComponent()
+		context.resume()
+
+		comp.beginProjectExport()
+
+		assertEquals(savedContact, comp.state.value.manuscriptContact)
+	}
+
+	@Test
+	fun `dismissal after cancel restores the saved manuscript contact`() = runTest(mainTestDispatcher) {
+		val settings = useSavedContact(savedContact)
+		val comp = newComponent()
+		context.resume()
+
+		comp.beginProjectExport()
+		comp.updateManuscriptContact(savedContact.copy(phone = "555-0100"))
+		comp.cancelExportDialog()
+		comp.exportDialogDismissed()
+		advanceUntilIdle()
+
+		assertEquals(savedContact, comp.state.value.manuscriptContact)
+		assertEquals(savedContact, settings.stored.manuscriptContact)
+	}
+
+	@Test
+	fun `confirming the export dialog saves the edited manuscript contact`() = runTest(mainTestDispatcher) {
+		val settings = useSavedContact(savedContact)
+		val edited = savedContact.copy(phone = "555-0100")
+		val comp = newComponent()
+		context.resume()
+
+		comp.beginProjectExport()
+		comp.updateManuscriptContact(edited)
+		comp.confirmExportDialog(comp.state.value.exportOptions)
+		comp.endProjectExport()
+		comp.exportDialogDismissed()
+		advanceUntilIdle()
+
+		assertEquals(edited, comp.state.value.manuscriptContact)
+		assertEquals(edited, settings.stored.manuscriptContact)
+	}
+
+	@Test
+	fun `An export right after confirming uses the edited manuscript contact`() = runTest(mainTestDispatcher) {
+		useSavedContact(savedContact)
+		val edited = savedContact.copy(phone = "555-0100")
+		var contactAtExport: ManuscriptContact? = null
+		coEvery { exportStoryUseCase.execute(any(), any()) } answers {
+			contactAtExport = globalSettingsStore.globalSettings.manuscriptContact
+			HPath("/out/Test.epub", "Test.epub", true)
+		}
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		comp.beginProjectExport()
+		comp.updateManuscriptContact(edited)
+		val options = comp.state.value.exportOptions
+		comp.confirmExportDialog(options)
+		comp.exportProject("/out", options)
+
+		assertEquals(edited, contactAtExport)
+	}
+
+	@Test
+	fun `A contact that cannot be saved toasts the failure and the export still runs`() = runTest(mainTestDispatcher) {
+		globalSettingsStore = inMemoryGlobalSettingsStore(object : GlobalSettingsDatasource {
+			override fun loadSettings() = GlobalSettings(projectsDirectory = "/projects")
+			override fun storeSettings(settings: GlobalSettings) = throw IOException("read-only settings")
+		})
+		val exported = HPath("/out/Test.epub", "Test.epub", true)
+		coEvery { exportStoryUseCase.execute(any(), any()) } returns exported
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		val toasts = mutableListOf<ToastMessage>()
+		val collectJob = launch { comp.toast.collect { toasts.add(it) } }
+		advanceUntilIdle()
+
+		comp.beginProjectExport()
+		comp.updateManuscriptContact(savedContact)
+		val options = comp.state.value.exportOptions
+		comp.confirmExportDialog(options)
+		val result = comp.exportProject("/out", options)
+		advanceUntilIdle()
+		collectJob.cancel()
+
+		assertEquals(exported, result)
+		assertEquals(
+			listOf<ToastMessage>(ToastMessage.Resource(Res.string.project_home_action_export_toast_contact_failure)),
+			toasts,
+		)
+	}
+
 	@Test
 	fun `exportProject delegates to the use case and resets export state`() = runTest(mainTestDispatcher) {
-		val options = ExportOptions(format = ExportFormat.Markdown)
+		val options = ExportOptions(format = BuiltInExportFormat.MARKDOWN)
 		val exported = HPath("/out/Test.md", "Test.md", true)
 		coEvery { exportStoryUseCase.execute(any(), any()) } returns exported
 
@@ -422,19 +728,19 @@ class ProjectHomeComponentTest : ComponentTest() {
 		val comp = newComponent()
 		context.resume()
 
-		assertEquals("Test.epub", comp.getExportStoryFileName(ExportFormat.Epub))
-		assertEquals("Test.docx", comp.getExportStoryFileName(ExportFormat.Docx))
+		assertEquals("Test.epub", comp.getExportStoryFileName(BuiltInExportFormat.EPUB).fileName)
+		assertEquals("Test.docx", comp.getExportStoryFileName(BuiltInExportFormat.DOCX).fileName)
 	}
 
 	@Test
 	fun `Successful backup invokes the callback and toasts success`() = runTest(mainTestDispatcher) {
 		val backup = ProjectBackupDef(
 			path = HPath("/backups/Test.zip", "Test.zip", true),
-			projectDef = projectDef,
+			projectName = projectDef.name,
 			date = Instant.parse("2026-07-01T00:00:00Z"),
 		)
-		every { projectBackupRepository.supportsBackup() } returns true
-		coEvery { projectBackupRepository.createBackup(projectDef) } returns backup
+		every { projectBackupService.supportsBackup() } returns true
+		coEvery { projectBackupService.createBackup(projectDef) } returns backup
 
 		val comp = newComponent()
 		context.resume()
@@ -461,7 +767,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 
 	@Test
 	fun `Failed backup passes null to the callback and toasts failure`() = runTest(mainTestDispatcher) {
-		coEvery { projectBackupRepository.createBackup(projectDef) } returns null
+		coEvery { projectBackupService.createBackup(projectDef) } returns null
 
 		val comp = newComponent()
 		context.resume()
@@ -472,7 +778,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		advanceUntilIdle()
 
 		var callbackInvoked = false
-		var result: ProjectBackupDef? = ProjectBackupDef(HPath("", "", true), projectDef, Instant.DISTANT_PAST)
+		var result: ProjectBackupDef? = ProjectBackupDef(HPath("", "", true), projectDef.name, Instant.DISTANT_PAST)
 		comp.createBackup { callbackInvoked = true; result = it }
 		advanceUntilIdle()
 		collectJob.cancel()
@@ -562,7 +868,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 		advanceUntilIdle()
 
 		assertTrue(comp.state.value.isLoadingStats)
-		coVerify { statisticsService.recalculateStatistics() }
+		coVerify { statisticsService.recalculateStatistics(any()) }
 
 		statsFlow.emit(stats())
 		advanceUntilIdle()
@@ -658,7 +964,79 @@ class ProjectHomeComponentTest : ComponentTest() {
 		comp.showGlobalSearchForTag("magic")
 		assertEquals("magic", searchedTag)
 
+		comp.showImageGallery()
+		assertTrue(imageGalleryShown)
+
 		comp.closeProject()
 		assertTrue(projectClosed)
+	}
+
+	private fun coverPath(id: Int) = "/images/$id~Cover $id.png"
+
+	private fun coverDef(id: Int) = ImageDef(id = id, name = "Cover $id", fileExtension = "png")
+
+	private fun addCover(id: Int, hash: String?, stamp: ImageFileStamp = ImageFileStamp(size = 10, lastModifiedAtMillis = 20)) {
+		coverDefs[id] = coverDef(id)
+		coverStamps[id] = stamp
+		if (hash != null) coverHashes[id] = hash else coverHashes.remove(id)
+	}
+
+	private fun cover(id: Int, version: String) = CoverImage(coverDef(id), coverPath(id), version)
+
+	@Test
+	fun `The cover follows the project data and its image`() = runTest(mainTestDispatcher) {
+		addCover(4, "h1")
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertNull(comp.state.value.coverImage)
+
+		projectDataState.value = StoredProjectData(ProjectData(coverImageId = 4))
+		advanceUntilIdle()
+		assertEquals(cover(4, "h1"), comp.state.value.coverImage)
+
+		coverHashes[4] = "h2"
+		imageChangedFlow.emit(9)
+		advanceUntilIdle()
+		assertEquals("h1", comp.state.value.coverImage?.version)
+		imageChangedFlow.emit(4)
+		advanceUntilIdle()
+		assertEquals("h2", comp.state.value.coverImage?.version)
+
+		projectDataState.value = StoredProjectData(ProjectData())
+		advanceUntilIdle()
+		assertNull(comp.state.value.coverImage)
+	}
+
+	@Test
+	fun `A cover whose image is not on this device shows nothing`() = runTest(mainTestDispatcher) {
+		projectDataState.value = StoredProjectData(ProjectData(coverImageId = 7))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		assertNull(comp.state.value.coverImage)
+
+		addCover(7, "h7")
+		imageChangedFlow.emit(7)
+		advanceUntilIdle()
+		assertEquals(cover(7, "h7"), comp.state.value.coverImage)
+	}
+
+	@Test
+	fun `A cover whose hash is not cached is versioned by its file stamp without reading it`() = runTest(mainTestDispatcher) {
+		addCover(4, hash = null, stamp = ImageFileStamp(size = 120, lastModifiedAtMillis = 5))
+		projectDataState.value = StoredProjectData(ProjectData(coverImageId = 4))
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		assertEquals(cover(4, "stamp:120-5"), comp.state.value.coverImage)
+		verify(exactly = 0) { imagesService.loadImageBytes(any()) }
+
+		coverStamps.remove(4)
+		imageChangedFlow.emit(4)
+		advanceUntilIdle()
+		assertNull(comp.state.value.coverImage, "a cover whose file is missing shows nothing")
 	}
 }

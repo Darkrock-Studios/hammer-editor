@@ -1,12 +1,12 @@
 package com.darkrockstudios.apps.hammer.common.data.writingactivity
 
+import com.darkrockstudios.apps.hammer.base.markdown.countedProse
+import com.darkrockstudios.apps.hammer.base.markdown.countedWordSpans
 import io.github.petertrr.diffutils.algorithm.myers.MyersDiffWithLinearSpace
 
 /**
- * A text's words as writing activity compares them, each knowing the line it sits on: the
- * whitespace-separated runs the word count counts (those holding a letter or digit), with the
- * punctuation and markdown markers at either end stripped and lowercased, so `Dinner.` and
- * `**dinner**` are both `dinner`.
+ * A text's words as writing activity compares them: the words the word count counts
+ * ([countedWordSpans] of the [countedProse]), lowercased, each knowing the line it sits on.
  */
 class ActivityWords private constructor(
 	val words: List<String>,
@@ -55,25 +55,17 @@ class ActivityWords private constructor(
 		private const val LINE_SEED = 0x1f3d5b79a2c4e6f8L
 		private const val FNV_PRIME = 0x100000001b3L
 
-		fun of(text: String): ActivityWords {
+		fun of(source: String): ActivityWords {
+			val text = countedProse(source)
 			val words = ArrayList<String>()
 			val lines = ArrayList<Int>()
 			var line = 0
-			var index = 0
-			while (index < text.length) {
-				val char = text[index]
-				if (char.isWhitespace()) {
-					if (char == '\n') line++
-					index++
-					continue
-				}
-				var end = index
-				while (end < text.length && !text[end].isWhitespace()) end++
-				activityWord(text, index, end)?.let {
-					words += it
-					lines += line
-				}
-				index = end
+			var scanned = 0
+			for (span in countedWordSpans(text)) {
+				for (i in scanned until span.first) if (text[i] == '\n') line++
+				scanned = span.last + 1
+				words += text.substring(span).lowercase()
+				lines += line
 			}
 			val lineStart = IntArray(words.size)
 			val lineSize = IntArray(words.size)
@@ -91,24 +83,6 @@ class ActivityWords private constructor(
 		}
 	}
 }
-
-/** The run `text[start until end]` without the non-alphanumeric characters at its ends, or null when nothing is left. */
-private fun activityWord(text: String, start: Int, end: Int): String? {
-	var first = start
-	var last = end - 1
-	while (first <= last && !text[first].isLetterOrDigit()) first++
-	while (last >= first && !text[last].isWordPart()) last--
-	return if (first > last) null else text.substring(first, last + 1).lowercase()
-}
-
-/** Letters, digits and combining marks, such as the vowel signs that end many Indic words. */
-private fun Char.isWordPart(): Boolean = isLetterOrDigit() || category in COMBINING_MARKS
-
-private val COMBINING_MARKS = setOf(
-	CharCategory.NON_SPACING_MARK,
-	CharCategory.COMBINING_SPACING_MARK,
-	CharCategory.ENCLOSING_MARK,
-)
 
 /**
  * The words of [current] typed since [baseline], less those inside a window or short line whose

@@ -1,10 +1,9 @@
 import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
+import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
-
-val data_version: String by extra
 
 plugins {
 	alias(libs.plugins.kotlin.multiplatform)
@@ -44,18 +43,20 @@ kotlin {
 			}
 		}
 
-		val commonMain by getting {
+		getByName("commonMain") {
 			resources.srcDirs("resources")
 			dependencies {
 				implementation(libs.aboutlibraries.core)
 				implementation(libs.multiplatform.settings)
 			}
 		}
-		val jvmMain by getting {
+		getByName("jvmMain") {
 			dependencies {
 				implementation(project(":base"))
 				implementation(project(":common"))
+				implementation(project(":operations"))
 				implementation(project(":composeUi"))
+				implementation(project(":plugins:wasmhost"))
 				implementation(libs.jetbrains.compose.components.ui.tooling.preview)
 				implementation(compose.desktop.currentOs)
 				implementation(libs.cairn)
@@ -70,7 +71,7 @@ kotlin {
 				implementation(libs.nucleus.updater.runtime)
 			}
 		}
-		val jvmTest by getting {
+		getByName("jvmTest") {
 			dependencies {
 				implementation(kotlin("test"))
 				implementation(libs.bundles.junit.jupiter)
@@ -79,15 +80,64 @@ kotlin {
 	}
 }
 
-// Pin jpackage's bundled runtime to the project's toolchain JDK rather than
-// whichever JVM happens to be running Gradle.
-val packagingLauncher = javaToolchains.launcherFor {
-	languageVersion.set(JavaLanguageVersion.of(libs.versions.jvm.get().toInt()))
+// Pin jpackage's bundled runtime to a Temurin desktopRuntimeJvm rather than
+// whichever JVM happens to be running Gradle. Temurin is built against an old
+// glibc; a distro's own JDK (Ubuntu 24.04's needs 2.38) would keep the Linux
+// packages off Debian 12 and the Raspberry Pi OS built on it. This resolves at
+// configuration, so a machine that can neither find nor download Temurin falls
+// back to any JDK rather than failing every build that touches :desktop.
+val packagingJavaHome: String = run {
+	val jvm = JavaLanguageVersion.of(libs.versions.desktopRuntimeJvm.get().toInt())
+	val temurin = javaToolchains.launcherFor {
+		languageVersion.set(jvm)
+		vendor.set(JvmVendorSpec.ADOPTIUM)
+	}
+	val launcher = runCatching { temurin.get() }.getOrElse { e ->
+		logger.warn("No Temurin $jvm toolchain (${e.message}); packages will bundle another JDK and may not run on older glibc.")
+		javaToolchains.launcherFor { languageVersion.set(jvm) }.get()
+	}
+	launcher.metadata.installationPath.asFile.absolutePath
+}
+
+// Temurin 25 ships no jmods (JEP 493), and such a JDK cannot link jdk.jlink, or jdk.jpackage on top of it.
+val runtimeModules: List<String> = providers.exec {
+	commandLine(File(packagingJavaHome, "bin/java").absolutePath, "--list-modules")
+}.standardOutput.asText.get().lines()
+	.map { it.substringBefore('@').trim() }
+	.filter { it.isNotEmpty() && it != "jdk.jlink" && it != "jdk.jpackage" }
+
+// ProGuard, unlike R8, ignores the rules libraries ship in META-INF/proguard and keeps no ServiceLoader
+// providers. This collects both from the runtime classpath for the release ProGuard pass.
+val proguardLibraryRules = tasks.register("proguardLibraryRules") {
+	val runtime = configurations.named("jvmRuntimeClasspath")
+	inputs.files(runtime).withPropertyName("jvmRuntimeClasspath").withNormalizer(ClasspathNormalizer::class)
+	val outFile = layout.buildDirectory.file("proguard/library-rules.pro")
+	outputs.file(outFile)
+	doLast {
+		val rules = StringBuilder()
+		val providers = sortedSetOf<String>()
+		runtime.get().files.filter { it.isFile && it.name.endsWith(".jar") }.forEach { jar ->
+			ZipFile(jar).use { zip ->
+				zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+					val text = { zip.getInputStream(entry).bufferedReader().readText() }
+					when {
+						entry.name.startsWith("META-INF/proguard/") && entry.name.endsWith(".pro") ->
+							rules.append("# ${jar.name}: ${entry.name}\n").append(text()).append("\n")
+						entry.name.startsWith("META-INF/services/") ->
+							text().lines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.forEach { providers += it }
+					}
+				}
+			}
+		}
+		rules.append("# ServiceLoader providers\n")
+		providers.forEach { rules.append("-keep class $it { <init>(); }\n") }
+		outFile.get().asFile.apply { parentFile.mkdirs() }.writeText(rules.toString())
+	}
 }
 
 compose.desktop {
 	application {
-		javaHome = packagingLauncher.get().metadata.installationPath.asFile.absolutePath
+		javaHome = packagingJavaHome
 		mainClass = "com.darkrockstudios.apps.hammer.desktop.MainKt"
 		nativeDistributions {
 			targetFormats(
@@ -98,8 +148,7 @@ compose.desktop {
 				TargetFormat.Deb,
 				TargetFormat.Rpm
 			)
-			modules = arrayListOf(":base", ":common", ":composeUi", ":desktop")
-			includeAllModules = true
+			modules = ArrayList(runtimeModules)
 			packageName = "hammer"
 			packageVersion = libs.versions.app.get()
 			description = "A simple tool for building stories."
@@ -159,21 +208,28 @@ compose.desktop {
 			}
 		}
 		jvmArgs("-Dcompose.application.configure.swing.globals=false")
+		// JNA, Skiko, and Nucleus load natives; JDK 24+ warns on every restricted call otherwise.
+		jvmArgs("--enable-native-access=ALL-UNNAMED")
 		if (isAppStoreRelease) {
 			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
 			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
 			// Lets Nucleus' System.loadLibrary find our pre-bundled signed dylibs
 			// instead of falling back to extraction (Gatekeeper blocks that).
 			jvmArgs("-Djava.library.path=\$APPDIR/resources")
+		} else if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			// Nucleus tries System.loadLibrary before extracting its own ANGLE, and the default
+			// path includes System32 and PATH, where another app's libEGL/libGLESv2 can win and
+			// fail Skia's DirectContext at startup. Nothing is bundled here, so it extracts its own.
+			jvmArgs("-Djava.library.path=\$APPDIR/resources")
 		}
 
 		buildTypes.release.proguard {
-			version.set("7.6.0")
+			version.set("7.10.0")
 			isEnabled.set(true)
-			obfuscate.set(false)
-			optimize.set(false)
+			obfuscate.set(true)
+			optimize.set(true)
 			//joinOutputJars.set(true)
-			configurationFiles.from("proguard-rules.pro")
+			configurationFiles.from(proguardLibraryRules, "proguard-rules.pro")
 		}
 	}
 }
@@ -276,6 +332,23 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 		logger.lifecycle("Compiled ${outFile.name}")
 	}
 }
+// Compose does not rerun these when javaHome moves to another JDK of the same version, so an
+// existing build would keep bundling the old runtime.
+tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
+	inputs.property("packagingJavaHome", packagingJavaHome)
+}
+// ProGuard reads JDK classes from jmods, which Temurin 25 lacks; the code targets the toolchain's API anyway.
+// Set late because Compose sets javaHome in its own afterEvaluate.
+afterEvaluate {
+	val jvm = JavaLanguageVersion.of(libs.versions.jvm.get().toInt())
+	val proguardJavaHome = runCatching {
+		javaToolchains.launcherFor { languageVersion.set(jvm); vendor.set(JvmVendorSpec.ADOPTIUM) }.get()
+	}.getOrElse { javaToolchains.launcherFor { languageVersion.set(jvm) }.get() }
+		.metadata.installationPath.asFile.absolutePath
+	tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>().configureEach {
+		javaHome.set(proguardJavaHome)
+	}
+}
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
 	dependsOn(extractMacosNativeLibs, compileMacosBookmarksLib)
 }
@@ -350,6 +423,18 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 		}.result.get()
 	}
 }
+// jpackage gives the app one launcher, and a GUI one shows no output in a terminal, so the command
+// line gets a console twin of it. The installers and the MSIX are built from this app image.
+tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+	doLast {
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			val variant = if (name == "createReleaseDistributable") "main-release" else "main"
+			val appImage = project.layout.buildDirectory.dir("installers/$variant/app/hammer").get().asFile
+			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
+		}
+	}
+}
+
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 	dependsOn(signMacAppResources)
 }

@@ -30,6 +30,29 @@ CREATE TABLE published_story_reader_total (
     total BIGINT NOT NULL
 );
 
+-- Signed-in readers already counted on a story: a reader with an account counts once per story,
+-- not once a day. reader_hash is a keyed hash (HMAC with the server secret) of the account and the
+-- story, so the table holds no account ids and can't be read as anyone's reading history without
+-- the server's key. A reader's first read also adds a published_story_reader row for that day, so
+-- the totals, windows and daily graph count it like any other read. Not purged with the detail
+-- rows: it is what keeps a returning reader from being counted again.
+CREATE TABLE published_story_signed_reader (
+    project_id BIGINT NOT NULL,
+    reader_hash TEXT NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, reader_hash)
+);
+
+-- Affects one row the first time this reader is seen on this story, none after.
+recordSignedReader:
+INSERT INTO published_story_signed_reader(project_id, reader_hash)
+VALUES (?, ?)
+ON CONFLICT (project_id, reader_hash) DO NOTHING;
+
+deleteAllSignedForUser:
+DELETE FROM published_story_signed_reader
+WHERE project_id IN (SELECT id FROM project WHERE user_id = :userId);
+
 recordReader:
 INSERT INTO published_story_reader(project_id, day_bucket, visitor_hash)
 VALUES (?, ?, ?)

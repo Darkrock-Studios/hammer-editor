@@ -2,7 +2,9 @@ package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
+import com.darkrockstudios.apps.hammer.account.PortraitService
 import com.darkrockstudios.apps.hammer.frontend.utils.ProjectName
+import com.darkrockstudios.apps.hammer.frontend.utils.metaDescription
 import com.darkrockstudios.apps.hammer.frontend.utils.msg
 import io.ktor.http.*
 import io.ktor.server.mustache.*
@@ -12,6 +14,7 @@ import kotlin.math.ceil
 
 fun Route.authorsPage(
 	accountsRepository: AccountsRepository,
+	portraitService: PortraitService,
 	serverConfig: ServerConfig
 ) {
 	route("/authors") {
@@ -31,13 +34,16 @@ fun Route.authorsPage(
 
 			val authors = accountsRepository.getCommunityAuthors(currentPage, pageSize)
 
+			val portraitVersions = portraitService.versions(authors.map { it.id })
 			val authorsForTemplate = authors.map { author ->
+				val penNameUrl = ProjectName.penNameForUrl(author.penName)
 				mapOf(
 					"penName" to author.penName,
 					"penInitial" to ProjectName.penInitial(author.penName),
-					"penNameUrl" to ProjectName.penNameForUrl(author.penName),
+					"penNameUrl" to penNameUrl,
+					"portraitUrl" to (portraitVersions[author.id]?.let { authorPortraitUrl(penNameUrl, it) } ?: ""),
 					"hasBio" to !author.bio.isNullOrBlank(),
-					"bioPreview" to author.bio?.take(150)?.let { if (author.bio.length > 150) "$it..." else it }
+					"bioPreview" to metaDescription(author.bio, 150)
 				)
 			}
 

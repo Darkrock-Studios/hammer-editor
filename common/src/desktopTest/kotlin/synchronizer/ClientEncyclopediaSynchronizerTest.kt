@@ -1,23 +1,32 @@
 package synchronizer
 
 import ENCYCLOPEDIA_ONLY_PROJECT_NAME
-import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.SaveEntityResponse
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
+import io.ktor.http.HttpStatusCode
+import kotlin.test.assertFailsWith
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsRepository
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexDatasource
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexRepository
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceRemapper
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientEncyclopediaSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.ExternalFileIo
@@ -31,11 +40,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.mockk
 import kotlinx.coroutines.launch
-import korlibs.crypto.encoding.Base64
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
 import okio.fakefilesystem.FakeFileSystem
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,7 +53,6 @@ import org.koin.dsl.module
 import repositories.encyclopedia.entry1
 import repositories.encyclopedia.entry2
 import utils.BaseTest
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -66,9 +75,6 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	private lateinit var serverProjectApi: ServerProjectApi
 
 	@MockK(relaxed = true)
-	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
-
-	@MockK(relaxed = true)
 	private lateinit var idAllocator: IdAllocator
 
 	@MockK(relaxed = true)
@@ -83,6 +89,7 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	private val strRes: StrRes = object : StrRes {
 		override suspend fun get(str: StringResource) = "test"
 		override suspend fun get(str: StringResource, vararg args: Any) = "test"
+		override suspend fun get(str: PluralStringResource, quantity: Int, vararg args: Any) = "test"
 	}
 
 	private lateinit var fileSystem: FakeFileSystem
@@ -91,11 +98,14 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	private lateinit var repository: EncyclopediaRepository
 	private lateinit var service: EncyclopediaService
 	private lateinit var remapper: RecordingReferenceRemapper
+	private lateinit var timeLineRepository: TimeLineRepository
 
 	private class RecordingReferenceRemapper : ReferenceRemapper {
 		val remaps = mutableListOf<Pair<Int, Int>>()
-		override suspend fun remapEntryReferences(oldEntryId: Int, newEntryId: Int) {
+		var rewritten: Set<Int> = emptySet()
+		override suspend fun remapEntryReferences(oldEntryId: Int, newEntryId: Int): Set<Int> {
 			remaps.add(oldEntryId to newEntryId)
+			return rewritten
 		}
 	}
 
@@ -105,7 +115,6 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 
 		every { syncJournal.isServerSynchronized() } returns false
-		every { projectMetadataDatasource.requireProjectId(projectDef) } returns ProjectId("server-project")
 
 		fileSystem = FakeFileSystem()
 		toml = createTomlSerializer()
@@ -121,6 +130,8 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 				scoped { service }
 				scoped { datasource }
 				scoped<ReferenceRemapper> { remapper }
+				scoped { TimelineReferenceRemapper(timeLineRepository) }
+				scoped { syncJournal }
 			}
 		})
 
@@ -128,7 +139,6 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 			projectDef = projectDef,
 			toml = toml,
 			fileSystem = fileSystem,
-			externalFileIo = externalFileIo,
 		)
 		repository = EncyclopediaRepository(
 			projectDef = projectDef,
@@ -138,10 +148,14 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		)
 		val referenceIndexDatasource = ReferenceIndexDatasource(fileSystem, toml, projectDef)
 		val referenceIndexRepository = ReferenceIndexRepository(projectDef, referenceIndexDatasource)
+		timeLineRepository = TimeLineRepository(projectDef, idAllocator, TimeLineDatasource(fileSystem, toml)).initialize()
 		service = EncyclopediaService(
 			repository = repository,
 			statisticsRepository = statisticsRepository,
 			referenceIndexRepository = referenceIndexRepository,
+			imagesRepository = mockk(relaxed = true),
+			externalFileIo = externalFileIo,
+			timeLineRepository = timeLineRepository,
 		)
 		remapper = RecordingReferenceRemapper()
 	}
@@ -149,7 +163,6 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	private fun newSynchronizer() = ClientEncyclopediaSynchronizer(
 		projectDef = projectDef,
 		serverProjectApi = serverProjectApi,
-		projectMetadataDatasource = projectMetadataDatasource,
 		strRes = strRes,
 	)
 
@@ -174,21 +187,31 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		assertEquals(EntryType.PERSON.text, entity.entryType)
 		assertEquals(entry1().text, entity.text)
 		assertEquals(entry1().tags, entity.tags)
-		assertNull(entity.image)
+		assertTrue(entity.images.isEmpty())
 	}
 
 	@Test
-	fun `createEntityForId round-trips the entry image as base64`() = runTest {
-		val imageBytes = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
-		datasource.writeEntryImage(entry1().toDef(projectDef), imageBytes, "jpg")
+	fun `createEntityForId carries the entry's image ids in order`() = runTest {
+		repository.addEntryImage(entry1().toDef(projectDef), 12)
+		repository.addEntryImage(entry1().toDef(projectDef), 4)
 
+		val entity = newSynchronizer().createEntityForId(entry1().id)
+
+		assertEquals(listOf(12, 4), entity.images)
+	}
+
+	@Test
+	fun `getEntityHash matches the API model hash, with and without images`() = runTest {
 		val sync = newSynchronizer()
-		val entity = sync.createEntityForId(entry1().id)
+		assertEquals(sync.createEntityForId(entry1().id).hash(), sync.getEntityHash(entry1().id))
 
-		val image = entity.image
-		assertNotNull(image)
-		assertEquals("jpg", image.fileExtension)
-		assertContentEquals(imageBytes, Base64.decode(image.base64, url = true))
+		repository.addEntryImage(entry1().toDef(projectDef), 12)
+		repository.addEntryImage(entry1().toDef(projectDef), 4)
+		assertEquals(sync.createEntityForId(entry1().id).hash(), sync.getEntityHash(entry1().id))
+
+		repository.setPrimaryImage(entry1().toDef(projectDef), 4)
+		val reordered = sync.getEntityHash(entry1().id)
+		assertEquals(sync.createEntityForId(entry1().id).hash(), reordered)
 	}
 
 	@Test
@@ -236,131 +259,173 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `storeEntity writes a server-provided image to disk`() = runTest {
-		val imageBytes = byteArrayOf(9, 8, 7, 6)
+	fun `storeEntity stores the server's image ids as given, with a stable hash`() = runTest {
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			image = com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity.EncyclopediaEntryEntity.Image(
-				base64 = Base64.encode(imageBytes, url = true),
-				fileExtension = "jpg",
-			)
-		)
+		// Image 77 has not arrived on this device; the reference is kept anyway.
+		val serverEntity = sync.createEntityForId(entry1().id).copy(images = listOf(77, 5))
 
 		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
-		val def = entry1().toDef(projectDef)
-		assertTrue(datasource.hasEntryImage(def, "jpg"))
-		assertContentEquals(imageBytes, datasource.loadEntryImage(def, "jpg"))
+		assertEquals(listOf(77, 5), repository.loadEntry(entry1().id).entry.images)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(entry1().id))
 	}
 
 	@Test
-	fun `storeEntity rejects a traversal file extension and writes no image but still stores the entry`() = runTest {
-		val imageBytes = byteArrayOf(4, 5, 6)
+	fun `storeEntity clears the images when the server has none`() = runTest {
+		repository.addEntryImage(entry1().toDef(projectDef), 12)
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			text = "Stored anyway",
-			image = com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity.EncyclopediaEntryEntity.Image(
-				base64 = Base64.encode(imageBytes, url = true),
-				fileExtension = "jpg/../../../../evil",
-			),
-		)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(images = emptyList())
 
-		val before = allRegularFiles()
+		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(repository.loadEntry(entry1().id).entry.images.isEmpty())
+		assertEquals(serverEntity.hash(), sync.getEntityHash(entry1().id))
+	}
+
+	@Test
+	fun `storeEntity creates a new entry with the server's images`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 60, name = "New", images = listOf(8))
+
+		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertEquals(listOf(8), repository.loadEntry(60).entry.images)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(60))
+	}
+
+	@Test
+	fun `storeEntity creates a new entry with a tag over the input limit as given`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = "Imported", tags = setOf(OVER_LIMIT_TAG))
 
 		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
 		assertTrue(stored)
-		assertEquals("Stored anyway", repository.loadEntry(entry1().id).entry.text)
-		// Storing rewrites the entry file itself, so count files rather than compare paths.
-		assertEquals(before.size, allRegularFiles().size, "No file may be created anywhere")
-		assertNull(datasource.findEntryImagePath(entry1().toDef(projectDef)))
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
 	}
 
 	@Test
-	fun `storeEntity rejects an unknown image extension`() = runTest {
+	fun `storeEntity creates a new entry with an alias over the input limit as given`() = runTest {
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			image = com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity.EncyclopediaEntryEntity.Image(
-				base64 = Base64.encode(byteArrayOf(1), url = true),
-				fileExtension = "exe",
-			),
-		)
+		val serverEntity =
+			sync.createEntityForId(entry1().id).copy(id = 50, name = "Imported", aliases = listOf(OVER_LIMIT_ALIAS))
 
-		val before = allRegularFiles()
-		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
-		assertEquals(before.size, allRegularFiles().size, "No file may be created anywhere")
-		assertNull(datasource.findEntryImagePath(entry1().toDef(projectDef)))
+		assertTrue(stored)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
 	}
 
 	@Test
-	fun `storeEntity writes a png image with an allowed extension`() = runTest {
-		val imageBytes = byteArrayOf(7, 7, 7)
+	fun `storeEntity creates a new entry with a name over the input limit as given`() = runTest {
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			image = com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity.EncyclopediaEntryEntity.Image(
-				base64 = Base64.encode(imageBytes, url = true),
-				fileExtension = "png",
-			),
-		)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = OVER_LIMIT_NAME)
 
-		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
-		val def = entry1().toDef(projectDef)
-		assertTrue(datasource.hasEntryImage(def, "png"))
-		assertContentEquals(imageBytes, datasource.loadEntryImage(def, "png"))
+		assertTrue(stored)
+		assertEquals(OVER_LIMIT_NAME, repository.findEntryDef(50)?.name)
+		assertEquals(serverEntity.hash(), sync.getEntityHash(50))
 	}
 
 	@Test
-	fun `a non-jpg synced image round-trips with a stable hash and is cleared on server-clear`() = runTest {
-		val imageBytes = byteArrayOf(10, 20, 30, 40)
+	fun `storeEntity updates an existing entry from a server copy over the input limits`() = runTest {
 		val sync = newSynchronizer()
 		val serverEntity = sync.createEntityForId(entry1().id).copy(
-			image = com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity.EncyclopediaEntryEntity.Image(
-				base64 = Base64.encode(imageBytes, url = true),
-				fileExtension = "png",
-			),
+			name = OVER_LIMIT_NAME,
+			text = "Server-updated text",
+			tags = setOf(OVER_LIMIT_TAG),
+			aliases = listOf(OVER_LIMIT_ALIAS),
 		)
 
-		// Download: the png is stored under its real extension, no stray jpg.
-		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
-		val def = entry1().toDef(projectDef)
-		assertTrue(datasource.hasEntryImage(def, "png"))
-		assertFalse(datasource.hasEntryImage(def, "jpg"))
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
-		// The locally recomputed hash agrees with the server's, so the entry is not
-		// flagged dirty and re-synced on every run.
+		assertTrue(stored)
 		assertEquals(serverEntity.hash(), sync.getEntityHash(entry1().id))
-
-		// Re-upload reports the real extension and the original bytes.
-		val reuploaded = sync.createEntityForId(entry1().id)
-		assertEquals("png", reuploaded.image?.fileExtension)
-		assertContentEquals(imageBytes, Base64.decode(reuploaded.image!!.base64, url = true))
-
-		// Server-clear removes the stored file rather than orphaning it.
-		sync.storeEntity(serverEntity.copy(image = null), syncId = "sync", onLog = {})
-		assertNull(datasource.findEntryImagePath(def))
-		assertFalse(datasource.hasEntryImage(def, "png"))
+		assertEquals(listOf(OVER_LIMIT_NAME), repository.readEntryDefs().filter { it.id == entry1().id }.map { it.name })
 	}
 
-	private fun allRegularFiles(): Set<String> =
-		fileSystem.allPaths
-			.filter { fileSystem.metadataOrNull(it)?.isRegularFile == true }
-			.map { it.toString() }
-			.toSet()
-
 	@Test
-	fun `storeEntity drops a local image when the server has none`() = runTest {
-		val def = entry1().toDef(projectDef)
-		datasource.writeEntryImage(def, byteArrayOf(1, 2, 3), "jpg")
-		assertTrue(datasource.hasEntryImage(def, "jpg"))
-
+	fun `storeEntity does not mark a downloaded entry for upload`() = runTest {
+		every { syncJournal.isServerSynchronized() } returns true
+		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		val sync = newSynchronizer()
-		val serverEntity = sync.createEntityForId(entry1().id).copy(image = null)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(text = "Server-updated text")
 
 		sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
 
-		assertFalse(datasource.hasEntryImage(def, "jpg"))
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `storeEntity reports an update with an unwritable name and keeps the old entry`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(
+			name = "Entry~1",
+			text = "Server-updated text",
+		)
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.WARN, logs.single().level)
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
+	fun `storeEntity reports a new entry with a blank name and creates nothing`() = runTest {
+		val sync = newSynchronizer()
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = "  ")
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.WARN, logs.single().level)
+		assertNull(repository.findEntryDef(50))
+	}
+
+	@Test
+	fun `storeEntity stores a new entry whose file name is exactly at the limit`() = runTest {
+		val sync = newSynchronizer()
+		// "person~50~<name>.toml" is exactly 255 bytes.
+		val name = "n".repeat(255 - "person~50~.toml".length)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = name, entryType = EntryType.PERSON.text)
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertTrue(stored)
+		assertEquals(name, repository.findEntryDef(50)?.name)
+	}
+
+	@Test
+	fun `storeEntity refuses a new entry whose file name is one byte past the limit and writes nothing`() = runTest {
+		val sync = newSynchronizer()
+		val name = "n".repeat(255 - "person~50~.toml".length + 1)
+		val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50, name = name, entryType = EntryType.PERSON.text)
+		val filesBefore = fileSystem.allPaths
+
+		val stored = sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+
+		assertFalse(stored)
+		assertNull(repository.findEntryDef(50))
+		assertEquals(filesBefore, fileSystem.allPaths)
+	}
+
+	@Test
+	fun `storeEntity reports a new entry whose name no file system accepts and creates nothing`() = runTest {
+		val sync = newSynchronizer()
+		val unwritableNames = listOf("Bad\u0000Name", "名".repeat(90))
+
+		val stored = unwritableNames.mapIndexed { i, name ->
+			val serverEntity = sync.createEntityForId(entry1().id).copy(id = 50 + i, name = name)
+			sync.storeEntity(serverEntity, syncId = "sync", onLog = {})
+		}
+
+		assertEquals(listOf(false, false), stored)
+		assertNull(repository.findEntryDef(50))
+		assertNull(repository.findEntryDef(51))
 	}
 
 	@Test
@@ -388,14 +453,49 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `deleteEntityLocal leaves the timeline to the deleting device`() = runTest {
+		val placement = TimeLineEvent(id = 20, order = 0, kind = TimelineKind.ENTRY, subject = entry1().id)
+		timeLineRepository.updateEvent(placement, markForSync = false)
+
+		newSynchronizer().deleteEntityLocal(entry1().id, onLog = {})
+
+		assertNull(repository.findEntryDef(entry1().id))
+		assertEquals(placement, timeLineRepository.loadTimeline().events.single())
+	}
+
+	@Test
+	fun `reIdEntity returns scene and timeline referrers together`() = runTest {
+		timeLineRepository.updateEvent(
+			TimeLineEvent(id = 20, order = 0, kind = TimelineKind.ENTRY, subject = entry2().id),
+			markForSync = false,
+		)
+		timeLineRepository.updateEvent(
+			TimeLineEvent(id = 21, order = 1, title = "Siege", references = setOf(entry2().id)),
+			markForSync = false,
+		)
+		timeLineRepository.updateEvent(TimeLineEvent(id = 22, order = 2, title = "Other"), markForSync = false)
+		remapper.rewritten = setOf(3, 4)
+
+		val referrers = newSynchronizer().reIdEntity(oldId = entry2().id, newId = 7)
+
+		assertEquals(setOf(3, 4, 20, 21), referrers)
+		val events = timeLineRepository.loadTimeline().events.associateBy { it.id }
+		assertEquals(7, events.getValue(20).subject)
+		assertEquals(setOf(7), events.getValue(21).references)
+	}
+
+	@Test
 	fun `reIdEntity moves the entry on disk and remaps references`() = runTest {
 		val sync = newSynchronizer()
 
 		val oldPath = datasource.getEntryPath(entry2().toDef(projectDef)).toOkioPath()
 		assertTrue(fileSystem.exists(oldPath))
 
-		sync.reIdEntity(oldId = entry2().id, newId = 7)
+		remapper.rewritten = setOf(3, 4)
+		val referrers = sync.reIdEntity(oldId = entry2().id, newId = 7)
 
+		// The scenes whose references were rewritten must be uploaded in the same sync.
+		assertEquals(setOf(3, 4), referrers)
 		assertFalse(fileSystem.exists(oldPath))
 		val newPath = datasource.getEntryPath(entry2().copy(id = 7).toDef(projectDef)).toOkioPath()
 		assertTrue(fileSystem.exists(newPath))
@@ -425,7 +525,7 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		assertEquals(listOf(entry1().id to sync.getEntityHash(entry1().id)), synced)
 		coVerify {
 			serverProjectApi.uploadEntity(
-				ProjectId("server-project"),
+				projectDef.id,
 				match { it.id == entry1().id },
 				"old-hash",
 				"sync",
@@ -476,6 +576,64 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `uploadEntity fails the sync when the server no longer has its session`() = runTest {
+		val sync = newSynchronizer()
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), any(), any(), any())
+		} returns Result.failure(sessionGone)
+
+		val thrown = assertFailsWith<HttpFailureException> {
+			sync.uploadEntity(
+				id = entry1().id,
+				syncId = "sync",
+				originalHash = null,
+				onConflict = { error("no conflict expected") },
+				onLog = {},
+			)
+		}
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+	}
+
+	@Test
+	fun `uploadEntity fails the sync when the server loses its session during a conflict resolution`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(text = "merged resolution")
+		val sessionGone = HttpFailureException(
+			HttpStatusCode.BadRequest,
+			HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+		)
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.failure(sessionGone)
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val thrown = assertFailsWith<HttpFailureException> {
+			sync.uploadEntity(
+				id = entry1().id,
+				syncId = "sync",
+				originalHash = "old-hash",
+				onConflict = {},
+				onLog = {},
+				onSynced = { id, hash -> synced.add(id to hash) },
+			)
+		}
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		assertTrue(synced.isEmpty())
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
 	fun `uploadEntity resolves a conflict by re-uploading and storing the resolved entity`() = runTest {
 		val sync = newSynchronizer()
 		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
@@ -508,6 +666,72 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `uploadEntity stores a conflict resolved with a copy over the input limits and reports it synced`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(
+			text = "merged resolution",
+			tags = setOf(OVER_LIMIT_TAG),
+		)
+
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.success(SaveEntityResponse(saved = true))
+
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val result = sync.uploadEntity(
+			id = entry1().id,
+			syncId = "sync",
+			originalHash = "old-hash",
+			onConflict = {},
+			onLog = {},
+			onSynced = { id, hash -> synced.add(id to hash) },
+		)
+
+		assertTrue(result)
+		assertEquals(listOf(entry1().id to resolved.hash()), synced)
+		assertEquals(resolved.hash(), sync.getEntityHash(entry1().id))
+	}
+
+	@Test
+	fun `uploadEntity does not report a resolved conflict as synced when storing it locally fails`() = runTest {
+		val sync = newSynchronizer()
+		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
+		val resolved = sync.createEntityForId(entry1().id).copy(
+			name = "Entry~1",
+			text = "merged resolution",
+		)
+
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), "old-hash", any(), false)
+		} returns Result.failure(EntityConflictException.EncyclopediaEntryConflictException(serverVersion))
+		coEvery {
+			serverProjectApi.uploadEntity(any(), any(), null, any(), true)
+		} returns Result.success(SaveEntityResponse(saved = true))
+
+		val synced = mutableListOf<Pair<Int, String>>()
+
+		launch { sync.conflictResolution.send(resolved) }
+		val result = sync.uploadEntity(
+			id = entry1().id,
+			syncId = "sync",
+			originalHash = "old-hash",
+			onConflict = {},
+			onLog = {},
+			onSynced = { id, hash -> synced.add(id to hash) },
+		)
+
+		assertFalse(result)
+		assertTrue(synced.isEmpty())
+		assertEquals(entry1().text, repository.loadEntry(entry1().id).entry.text)
+	}
+
+	@Test
 	fun `uploadEntity returns false when conflict resolution upload fails`() = runTest {
 		val sync = newSynchronizer()
 		val serverVersion = sync.createEntityForId(entry1().id).copy(text = "server's version")
@@ -530,5 +754,11 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		)
 
 		assertFalse(result)
+	}
+
+	private companion object {
+		val OVER_LIMIT_TAG = "t".repeat(EncyclopediaRepository.MAX_TAG_SIZE + 1)
+		val OVER_LIMIT_ALIAS = "a".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1)
+		val OVER_LIMIT_NAME = "n".repeat(EncyclopediaRepository.MAX_NAME_SIZE + 1)
 	}
 }

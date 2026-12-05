@@ -29,6 +29,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.test.assertNull
+import utils.RecordingStrRes
 
 /**
  * What the server said about a failure has to survive the trip to the user. A 401
@@ -117,21 +120,72 @@ class ApiFailureBodyTest : BaseTest() {
 		assertTrue(strRes.requested.contains(Res.string.sync_general_error))
 	}
 
+	@Test
+	fun `a busy answer carries the server's Retry-After`() = runTest {
+		val api = createApi(
+			status = HttpStatusCode.Conflict,
+			body = BUSY_BODY,
+			contentType = "application/json",
+			retryAfter = "5",
+		)
+
+		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+
+		val httpFailure = assertIs<HttpFailureException>(failure)
+		assertEquals(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS, httpFailure.error.errorCode)
+		assertEquals(5.seconds, httpFailure.retryAfter)
+	}
+
+	@Test
+	fun `a Retry-After given as a date or a negative number carries none`() = runTest {
+		for (value in listOf("Wed, 21 Oct 2026 07:28:00 GMT", "-5")) {
+			val api = createApi(
+				status = HttpStatusCode.Conflict,
+				body = BUSY_BODY,
+				contentType = "application/json",
+				retryAfter = value,
+			)
+
+			val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+
+			assertNull(assertIs<HttpFailureException>(failure).retryAfter, "Retry-After: $value")
+		}
+	}
+
+	@Test
+	fun `a failure without Retry-After carries none`() = runTest {
+		val api = createApi(status = HttpStatusCode.Conflict, body = BUSY_BODY, contentType = "application/json")
+
+		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+
+		assertNull(assertIs<HttpFailureException>(failure).retryAfter)
+	}
+
 	private fun createApi(
 		status: HttpStatusCode,
 		body: String,
 		contentType: String? = null,
+		retryAfter: String? = null,
 	): ServerAccountApi {
 		val engine = MockEngine {
+			val headers = listOfNotNull(
+				contentType?.let { HttpHeaders.ContentType to listOf(it) },
+				retryAfter?.let { HttpHeaders.RetryAfter to listOf(it) },
+			)
 			respond(
 				content = body,
 				status = status,
-				headers = contentType?.let { headersOf(HttpHeaders.ContentType, it) } ?: headersOf(),
+				headers = headersOf(*headers.toTypedArray()),
 			)
 		}
 		val client = HttpClient(engine) {
 			install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
 		}
 		return ServerAccountApi(client, globalSettingsStore, strRes)
+	}
+
+	private companion object {
+		val BUSY_BODY = """{"error":"Failed to begin sync","displayMessage":"busy",""" +
+			""""errorCode":"${ApiErrorCode.PROJECT_SYNC_IN_PROGRESS}"}"""
 	}
 }

@@ -159,12 +159,18 @@ triggers the prompt.
 
 ## Projects on the watch
 
-Account sync creates a local directory for every server project, with metadata and a server
-project ID but no entities. Syncing content is opt-in per project:
+Account sync creates a local directory for every server project, with metadata carrying the
+server project's `ProjectId` but no entities. Syncing content is opt-in per project:
 
 - The watch keeps its subscribed projects in a wear-owned DataStore (`WearPrefsDatasource`, the
-  only writer), keyed by server `ProjectId` so a rename does not drop a subscription. It is not a
+  only writer), keyed by `ProjectId` so a rename does not drop a subscription. It is not a
   `GlobalSettings` field because that file is shared by every platform.
+- A project whose ID changes (adopting a server project by name, or a re-mint) keeps its
+  subscription and last capture target: `ProjectsRepository.setProjectId` notifies its ID change
+  listeners before returning, and the watch re-keys both. A re-minted duplicate is a new project
+  and starts unsubscribed; the original keeps the ID and the subscription. The sync filter reads
+  subscriptions when it runs, after account sync, so a project adopted during that sync is still
+  synced.
 - Only subscribed projects are passed to the sync use case. The change probe keeps repeat
   syncs to a single request when nothing changed.
 - A subscribed project's first sync pulls every entity, one request each. That is acceptable for
@@ -186,9 +192,13 @@ restriction because they are UUID keyed.
   `LaunchAction`, which is why `CaptureActivity` is exported. Built with ProtoLayout Material 3.
 - **Complication**: SHORT_TEXT and MONOCHROMATIC_IMAGE, showing the unsynced count (or "Note"
   when there is nothing waiting) and tapping through to capture.
+- **Signed out**: capture has nowhere to go, so the tile shows only a sign-in prompt and the
+  complication reads "Sign in"; both open `MainActivity`, which starts on onboarding. Play's Wear
+  quality rules require a signed-out tile to prompt for sign-in (WO-V9).
 - Both are cached by the system and re-read only on their own slow cadence, so anything that
   changes the pending count calls `CaptureSurfaceUpdater`: a capture, and every finished sync.
-  Without it the watch face keeps showing a stale count.
+  `SyncScheduler` does the same whenever the watch signs in or out. Without it the watch
+  face keeps showing a stale count.
 - **Activity**: opens into `RemoteInput` (voice first, keyboard fallback) as soon as it knows a
   capture has somewhere to go, never before: prompting first would take a whole dictated note and
   then throw it away on the "no project" screen. The project defaults to the last one captured to
@@ -236,7 +246,9 @@ WorkManager, mirroring the widget worker:
   asks again instead of reporting success.
 - The pending count is gathered after the save is confirmed, not before. Nothing that can still
   fail belongs between writing the user's words and telling them the words are safe.
-- A periodic request (charging plus unmetered network) for all subscribed projects.
+- A periodic request every 12 hours, while charging and online, for all subscribed projects. Watches
+  charge overnight, so this is in effect a nightly sync; 12 rather than 24 hours so a watch that goes
+  on the charger earlier than the night before does not skip a night.
 - A manual "Sync now" in the app.
 
 ## Read aloud

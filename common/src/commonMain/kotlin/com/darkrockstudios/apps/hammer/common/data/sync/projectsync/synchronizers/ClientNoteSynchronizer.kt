@@ -10,7 +10,6 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
 import com.darkrockstudios.apps.hammer.common.data.projectInject
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
@@ -23,12 +22,10 @@ import kotlinx.coroutines.flow.first
 class ClientNoteSynchronizer(
 	projectDef: ProjectDef,
 	serverProjectApi: ServerProjectApi,
-	projectMetadataDatasource: ProjectMetadataDatasource,
 	private val strRes: StrRes,
 ) : EntitySynchronizer<ApiProjectEntity.NoteEntity>(
 	projectDef,
 	serverProjectApi,
-	projectMetadataDatasource
 ), ProjectScoped {
 
 	override val projectScope = ProjectDefScope(projectDef)
@@ -87,12 +84,14 @@ class ClientNoteSynchronizer(
 		return true
 	}
 
-	override suspend fun reIdEntity(oldId: Int, newId: Int) {
+	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		notesRepository.reIdNote(oldId, newId)
+		return emptySet()
 	}
 
+	// Loaded before returning: the sync recounts the statistics next, and they count this list.
 	override suspend fun finalizeSync() {
-		notesRepository.loadNotes()
+		notesRepository.loadNotesImperative()
 	}
 
 	override fun getEntityType() = EntityType.Note

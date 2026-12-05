@@ -4,8 +4,10 @@ import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectDataConflictDto
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectDataDto
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataConflictException
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.isFailure
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
@@ -15,7 +17,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDataso
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.IdConflictResolutionState
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectDataSyncOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -24,11 +26,18 @@ import com.darkrockstudios.apps.hammer.common.server.ProjectDataApi
 import createProjectDirectories
 import getProjectDef
 import io.mockk.MockKAnnotations
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
+import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
+import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import net.peanuuutz.tomlkt.Toml
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -38,6 +47,7 @@ import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Classical-style: drives a real [ProjectDataRepository] / [ProjectDataDatasource] over a
@@ -56,7 +66,10 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 
 	@MockK(relaxed = true)
-	private lateinit var syncDataDatasource: SyncDataDatasource
+	private lateinit var syncJournalDatasource: SyncJournalDatasource
+
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
 
 	private lateinit var fileSystem: FakeFileSystem
 	private lateinit var toml: Toml
@@ -78,7 +91,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		setupKoin(module {
 			scope<ProjectDefScope> {
 				scoped { projectDef }
-				scoped { syncDataDatasource }
+				scoped { syncJournalDatasource }
 			}
 		})
 
@@ -93,21 +106,21 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		api = api,
 		broker = broker,
 		globalSettingsStore = globalSettingsStore,
+		syncStatisticsRefresher = syncStatisticsRefresher,
 	)
 
-	private fun state() = IdConflictResolutionState(
-		onlyNew = false,
+	private fun state(onlyNew: Boolean = false) = IdConflictResolutionState(
+		onlyNew = onlyNew,
 		clientSyncData = projectData,
 		entityState = entityState,
-		serverProjectId = projId,
 		serverSyncData = beganResponse,
 		collatedIds = collatedIds,
 		maxId = 11,
 		newClientIds = emptyList(),
 	)
 
-	private suspend fun ProjectDataSyncOperation.run() = execute(
-		state = state(),
+	private suspend fun ProjectDataSyncOperation.run(onlyNew: Boolean = false) = execute(
+		state = state(onlyNew),
 		onProgress = { _, _ -> },
 		onLog = {},
 		onConflict = {},
@@ -170,6 +183,33 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	}
 
 	@Test
+	fun `a new word count goal from the server marks the statistics stale before it is stored`() = runTest {
+		val local = ProjectData(authorName = "Author")
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val server = local.copy(wordCountGoal = WordCountGoal(WordCountGoal.Cadence.DAY, 500))
+		coEvery { api.getProjectData(any(), any()) } returns Result.success(ProjectDataDto(server, "server-hash"))
+		var storedWhenMarked: ProjectData? = null
+		coEvery { syncStatisticsRefresher.goalChanged() } coAnswers { storedWhenMarked = repository.load().data }
+
+		assertTrue(isSuccess(createOperation().run()))
+
+		assertEquals(local, storedWhenMarked, "marked before the new goal was stored")
+		assertEquals(server, repository.load().data)
+	}
+
+	@Test
+	fun `project data with the same word count goal leaves the statistics alone`() = runTest {
+		val local = ProjectData(authorName = "Author")
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val server = ProjectData(authorName = "Server Author")
+		coEvery { api.getProjectData(any(), any()) } returns Result.success(ProjectDataDto(server, "server-hash"))
+
+		assertTrue(isSuccess(createOperation().run()))
+
+		coVerify(exactly = 0) { syncStatisticsRefresher.goalChanged() }
+	}
+
+	@Test
 	fun `local unchanged since last sync fast-forwards to the server copy`() = runTest {
 		val local = ProjectData(authorName = "Author")
 		val localHash = ProjectDataHasher.hash(local)
@@ -221,8 +261,52 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	}
 
 	@Test
+	fun `a timeline edited locally during sync survives a fast-forward`() = runTest {
+		val main = TimelineDef.DEFAULT
+		val local = ProjectData(authorName = "Author", timelines = listOf(main))
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val serverOnly = TimelineDef(id = "b2c3d4e5", name = "Second")
+		val server = ProjectData(authorName = "Server Author", timelines = listOf(main, serverOnly))
+		coEvery { api.getProjectData(any(), any()) } returns
+			Result.success(ProjectDataDto(server, "server-hash"))
+		val edited = main.copy(laneOrder = listOf("Alice"))
+		val snapshotTaken = CompletableDeferred<Unit>()
+		val releaseSnapshot = CompletableDeferred<Unit>()
+		val gatedDatasource = spyk(datasource)
+		coEvery { gatedDatasource.load() } coAnswers {
+			val loaded = datasource.load()
+			snapshotTaken.complete(Unit)
+			releaseSnapshot.await()
+			loaded
+		}
+		repository = ProjectDataRepository(gatedDatasource, projectDef)
+
+		val sync = async { createOperation().run() }
+		snapshotTaken.await()
+		// Queues on the repository lock the snapshot read still holds; the lock is FIFO, so the
+		// edit lands before the install. A replacing transform, so an edit after the install
+		// would drop the server's new timeline.
+		val editor = launch(start = CoroutineStart.UNDISPATCHED) {
+			repository.updateData { it.copy(timelines = listOf(edited)) }
+		}
+		releaseSnapshot.complete(Unit)
+		val result = sync.await()
+		editor.join()
+
+		assertTrue(isSuccess(result))
+		assertEquals(
+			StoredProjectData(
+				ProjectData(authorName = "Server Author", timelines = listOf(edited, serverOnly)),
+				ProjectDataHasher.hash(server),
+			),
+			repository.state.value,
+		)
+		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
+	}
+
+	@Test
 	fun `fresh sync with default local data adopts the server copy without uploading`() = runTest {
-		// Never synced on this device: no project_data.toml, so the repository hands back
+		// Never synced on this device: no settings.toml, so the repository hands back
 		// default ProjectData() with a null lastSyncedHash. The server already has settings.
 		val server = ProjectData(authorName = "Server Author")
 		coEvery { api.getProjectData(any(), any()) } returns
@@ -446,5 +530,104 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		}
 
 		watcher.cancel()
+	}
+
+	@Test
+	fun `a lite sync leaves conflicting project data for the next full sync without waiting`() = runTest {
+		val local = ProjectData(authorName = "Local Edit")
+		val stored = StoredProjectData(local, lastSyncedHash = "stale-hash")
+		datasource.save(stored)
+		val server = ProjectData(authorName = "Server")
+		coEvery { api.getProjectData(any(), any()) } returns
+			Result.success(ProjectDataDto(server, "server-hash"))
+		coEvery {
+			api.uploadProjectData(any(), any(), any(), any())
+		} returns Result.failure(
+			ProjectDataConflictException(ProjectDataConflictDto(server, "server-hash"))
+		)
+
+		val result = withTimeout(1.minutes) { createOperation().run(onlyNew = true) }
+
+		assertTrue(isSuccess(result))
+		assertEquals(stored, repository.load())
+		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
+		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `a deletion racing a theme edit keeps the theme and the deletion without a resolver`() = runTest {
+		val main = TimelineDef.DEFAULT
+		val doomed = TimelineDef(id = "b2c3d4e5", name = "Scratch")
+		val local = ProjectData(timelines = listOf(main, doomed))
+		datasource.save(StoredProjectData(local, lastSyncedHash = ProjectDataHasher.hash(local)))
+		val server = ProjectData(
+			theme = ProjectTheme(primary = "#112233", secondary = "#445566"),
+			timelines = listOf(main),
+			deletedTimelines = setOf(doomed.id),
+		)
+		coEvery { api.getProjectData(any(), any()) } returns
+			Result.success(ProjectDataDto(server, "server-hash"))
+		val snapshotTaken = CompletableDeferred<Unit>()
+		val releaseSnapshot = CompletableDeferred<Unit>()
+		val gatedDatasource = spyk(datasource)
+		coEvery { gatedDatasource.load() } coAnswers {
+			val loaded = datasource.load()
+			snapshotTaken.complete(Unit)
+			releaseSnapshot.await()
+			loaded
+		}
+		repository = ProjectDataRepository(gatedDatasource, projectDef)
+
+		val sync = async { createOperation().run() }
+		snapshotTaken.await()
+		// A rename of the deleted def lands while the sync holds its snapshot; the tombstone wins.
+		val editor = launch(start = CoroutineStart.UNDISPATCHED) {
+			repository.updateData { data ->
+				data.copy(timelines = data.timelines.map { if (it.id == doomed.id) it.copy(name = "Renamed") else it })
+			}
+		}
+		releaseSnapshot.complete(Unit)
+		val result = sync.await()
+		editor.join()
+
+		assertTrue(isSuccess(result))
+		assertEquals(StoredProjectData(server, ProjectDataHasher.hash(server)), repository.state.value)
+		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
+		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `a 409 that differs only by a timeline deletion merges without a resolver`() = runTest {
+		val main = TimelineDef.DEFAULT
+		val doomed = TimelineDef(id = "b2c3d4e5", name = "Scratch")
+		val local = ProjectData(
+			authorName = "Author",
+			dictionaryWords = setOf("local"),
+			timelines = listOf(main, doomed.copy(name = "Renamed")),
+		)
+		datasource.save(StoredProjectData(local, lastSyncedHash = "stale-hash"))
+		val server = ProjectData(
+			authorName = "Author",
+			dictionaryWords = setOf("server"),
+			timelines = listOf(main),
+			deletedTimelines = setOf(doomed.id),
+		)
+		coEvery { api.getProjectData(any(), any()) } returns
+			Result.success(ProjectDataDto(server, "server-hash"))
+		coEvery {
+			api.uploadProjectData(any(), any(), local, "stale-hash")
+		} returns Result.failure(
+			ProjectDataConflictException(ProjectDataConflictDto(server, "server-hash"))
+		)
+		val merged = server.copy(dictionaryWords = setOf("local", "server"))
+		coEvery {
+			api.uploadProjectData(any(), any(), merged, "server-hash")
+		} returns Result.success(ProjectDataDto(merged, "merged-hash"))
+
+		val result = createOperation().run()
+
+		assertTrue(isSuccess(result))
+		assertEquals(StoredProjectData(merged, "merged-hash"), repository.state.value)
+		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
 	}
 }

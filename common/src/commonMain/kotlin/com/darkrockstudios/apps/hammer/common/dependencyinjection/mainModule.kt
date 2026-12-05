@@ -4,8 +4,9 @@ import com.darkrockstudios.apps.hammer.base.di.dispatcherModule
 import com.darkrockstudios.apps.hammer.base.http.NetworkJsonQualifier
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.createNetworkJsonSerializer
-import com.darkrockstudios.apps.hammer.common.components.projecthome.ExportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ImportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.account.AccountReauthUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
@@ -17,16 +18,29 @@ import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.BuildEntityCatalogUseCase
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.EntityCatalog
 import com.darkrockstudios.apps.hammer.common.data.exampleProjectModule
 import com.darkrockstudios.apps.hammer.common.data.globalsearch.SearchProjectUseCase
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxDatasource
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxFilesystemDatasource
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
+import com.darkrockstudios.apps.hammer.common.data.nux.ResolveIntroUseCase
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsFilesystemDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectDisabledPluginsUseCase
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsRepository
+import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceRewriter
+import com.darkrockstudios.apps.hammer.common.data.secrets.secretDatasourceModule
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsFilesystemDatasource
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.authTokenStoreModule
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.authTokenDatasourceModule
+import com.darkrockstudios.apps.hammer.common.data.groupmetadata.GroupMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.EncyclopediaIdDatasource
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.ImageIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.NotesIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneDraftIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneIdDatasource
@@ -38,25 +52,37 @@ import com.darkrockstudios.apps.hammer.common.data.ideasrepository.StoryIdeaCode
 import com.darkrockstudios.apps.hammer.common.data.importer.MarkdownStoryImporter
 import com.darkrockstudios.apps.hammer.common.data.importer.RtfStoryImporter
 import com.darkrockstudios.apps.hammer.common.data.importer.StoryImporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.export.ExportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.data.export.StoryExporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesDatasource
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupRepository
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.QuickNoteCaptureUseCase
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
+import com.darkrockstudios.apps.hammer.common.data.duplicateids.ResolveDuplicateIdUseCase
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.ProjectFileRationalizer
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsService
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsCacheReader
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsRepository
+import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsUseCase
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsService
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
+import com.darkrockstudios.apps.hammer.common.server.HammerServiceClient
+import com.darkrockstudios.apps.hammer.common.server.ServicesApi
 import com.darkrockstudios.apps.hammer.common.data.references.AutoConfirmReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.BackfillEntryReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.CleanupReferencesOnEntryDeleteUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.NameMatcher
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.rename.RenameEntryUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexConfig
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexDatasource
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexRepository
@@ -64,6 +90,7 @@ import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexServ
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.references.SceneMetadataReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.references.ScrubInvalidReferencesUseCase
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.references.WholeWordCaseSensitiveMatcher
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
@@ -71,18 +98,27 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEd
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectAttributeSyncPhase
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.groups.GroupSyncPhase
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSessionLock
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncLock
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncToggle
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SharedProjectParker
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.ClientIdeasSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeasSyncDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectCreateResolver
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSyncGateRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.BackupOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.CollateIdsOperation
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EnsureProjectIdOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EntityDeleteOperation
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EntityTransferOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.FetchLocalDataOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.FetchServerDataOperation
@@ -92,17 +128,19 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.P
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.ProjectDataSyncOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.WritingActivitySyncOperation
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientEncyclopediaSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientImageSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneDraftSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientTimelineSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.tagindex.AccountTagService
-import com.darkrockstudios.apps.hammer.common.data.tagindex.BuildTagIndexUseCase
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
-import com.darkrockstudios.apps.hammer.common.data.versioncheck.GithubVersionCheckDataSource
-import com.darkrockstudios.apps.hammer.common.data.versioncheck.VersionCheckDataSource
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineSelectionSetting
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineService
+import com.darkrockstudios.apps.hammer.common.data.versioncheck.GithubVersionCheckDatasource
+import com.darkrockstudios.apps.hammer.common.data.versioncheck.VersionCheckDatasource
 import com.darkrockstudios.apps.hammer.common.data.versioncheck.VersionCheckRepository
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityDatasource
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityRepository
@@ -122,9 +160,8 @@ import com.darkrockstudios.apps.hammer.common.server.ServerIdeasApi
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectsApi
 import com.darkrockstudios.apps.hammer.common.server.WritingActivityApi
-import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryService
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryUseCase
-import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckRepository
+import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import com.darkrockstudios.apps.hammer.common.spellcheck.SpellCheckRepository
 import com.russhwolf.settings.Settings
 import io.ktor.client.HttpClient
@@ -132,6 +169,7 @@ import kotlinx.serialization.json.Json
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
 import okio.Path
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import okio.Path.Companion.toPath
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
@@ -154,7 +192,8 @@ const val RAW_FILESYSTEM = "raw-filesystem"
  */
 val mainModule = module {
 	includes(externalFileIoModule)
-	includes(authTokenStoreModule)
+	includes(authTokenDatasourceModule)
+	includes(secretDatasourceModule)
 	includes(exampleProjectModule)
 
 	// Dispatchers live in a plugin-less module (see dispatcherModule): three same-type
@@ -181,6 +220,7 @@ val mainModule = module {
 	single<ProtocolMismatchRepository>()
 	single { createHttpClient(get(), get(NetworkJsonQualifier)) } bind HttpClient::class
 	single<ServerAccountApi>()
+	single<HammerServiceClient> { ServicesApi(get(), get(), get()) }
 	single<ServerProjectApi> {
 		ServerProjectApi(
 			httpClient = get(),
@@ -212,12 +252,17 @@ val mainModule = module {
 	single<ServerSettingsFilesystemDatasource>() bind ServerSettingsDatasource::class
 	single<GlobalSettingsFilesystemDatasource>()
 	single<GlobalSettingsStore>()
+	single<NuxFilesystemDatasource>() bind NuxDatasource::class
+	single { NuxRepository(get(), get()) }
+	factory<ResolveIntroUseCase>()
+	single<ProjectPluginsDatasource>()
+	single<ProjectPluginsRepository>()
 
 	// Only the protocol mismatch dialog checks GitHub, and only once the user has already
 	// connected to a sync server. Nothing on the app-load path may use this.
-	single<GithubVersionCheckDataSource> {
-		GithubVersionCheckDataSource(http = get(), json = get(NetworkJsonQualifier))
-	} bind VersionCheckDataSource::class
+	single<GithubVersionCheckDatasource> {
+		GithubVersionCheckDatasource(http = get(), json = get(NetworkJsonQualifier))
+	} bind VersionCheckDatasource::class
 	single<VersionCheckRepository>()
 
 	single<ResourceChangelogDatasource>() bind ChangelogDatasource::class
@@ -225,7 +270,12 @@ val mainModule = module {
 
 	factory<AccountUseCase>()
 	factory<AccountReauthUseCase>()
+	single<AccountSyncLock>()
+	single<AccountSessionLock>()
 	factory<SyncAccountUseCase>()
+	factory<ProjectSyncToggle>()
+	factory<SharedProjectParker>()
+	single<ProjectSyncGateRepository>()
 
 	single(named(RAW_FILESYSTEM)) { getPlatformFilesystem() } bind FileSystem::class
 
@@ -235,13 +285,23 @@ val mainModule = module {
 		ContainedFileSystem(getPlatformFilesystem()) { managedStorageRoots(koin) }
 	}
 
-	single<ProjectsRepository>()
+	single {
+		ProjectsRepository(get(), get(), get(), get(), get(), get(), get()).also {
+			// Registered as the repository is made, so ids re-minted at startup carry choices along.
+			get<ProjectPluginsRepository>().followProjectChanges(it)
+		}
+	}
 
 	single<StoryIdeaCodec>()
+	single<ProjectsDirectory> {
+		val settingsStore = get<GlobalSettingsStore>()
+		ProjectsDirectory { settingsStore.globalSettings.projectsDirectory.toPath().toHPath() }
+	}
 	single<IdeasDatasource>()
 	single<IdeasSyncDatasource>()
 	single<IdeasRepository>()
 	factory<PromoteIdeaUseCase>()
+	factory<QuickNoteCaptureUseCase>()
 
 	single<AccountTagService>()
 
@@ -251,21 +311,30 @@ val mainModule = module {
 	single(NetworkJsonQualifier) { createNetworkJsonSerializer() }
 
 	single<ClientIdeasSynchronizer>()
+	single<AccountSyncDatasource>()
+	single<ProjectCreateResolver>()
+	single<GroupSyncPhase>()
+	single<ProjectAttributeSyncPhase>()
 	single<ClientAccountSynchronizer>()
+	single<ProjectsService>()
 
-	single<ProjectBackupRepository>()
+	single<ProjectBackupService>()
 
 	single<ProjectMetadataDatasource>()
+	single<GroupMetadataDatasource>()
 
 	single<ProjectStatisticsCacheReader>()
 
 	single { create(::Settings) } bind Settings::class
+	single<TimelineSelectionSetting>()
 
 	includes(migratorModule)
 
 	single<SpellCheckRepository>()
 
 	single { StoryImporterRegistry(listOf(MarkdownStoryImporter(), RtfStoryImporter())) }
+	// Formats come from bound StoryExporters and from ExporterSources such as runtime plugins; the built-in ones are always present.
+	single { StoryExporterRegistry(getAll(), getAll()) }
 
 	scope<ProjectDefScope> {
 		scoped<ProjectDef> { checkNotNull(getSource<ProjectDefScope>()).projectDef }
@@ -279,10 +348,14 @@ val mainModule = module {
 		scoped {
 			ExportStoryUseCase(
 				sceneEditorRepository = get(),
+				exporters = get(),
+				projectPlugins = get(),
 				projectDataDatasource = get(),
+				imagesRepository = get(),
 				fileSystem = get(named(RAW_FILESYSTEM)),
 				localeResolver = get(),
 				strRes = get(),
+				globalSettingsStore = get(),
 			)
 		}
 		scoped<SceneDraftsDatasource>()
@@ -295,10 +368,16 @@ val mainModule = module {
 		factory<EncyclopediaIdDatasource>()
 		factory<TimeLineEventIdDatasource>()
 		factory<SceneDraftIdDatasource>()
+		factory<ImageIdDatasource>()
 		scoped<IdAllocator>()
 
 		scoped<NotesDatasource>()
 		scoped<NotesRepository>()
+
+		factory<ImagesDatasource>()
+		scoped<ImagesRepository>()
+		scoped<ImagesService>()
+		scoped<ImagePickRequests>()
 
 		factory<EncyclopediaDatasource>()
 		scoped<EncyclopediaRepository>()
@@ -306,12 +385,15 @@ val mainModule = module {
 
 		scoped<TimeLineDatasource>()
 		scoped<TimeLineRepository>()
+		scoped<TimelineService>()
 
 		scoped<SearchProjectUseCase>()
 
 		scoped<StatisticsDatasource>()
 		scoped<StatisticsRepository>()
 		scoped<StatisticsService>()
+		scoped<ProjectStatisticsUseCase>()
+		scoped<SyncStatisticsRefresher>()
 
 		scoped<WritingActivityDatasource>()
 		scoped<WritingActivityRepository>()
@@ -319,33 +401,36 @@ val mainModule = module {
 
 		scoped<ProjectDataDatasource>()
 		scoped<ProjectDataRepository>()
+		scoped { ProjectDisabledPluginsUseCase(get(), get(), get(), getAll()) }
 		scoped<ProjectDataConflictBroker>()
-		scoped<ProjectSpellCheckRepository>()
-		scoped<ProjectDictionaryService>()
+		scoped<ProjectSpellCheckService>()
 		factory<ProjectDictionaryUseCase>()
 
 		scoped<ReferenceIndexDatasource>()
 		scoped<ReferenceIndexRepository>()
 		scoped<ReferenceIndexService>()
 
-		scoped<BuildTagIndexUseCase>()
 		scoped<TagIndexService>()
+		scoped<BuildEntityCatalogUseCase>() bind EntityCatalog::class
 		scoped<ScrubInvalidReferencesUseCase>()
 		scoped<AutoConfirmReferencesUseCase>()
 		scoped<BackfillEntryReferencesUseCase>()
+		scoped<RenameEntryUseCase>()
 		scoped<CleanupReferencesOnEntryDeleteUseCase>()
 		scoped<SceneMetadataReferenceRemapper>() bind ReferenceRemapper::class
+		scoped<ImageReferenceRewriter>()
+		scoped<TimelineReferenceRemapper>()
 
-		scoped<SyncDataDatasource>()
+		scoped<SyncJournalDatasource>()
 
 		scoped<ClientSceneSynchronizer>()
 		scoped<ClientNoteSynchronizer>()
 		scoped<ClientTimelineSynchronizer>()
 		scoped<ClientEncyclopediaSynchronizer>()
 		scoped<ClientSceneDraftSynchronizer>()
+		scoped<ClientImageSynchronizer>()
 
 		factory<PrepareForSyncOperation>()
-		factory<EnsureProjectIdOperation>()
 		factory<FetchLocalDataOperation>()
 		factory<FetchServerDataOperation>()
 		factory<CollateIdsOperation>()
@@ -362,6 +447,7 @@ val mainModule = module {
 
 		scoped<ProjectFileRationalizer>()
 		scoped<DuplicateIdService>()
+		scoped<ResolveDuplicateIdUseCase>()
 
 		scoped<EntitySynchronizers>()
 	}
