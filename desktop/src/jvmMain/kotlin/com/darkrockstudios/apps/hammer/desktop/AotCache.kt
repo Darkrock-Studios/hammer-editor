@@ -147,22 +147,23 @@ internal fun startAotTrainingIfDue(
 		runCatching { lockTraining(dir) ?: return }.getOrNull()
 	}
 	val release = { held?.channel()?.close() }
-	val goesOnWithCache = try {
-		maintainCache(dir, install, classPath, trainingVisits, cacheRejected, running, disabledByUser, dropHanded) { output, dropping ->
-			release()
-			switchToTraining(output, dropping)
+	try {
+		val goesOnWithCache =
+			maintainCache(dir, install, classPath, trainingVisits, cacheRejected, running, disabledByUser, dropHanded) { output, dropping ->
+				release()
+				switchToTraining(output, dropping)
+			}
+		val unconfirmed = File(dir, UNCONFIRMED)
+		// Another launch still starting keeps its own; it, or the one it hands off to, confirms the cache.
+		if (goesOnWithCache && unconfirmed.markerPid()?.let(running) != true) {
+			runCatching {
+				// Whole or not at all, so a launch reading it never takes a half-written one for a crash.
+				val written = File(dir, "$UNCONFIRMED.$pid").apply { writeText(pid.toString()) }
+				Files.move(written.toPath(), unconfirmed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+			}.onFailure { System.err.println("Hammer could not note its AOT cache launch: $it") }
 		}
 	} finally {
 		release()
-	}
-	val unconfirmed = File(dir, UNCONFIRMED)
-	// Another launch still starting keeps its own; it, or the one it hands off to, confirms the cache.
-	if (goesOnWithCache && unconfirmed.markerPid()?.let(running) != true) {
-		runCatching {
-			// Whole or not at all, so a launch reading it never takes a half-written one for a crash.
-			val written = File(dir, "$UNCONFIRMED.$pid").apply { writeText(pid.toString()) }
-			Files.move(written.toPath(), unconfirmed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-		}.onFailure { System.err.println("Hammer could not note its AOT cache launch: $it") }
 	}
 }
 
@@ -207,8 +208,10 @@ private fun maintainCache(
 	}
 	val unconfirmed = File(dir, UNCONFIRMED)
 	val drop = File(dir, DROP)
-	// A launch that is still starting has not drawn yet, and is no sign of a broken cache.
-	val crashed = loaded && unconfirmed.exists() && unconfirmed.markerPid()?.let(running) != true
+	// Read once, as its launch can confirm and delete it at any moment. A launch still starting has not
+	// drawn yet, and is no sign of a broken cache.
+	val marker = runCatching { unconfirmed.readText() }.getOrNull()
+	val crashed = loaded && marker != null && marker.trim().toLongOrNull()?.let(running) != true
 	if (disabledByUser || drop.exists() || crashed) {
 		unconfirmed.delete()
 		writeInfo(dir, current, current.copy(tries = NO_MORE_TRAINING))
