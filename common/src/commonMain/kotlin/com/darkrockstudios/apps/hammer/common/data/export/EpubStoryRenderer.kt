@@ -280,12 +280,14 @@ private class EpubImageProvider(
 		when {
 			// Written as an HTML void tag; selfCloseHtmlVoidTags closes it for XHTML.
 			image != null -> {
-				val attributes = listOfNotNull(
-					"src=\"${image.href}\"",
-					"alt=\"${escapeXml(image.name)}\"",
-					standalone.layoutOf(node)?.let(::layoutStyle)?.let { "style=\"$it\"" },
-				)
-				visitor.consumeTagOpen(node, "img", *attributes.toTypedArray())
+				val src = "src=\"${image.href}\""
+				val alt = "alt=\"${escapeXml(image.name)}\""
+				val style = standalone.layoutOf(node)?.let(::layoutStyle)
+				if (style == null) {
+					visitor.consumeTagOpen(node, "img", src, alt)
+				} else {
+					visitor.consumeTagOpen(node, "img", src, alt, "style=\"$style\"")
+				}
 			}
 
 			imageId != null -> imageNames[imageId]?.let { visitor.consumeHtml(escapeXml(it)) }
