@@ -562,13 +562,22 @@ data class ExportStrings(
   `keepBlankLines` do not apply.
 - **Images.** Chapter markdown embeds a project image as a line of its own,
   `![image](hammer://image/<id>)`, which only Hammer can resolve: the app, and
-  the server's web reader, which serves the image itself. The alt text carries
+  the server's web reader, which serves the image itself. The reference may
+  carry the image's layout, `hammer://image/<id>?w=50&align=left`: its width
+  as a percentage of the text width and the side it sits against. Every
+  built-in format draws an image that way when it stands on a line of its own
+  in a plain paragraph (not in a list or quote, and not used through a
+  reference definition); the Markdown zip writes such an image as an HTML
+  `img` in an aligned `p`, since Markdown has no syntax for either. A plugin exporter gets the layout on the prose
+  `image` block, and may ignore it. The alt text carries
   no meaning: Hammer shows the image's current name wherever alt text would be
   displayed, and the web reader passes the alt text through as written. The
   EPUB format packages each referenced image in the book and writes an `img`
-  tag for it, described by the image's name. PDF, DOCX and RTF embed an image
-  that stands on its own line, centred at 70% of the text width as the editor
-  shows it and shrunk to fit 60% of the text height (of the page height in
+  tag for it, described by the image's name, with any width and side as an
+  inline style. PDF, DOCX and RTF embed an image
+  that stands on its own line, at the width and side its layout asks (centred
+  at 70% of the text width by default, as the editor shows it), shrunk to fit
+  60% of the text height (of the page height in
   PDF): PNG and JPEG as they are, WebP and a JPEG with an
   EXIF rotation or flip re-encoded upright as PNG by the platform. PDF draws
   an SVG as vector paths; DOCX and RTF write it as its name. An image anywhere
@@ -1462,7 +1471,10 @@ The Hammer-specific parts:
   the default has none. A project image is its name as
   text, except that for an exporter with `images = true` a line holding only
   the image is an `image` block, `{"type": "image", "id", "name"}`, whose
-  `id` is always one in `images`. A plugin then needs no markdown parser, and
+  `id` is always one in `images`. An image the author laid out may also carry
+  `"width"`, a percentage of the text width from 1 to 100, and `"align"`,
+  `left` or `right`, each only when it differs from the default (70% of the
+  text width, centred), so either can appear without the other. A plugin then needs no markdown parser, and
   reads text exactly as the built-in formats do. The C kit's `hammer_json.h`
   reads either form.
 - An exporter whose manifest entry sets `images = true` gets in `images` each
@@ -1470,9 +1482,9 @@ The Hammer-specific parts:
   id, as `{"id", "name", "extension", "mimeType", "content"}`: `image.get`'s
   result with `mimeType` added, `content` encoded the same way, the file in
   standard base64 with padding (RFC 4648 section 4). A markdown exporter
-  matches an image's destination, `hammer://image/<id>`, in `scenes` (the
-  alt text is arbitrary, as under [Exporters](#exporters)) and looks its id
-  up in `images`. `images` is built from every reference the host finds,
+  matches an image's destination, `hammer://image/<id>` with any `?` and
+  layout settings after it, in `scenes` (the alt text is arbitrary, as under
+  [Exporters](#exporters)) and looks its id up in `images`. `images` is built from every reference the host finds,
   one in a code span or a bare link included. With `cover = true` too, the
   cover is among `images` and `coverImageId` is its id; it is null when the
   project has no cover or its file could not be read. Any other exporter

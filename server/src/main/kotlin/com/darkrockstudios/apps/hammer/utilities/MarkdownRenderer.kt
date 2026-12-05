@@ -50,14 +50,16 @@ class MarkdownRenderer {
 	 * [sanitizer] plus the project's own images. An image's source must be exactly a
 	 * `hammer://image/<id>` reference, which the page resolves to a URL when it is served; anything
 	 * else, an external URL above all, is dropped, so an author can neither track readers nor show
-	 * an image that is not part of the project.
+	 * an image that is not part of the project. The reference may carry layout settings
+	 * (`hammer://image/<id>?w=50&align=left`), which become a style built from known values; an
+	 * author's own `style` is never kept.
 	 */
 	private val imageSanitizer: PolicyFactory = basePolicy()
 		// The protocol guard covers every URL attribute, so `hammer` is let through here and
 		// narrowed per attribute: to image references on `src`, and out of `href` entirely.
 		.allowUrlProtocols("http", "https", HAMMER_PROTOCOL)
 		.allowAttributes("href").matching(NOT_HAMMER_URL).onElements("a")
-		.allowElements(REQUIRE_SRC, "img")
+		.allowElements(IMAGE_LAYOUT, "img")
 		.allowAttributes("src").matching(IMAGE_REFERENCE).onElements("img")
 		.allowAttributes("alt").onElements("img")
 		.toFactory()
@@ -157,14 +159,46 @@ class MarkdownRenderer {
 		private val COLUMN_ALIGNMENT: Pattern = Pattern.compile("left|center|right")
 
 		private const val HAMMER_PROTOCOL = "hammer"
-		private val IMAGE_REFERENCE: Pattern = Pattern.compile("hammer://image/[0-9]{1,9}")
+		private val IMAGE_REFERENCE: Pattern = Pattern.compile("hammer://image/[0-9]{1,9}(\\?[A-Za-z0-9=&]*)?")
 		private val NOT_HAMMER_URL = Predicate<String> { !it.trim().startsWith("$HAMMER_PROTOCOL:", ignoreCase = true) }
 
 		// The policy runs after the attributes are filtered, so this sees whether `src` survived.
 		// An image without one would otherwise still render as a broken image with its alt text.
-		private val REQUIRE_SRC = ElementPolicy { name, attrs ->
-			name.takeIf { (attrs.indices step 2).any { attrs[it] == "src" } }
+		// A `src` that did survive is a project image reference; its layout settings move into a
+		// style built here, leaving the plain reference for the page to resolve.
+		private val IMAGE_LAYOUT = ElementPolicy { name, attrs ->
+			val src = (attrs.indices step 2).firstOrNull { attrs[it] == "src" } ?: return@ElementPolicy null
+			val settings = attrs[src + 1].substringAfter('?', "")
+			attrs[src + 1] = attrs[src + 1].substringBefore('?')
+			imageStyle(settings)?.let { attrs += listOf("style", it) }
+			name
 		}
+
+		/**
+		 * The style for an image's layout settings (`w=50&align=left`), null when there's nothing to lay
+		 * out. Settings it doesn't understand, or values out of range, are ignored. The reader's
+		 * stylesheet centres a story image as a block, so an aligned one drops the margin on its side.
+		 */
+		private fun imageStyle(settings: String): String? {
+			var width: Int? = null
+			var align: String? = null
+			for (setting in settings.split('&')) {
+				val value = setting.substringAfter('=', "")
+				when (setting.substringBefore('=')) {
+					"w" -> width = value.toIntOrNull()?.takeIf { it in 1..100 }
+					"align" -> align = value.lowercase().takeIf { it == "left" || it == "right" }
+				}
+			}
+			val style = buildList {
+				// An aligned image takes the editor's default width, as it does in the editor and exports.
+				(width ?: align?.let { DEFAULT_IMAGE_WIDTH_PERCENT })?.let { add("width:$it%") }
+				align?.let { add("margin-$it:0") }
+			}
+			return style.joinToString(";").ifEmpty { null }
+		}
+
+		private const val DEFAULT_IMAGE_WIDTH_PERCENT = 70
+
 		private val PROSE_ALIGNMENT: Pattern = Pattern.compile("align-(?:left|center|right|justify)")
 	}
 }

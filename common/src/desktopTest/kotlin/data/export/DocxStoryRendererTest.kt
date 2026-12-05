@@ -883,6 +883,32 @@ class DocxStoryRendererTest {
 	}
 
 	@Test
+	fun `an image takes the width and side its layout asks`() {
+		val images = mapOf(image(3, "Cat", "png", encoded("png")))
+		fun doc(source: String) = render(
+			listOf(StoryChapter("Alpha", "Before.\n\n![image]($source)\n\nAfter.")),
+			imageNames = mapOf(3 to "Cat"),
+			images = images,
+		)
+		fun alignment(source: String) =
+			doc(source).bodyParagraphs().single { paragraph -> paragraph.runs.any { it.embeddedPictures.isNotEmpty() } }.alignment
+
+		assertEquals(ParagraphAlignment.LEFT, alignment("hammer://image/3?align=left"))
+		assertEquals(ParagraphAlignment.RIGHT, alignment("hammer://image/3?w=50&align=right"))
+		assertEquals(ParagraphAlignment.CENTER, alignment("hammer://image/3?w=50"))
+
+		val parts = unzip(
+			renderBytes(
+				listOf(StoryChapter("Alpha", "![image](hammer://image/3?w=50)")),
+				imageNames = mapOf(3 to "Cat"),
+				images = images,
+			),
+		)
+		val (textWidth, _) = textArea(parts)
+		assertEquals((textWidth * 0.5).roundToLong(), drawings(parts).single().cx)
+	}
+
+	@Test
 	fun `a tall image is held to 60 percent of the text height`() {
 		val parts = renderImages(listOf(3), mapOf(image(3, "Tower", "png", encoded("png", width = 20, height = 80))))
 

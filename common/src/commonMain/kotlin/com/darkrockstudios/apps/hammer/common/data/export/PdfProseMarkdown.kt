@@ -28,6 +28,8 @@ import com.conamobile.pdfkmp.vector.VectorImage
 import com.darkrockstudios.apps.hammer.base.image.ImageFormat
 import com.darkrockstudios.apps.hammer.base.markdown.ProseAlign
 import com.darkrockstudios.apps.hammer.base.markdown.keepsFirstLineIndent
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 
 /** Theme accents for prose rendering; null falls back to neutral defaults. */
 internal data class ProseColors(
@@ -97,7 +99,7 @@ internal sealed interface ProseLayout {
 	/** Body rows of wrapped cells. A source row too tall for a page arrives as several rows. */
 	data class Table(val rows: List<List<List<RichLine>>>) : ProseLayout
 
-	/** @property inset the left offset that centres the image in the column. */
+	/** @property inset the left offset that puts the image where its alignment asks in the column. */
 	class Image(val picture: ProsePicture, val width: Float, val height: Float, val inset: Float) : ProseLayout
 }
 
@@ -106,8 +108,8 @@ internal sealed interface ProseLayout {
  * [proseMarkdown] will render into.
  *
  * A project image [picture] has no drawing for is written as its name, as a line of prose. One it
- * has is drawn at [IMAGE_WIDTH_FRACTION] of [width], the share of the text width the editor gives
- * it, but no taller than [maxImageHeight].
+ * has is drawn at the width its layout asks, [IMAGE_WIDTH_PERCENT] of [width] by default (the share of
+ * the text width the editor gives it), and where it asks, but no taller than [maxImageHeight].
  */
 internal fun prepareProse(
 	markdown: String,
@@ -196,7 +198,7 @@ internal fun prepareProse(
 				)
 			}
 
-			is ProseBlock.Image -> picture(block.imageId)?.let { imageLayout(it, width, maxImageHeight) }
+			is ProseBlock.Image -> picture(block.imageId)?.let { imageLayout(it, width, maxImageHeight, block.layout) }
 
 			else -> null
 		}
@@ -204,14 +206,19 @@ internal fun prepareProse(
 	return PreparedProse(blocks, layouts)
 }
 
-private fun imageLayout(picture: ProsePicture, width: Float, maxHeight: Float): ProseLayout.Image {
-	var imageWidth = width * IMAGE_WIDTH_FRACTION
+private fun imageLayout(picture: ProsePicture, width: Float, maxHeight: Float, layout: ImageLayout): ProseLayout.Image {
+	var imageWidth = width * layout.widthFraction
 	var imageHeight = imageWidth * picture.aspectRatio
 	if (imageHeight > maxHeight) {
 		imageHeight = maxHeight
 		imageWidth = maxHeight / picture.aspectRatio
 	}
-	return ProseLayout.Image(picture, imageWidth, imageHeight, inset = (width - imageWidth) / 2)
+	val inset = when (layout.align) {
+		ImageAlign.LEFT -> 0f
+		ImageAlign.RIGHT -> width - imageWidth
+		null -> (width - imageWidth) / 2
+	}
+	return ProseLayout.Image(picture, imageWidth, imageHeight, inset)
 }
 
 /**

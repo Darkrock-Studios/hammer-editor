@@ -151,6 +151,7 @@ fun FocusModeUi(component: FocusMode) {
 					increaseTextSize = component::increaseTextSize,
 					onFindReplace = { showFindBar = true },
 					modifier = Modifier.weight(1f),
+					imageLayouts = true,
 				)
 
 				HdCloseButton(onClick = component::dismiss, contentDescription = Res.string.scene_editor_menu_item_close.get())

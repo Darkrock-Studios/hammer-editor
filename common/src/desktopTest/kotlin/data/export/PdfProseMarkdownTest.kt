@@ -9,6 +9,8 @@ import com.darkrockstudios.apps.hammer.common.data.export.pdfAlign
 import com.conamobile.pdfkmp.style.TextAlign
 import com.conamobile.pdfkmp.style.TextDirection
 import org.junit.jupiter.api.Test
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -285,6 +287,14 @@ class PdfProseMarkdownTest {
 		assertEquals(ProseBlock.Image(3, "Cheshire Cat"), blocks[0])
 		assertEquals("Map one", paragraph(blocks[1]).spans.plain())
 		assertEquals(2, blocks.size)
+	}
+
+	@Test
+	fun `a project image with layout settings is still an image block`() {
+		val names = mapOf(3 to "Cheshire Cat")
+		val blocks = parseProseMarkdown("![image](hammer://image/3?w=25&align=right)", imageName = names::get)
+
+		assertEquals(listOf<ProseBlock>(ProseBlock.Image(3, "Cheshire Cat", ImageLayout(25, ImageAlign.RIGHT))), blocks)
 	}
 
 	@Test

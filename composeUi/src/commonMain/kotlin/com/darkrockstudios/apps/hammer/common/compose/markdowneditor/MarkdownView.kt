@@ -19,6 +19,7 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEdi
 import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.texteditor.RichTextView
+import com.darkrockstudios.texteditor.markdown.MarkdownExtension
 import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.texteditor.state.rememberTextEditorState
 
@@ -38,7 +39,8 @@ import com.darkrockstudios.texteditor.state.rememberTextEditorState
  *
  * [paragraphIndent] indents each paragraph's first line, as prose is set.
  *
- * [imageSize] sizes the images the [markdown] embeds.
+ * [imageSize] sizes the images the [markdown] embeds. With [imageLayouts], an image whose source
+ * carries a layout is drawn as that asks instead, as the scene editor draws it.
  */
 @Composable
 fun MarkdownView(
@@ -49,17 +51,18 @@ fun MarkdownView(
 	isSelectable: Boolean = false,
 	paragraphIndent: Boolean = true,
 	imageSize: ImageBlockSize = HammerImageBlockSize,
+	imageLayouts: Boolean = false,
 	semanticsText: String = markdown,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val state = rememberTextEditorState()
 	var imported by remember(state) { mutableStateOf(if (importDuringComposition) markdown else null) }
 	val markdownExtension = state.rememberHammerMarkdown(richTextStyles) {
-		if (importDuringComposition) importMarkdown(markdown)
+		if (importDuringComposition) importLaidOut(markdown, imageLayouts)
 	}
 	LaunchedEffect(markdownExtension, markdown) {
 		if (imported != markdown) {
-			markdownExtension.importMarkdown(markdown)
+			markdownExtension.importLaidOut(markdown, imageLayouts)
 			imported = markdown
 		}
 	}
@@ -73,4 +76,9 @@ fun MarkdownView(
 			imageSize = imageSize,
 		)
 	)
+}
+
+private fun MarkdownExtension.importLaidOut(markdown: String, imageLayouts: Boolean) {
+	importMarkdown(markdown)
+	if (imageLayouts) applyImageLayouts(editorState)
 }
