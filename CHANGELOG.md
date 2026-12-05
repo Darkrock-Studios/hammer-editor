@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.12.4] - 2026-12-5
+
+SMOKE TEST
+
+
 ## [4.0.0] - Unreleased
 
 New features

@@ -1,0 +1,4 @@
+SMOKE TEST
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v3.12.4

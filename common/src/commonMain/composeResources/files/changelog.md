@@ -1,3 +1,3 @@
-## [3.12.3] - 2026-11-27
+## [3.12.4] - 2026-12-5
 
-- Fix WearOS GooglePlay release
+SMOKE TEST
