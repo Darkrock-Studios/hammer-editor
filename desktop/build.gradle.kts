@@ -365,10 +365,17 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		val dir = appDir.get().asFile
 		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
 			?: error("No .app bundle found in $dir after createReleaseDistributable")
-		execOps.exec {
+		// Best effort: a fresh build rarely carries the attribute, and xattr has exited 1 on
+		// GitHub's macOS runners for reasons its swallowed output never showed.
+		val run = execOps.exec {
 			executable = "xattr"
 			args("-dr", "com.apple.quarantine", app.absolutePath)
-		}.result.get()
+			isIgnoreExitValue = true
+		}
+		val exit = run.result.get().exitValue
+		if (exit != 0) {
+			logger.warn("xattr exited $exit: ${run.standardError.asText.get().trim()}")
+		}
 	}
 }
 // Compose Desktop doesn't sign files under Contents/app/resources/ — they
