@@ -27,6 +27,9 @@ class AotCacheTest {
 	/** Whether the next launch runs with the off switch. */
 	private var disabled = false
 
+	/** Whether the launch that left an unconfirmed marker is still running; most have ended by the next. */
+	private var markerOwnerRunning = false
+
 	/** Whether the next launch was handed back by a training run sent to drop the cache. */
 	private var dropHanded = false
 
@@ -60,7 +63,8 @@ class AotCacheTest {
 		dropOutput = null
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, install.launcher.path, install.jar.path,
-			trainingVisits = null, cacheRejected = { rejected }, disabledByUser = disabled, dropHanded = dropHanded,
+			trainingVisits = null, cacheRejected = { rejected }, running = { markerOwnerRunning },
+			disabledByUser = disabled, dropHanded = dropHanded,
 			switchToTraining = { switchedTo, dropping ->
 				if (dropping) dropOutput = switchedTo else output = switchedTo
 				"switched"
@@ -87,6 +91,7 @@ class AotCacheTest {
 		val visits = File(output.path + ".visits")
 		startAotTrainingIfDue(
 			emptyArray(), { windowOpen }, dir, opt.launcher.path, opt.jar.path, trainingVisits = visits,
+			dropHanded = dropHanded,
 			switchToTraining = { _, _ -> error("A training run never switches to training") }, switchToMain = switchToMain,
 			exit = { throw Exited(it) },
 		)
@@ -183,6 +188,24 @@ class AotCacheTest {
 		assertFalse(launch())
 		assertFalse(cache.exists())
 		assertFalse(launch())
+	}
+
+	@Test
+	fun `a launch still starting is no sign of a broken cache`() {
+		trainedCache()
+		launch(drawn = false)
+		markerOwnerRunning = true
+		launch()
+		assertTrue(cache.exists())
+	}
+
+	@Test
+	fun `only the launch that loaded the cache confirms it`() {
+		trainedCache()
+		launch(drawn = false)
+		confirmAotCacheLaunch(dir, pid = ProcessHandle.current().pid() + 1)
+		assertFalse(launch())
+		assertFalse(cache.exists())
 	}
 
 	@Test
@@ -318,6 +341,15 @@ class AotCacheTest {
 		val exited = assertFailsWith<Exited> { startTraining(switchToMain = { "exec failed" }) }
 		assertEquals(1, exited.status)
 		assertEquals(listOf("Notes"), File(dir, "hammer.aot.visits").readLines())
+	}
+
+	@Test
+	fun `a training run sent to drop the cache leaves even when another launch dropped it first`() {
+		trainedCache()
+		dropHanded = true
+		output = trained
+		assertFailsWith<Replaced> { startTraining(switchToMain = { throw Replaced() }) }
+		assertFalse(cache.exists())
 	}
 
 	@Test

@@ -36,7 +36,7 @@ private const val INFO = "hammer.aot.info"
 /** Held by a training run until its process ends, which is after its JVM has written the cache. */
 private const val TRAINING_LOCK = "training.lock"
 
-/** Made by a launch that loaded the cache, and deleted once it draws its first frame. */
+/** Holds the process ID of a launch that loaded the cache, and is deleted once that launch draws a frame. */
 private const val UNCONFIRMED = "launch.unconfirmed"
 
 /** A cache to drop that a launch could not delete, as its JVM had it mapped. */
@@ -108,6 +108,8 @@ internal fun startAotTrainingIfDue(
 	classPath: String = System.getProperty("java.class.path").orEmpty(),
 	trainingVisits: File? = trainingVisits(),
 	cacheRejected: () -> Boolean = ::cacheRejectedByJvm,
+	pid: Long = ProcessHandle.current().pid(),
+	running: (pid: Long) -> Boolean = { ProcessHandle.of(it).map(ProcessHandle::isAlive).orElse(false) },
 	disabledByUser: Boolean = aotDisabledByUser(),
 	dropHanded: Boolean = System.getenv(DROP_HANDED_ENV) != null,
 	switchToTraining: (output: File, dropping: Boolean) -> String = { output, dropping ->
@@ -132,8 +134,9 @@ internal fun startAotTrainingIfDue(
 	val held: FileLock? = if (trainingVisits != null) {
 		trainingLock = runCatching { lockTraining(dir) }.getOrNull() ?: leaveTraining()
 		val drop = File(dir, DROP)
-		if (drop.exists()) {
-			// Sent here only to delete a cache, which the launch before had mapped and may still while it exits.
+		if (dropHanded || drop.exists()) {
+			// Sent here only to delete a cache, which the launch before had mapped and may still while it exits;
+			// another launch may have deleted it since.
 			if (retrying(PROMOTION_ATTEMPTS) { dropCaches(dir) }) drop.delete()
 			leaveTraining()
 		}
@@ -145,14 +148,17 @@ internal fun startAotTrainingIfDue(
 	}
 	val release = { held?.channel()?.close() }
 	val goesOnWithCache = try {
-		maintainCache(dir, install, classPath, trainingVisits, cacheRejected, disabledByUser, dropHanded) { output, dropping ->
+		maintainCache(dir, install, classPath, trainingVisits, cacheRejected, running, disabledByUser, dropHanded) { output, dropping ->
 			release()
 			switchToTraining(output, dropping)
 		}
 	} finally {
 		release()
 	}
-	if (goesOnWithCache) File(dir, UNCONFIRMED).createNewFile()
+	if (goesOnWithCache) {
+		runCatching { File(dir, UNCONFIRMED).writeText(pid.toString()) }
+			.onFailure { System.err.println("Hammer could not note its AOT cache launch: $it") }
+	}
 }
 
 /**
@@ -165,6 +171,7 @@ private fun maintainCache(
 	classPath: String,
 	trainingVisits: File?,
 	cacheRejected: () -> Boolean,
+	running: (pid: Long) -> Boolean,
 	disabledByUser: Boolean,
 	dropHanded: Boolean,
 	switchToTraining: (output: File, dropping: Boolean) -> String,
@@ -195,7 +202,9 @@ private fun maintainCache(
 	}
 	val unconfirmed = File(dir, UNCONFIRMED)
 	val drop = File(dir, DROP)
-	if (disabledByUser || drop.exists() || (loaded && unconfirmed.exists())) {
+	// A launch that is still starting has not drawn yet, and is no sign of a broken cache.
+	val crashed = loaded && unconfirmed.exists() && unconfirmed.markerPid()?.let(running) != true
+	if (disabledByUser || drop.exists() || crashed) {
 		unconfirmed.delete()
 		writeInfo(dir, current, current.copy(tries = NO_MORE_TRAINING))
 		if (dropCaches(dir)) {
@@ -203,7 +212,7 @@ private fun maintainCache(
 		} else {
 			// Windows cannot delete a cache this run has mapped; the training launcher's JVM maps none. When
 			// it could not either, another process has it mapped, and a later launch tries again.
-			drop.createNewFile()
+			runCatching { drop.createNewFile() }
 			if (!dropHanded) System.err.println("Hammer could not hand its AOT cache to be dropped: ${switchToTraining(File(dir, TRAINED), true)}")
 		}
 		return false
@@ -248,9 +257,12 @@ private fun retrying(attempts: Int, action: () -> Boolean): Boolean =
 	}
 
 /** Called once this launch has drawn its first frame, which shows the cache it loaded did not break it. */
-internal fun confirmAotCacheLaunch(dir: File? = cacheDir()) {
-	dir?.let { File(it, UNCONFIRMED).delete() }
+internal fun confirmAotCacheLaunch(dir: File? = cacheDir(), pid: Long = ProcessHandle.current().pid()) {
+	val unconfirmed = File(dir ?: return, UNCONFIRMED)
+	if (unconfirmed.markerPid() == pid) unconfirmed.delete()
 }
+
+private fun File.markerPid(): Long? = runCatching { readText().trim().toLong() }.getOrNull()
 
 /** Whether a training run holds [dir]'s lock; one whose window has closed can still be writing its cache. */
 private fun trainingRunLive(dir: File): Boolean =

@@ -7,10 +7,12 @@ import com.arkivanov.decompose.Cancellation
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.StoryEditor
 
-/** Tells the AOT cache this launch got as far as drawing a window, once this one draws its first frame. */
+/** Tells the AOT cache this launch got as far as drawing a window, once this one has drawn its first frame. */
 @Composable
 internal fun ConfirmAotCacheLaunch() {
 	LaunchedEffect(Unit) {
+		// A frame starts only after the one before it is drawn.
+		withFrameNanos { }
 		withFrameNanos { }
 		confirmAotCacheLaunch()
 	}
