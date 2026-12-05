@@ -170,6 +170,7 @@ private fun openAppInstance(appScope: CoroutineScope, args: Array<String>, launc
 	)
 	if (!instance.open(appScope, args.toList())) {
 		Napier.i { "Hammer is already running; handed this launch to it" }
+		confirmAotCacheLaunch()
 		if (isAotTrainingRun()) exitWithoutAotCache(0)
 		exitProcess(0)
 	}

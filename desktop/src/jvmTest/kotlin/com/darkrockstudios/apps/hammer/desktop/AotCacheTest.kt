@@ -200,6 +200,16 @@ class AotCacheTest {
 	}
 
 	@Test
+	fun `a launch keeps the marker of another launch still starting`() {
+		trainedCache()
+		val other = ProcessHandle.current().pid() + 1
+		File(dir, "launch.unconfirmed").writeText(other.toString())
+		markerOwnerRunning = true
+		launch(drawn = false)
+		assertEquals(other.toString(), File(dir, "launch.unconfirmed").readText())
+	}
+
+	@Test
 	fun `only the launch that loaded the cache confirms it`() {
 		trainedCache()
 		launch(drawn = false)

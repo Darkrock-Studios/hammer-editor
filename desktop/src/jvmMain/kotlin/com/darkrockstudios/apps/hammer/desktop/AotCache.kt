@@ -155,9 +155,14 @@ internal fun startAotTrainingIfDue(
 	} finally {
 		release()
 	}
-	if (goesOnWithCache) {
-		runCatching { File(dir, UNCONFIRMED).writeText(pid.toString()) }
-			.onFailure { System.err.println("Hammer could not note its AOT cache launch: $it") }
+	val unconfirmed = File(dir, UNCONFIRMED)
+	// Another launch still starting keeps its own; it, or the one it hands off to, confirms the cache.
+	if (goesOnWithCache && unconfirmed.markerPid()?.let(running) != true) {
+		runCatching {
+			// Whole or not at all, so a launch reading it never takes a half-written one for a crash.
+			val written = File(dir, "$UNCONFIRMED.$pid").apply { writeText(pid.toString()) }
+			Files.move(written.toPath(), unconfirmed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+		}.onFailure { System.err.println("Hammer could not note its AOT cache launch: $it") }
 	}
 }
 
@@ -256,7 +261,10 @@ private fun retrying(attempts: Int, action: () -> Boolean): Boolean =
 		action()
 	}
 
-/** Called once this launch has drawn its first frame, which shows the cache it loaded did not break it. */
+/**
+ * Called once this launch has drawn its first frame, which shows the cache it loaded did not break it, or
+ * when it hands its arguments to a running window, as it then draws none.
+ */
 internal fun confirmAotCacheLaunch(dir: File? = cacheDir(), pid: Long = ProcessHandle.current().pid()) {
 	val unconfirmed = File(dir ?: return, UNCONFIRMED)
 	if (unconfirmed.markerPid() == pid) unconfirmed.delete()
