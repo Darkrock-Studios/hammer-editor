@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="save_draft_dialog_title">Crear un nuevo borrador:</string>
-	<string name="save_draft_dialog_save_button">Guardar</string>
+	<string name="save_draft_dialog_title">Start a new draft</string>
+	<string name="save_draft_dialog_save_button">Start draft</string>
 	<string name="save_draft_dialog_cancel_button">Cancelar</string>
-	<string name="save_draft_dialog_toast_success">Borrador guardado</string>
-	<string name="save_draft_dialog_error">¡El nombre del borrador actual no es válido!</string>
+	<string name="save_draft_dialog_toast_success">Draft saved</string>
+	<string name="save_draft_dialog_current_draft_named">The current draft is kept as “%1$s”.</string>
+	<string name="save_draft_dialog_name_label">New draft name</string>
+	<string name="save_draft_dialog_name_error">That name can't be used for a draft</string>
+	<string name="save_draft_dialog_error">The current draft's name isn't valid. Change it in Scene Info.</string>
 	<string name="scene_editor_name_hint">Nombre de la escena</string>
 	<string name="scene_editor_rename_button">Renombrar</string>
 	<string name="scene_editor_cancel_button">Cancelar</string>
 	<string name="scene_editor_unsaved_chip">Sin guardar</string>
 	<string name="scene_editor_save_button">Guardar</string>
-	<string name="scene_editor_metadata_button">Info de la escena</string>
+	<string name="scene_editor_metadata_button">Scene info</string>
 	<string name="scene_editor_toast_save_successful">Guardado</string>
 	<string name="scene_editor_menu_item_save_draft">Nuevo borrador</string>
 	<string name="scene_editor_menu_item_view_drafts">Ver borradores</string>
@@ -22,19 +25,20 @@
 	<string name="scene_editor_menu_item_close">Cerrar</string>
 	<string name="scene_editor_menu_item_read">Read</string>
 	<string name="scene_editor_add_to_dictionary">Add to dictionary</string>
-	<string name="discard_buffer_dialog_title">Descartar cambios</string>
-	<string name="discard_buffer_dialog_message">¿Seguro que quieres descartar todos los cambios sin guardar de «%1$s»? Esto volverá a cargar la última versión guardada desde el disco.</string>
+	<string name="discard_buffer_dialog_title">Discard changes to “%1$s”?</string>
+	<string name="discard_buffer_dialog_message">This drops your unsaved edits and reloads the last saved version.</string>
 	<string name="discard_buffer_dialog_confirm">Descartar</string>
-	<string name="discard_buffer_dialog_cancel">Cancelar</string>
-	<string name="archived_scenes_dialog_title">Escenas archivadas</string>
+	<string name="discard_buffer_dialog_cancel">Keep editing</string>
+	<string name="archived_scenes_dialog_title">Archived scenes</string>
 	<string name="archived_scenes_empty">No hay escenas archivadas</string>
 	<string name="archived_scenes_restore_button">Restaurar</string>
 	<string name="archived_scenes_restored_snackbar">«%1$s» se ha restaurado</string>
+	<string name="archived_scenes_restore_failed_snackbar">"%1$s" could not be restored. Its name may be too long for a scene file.</string>
 	<string name="scene_archived_snackbar">«%1$s» se ha archivado</string>
 	<string name="view_archived_scenes_button">Ver archivadas</string>
 	<string name="scene_editor_focus_mode_button">Modo concentración</string>
-	<string name="scene_editor_metadata_title">Metadatos</string>
-	<string name="scene_editor_metadata_hide_button">Ocultar info</string>
+	<string name="scene_editor_metadata_title">Scene info</string>
+	<string name="scene_editor_metadata_hide_button">Hide scene info</string>
 	<string name="scene_editor_metadata_word_count_label">Palabras:</string>
 	<string name="scene_editor_metadata_advanced_header">Avanzado</string>
 	<string name="scene_editor_metadata_entity_id">ID de entidad:</string>
@@ -47,7 +51,7 @@
 	<string name="scene_editor_metadata_outline_placeholder">Una breve descripción de lo que ocurre en la escena.</string>
 	<string name="scene_editor_metadata_notes_label">Notas</string>
 	<string name="scene_editor_metadata_notes_placeholder">Notas para ti.</string>
-	<string name="scene_editor_metadata_draft_name_label">Nombre del borrador</string>
+	<string name="scene_editor_metadata_draft_name_label">Draft name</string>
 	<string name="scene_editor_metadata_references_header">Referencias</string>
 	<string name="scene_editor_metadata_references_dismissed_label">Descartadas</string>
 	<string name="scene_editor_metadata_references_empty">Aún no hay referencias</string>
@@ -57,6 +61,7 @@
 	<string name="scene_editor_metadata_references_characters_label">Personajes</string>
 	<string name="scene_editor_metadata_references_locations_label">Lugares</string>
 	<string name="scene_editor_metadata_references_other_label">Otros</string>
+	<string name="scene_editor_metadata_references_scenes_label">Escenas</string>
 	<string name="scene_editor_metadata_references_add_button">+ Añadir referencia</string>
 	<string name="scene_editor_metadata_references_add_dialog_title">Añadir referencia</string>
 	<string name="scene_editor_metadata_references_add_dialog_done">Listo</string>
@@ -69,6 +74,8 @@
 	<string name="scene_editor_metadata_tags_add_button">+ Añadir etiqueta</string>
 	<string name="scene_editor_metadata_tags_add_dialog_title">Añadir etiquetas</string>
 	<string name="scene_editor_metadata_tags_add_dialog_done">Listo</string>
-	<string name="scene_editor_no_scene_selected">Selecciona una escena para editar</string>
+	<string name="scene_editor_metadata_tags_add_dialog_add">Añadir</string>
+	<string name="scene_editor_metadata_tags_add_dialog_field_label">Tags, separated by spaces</string>
+	<string name="scene_editor_no_scene_selected">Pick a scene to start writing.</string>
 	<string name="default_draft_name">Nuevo borrador</string>
 </resources>

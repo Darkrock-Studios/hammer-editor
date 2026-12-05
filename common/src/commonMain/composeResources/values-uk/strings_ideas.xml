@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="project_select_nav_story_ideas">Ідеї історій</string>
+	<string name="project_select_nav_story_ideas">Story ideas</string>
 	<string name="project_select_nav_story_ideas_short">ІДЕЯ</string>
 	<string name="ideas_header_meta">%1$d ІДЕЙ · %2$d ТЕГІВ</string>
 	<string name="ideas_list_empty">Ще немає ідей історій. Зафіксуйте свою першу іскру.</string>
@@ -17,7 +17,7 @@
 	<string name="ideas_filter_archived">Архівовані</string>
 	<string name="ideas_filter_filtered">ВІДФІЛЬТРОВАНО %1$d / %2$d</string>
 	<string name="ideas_filter_clear_all">Очистити все</string>
-	<string name="ideas_sort_label">СОРТ</string>
+	<string name="ideas_sort_label">Sort</string>
 	<string name="ideas_sort_newest">Найновіші</string>
 	<string name="ideas_sort_oldest">Найстаріші</string>
 	<string name="ideas_sort_title_az">Назва А–Я</string>
@@ -26,7 +26,7 @@
 	<string name="ideas_sort_glyph_title_az">↓ А–Я</string>
 	<string name="ideas_stamp_promoted">ПЕРЕТВОРЕНО · %1$s</string>
 	<string name="ideas_stamp_archived">АРХІВОВАНО · %1$s</string>
-	<string name="ideas_create_marker">Нова ідея</string>
+	<string name="ideas_create_marker">New idea</string>
 	<string name="ideas_view_header">Ідея історії</string>
 	<string name="ideas_view_label_editing">Редагування</string>
 	<string name="ideas_view_status_unsaved">НЕ ЗБЕРЕЖЕНО</string>
@@ -53,15 +53,19 @@
 	<string name="ideas_toast_empty">Ідея не може бути порожньою</string>
 	<string name="ideas_toast_too_long">Ідея задовга: максимум %1$d символів</string>
 	<string name="ideas_toast_tag_too_long">Теги можуть містити щонайбільше %1$d символів</string>
-	<string name="ideas_promote_button">Створити проєкт</string>
-	<string name="ideas_promote_dialog_title">Створити проєкт з ідеї</string>
-	<string name="ideas_promote_dialog_message">Буде створено новий проєкт, і цю ідею буде додано до нього як першу нотатку.</string>
+	<string name="ideas_promote_button">Create project</string>
+	<string name="ideas_promote_dialog_title">Create a project from this idea?</string>
+	<string name="ideas_promote_dialog_message">The idea becomes the first note in a new project.</string>
 	<string name="ideas_toast_promoted">Проєкт створено: %1$s</string>
 	<string name="ideas_toast_promote_failed">Не вдалося створити проєкт</string>
-	<string name="ideas_delete_dialog_title">Видалити ідею</string>
-	<string name="ideas_delete_dialog_message">Цю ідею буде остаточно видалено. Цю дію неможливо скасувати.</string>
-	<string name="ideas_discard_dialog_title">Відхилити зміни</string>
-	<string name="ideas_discard_dialog_message">У вас є незбережені зміни. Відхилити їх?</string>
+	<string name="ideas_delete_dialog_title">Delete this idea?</string>
+	<string name="ideas_delete_dialog_message">This can't be undone.</string>
+	<string name="ideas_delete_dialog_confirm">Видалити</string>
+	<string name="ideas_discard_dialog_title">Discard your changes?</string>
+	<string name="ideas_discard_dialog_message">Your edits to this idea haven't been saved.</string>
+	<string name="ideas_discard_dialog_confirm">Відхилити</string>
+	<string name="ideas_discard_dialog_keep">Keep editing</string>
+	<string name="ideas_dialog_cancel">Скасувати</string>
 	<string name="sync_log_ideas_begin">Синхронізація ідей історій</string>
 	<string name="sync_log_ideas_unchanged">Ідеї історій без змін — пропущено</string>
 	<string name="sync_log_ideas_complete">Синхронізацію ідей історій завершено</string>
@@ -76,7 +80,7 @@
 	<string name="sync_log_ideas_conflict">Виявлено конфлікт для ідеї: %1$s</string>
 	<string name="sync_log_ideas_conflict_resolved">Конфлікт для ідеї вирішено: %1$s</string>
 	<string name="sync_log_ideas_conflict_skipped">Конфлікт для ідеї залишено невирішеним: %1$s</string>
-	<string name="ideas_conflict_title">Конфлікт ідеї історії</string>
+	<string name="ideas_conflict_title">Story idea conflict</string>
 	<string name="ideas_conflict_field_title">Назва</string>
 	<string name="ideas_conflict_field_tags">Теги</string>
 	<string name="ideas_conflict_field_content">Вміст</string>

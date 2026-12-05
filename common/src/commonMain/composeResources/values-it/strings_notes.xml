@@ -1,24 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="notes_header">Note</string>
-	<string name="notes_list_empty">Nessuna nota trovata</string>
+	<string name="notes_list_empty">No notes found</string>
 	<string name="notes_create_note_button">Crea nota</string>
 	<string name="notes_note_item_action_cancel">Annulla</string>
-	<string name="notes_discard_dialog_title">Scartare le modifiche?</string>
-	<string name="notes_discard_dialog_message">Perderai tutte le modifiche apportate.</string>
-	<string name="notes_create_header">Crea nota</string>
+	<string name="notes_discard_dialog_title">Discard your changes?</string>
+	<string name="notes_discard_confirm">Scarta</string>
+	<string name="notes_discard_keep">Keep editing</string>
+	<string name="notes_discard_dialog_message">Your edits to this note will be lost.</string>
+	<string name="notes_create_header">Create note</string>
+	<string name="notes_create_body_label">Nota</string>
 	<string name="notes_create_create_button">Crea</string>
 	<string name="notes_create_cancel_button">Annulla</string>
-	<string name="notes_create_toast_success">Nota creata</string>
+	<string name="notes_create_toast_success">Note created</string>
 	<string name="notes_create_toast_too_long">La nota era troppo lunga</string>
 	<string name="notes_create_toast_empty">La nota era vuota</string>
 	<string name="notes_create_toast_tag_too_long">Il tag era troppo lungo (max %1$d)</string>
 	<string name="notes_create_tags_label">Tag</string>
 	<string name="notes_create_tags_hint">↵ per aggiungere</string>
 	<string name="notes_create_tags_placeholder">idea, da fare, seguito…</string>
-	<string name="notes_delete_title">Eliminare la nota?</string>
-	<string name="notes_delete_message">Questa azione non può essere annullata!</string>
-	<string name="notes_delete_toast_success">Note Deleted</string>
+	<string name="notes_delete_title">Delete this note?</string>
+	<string name="notes_delete_message">It can't be recovered.</string>
+	<string name="notes_delete_confirm">Elimina</string>
+	<string name="notes_delete_cancel">Annulla</string>
+	<string name="notes_delete_toast_success">Note deleted</string>
 	<string name="notes_menu_delete">Elimina</string>
 	<string name="notes_view_label_editing">Modifica</string>
 	<string name="notes_view_close_button">Chiudi la nota</string>
@@ -33,7 +38,7 @@
 	<string name="notes_search_close">Chiudi la ricerca</string>
 	<string name="notes_search_clear">Cancella la ricerca</string>
 	<string name="notes_word_count_short">%1$d PAR</string>
-	<string name="notes_filter_all">TUTTO</string>
+	<string name="notes_filter_all">Tutto</string>
 	<string name="notes_filter_filtered">FILTRATO · %1$d DI %2$d</string>
 	<string name="notes_filter_clear_all">CANCELLA TUTTO</string>
 	<string name="notes_sort_label">ORDINA</string>

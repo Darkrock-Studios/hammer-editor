@@ -3,8 +3,9 @@
 	<string name="global_search_button">Пошук у проєкті</string>
 	<string name="global_search_placeholder">Введіть для пошуку, використовуйте #тег для фільтрації…</string>
 	<string name="global_search_clear">Очистити пошук</string>
-	<string name="global_search_no_results">Немає результатів</string>
-	<string name="global_search_too_short">Введіть щонайменше 2 символи для пошуку</string>
+	<string name="global_search_close">Закрити пошук</string>
+	<string name="global_search_no_results">Nothing matches.</string>
+	<string name="global_search_too_short">Type at least 2 characters.</string>
 	<string name="global_search_results_count">%1$d результатів</string>
 	<string name="global_search_source_scene">Сцена</string>
 	<string name="global_search_source_note">Нотатка</string>
