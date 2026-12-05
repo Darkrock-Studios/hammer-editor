@@ -65,7 +65,7 @@ interface TimeLine : Router, BackHandlerOwner {
 	/** Whether the drawing can frame [eventId]'s band: a span, not already framed. */
 	fun canFrameEvent(eventId: Int): Boolean
 
-	/** Frames the drawing on [eventId]'s band and closes the event dialog. */
+	/** Frames the drawing on [eventId]'s band and closes the event, dialog or full screen, that asked. */
 	fun frameEvent(eventId: Int)
 
 	fun selectTimeline(selection: TimelineSelection)
