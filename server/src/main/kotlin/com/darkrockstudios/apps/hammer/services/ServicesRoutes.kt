@@ -4,9 +4,9 @@ import com.darkrockstudios.apps.hammer.base.http.HammerService
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.SERVICES_ROUTE
 import com.darkrockstudios.apps.hammer.base.http.ServicesResponse
-import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
 import com.darkrockstudios.apps.hammer.monitoring.ActivityType
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
+import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
 import com.darkrockstudios.apps.hammer.plugins.USER_AUTH
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolProxy

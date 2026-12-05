@@ -64,7 +64,7 @@ fun Route.adminPage(
 				metricsRepository, configRepository, errorRepository, securityRepository,
 				userActivityRepository, storyReaderRepository, reviewStatsRepository, recurringTaskRegistry, healthService,
 				projectsSyncManager, projectSyncManager, clock,
-				languageToolStatsRepository.takeIf { serverConfig.languageToolEnabled },
+				languageToolStatsRepository,
 			)
 			adminAllowedUsersPage()
 			adminUsersPage()

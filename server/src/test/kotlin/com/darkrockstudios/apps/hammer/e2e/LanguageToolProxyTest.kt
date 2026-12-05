@@ -9,6 +9,7 @@ import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData.createAuthToken
 import com.darkrockstudios.apps.hammer.e2e.util.EndToEndTest
 import com.darkrockstudios.apps.hammer.e2e.util.TestAccount
 import com.darkrockstudios.apps.hammer.monitoring.ActivityType
+import com.darkrockstudios.apps.hammer.monitoring.MetricsCollector
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
 import io.ktor.client.call.*
@@ -264,5 +265,20 @@ class LanguageToolProxyTest : EndToEndTest() {
 		client().get(api("services/$userId/languagetool/v2/languages")) { auth(token) }
 
 		assertEquals(listOf(userId), languageToolUsers())
+	}
+
+	@Test
+	fun `A check is metered under the route the usage stats count`(): Unit = runBlocking {
+		startUpstream()
+		configure(upstreamConfig())
+		val token = account("a@test.com", userId)
+		doStartServer()
+		val collector = GlobalContext.get().get<MetricsCollector>()
+		collector.drainToDeltas()
+
+		check(token)
+
+		val routes = collector.drainToDeltas().map { it.route }
+		assertTrue("/api/services/{userId}/languagetool/v2/check" in routes, "metered routes: $routes")
 	}
 }
