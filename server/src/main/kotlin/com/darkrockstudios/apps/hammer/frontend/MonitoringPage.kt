@@ -21,6 +21,8 @@ import com.darkrockstudios.apps.hammer.monitoring.LogLine
 import com.darkrockstudios.apps.hammer.monitoring.LogRingBuffer
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
 import com.darkrockstudios.apps.hammer.monitoring.ReviewDay
+import com.darkrockstudios.apps.hammer.monitoring.LanguageToolStats
+import com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.ReviewStats
 import com.darkrockstudios.apps.hammer.monitoring.ReviewStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.SecurityAlert
@@ -86,6 +88,7 @@ fun Route.adminMonitoringPages(
 	projectsSyncManager: SyncSessionManager<Long, ProjectsSynchronizationSession>,
 	projectSyncManager: SyncSessionManager<*, ProjectSynchronizationSession>,
 	clock: Clock,
+	languageToolStatsRepository: LanguageToolStatsRepository? = null,
 ) {
 	route("/monitoring") {
 		get {
@@ -148,6 +151,10 @@ fun Route.adminMonitoringPages(
 				"readersChartJson" to buildReadersChart(readersDaily),
 			)
 			model.putAll(reviewStatsModel(reviews))
+			if (languageToolStatsRepository != null) {
+				model["languageToolEnabled"] = true
+				model.putAll(languageToolStatsModel(languageToolStatsRepository.overview(now)))
+			}
 
 			call.respond(MustacheContent("admin-monitoring.mustache", call.withDefaults(model)))
 		}
@@ -596,6 +603,28 @@ internal fun reviewStatsModel(stats: ReviewStats): Map<String, Any> {
 	)
 }
 
+internal fun languageToolStatsModel(stats: LanguageToolStats): Map<String, Any> {
+	val windows = listOf(stats.requests, stats.errors, stats.users)
+	return mapOf(
+		"hasLanguageToolUsage" to windows.any { it.h24 > 0 || it.d7 > 0 || it.d30 > 0 },
+		"ltRequests24h" to formatCount(stats.requests.h24),
+		"ltRequests7d" to formatCount(stats.requests.d7),
+		"ltRequests30d" to formatCount(stats.requests.d30),
+		"ltUsers24h" to formatCount(stats.users.h24),
+		"ltUsers7d" to formatCount(stats.users.d7),
+		"ltUsers30d" to formatCount(stats.users.d30),
+		"ltErrors30d" to formatCount(stats.errors.d30),
+		"languageToolChartJson" to Json.encodeToString(
+			LanguageToolChartPayload.serializer(),
+			LanguageToolChartPayload(
+				labels = stats.daily.map { formatInstant(it.day, "MMM dd", ZoneOffset.UTC) },
+				requests = stats.daily.map { it.requests },
+				users = stats.daily.map { it.users },
+			),
+		),
+	)
+}
+
 internal fun formatTurnaround(d: Duration): String = when {
 	d < 1.hours -> "${d.inWholeMinutes}m"
 	d < 2.days -> "${d.inWholeHours}h"
@@ -646,6 +675,13 @@ private data class ActiveUsersChartPayload(
 private data class ReadersChartPayload(
 	val labels: List<String>,
 	val readers: List<Long>,
+)
+
+@Serializable
+private data class LanguageToolChartPayload(
+	val labels: List<String>,
+	val requests: List<Long>,
+	val users: List<Long>,
 )
 
 @Serializable

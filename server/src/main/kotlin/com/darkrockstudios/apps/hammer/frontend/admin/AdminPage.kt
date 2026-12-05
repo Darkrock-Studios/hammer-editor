@@ -53,6 +53,7 @@ fun Route.adminPage(
 	projectsSyncManager: com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager<Long, com.darkrockstudios.apps.hammer.projects.ProjectsSynchronizationSession>,
 	projectSyncManager: com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager<*, com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession>,
 	clock: kotlin.time.Clock,
+	languageToolStatsRepository: com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository? = null,
 ) {
 	val emailFeatureEnabled = serverConfig.emailProviderType != null
 
@@ -63,6 +64,7 @@ fun Route.adminPage(
 				metricsRepository, configRepository, errorRepository, securityRepository,
 				userActivityRepository, storyReaderRepository, reviewStatsRepository, recurringTaskRegistry, healthService,
 				projectsSyncManager, projectSyncManager, clock,
+				languageToolStatsRepository.takeIf { serverConfig.languageToolEnabled },
 			)
 			adminAllowedUsersPage()
 			adminUsersPage()
