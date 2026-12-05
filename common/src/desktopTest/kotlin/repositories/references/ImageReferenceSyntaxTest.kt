@@ -186,6 +186,18 @@ class ImageReferenceSyntaxTest {
 	private val italicAlt = { _: Int, alt: String -> "*$alt*" }
 
 	@Test
+	fun `replaceImageUses gives an inline image's offset in the text and none for a reference`() {
+		val text = "Ab\r\n  ![a](hammer://image/1)\nSee ![b][x] and ![c](hammer://image/3)\n\n[x]: hammer://image/2"
+		val offsets = mutableMapOf<Int, Int?>()
+		ImageReferenceSyntax.replaceImageUses(text) { use ->
+			offsets[use.imageId] = use.offset
+			"."
+		}
+
+		assertEquals(mapOf(1 to text.indexOf("![a]"), 2 to null, 3 to text.indexOf("![c]")), offsets)
+	}
+
+	@Test
 	fun `replaceImages replaces an image on its own line`() {
 		assertEquals(
 			"Before\n\n*Cheshire Cat*\n\nAfter",

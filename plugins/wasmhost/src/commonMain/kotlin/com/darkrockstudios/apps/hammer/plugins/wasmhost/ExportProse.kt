@@ -23,7 +23,7 @@ internal fun proseOf(
 	when (block) {
 		is ProseBlock.Paragraph -> ExportBlock.Paragraph(block.spans.map(::ExportSpan), block.align?.css)
 		is ProseBlock.Image -> if (block.imageId in delivered) {
-			ExportBlock.Image(block.imageId, block.name)
+			ExportBlock.Image(block.imageId, block.name, block.layout.widthPercent, block.layout.align?.key)
 		} else {
 			ExportBlock.Paragraph(block.spans.map(::ExportSpan))
 		}
@@ -63,10 +63,19 @@ internal sealed interface ExportBlock {
 	@SerialName("blank")
 	data object Blank : ExportBlock
 
-	/** A line holding only a project image, whose file is the request's image with this [id]. */
+	/**
+	 * A line holding only a project image, whose file is the request's image with this [id]. One the
+	 * author laid out has [width], a percentage of the text width, and [align], `left` or `right`; one
+	 * at the default (the editor's width, centred) has neither.
+	 */
 	@Serializable
 	@SerialName("image")
-	class Image(val id: Int, val name: String) : ExportBlock
+	class Image(
+		val id: Int,
+		val name: String,
+		@EncodeDefault(EncodeDefault.Mode.NEVER) val width: Int? = null,
+		@EncodeDefault(EncodeDefault.Mode.NEVER) val align: String? = null,
+	) : ExportBlock
 
 	@Serializable
 	@SerialName("heading")

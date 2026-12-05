@@ -216,15 +216,47 @@ class EpubStoryRendererTest {
 	}
 
 	@Test
-	fun `an image with layout settings is embedded at the book's own size`() {
-		val entries = renderEntries(
-			listOf(StoryChapter("Alpha", "Before.\n\n![cat](hammer://image/3?w=50&align=left)\n\nAfter.")),
+	fun `an image with layout settings is embedded with its width and side as an inline style`() {
+		fun chapter(source: String) = renderEntries(
+			listOf(StoryChapter("Alpha", "Before.\n\n![cat]($source)\n\nAfter.")),
 			images = mapOf(3 to catImage),
-		)
+		).text("OEBPS/ch1.xhtml")
 
-		val chapter = entries.text("OEBPS/ch1.xhtml")
-		assertTrue("""<img src="images/3.png" alt="cat"/>""" in chapter, chapter)
-		assertTrue("w=50" !in chapter, chapter)
+		assertTrue(
+			"""<img src="images/3.png" alt="cat" style="width:50%;margin-left:0"/>""" in chapter("hammer://image/3?w=50&align=left"),
+		)
+		assertTrue(
+			"""<img src="images/3.png" alt="cat" style="width:70%;margin-right:0"/>""" in chapter("hammer://image/3?align=right"),
+		)
+		assertTrue("""<img src="images/3.png" alt="cat" style="width:75%"/>""" in chapter("hammer://image/3?w=75"))
+		assertTrue("w=" !in chapter("hammer://image/3?w=75"))
+	}
+
+	@Test
+	fun `an image with layout settings in prose, a list or a quote keeps the book's own size`() {
+		fun chapter(markdown: String) = renderEntries(
+			listOf(StoryChapter("Alpha", markdown)),
+			images = mapOf(3 to catImage),
+		).text("OEBPS/ch1.xhtml")
+
+		for (markdown in listOf(
+			"See ![cat](hammer://image/3?w=25&align=right) here.",
+			"- ![cat](hammer://image/3?w=25&align=right)",
+			"> ![cat](hammer://image/3?w=25&align=right)",
+		)) {
+			val text = chapter(markdown)
+			assertTrue("""<img src="images/3.png" alt="cat"/>""" in text, text)
+		}
+	}
+
+	@Test
+	fun `an image with layout settings before a hard line break is laid out`() {
+		val chapter = renderEntries(
+			listOf(StoryChapter("Alpha", "![cat](hammer://image/3?w=50)  \nAfter.")),
+			images = mapOf(3 to catImage),
+		).text("OEBPS/ch1.xhtml")
+
+		assertTrue("""style="width:50%"""" in chapter, chapter)
 	}
 
 	@Test

@@ -14,7 +14,8 @@ data class ImageLayout(
 	}
 }
 
-enum class ImageAlign {
-	LEFT,
-	RIGHT,
+/** [key] is how a source spells the side. */
+enum class ImageAlign(val key: String) {
+	LEFT("left"),
+	RIGHT("right"),
 }

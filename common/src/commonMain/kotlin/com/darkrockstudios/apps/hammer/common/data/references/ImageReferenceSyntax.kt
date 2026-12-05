@@ -20,7 +20,7 @@ object ImageReferenceSyntax {
 	fun reference(imageId: Int, layout: ImageLayout): String {
 		val settings = buildList {
 			layout.widthPercent?.let { add("$WIDTH_KEY=$it") }
-			layout.align?.let { add("$ALIGN_KEY=${it.name.lowercase()}") }
+			layout.align?.let { add("$ALIGN_KEY=${it.key}") }
 		}
 		return if (settings.isEmpty()) reference(imageId) else reference(imageId) + "?" + settings.joinToString("&")
 	}
@@ -38,7 +38,7 @@ object ImageReferenceSyntax {
 			val value = setting.substringAfter('=', "")
 			when (key) {
 				WIDTH_KEY -> widthPercent = value.toIntOrNull()?.takeIf { it in 1..100 }
-				ALIGN_KEY -> align = ImageAlign.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+				ALIGN_KEY -> align = ImageAlign.entries.firstOrNull { it.key.equals(value, ignoreCase = true) }
 			}
 		}
 		return ImageLayout(widthPercent, align)
@@ -110,7 +110,7 @@ object ImageReferenceSyntax {
 	 */
 	fun remove(text: String, imageId: Int): String {
 		if (imageId !in findIds(text)) return text
-		return rewrite(text, "$imageId") { _, _ -> null }
+		return rewrite(text, "$imageId") { null }
 	}
 
 	/**
@@ -123,10 +123,17 @@ object ImageReferenceSyntax {
 	 * A [replacement] of null, or a result that leaves the line blank, removes the image as [remove]
 	 * removes one: the line is dropped along with a doubled blank line.
 	 */
-	fun replaceImages(text: String, replacement: (imageId: Int, alt: String) -> String?): String {
+	fun replaceImages(text: String, replacement: (imageId: Int, alt: String) -> String?): String =
+		replaceImageUses(text) { replacement(it.imageId, it.alt) }
+
+	/** As [replaceImages], with what else is known of each image: see [ImageUse]. */
+	fun replaceImageUses(text: String, replacement: (ImageUse) -> String?): String {
 		if (!text.contains(SCHEME_PREFIX)) return text
 		return rewrite(text, """\d+""", replacement)
 	}
+
+	/** An image [replaceImageUses] found; [offset] is where an inline image starts in the text, null for a reference. */
+	class ImageUse(val imageId: Int, val alt: String, val offset: Int?)
 
 	/**
 	 * Drops every reference definition whose destination is an image matching [idPattern], and
@@ -137,7 +144,7 @@ object ImageReferenceSyntax {
 	private fun rewrite(
 		text: String,
 		idPattern: String,
-		replacement: (imageId: Int, alt: String) -> String?,
+		replacement: (ImageUse) -> String?,
 	): String {
 		val destination = destinationPattern(idPattern)
 		val inline = Regex(inlinePattern(destination))
@@ -160,12 +167,15 @@ object ImageReferenceSyntax {
 
 		val dropped = BooleanArray(lines.size)
 		var changed = false
+		var lineStart = 0
 		for (i in lines.indices) {
+			val start = lineStart
+			lineStart += lines[i].content.length + lines[i].terminator.length
 			if (code[i]) continue
 			val content = lines[i].content
 			val definitionId = definitions[i]
 			if (definitionId != null && definitionId < 0) continue
-			val rewritten = if (definitionId != null) null else rewriteLine(content, inline, labels, replacement)
+			val rewritten = if (definitionId != null) null else rewriteLine(content, start, inline, labels, replacement)
 			if (rewritten == null) {
 				dropped[i] = true
 				changed = true
@@ -185,13 +195,15 @@ object ImageReferenceSyntax {
 	// The line's new content, or null when the rewrite left a line that held something blank.
 	private fun rewriteLine(
 		content: String,
+		lineStart: Int,
 		inline: Regex,
 		labels: Map<String, Int>,
-		replacement: (imageId: Int, alt: String) -> String?,
+		replacement: (ImageUse) -> String?,
 	): String? {
-		val replace = { imageId: Int, alt: String -> replacement(imageId, alt).orEmpty() }
+		val replace = { use: ImageUse -> replacement(use).orEmpty() }
 		val inlineReplaced = inline.replace(content) { match ->
-			match.destinationId(2)?.let { replace(it, match.groupValues[1]) } ?: match.value
+			val imageId = match.destinationId(2) ?: return@replace match.value
+			replace(ImageUse(imageId, match.groupValues[1], lineStart + match.range.first))
 		}
 		val replaced = replaceReferenceUses(inlineReplaced, labels, replace)
 		return if (BLANK.matches(replaced) && !BLANK.matches(content)) null else replaced
@@ -214,13 +226,13 @@ object ImageReferenceSyntax {
 	private fun replaceReferenceUses(
 		content: String,
 		labels: Map<String, Int>,
-		replacement: (imageId: Int, alt: String) -> String,
+		replacement: (ImageUse) -> String,
 	): String {
 		if (labels.isEmpty()) return content
 		return REFERENCE_USE.replace(content) { match ->
 			val label = match.groups[2]?.value ?: match.groupValues[1]
-			val imageId = labels[normalizeLabel(label)]
-			if (imageId != null) replacement(imageId, match.groupValues[1]) else match.value
+			val imageId = labels[normalizeLabel(label)] ?: return@replace match.value
+			replacement(ImageUse(imageId, match.groupValues[1], offset = null))
 		}
 	}
 

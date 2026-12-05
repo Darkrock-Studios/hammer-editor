@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.base.markdown.AlignedProse
 import com.darkrockstudios.apps.hammer.base.markdown.ProseAlign
 import com.darkrockstudios.apps.hammer.base.markdown.ProseHtml
 import com.darkrockstudios.apps.hammer.base.markdown.stripAlignmentWrappers
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import com.darkrockstudios.apps.hammer.common.data.search.unescapeMarkdown
 import org.intellij.markdown.IElementType
@@ -57,7 +58,7 @@ sealed interface ProseBlock {
 	 * A line that holds only a project image. It sits in running prose like a [Paragraph], so a
 	 * format that cannot draw it writes [spans] in its place.
 	 */
-	data class Image(val imageId: Int, val name: String) : ProseBlock {
+	data class Image(val imageId: Int, val name: String, val layout: ImageLayout = ImageLayout.DEFAULT) : ProseBlock {
 		/** The image's name as a line of prose. */
 		val spans: List<ProseSpan> get() = listOf(ProseSpan(name))
 	}
@@ -88,6 +89,68 @@ fun parseProseMarkdown(
 	val root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(source)
 	val blocks = ProseWalker(source, aligned, imageName).blocks(root)
 	return if (keepBlankLines) blocks else blocks.withoutParagraphGaps()
+}
+
+/**
+ * The layout of [image], an image node in [text], when it is one the prose formats lay out: an inline
+ * image that is the only thing on its line of a top-level paragraph. Null for one in a list or a quote,
+ * or used through a reference, which is written as its name.
+ */
+internal fun standaloneImageLayout(image: ASTNode, text: CharSequence): ImageLayout? {
+	val paragraph = image.parent?.takeIf { it.type == MarkdownElementTypes.PARAGRAPH } ?: return null
+	if (paragraph.parent?.type != MarkdownElementTypes.MARKDOWN_FILE) return null
+	if (lineNodes(paragraph).none { loneImage(it) === image }) return null
+	return imageLayout(image, text)
+}
+
+/** Where in [markdown] each image [standaloneImageLayout] lays out starts, with its layout. */
+internal fun standaloneImageLayouts(markdown: String): Map<Int, ImageLayout> =
+	MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown).children
+		.filter { it.type == MarkdownElementTypes.PARAGRAPH }
+		.flatMap { paragraph -> lineNodes(paragraph).mapNotNull(::loneImage) }
+		.associate { it.startOffset to imageLayout(it, markdown) }
+
+private fun imageLayout(image: ASTNode, text: CharSequence): ImageLayout =
+	image.findChildOfType(MarkdownElementTypes.INLINE_LINK)
+		?.let { linkDestination(it, text) }
+		?.let(ImageReferenceSyntax::parseLayout)
+		?: ImageLayout.DEFAULT
+
+/** The destination [link], an inline link, gives in [text], unescaped. */
+private fun linkDestination(link: ASTNode, text: CharSequence): String? =
+	link.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
+		?.getTextInNode(text)?.toString()
+		?.removeSurrounding("<", ">")
+		?.let { unescapeMarkdown(it) }
+		?.takeIf { it.isNotBlank() }
+
+/** The inline image [line] holds with nothing else but whitespace, if any. */
+private fun loneImage(line: List<ASTNode>): ASTNode? =
+	line.filter { it.type != MarkdownTokenTypes.WHITE_SPACE }.singleOrNull()
+		?.takeIf { it.type == MarkdownElementTypes.IMAGE && it.findChildOfType(MarkdownElementTypes.INLINE_LINK) != null }
+
+/** [holder]'s inline nodes, cut into the lines the author typed. */
+private fun lineNodes(holder: ASTNode): List<List<ASTNode>> {
+	val lines = mutableListOf<List<ASTNode>>()
+	var current = mutableListOf<ASTNode>()
+	for (child in holder.children) {
+		when (child.type) {
+			MarkdownTokenTypes.EOL -> {
+				lines += current
+				current = mutableListOf()
+			}
+
+			// The trailing spaces of a hard break are redundant: the newline itself breaks here.
+			MarkdownTokenTypes.HARD_LINE_BREAK -> Unit
+
+			// A quote's own '>' markers sit inside the paragraph, on every line but the first.
+			MarkdownTokenTypes.BLOCK_QUOTE -> Unit
+
+			else -> current += child
+		}
+	}
+	lines += current
+	return lines
 }
 
 private fun List<ProseBlock>.withoutParagraphGaps(): List<ProseBlock> {
@@ -205,29 +268,6 @@ private class ProseWalker(
 	private fun lines(holder: ASTNode): List<List<ProseSpan>> =
 		lineNodes(holder).mapNotNull { lineSpans(it).ifEmpty { null } }
 
-	private fun lineNodes(holder: ASTNode): List<List<ASTNode>> {
-		val lines = mutableListOf<List<ASTNode>>()
-		var current = mutableListOf<ASTNode>()
-		for (child in holder.children) {
-			when (child.type) {
-				MarkdownTokenTypes.EOL -> {
-					lines += current
-					current = mutableListOf()
-				}
-
-				// The trailing spaces of a hard break are redundant: the newline itself breaks here.
-				MarkdownTokenTypes.HARD_LINE_BREAK -> Unit
-
-				// A quote's own '>' markers sit inside the paragraph, on every line but the first.
-				MarkdownTokenTypes.BLOCK_QUOTE -> Unit
-
-				else -> current += child
-			}
-		}
-		lines += current
-		return lines
-	}
-
 	private fun lineSpans(line: List<ASTNode>): List<ProseSpan> {
 		val spans = mutableListOf<ProseSpan>()
 		line.forEach { collect(it, Flags(), spans) }
@@ -239,17 +279,13 @@ private class ProseWalker(
 	 * is normalised as the line's text would be, so [ProseBlock.Image.spans] match that text exactly.
 	 */
 	private fun imageLine(line: List<ASTNode>): ProseBlock.Image? {
-		val image = line.filter { it.type != MarkdownTokenTypes.WHITE_SPACE }.singleOrNull()
-			?.takeIf { it.type == MarkdownElementTypes.IMAGE }
-			?: return null
-		val imageId = image.findChildOfType(MarkdownElementTypes.INLINE_LINK)
-			?.let(::linkDestination)
-			?.let(ImageReferenceSyntax::parseId)
-			?: return null
+		val image = loneImage(line) ?: return null
+		val source = image.findChildOfType(MarkdownElementTypes.INLINE_LINK)?.let(::linkDestination) ?: return null
+		val imageId = ImageReferenceSyntax.parseId(source) ?: return null
 		val name = imageName(imageId)
 			?.let { normalise(listOf(ProseSpan(it))).singleOrNull()?.text }
 			?: return null
-		return ProseBlock.Image(imageId, name)
+		return ProseBlock.Image(imageId, name, ImageReferenceSyntax.parseLayout(source))
 	}
 
 	private fun heading(node: ASTNode): ProseBlock? {
@@ -457,12 +493,7 @@ private class ProseWalker(
 	private fun linkText(node: ASTNode): ASTNode? =
 		node.findChildOfType(MarkdownElementTypes.LINK_TEXT)
 
-	private fun linkDestination(node: ASTNode): String? =
-		node.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
-			?.getTextInNode(source)?.toString()
-			?.removeSurrounding("<", ">")
-			?.let { unescapeMarkdown(it) }
-			?.takeIf { it.isNotBlank() }
+	private fun linkDestination(node: ASTNode): String? = linkDestination(node, source)
 
 	private fun trimEqualDelimiters(children: List<ASTNode>, delimiter: IElementType): List<ASTNode> {
 		var left = 0

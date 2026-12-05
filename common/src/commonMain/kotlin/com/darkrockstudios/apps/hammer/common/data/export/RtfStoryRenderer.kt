@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.base.BuildMetadata
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.ExportFont
 import com.darkrockstudios.apps.hammer.common.data.ExportOptions
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.libs.rtfparserkmp.writer.RtfAlignment
 import com.darkrockstudios.libs.rtfparserkmp.writer.RtfBlock
 import com.darkrockstudios.libs.rtfparserkmp.writer.RtfBookmark
@@ -60,7 +61,6 @@ private const val LIST_INDENT_PER_LEVEL = 360
 // 15840 twips, with 1800 twip side margins and 1440 top and bottom, leaving 8640 by 12960 of text.
 private const val TEXT_WIDTH = 8640
 private const val TEXT_HEIGHT = 12960
-private val IMAGE_WIDTH = (TEXT_WIDTH * IMAGE_WIDTH_FRACTION).roundToInt()
 private val MAX_IMAGE_HEIGHT = (TEXT_HEIGHT * MAX_IMAGE_HEIGHT_FRACTION).roundToInt()
 
 /**
@@ -259,7 +259,7 @@ private fun renderMarkdownRtf(
 		when (block) {
 			is ProseBlock.Paragraph -> blocks += bodyParagraph(block.spans, primary, proseSpaceAfter, block.align)
 			is ProseBlock.Image -> blocks += picture(block.imageId)?.let {
-				pictureBlock(it, previous = parsed.getOrNull(index - 1), next = parsed.getOrNull(index + 1))
+				pictureBlock(it, block.layout, previous = parsed.getOrNull(index - 1), next = parsed.getOrNull(index + 1))
 			} ?: bodyParagraph(block.spans, primary, proseSpaceAfter)
 			ProseBlock.Blank -> blocks += bodyParagraph(emptyList(), primary, proseSpaceAfter)
 			is ProseBlock.Heading -> blocks += headingParagraph(block, primary, secondary)
@@ -300,11 +300,20 @@ internal fun decodedOnce(
 	return { id -> if (id in rasters) rasters[id] else images[id]?.let(decode).also { rasters[id] = it } }
 }
 
-/** A centred picture set a paragraph gap from its neighbours, unless a blank line already parts them. */
-private fun pictureBlock(image: ExportRaster, previous: ProseBlock?, next: ProseBlock?): RtfPicture = rtfPicture(
+/**
+ * A picture at the width and side its [layout] asks, set a paragraph gap from its neighbours, unless a
+ * blank line already parts them.
+ */
+private fun pictureBlock(
+	image: ExportRaster,
+	layout: ImageLayout,
+	previous: ProseBlock?,
+	next: ProseBlock?,
+): RtfPicture = rtfPicture(
 	image,
-	maxWidth = IMAGE_WIDTH,
+	maxWidth = (TEXT_WIDTH * layout.widthFraction).roundToInt(),
 	maxHeight = MAX_IMAGE_HEIGHT,
+	side = layout.side,
 	spaceBeforeTwips = if (previous == ProseBlock.Blank) 0 else PARAGRAPH_SPACE_AFTER,
 	spaceAfterTwips = if (next == ProseBlock.Blank) 0 else PARAGRAPH_SPACE_AFTER,
 )
@@ -313,13 +322,14 @@ private fun pictureBlock(image: ExportRaster, previous: ProseBlock?, next: Prose
 private fun coverPicture(image: ExportRaster): RtfPicture =
 	rtfPicture(image, maxWidth = TEXT_WIDTH, maxHeight = TEXT_HEIGHT, spaceBeforeTwips = 0, spaceAfterTwips = 0)
 
-/** [image] centred at [maxWidth] twips wide, narrowed if need be to keep within [maxHeight]. */
+/** [image] against [side] at [maxWidth] twips wide, narrowed if need be to keep within [maxHeight]. */
 private fun rtfPicture(
 	image: ExportRaster,
 	maxWidth: Int,
 	maxHeight: Int,
 	spaceBeforeTwips: Int,
 	spaceAfterTwips: Int,
+	side: ProseAlign = ProseAlign.CENTER,
 ): RtfPicture {
 	var width = maxWidth
 	var height = (width * image.aspectRatio).roundToInt()
@@ -338,10 +348,9 @@ private fun rtfPicture(
 		goalWidthTwips = width.coerceAtLeast(1),
 		goalHeightTwips = height.coerceAtLeast(1),
 		style = RtfParagraphStyle(
-			alignment = RtfAlignment.Center,
 			spaceBeforeTwips = spaceBeforeTwips,
 			spaceAfterTwips = spaceAfterTwips,
-		),
+		).aligned(side),
 	)
 }
 

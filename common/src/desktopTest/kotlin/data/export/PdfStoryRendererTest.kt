@@ -330,12 +330,18 @@ class PdfStoryRendererTest {
 		assertTrue(drawnImages.isEmpty())
 	}
 
-	private fun preparedImage(bytes: ByteArray, extension: String, width: Float, maxHeight: Float): ProseLayout.Image {
+	private fun preparedImage(
+		bytes: ByteArray,
+		extension: String,
+		width: Float,
+		maxHeight: Float,
+		source: String = "hammer://image/1",
+	): ProseLayout.Image {
 		val metrics = defaultPdfDriverFactory().create(PdfMetadata(), emptyList())
 		val prose = try {
 			val picture = prosePicture(ExportImage(1, "Cat", extension, bytes))
 			prepareProse(
-				"![image](hammer://image/1)",
+				"![image]($source)",
 				ProseColors(),
 				metrics.fontMetrics,
 				width,
@@ -357,6 +363,26 @@ class PdfStoryRendererTest {
 		assertEquals(280f, layout.width, 0.01f)
 		assertEquals(140f, layout.height, 0.01f)
 		assertEquals(60f, layout.inset, 0.01f)
+	}
+
+	@Test
+	fun `an image with a width setting spans that share of the text width`() {
+		val layout = preparedImage(encoded("png"), "png", width = 400f, maxHeight = 1000f, source = "hammer://image/1?w=50")
+
+		assertEquals(200f, layout.width, 0.01f)
+		assertEquals(100f, layout.height, 0.01f)
+		assertEquals(100f, layout.inset, 0.01f)
+	}
+
+	@Test
+	fun `an image set left sits against the left margin and one set right against the right`() {
+		val left = preparedImage(encoded("png"), "png", width = 400f, maxHeight = 1000f, source = "hammer://image/1?w=50&align=left")
+		val right = preparedImage(encoded("png"), "png", width = 400f, maxHeight = 1000f, source = "hammer://image/1?align=right")
+
+		assertEquals(0f, left.inset, 0.01f)
+		assertEquals(200f, left.width, 0.01f)
+		assertEquals(400f - 280f, right.inset, 0.01f)
+		assertEquals(280f, right.width, 0.01f)
 	}
 
 	@Test
