@@ -1,6 +1,6 @@
 [versions]
 # App Versions
-app = "3.12.4"
+app = "3.12.3"
 data_version = "1.0"
 
 # Kotlin
