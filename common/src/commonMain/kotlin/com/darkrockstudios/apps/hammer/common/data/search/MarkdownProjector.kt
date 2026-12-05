@@ -566,7 +566,8 @@ class MarkdownProjector(
 
 	/**
 	 * The id of the project image named by the destination of the image whose alt text closes at
-	 * [altEnd] and which ends at [end], or -1 when the destination is not `hammer://image/<id>`.
+	 * [altEnd] and which ends at [end], or -1 when the destination is not `hammer://image/<id>`,
+	 * with or without layout settings.
 	 */
 	private fun projectImageId(altEnd: Int, end: Int): Int {
 		var i = altEnd + 2
@@ -587,8 +588,16 @@ class MarkdownProjector(
 			i++
 		}
 		if (i == digitsStart || i >= end) return -1
+		// Layout settings (`?w=50&align=left`), in the characters ImageReferenceSyntax allows for them.
+		if (src[i] == '?') {
+			i++
+			while (i < end && src[i].isImageSettingChar()) i++
+			if (i >= end) return -1
+		}
 		val next = src[i]
 		val closes = if (bracketed) next == '>' else next.isSpaceOrTabChar() || next == ')'
 		return if (closes) id.toInt() else -1
 	}
 }
+
+private fun Char.isImageSettingChar(): Boolean = this in 'A'..'Z' || this in 'a'..'z' || this in '0'..'9' || this == '=' || this == '&'

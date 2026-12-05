@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.base.BuildMetadata
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.ExportOptions
 import com.darkrockstudios.apps.hammer.common.data.ManuscriptContact
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.util.zip.InMemoryZipEntry
 import com.darkrockstudios.apps.hammer.common.util.zip.writeZip
 import nl.adaptivity.xmlutil.XMLConstants
@@ -136,9 +137,9 @@ private val LEADING_ARTICLES = setOf("the", "a", "an")
  * [chapters] it follows the title, on a page of its own in the novel layout. Links are written as
  * their text.
  *
- * A project image on a line of its own is embedded from [images], centred at 70% of the text width
- * and no taller than 60% of the text height. One missing there, an SVG, or one [exportRaster] cannot
- * read is written as its name. There is no cover.
+ * A project image on a line of its own is embedded from [images], at the width and side its layout
+ * asks (centred at 70% of the text width by default) and no taller than 60% of the text height. One
+ * missing there, an SVG, or one [exportRaster] cannot read is written as its name. There is no cover.
  *
  * [clock] dates the package's creation and modification in its core properties.
  */
@@ -788,7 +789,7 @@ private class MarkdownDocxWriter(
 				is ProseBlock.Image -> {
 					val media = ctx.mediaFor(block.imageId)
 					if (media != null) {
-						picture(block.name, media)
+						picture(block.name, media, block.layout)
 					} else {
 						paragraph(style = null, numId = null) { runs(block.spans) }
 					}
@@ -865,9 +866,9 @@ private class MarkdownDocxWriter(
 		}
 	}
 
-	private fun picture(name: String, media: DocxMedia) {
-		val (cx, cy) = imageExtent(media.raster.aspectRatio, IMAGE_WIDTH_FRACTION, MAX_IMAGE_HEIGHT_FRACTION)
-		writer.picture(name = name, media = media, drawingId = ctx.nextDrawingId(), cx = cx, cy = cy)
+	private fun picture(name: String, media: DocxMedia, layout: ImageLayout) {
+		val (cx, cy) = imageExtent(media.raster.aspectRatio, layout.widthFraction, MAX_IMAGE_HEIGHT_FRACTION)
+		writer.picture(name = name, media = media, drawingId = ctx.nextDrawingId(), cx = cx, cy = cy, side = layout.side)
 	}
 
 	private fun paragraph(
@@ -901,8 +902,8 @@ private class MarkdownDocxWriter(
 }
 
 /**
- * A centred paragraph holding [media] inline at [cx] by [cy] EMUs, described by [name]. Single spaced,
- * since double spacing would add half the image's height again below it.
+ * A paragraph holding [media] inline at [cx] by [cy] EMUs against [side], described by [name]. Single
+ * spaced, since double spacing would add half the image's height again below it.
  */
 private fun XmlWriter.picture(
 	name: String,
@@ -910,11 +911,12 @@ private fun XmlWriter.picture(
 	drawingId: Int,
 	cx: Long,
 	cy: Long,
+	side: ProseAlign,
 ) {
 	w("p") {
 		w("pPr") {
 			spacing(line = SINGLE_SPACED)
-			wVal("jc", "center")
+			wVal("jc", side.docxJustification)
 		}
 		w("r") {
 			w("drawing") {

@@ -59,6 +59,15 @@ class ExportProseTest {
 	}
 
 	@Test
+	fun `a laid out image block carries its width and side`() {
+		val prose = proseOf("![image](hammer://image/3?w=50&align=left)\n\n![image](hammer://image/3?align=right)", setOf(3)) { "Cat" }
+		assertEquals(
+			"""[{"type":"image","id":3,"name":"Cat","width":50,"align":"left"},{"type":"blank"},{"type":"image","id":3,"name":"Cat","align":"right"}]""",
+			OperationJson.encodeToString(ListSerializer(ExportBlock.serializer()), prose),
+		)
+	}
+
+	@Test
 	fun `a project image whose file is not delivered arrives as its name`() {
 		val prose = proseOf("![image](hammer://image/3)", setOf(4)) { id -> if (id == 3) "Cheshire Cat" else null }
 		assertEquals(

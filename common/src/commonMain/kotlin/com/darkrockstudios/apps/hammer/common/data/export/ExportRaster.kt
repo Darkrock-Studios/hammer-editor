@@ -3,9 +3,24 @@ package com.darkrockstudios.apps.hammer.common.data.export
 import com.conamobile.pdfkmp.image.readImageInfo
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.image.ImageFormat
+import com.darkrockstudios.apps.hammer.base.markdown.ProseAlign
+import com.darkrockstudios.apps.hammer.common.data.references.ImageAlign
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 
-/** The share of the text width an embedded image takes: the editor's `HammerImageBlockSize`. */
-internal const val IMAGE_WIDTH_FRACTION = 0.7f
+/** The share of the text width, in percent, an embedded image takes: the editor's `HammerImageBlockSize`. */
+internal const val IMAGE_WIDTH_PERCENT = 70
+
+/** The percentage of the text width [this] image takes: its own setting, else [IMAGE_WIDTH_PERCENT]. */
+internal val ImageLayout.widthPercentOrDefault: Int get() = widthPercent ?: IMAGE_WIDTH_PERCENT
+
+internal val ImageLayout.widthFraction: Float get() = widthPercentOrDefault / 100f
+
+/** The side [this] image is drawn against; centred when it names none. */
+internal val ImageLayout.side: ProseAlign get() = when (align) {
+	ImageAlign.LEFT -> ProseAlign.LEFT
+	ImageAlign.RIGHT -> ProseAlign.RIGHT
+	null -> ProseAlign.CENTER
+}
 
 /** The share of the text height (the page height in PDF) a tall embedded image is shrunk to fit. */
 internal const val MAX_IMAGE_HEIGHT_FRACTION = 0.6f

@@ -11,6 +11,7 @@ import kotlinx.html.*
 import kotlinx.html.stream.appendHTML
 import okio.BufferedSink
 import com.darkrockstudios.apps.hammer.base.markdown.ProseHtml
+import com.darkrockstudios.apps.hammer.common.data.references.ImageLayout
 import com.darkrockstudios.apps.hammer.common.data.references.ImageReferenceSyntax
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
@@ -255,28 +256,39 @@ private fun BODY.chapterBody(
 }
 
 /**
- * Writes a `hammer://image` reference to a packaged image as an `img` of it described by the image's
- * name, and one to an image that could not be packaged as the name from [imageNames] in plain text, or
- * as nothing without one: its alt text carries no meaning. Any other image is written as its alt text,
- * as an EPUB reader loads only resources packaged in the book.
+ * Writes a `hammer://image` reference to a packaged image as an `img` of it laid out as the reference
+ * asks, described by the image's name, and one to an image that could not be packaged as the name
+ * from [imageNames] in plain text, or as nothing without one: its alt text carries no meaning. Any
+ * other image is written as its alt text, as an EPUB reader loads only resources packaged in the book.
  */
 private class EpubImageProvider(
 	linkMap: LinkMap,
 	private val images: Map<Int, PackagedImage>,
 	private val imageNames: Map<Int, String>,
 ) : ImageGeneratingProvider(linkMap, null) {
+	private var standalone = StandaloneImages("")
+
 	override fun renderLink(
 		visitor: HtmlGenerator.HtmlGeneratingVisitor,
 		text: String,
 		node: ASTNode,
 		info: RenderInfo,
 	) {
-		val imageId = ImageReferenceSyntax.parseId(info.destination.toString())
+		if (standalone.text !== text) standalone = StandaloneImages(text)
+		val imageId = ImageReferenceSyntax.parseId(unescapeXml(info.destination.toString()))
 		val image = imageId?.let(images::get)
 		when {
 			// Written as an HTML void tag; selfCloseHtmlVoidTags closes it for XHTML.
-			image != null ->
-				visitor.consumeTagOpen(node, "img", "src=\"${image.href}\"", "alt=\"${escapeXml(image.name)}\"")
+			image != null -> {
+				val src = "src=\"${image.href}\""
+				val alt = "alt=\"${escapeXml(image.name)}\""
+				val style = standalone.layoutOf(node)?.let(::layoutStyle)
+				if (style == null) {
+					visitor.consumeTagOpen(node, "img", src, alt)
+				} else {
+					visitor.consumeTagOpen(node, "img", src, alt, "style=\"$style\"")
+				}
+			}
 
 			imageId != null -> imageNames[imageId]?.let { visitor.consumeHtml(escapeXml(it)) }
 			else -> labelProvider.processNode(visitor, text, info.label)
@@ -284,11 +296,26 @@ private class EpubImageProvider(
 	}
 }
 
-private fun escapeXml(value: String): String = value
+/** The inline style for an image at [layout], or null for the default, which keeps the book's own size. */
+private fun layoutStyle(layout: ImageLayout): String? {
+	if (layout == ImageLayout.DEFAULT) return null
+	// The stylesheet centres an image with auto margins; zeroing one side's puts it against that side.
+	val side = layout.align?.let { ";margin-${it.key}:0" }.orEmpty()
+	return "width:${layout.widthPercentOrDefault}%$side"
+}
+
+internal fun escapeXml(value: String): String = value
 	.replace("&", "&amp;")
 	.replace("<", "&lt;")
 	.replace(">", "&gt;")
 	.replace("\"", "&quot;")
+
+// The generator hands a destination over HTML-escaped.
+private fun unescapeXml(value: String): String = value
+	.replace("&quot;", "\"")
+	.replace("&gt;", ">")
+	.replace("&lt;", "<")
+	.replace("&amp;", "&")
 
 private fun packageImage(image: ExportImage): PackagedImage? {
 	val extension = image.fileExtension.lowercase()

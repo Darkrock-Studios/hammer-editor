@@ -24,9 +24,11 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.HostOs
 import com.darkrockstudios.apps.hammer.common.compose.LocalImageProvider
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MARKDOWN_FORMAT_BAR_INSERT_IMAGE_TAG
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownEditField
+import com.darkrockstudios.apps.hammer.common.hostOs
 import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.texteditor.richstyle.ImageBlockResource
@@ -102,7 +104,9 @@ class MarkdownEditFieldImageLoadTest {
 
 		compose.onNodeWithTag(EDITOR_TAG).performClick()
 		compose.onNodeWithTag(EDITOR_TAG).performKeyInput {
-			withKeyDown(Key.CtrlLeft) { pressKey(Key.MoveEnd) }
+			// The editor's key bindings follow the platform: macOS has no Ctrl+End, and goes to the end with Cmd+Down.
+			if (hostOs == HostOs.MacOs) withKeyDown(Key.MetaLeft) { pressKey(Key.DirectionDown) }
+			else withKeyDown(Key.CtrlLeft) { pressKey(Key.MoveEnd) }
 		}
 		compose.waitForIdle()
 
