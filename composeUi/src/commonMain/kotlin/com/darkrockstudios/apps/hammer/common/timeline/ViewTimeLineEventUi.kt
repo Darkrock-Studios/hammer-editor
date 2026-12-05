@@ -65,6 +65,9 @@ internal const val DIALOG_MORPH_MS = 320
 /** The shared bounds an event's mark on the drawing hands to the dialog opened from it. */
 internal fun eventDialogKey(eventId: Int) = "timeline-event-dialog-$eventId"
 
+/** The shared element an event's card shares with the full-screen event opened from it. */
+internal fun eventCardKey(eventId: Int) = "timeline-card-$eventId"
+
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ViewTimeLineEventUi(
@@ -75,6 +78,7 @@ fun ViewTimeLineEventUi(
 	sharedTransitionScope: SharedTransitionScope,
 	animatedVisibilityScope: AnimatedVisibilityScope,
 	dialog: Boolean = false,
+	fromMark: Boolean = false,
 	onFrame: (() -> Unit)? = null,
 	dialogBackProgress: () -> Float = { 0f },
 ) {
@@ -128,19 +132,9 @@ fun ViewTimeLineEventUi(
 					.then(if (isEditing && isEvent) Modifier.fillMaxHeight() else Modifier)
 					.then(
 						if (dialog) {
-							// The whole card, frame and all, grows out of the event's mark on the drawing
-							// and shrinks back into it, laid out afresh at each size and staying opaque
-							// until it has nearly landed. A back gesture shrinks it as it pulls, and a tap
-							// on the card is kept from reaching the scrim.
-							Modifier
-								.sharedBounds(
-									sharedContentState = rememberSharedContentState(eventDialogKey(component.eventId)),
-									animatedVisibilityScope = animatedVisibilityScope,
-									enter = fadeIn(tween(DIALOG_CARD_FADE_MS)),
-									exit = fadeOut(tween(DIALOG_CARD_FADE_MS, delayMillis = DIALOG_MORPH_MS - DIALOG_CARD_FADE_MS)),
-									boundsTransform = { _, _ -> tween(DIALOG_MORPH_MS, easing = FastOutSlowInEasing) },
-									resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-								)
+							// A back gesture shrinks the card as it pulls, and a tap on the card is kept
+							// from reaching the scrim.
+							markMorph(eventDialogKey(component.eventId), animatedVisibilityScope)
 								.graphicsLayer {
 									val scale = 1f - DIALOG_BACK_SHRINK * dialogBackProgress()
 									scaleX = scale
@@ -148,13 +142,13 @@ fun ViewTimeLineEventUi(
 								}
 								.cardFrame()
 								.pointerInput(Unit) { detectTapGestures() }
+						} else if (fromMark) {
+							markMorph(eventCardKey(component.eventId), animatedVisibilityScope).cardFrame()
 						} else {
 							Modifier
 								.cardFrame()
 								.sharedElement(
-									sharedContentState = rememberSharedContentState(
-										key = "timeline-card-${event?.id}",
-									),
+									sharedContentState = rememberSharedContentState(eventCardKey(component.eventId)),
 									animatedVisibilityScope = animatedVisibilityScope,
 								)
 						}
@@ -323,6 +317,24 @@ fun ViewTimeLineEventUi(
 		}
 	}
 }
+
+/**
+ * The whole card, frame and all, grows out of an event's mark on the drawing and shrinks back into
+ * it, laid out afresh at each size and staying opaque until it has nearly landed. Shared bounds
+ * rather than an element, so the card stays drawn on the way back into the mark, which has nothing
+ * of its own to draw.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.markMorph(key: String, animatedVisibilityScope: AnimatedVisibilityScope): Modifier =
+	Modifier.sharedBounds(
+		sharedContentState = rememberSharedContentState(key),
+		animatedVisibilityScope = animatedVisibilityScope,
+		enter = fadeIn(tween(DIALOG_CARD_FADE_MS)),
+		exit = fadeOut(tween(DIALOG_CARD_FADE_MS, delayMillis = DIALOG_MORPH_MS - DIALOG_CARD_FADE_MS)),
+		boundsTransform = { _, _ -> tween(DIALOG_MORPH_MS, easing = FastOutSlowInEasing) },
+		resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+	)
 
 /** The card's surface and hairline frame. */
 @Composable

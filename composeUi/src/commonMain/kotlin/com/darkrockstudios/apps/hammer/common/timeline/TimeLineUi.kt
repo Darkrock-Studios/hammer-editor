@@ -18,7 +18,9 @@ import androidx.compose.material.icons.filled.Create
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,7 +35,9 @@ import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.components.timeline.TimeLine
 import com.darkrockstudios.apps.hammer.common.compose.LocalRootFabState
+import com.darkrockstudios.apps.hammer.common.compose.LocalScreenCharacteristic
 import com.darkrockstudios.apps.hammer.common.compose.RootSnackbarHostState
+import com.darkrockstudios.apps.hammer.common.compose.WindowWidthSizeClass
 import com.darkrockstudios.apps.hammer.common.compose.focus.FocusFirstPaneOnArrival
 import com.darkrockstudios.apps.hammer.common.compose.focus.PaneId
 import com.darkrockstudios.apps.hammer.common.compose.focus.escapeToContainer
@@ -70,6 +74,17 @@ fun TimeLineUi(
 	// timeline, whose drawing would otherwise show the last one's layout while it is laid out.
 	val lastLayout = remember(component, selection) { LastTimelineLayout() }
 	val switcher = remember(component) { TimelineSwitcherActions.of(component) }
+	val compact = LocalScreenCharacteristic.current.windowWidthClass == WindowWidthSizeClass.Compact
+	// On a phone the event over the drawing is full screen, and morphs out of its mark and back into it.
+	val overDrawing = overDrawing(state)
+	// A dialog the window has narrowed under moves to full screen, unless it holds an edit.
+	val dialogEvent = dialog.child?.instance
+	LaunchedEffect(compact, dialogEvent) {
+		if (compact && dialogEvent != null && !dialogEvent.state.value.isEditing) {
+			dialogEvent.closeEvent()
+			component.showViewEvent(dialogEvent.eventId)
+		}
+	}
 
 	SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
 		Box(modifier = Modifier.fillMaxSize()) {
@@ -95,8 +110,8 @@ fun TimeLineUi(
 							scope = scope,
 							viewEvent = component::showViewEvent,
 							switcher = switcher,
-							openEvent = component::showEventDialog,
-							openedEventId = dialog.child?.instance?.eventId,
+							openEventDialog = component::showEventDialog,
+							openedEventId = dialogEvent?.eventId,
 							lastLayout = lastLayout,
 							sharedTransitionScope = this@SharedTransitionLayout,
 							animatedVisibilityScope = this@ChildStack,
@@ -118,6 +133,7 @@ fun TimeLineUi(
 							rootSnackbar = rootSnackbar,
 							sharedTransitionScope = this@SharedTransitionLayout,
 							animatedVisibilityScope = this@ChildStack,
+							fromMark = compact && overDrawing,
 						)
 					}
 
@@ -184,6 +200,17 @@ private fun SharedTransitionScope.EventDialog(
 	}
 }
 
+
+/** Whether the timeline's overview, under whatever covers it, shows the drawing. */
+@Composable
+private fun overDrawing(stack: com.arkivanov.decompose.router.stack.ChildStack<*, TimeLine.Destination>): Boolean {
+	val overview = stack.items.firstNotNullOfOrNull { (it.instance as? TimeLine.Destination.TimeLineOverviewDestination)?.component }
+		?: return false
+	val overviewState = overview.state.subscribeAsState()
+	// Derived, so the timeline recomposes only when the answer changes, not on every overview update.
+	val showsDrawing by remember(overviewState) { derivedStateOf { overviewState.value.showsDrawing } }
+	return showsDrawing
+}
 
 /**
  * Follows a predictive back gesture over [dialog] while it is [isOpen] and not editing: the progress

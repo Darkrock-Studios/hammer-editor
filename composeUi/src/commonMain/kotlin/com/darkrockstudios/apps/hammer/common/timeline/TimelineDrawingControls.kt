@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.timeline
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -72,16 +73,41 @@ internal fun EventMarkSource(
 	modifier: Modifier = Modifier,
 ) {
 	AnimatedVisibility(visible = visible, enter = EnterTransition.None, exit = ExitTransition.None, modifier = modifier) {
-		with(sharedTransitionScope) {
-			Box(
-				modifier = Modifier
-					.fillMaxSize()
-					.sharedElement(
-						sharedContentState = rememberSharedContentState(eventDialogKey(eventId)),
-						animatedVisibilityScope = this@AnimatedVisibility,
-					),
-			)
-		}
+		MarkSource(eventDialogKey(eventId), sharedTransitionScope, this, Modifier.fillMaxSize())
+	}
+}
+
+/**
+ * An invisible stand-in for an event's mark that the full-screen event opened from it grows out of.
+ * It rides the stack's own transition, as the list's rows do: the drawing is composed afresh on the
+ * way back, so a visibility of its own would never animate the return.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun FullScreenEventMarkSource(
+	eventId: Int,
+	sharedTransitionScope: SharedTransitionScope,
+	animatedVisibilityScope: AnimatedVisibilityScope,
+	modifier: Modifier = Modifier,
+) {
+	MarkSource(eventCardKey(eventId), sharedTransitionScope, animatedVisibilityScope, modifier)
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun MarkSource(
+	key: String,
+	sharedTransitionScope: SharedTransitionScope,
+	animatedVisibilityScope: AnimatedVisibilityScope,
+	modifier: Modifier,
+) {
+	with(sharedTransitionScope) {
+		Box(
+			modifier = modifier.sharedElement(
+				sharedContentState = rememberSharedContentState(key),
+				animatedVisibilityScope = animatedVisibilityScope,
+			),
+		)
 	}
 }
 
