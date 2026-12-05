@@ -236,7 +236,8 @@ compose.desktop {
 		// JVM warnings default to stdout, which carries the CLI's and MCP server's output. A missing or
 		// stale AOT cache is expected, so its messages are noise.
 		jvmArgs("-Xlog:disable", "-Xlog:all=warning:stderr", "-Xlog:aot*=off,cds*=off:stderr")
-		jvmArgs.addAll(aotCacheArgs)
+		// The App Store sandbox kills the training run's launcher and its JVM's helpers, so those builds have no cache.
+		if (!isAppStoreRelease) jvmArgs.addAll(aotCacheArgs)
 		if (isAppStoreRelease) {
 			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
 			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
@@ -366,7 +367,8 @@ tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.
 }
 // Compose strips the runtime's bin/java, but the training run's JVM starts it at exit to assemble the AOT
 // cache. It also dumps the JDK's base class data archive, used by runs without an AOT cache, which jlink's
-// --generate-cds-archive would do with the stripped one.
+// --generate-cds-archive would do with the stripped one. jpackage refuses an App Store runtime with a bin
+// folder, and those builds train no cache, so there it goes once the archives are dumped.
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
 	val execOps = project.providers
 	val isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows
@@ -384,6 +386,7 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 		dump()
 		// Used when the default heap is too large for compressed oops (machines with 128 GB or more).
 		dump("-XX:-UseCompressedOops", "-XX:SharedArchiveFile=${image.resolve("$vmDir/classes_nocoops.jsa").absolutePath}")
+		if (isAppStoreRelease) image.resolve("bin").deleteRecursively()
 	}
 }
 // Nothing expands $HOME outside the jpackage launcher.
@@ -426,7 +429,7 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 // end up adhoc-signed and fail App Store validation (ITMS-90238).
 val signMacAppResources = tasks.register("signMacAppResources") {
 	group = "macOS"
-	description = "Re-sign Mach-O files under Contents/app/resources/ and the training launcher, and re-seal the bundle"
+	description = "Re-sign Mach-O files under Contents/app/resources/ and re-seal the bundle"
 	onlyIf { isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
 	dependsOn(unquarantineMacApp)
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
@@ -460,16 +463,14 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 				codesign(f, runtimeEntitlements)
 			}
 		}
-		// The AOT cache's training launcher, added after jpackage signed the bundle.
-		val trainer = AppImageLayout.MacOs.launcher(app, "hammer-train")
-		if (trainer.isFile) codesign(trainer, appEntitlements)
 		// Re-seal the outermost bundle (no --deep) to pick up the new hashes.
 		logger.lifecycle("Re-sealing ${app.name}")
 		codesign(app, appEntitlements)
 	}
 }
-// jpackage gives the app one launcher. The AOT cache's training run gets a hidden second one, and on
-// Windows, where a GUI launcher shows no output in a terminal, the command line gets a console twin.
+// jpackage gives the app one launcher. The AOT cache's training run gets a hidden second one, except in
+// the App Store build, which has no cache, and on Windows, where a GUI launcher shows no output in a
+// terminal, the command line gets a console twin.
 // The installers and the MSIX are built from this app image.
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
 	doLast {
@@ -482,8 +483,10 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 			os.isMacOsX -> AppImageLayout.MacOs
 			else -> AppImageLayout.Linux
 		}
-		addLauncher(appImage, layout, launcher = "hammer", name = "hammer-train") { option ->
-			if (option == aotCacheArg) aotTrainingArgs else listOf(option)
+		if (!isAppStoreRelease) {
+			addLauncher(appImage, layout, launcher = "hammer", name = "hammer-train") { option ->
+				if (option == aotCacheArg) aotTrainingArgs else listOf(option)
+			}
 		}
 		if (os.isWindows) addLauncher(appImage, layout, launcher = "hammer", name = "hammer-cli", binary = ::withConsoleSubsystem)
 	}
