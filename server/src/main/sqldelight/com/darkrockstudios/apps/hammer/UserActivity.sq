@@ -8,7 +8,7 @@ import kotlin.time.Instant;
 -- retention window.
 CREATE TABLE user_activity (
     user_id BIGINT NOT NULL,
-    activity_type TEXT NOT NULL,            -- 'SYNC' or 'WEB'
+    activity_type TEXT NOT NULL,            -- 'SYNC', 'WEB' or 'LANGUAGETOOL'
     hour_bucket TIMESTAMPTZ AS Instant NOT NULL,
     FOREIGN KEY(user_id) REFERENCES account(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, activity_type, hour_bucket)

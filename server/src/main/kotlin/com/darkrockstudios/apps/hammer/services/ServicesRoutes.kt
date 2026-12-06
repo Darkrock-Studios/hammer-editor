@@ -4,6 +4,8 @@ import com.darkrockstudios.apps.hammer.base.http.HammerService
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.SERVICES_ROUTE
 import com.darkrockstudios.apps.hammer.base.http.ServicesResponse
+import com.darkrockstudios.apps.hammer.monitoring.ActivityType
+import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
 import com.darkrockstudios.apps.hammer.plugins.USER_AUTH
 import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
@@ -36,6 +38,7 @@ private val PASSED_THROUGH = setOf(
 /** [languageToolEnabled] is the server config's switch: off, the LanguageTool routes are not installed. */
 fun Route.servicesRoutes(languageToolEnabled: Boolean) {
 	val languageTool: LanguageToolProxy by application.inject()
+	val userActivity: UserActivityCollector by application.inject()
 
 	authenticate(USER_AUTH) {
 		route("/$SERVICES_ROUTE/{userId}") {
@@ -47,9 +50,9 @@ fun Route.servicesRoutes(languageToolEnabled: Boolean) {
 			}
 			if (languageToolEnabled) {
 				route("/${HammerService.LANGUAGETOOL}/v2") {
-					post("/check") { call.languageToolCheck(languageTool) }
+					post("/check") { call.languageToolCheck(languageTool, userActivity) }
 					get("/languages") {
-						val config = call.activeConfig(languageTool) ?: return@get
+						val config = call.activeConfig(languageTool, userActivity) ?: return@get
 						if (!call.withinRateLimit(languageTool, config)) return@get
 						call.respondUpstream(languageTool.languages(config))
 					}
@@ -60,12 +63,14 @@ fun Route.servicesRoutes(languageToolEnabled: Boolean) {
 }
 
 /** The config when an upstream is set; otherwise responds and returns null. */
-private suspend fun ApplicationCall.activeConfig(proxy: LanguageToolProxy): LanguageToolConfig? {
+private suspend fun ApplicationCall.activeConfig(proxy: LanguageToolProxy, userActivity: UserActivityCollector): LanguageToolConfig? {
 	val config = proxy.config()
 	if (!config.isConfigured) {
 		respondError(HttpStatusCode.NotFound, ERR_KEY_UNAVAILABLE)
 		return null
 	}
+	// Recorded here, ahead of the rate limit, so a throttled user still counts as active.
+	userActivity.record(principal<ServerUserIdPrincipal>()!!.id, ActivityType.LANGUAGETOOL)
 	return config
 }
 
@@ -77,8 +82,8 @@ private suspend fun ApplicationCall.withinRateLimit(proxy: LanguageToolProxy, co
 	return false
 }
 
-private suspend fun ApplicationCall.languageToolCheck(proxy: LanguageToolProxy) {
-	val config = activeConfig(proxy) ?: return
+private suspend fun ApplicationCall.languageToolCheck(proxy: LanguageToolProxy, userActivity: UserActivityCollector) {
+	val config = activeConfig(proxy, userActivity) ?: return
 	if (!request.contentType().match(ContentType.Application.FormUrlEncoded)) {
 		respondError(HttpStatusCode.UnsupportedMediaType, ERR_KEY_CONTENT_TYPE)
 		return

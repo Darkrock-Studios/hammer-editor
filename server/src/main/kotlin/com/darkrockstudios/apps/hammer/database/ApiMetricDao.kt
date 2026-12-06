@@ -52,4 +52,10 @@ open class ApiMetricDao(
 		withContext(ioDispatcher) {
 			queries.getBucketsSince(bucketSize, since).executeAsList()
 		}
+
+	companion object {
+		/** The `api_metric_bucket.bucket_size` values. */
+		const val BUCKET_HOUR = "HOUR"
+		const val BUCKET_DAY = "DAY"
+	}
 }

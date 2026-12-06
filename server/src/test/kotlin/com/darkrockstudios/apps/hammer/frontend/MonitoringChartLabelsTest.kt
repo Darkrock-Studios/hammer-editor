@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.frontend
 
 import com.darkrockstudios.apps.hammer.database.ReaderDay
 import com.darkrockstudios.apps.hammer.monitoring.DailyActiveUsers
+import com.darkrockstudios.apps.hammer.monitoring.LanguageToolDay
 import com.darkrockstudios.apps.hammer.monitoring.TimeSeriesPoint
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -48,6 +49,14 @@ class MonitoringChartLabelsTest {
 	@Test
 	fun `readers chart labels the UTC day`() {
 		val json = buildReadersChart(listOf(ReaderDay(day = utcDay, count = 7L)))
+
+		assertTrue(json.contains("Aug 17"), json)
+		assertFalse(json.contains("Aug 16"), json)
+	}
+
+	@Test
+	fun `languagetool chart labels the UTC day`() {
+		val json = buildLanguageToolChart(listOf(LanguageToolDay(day = utcDay, requests = 4L, users = 2L)))
 
 		assertTrue(json.contains("Aug 17"), json)
 		assertFalse(json.contains("Aug 16"), json)

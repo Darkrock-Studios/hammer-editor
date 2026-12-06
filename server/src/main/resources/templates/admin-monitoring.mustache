@@ -193,6 +193,74 @@
 				{{/hasReaders}}
 			</section>
 
+			{{#languageToolFeatureEnabled}}
+			<!-- LanguageTool proxy usage: requests and distinct users -->
+			<section class="paper-section" id="mon-languagetool">
+				<div class="section-header">
+					<h2 class="section-header__title">{{msg.admin_mon_languagetool_title}}</h2>
+				</div>
+				<p class="section-description">{{msg.admin_mon_languagetool_subtitle}}</p>
+				{{#hasLanguageToolUsage}}
+					<div class="mon-au-grid">
+						<article class="mon-au-card">
+							<header class="mon-au-card__window">{{msg.admin_mon_window_24h}}</header>
+							<div class="mon-au-card__stats">
+								<div class="mon-au-stat mon-au-stat--sync">
+									<span class="mon-au-stat__value">{{ltRequests24h}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-spell-check"></i> {{msg.admin_mon_languagetool_requests}}</span>
+								</div>
+								<div class="mon-au-stat mon-au-stat--web">
+									<span class="mon-au-stat__value">{{ltUsers24h}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-users"></i> {{msg.admin_mon_languagetool_users}}</span>
+								</div>
+							</div>
+						</article>
+						<article class="mon-au-card">
+							<header class="mon-au-card__window">{{msg.admin_mon_window_7d}}</header>
+							<div class="mon-au-card__stats">
+								<div class="mon-au-stat mon-au-stat--sync">
+									<span class="mon-au-stat__value">{{ltRequests7d}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-spell-check"></i> {{msg.admin_mon_languagetool_requests}}</span>
+								</div>
+								<div class="mon-au-stat mon-au-stat--web">
+									<span class="mon-au-stat__value">{{ltUsers7d}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-users"></i> {{msg.admin_mon_languagetool_users}}</span>
+								</div>
+							</div>
+						</article>
+						<article class="mon-au-card">
+							<header class="mon-au-card__window">{{msg.admin_mon_window_30d}}</header>
+							<div class="mon-au-card__stats">
+								<div class="mon-au-stat mon-au-stat--sync">
+									<span class="mon-au-stat__value">{{ltRequests30d}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-spell-check"></i> {{msg.admin_mon_languagetool_requests}}</span>
+								</div>
+								<div class="mon-au-stat mon-au-stat--web">
+									<span class="mon-au-stat__value">{{ltUsers30d}}</span>
+									<span class="mon-au-stat__name"><i
+										class="fa-solid fa-users"></i> {{msg.admin_mon_languagetool_users}}</span>
+								</div>
+							</div>
+						</article>
+					</div>
+					<p class="section-description">{{msg.admin_mon_languagetool_errors}}: {{ltErrors30d}}</p>
+					<h3 class="mon-users-trend-title">{{msg.admin_mon_languagetool_trend}}</h3>
+					<div class="mon-chart" id="mon-languagetool-chart"></div>
+				{{/hasLanguageToolUsage}}
+				{{^hasLanguageToolUsage}}
+					<div class="empty-state">
+						<div class="empty-state__icon">✍️</div>
+						<p>{{msg.admin_mon_no_data}}</p>
+					</div>
+				{{/hasLanguageToolUsage}}
+			</section>
+			{{/languageToolFeatureEnabled}}
+
 			<!-- Editor reviews: "request an editor" requests, from sent to resolved -->
 			<section class="paper-section">
 				<div class="section-header">
@@ -442,6 +510,30 @@
 			lineOptions: { hideDots: 0, regionFill: 0 }
 		});
 	})();
+	{{#languageToolFeatureEnabled}}
+	(function () {
+		var el = document.getElementById("mon-languagetool-chart");
+		if (!el) return;
+		var data = {{{languageToolChartJson}}};
+		if (!data.labels || !data.labels.length) return;
+		var ChartCtor = (window.frappe && window.frappe.Chart) || window.Chart;
+		if (!ChartCtor) return;
+		new ChartCtor(el, {
+			data: {
+				labels: data.labels,
+				datasets: [
+					{ name: "{{msg.admin_mon_languagetool_requests}}", values: data.requests },
+					{ name: "{{msg.admin_mon_languagetool_users}}", values: data.users }
+				]
+			},
+			type: "line",
+			height: 240,
+			colors: ["#d97706", "#2563eb"],
+			axisOptions: { xAxisMode: "tick", xIsSeries: true },
+			lineOptions: { hideDots: 0, regionFill: 0 }
+		});
+	})();
+	{{/languageToolFeatureEnabled}}
 	(function () {
 		var el = document.getElementById("mon-reviews-chart");
 		if (!el) return;
