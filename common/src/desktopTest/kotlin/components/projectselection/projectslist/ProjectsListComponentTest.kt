@@ -162,6 +162,7 @@ class ProjectsListComponentTest : ComponentTest() {
 		globalSettingsStore = mockk(relaxed = true)
 		projectsRepository = mockk(relaxed = true)
 		every { projectsRepository.isSyncEnabled(any()) } returns true
+		every { projectsRepository.isUpgraded(any()) } returns true
 		every { projectsRepository.getOwner(any()) } returns null
 		synchronizer = mockk(relaxed = true)
 		networkConnectivity = mockk(relaxed = true)
@@ -909,13 +910,13 @@ class ProjectsListComponentTest : ComponentTest() {
 		runTest(mainTestDispatcher) {
 			givenProjectANotUpgraded()
 			val comp = newComponent()
+			context.start()
 			comp.showCreate()
 			comp.loadProjectList()
 			advanceUntilIdle()
 			assertIs<ProjectsList.ModalDestination.ProjectCreate>(comp.modalRouterState.value.child?.instance)
 
 			comp.hideCreate()
-			comp.loadProjectList()
 			advanceUntilIdle()
 
 			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)

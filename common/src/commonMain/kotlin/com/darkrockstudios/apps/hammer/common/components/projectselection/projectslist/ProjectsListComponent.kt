@@ -174,6 +174,12 @@ class ProjectsListComponent(
 		watchSettingsUpdates()
 		initialProjectSync()
 		watchProtocolMismatch()
+		// A dialog held back by another one, such as the startup sync, shows once that one closes.
+		modalRouterState.subscribe { slot ->
+			if (slot.child?.instance is ProjectsList.ModalDestination.None) {
+				scope.launch(mainDispatcher) { showUnreadableProjectsOnce(state.value.projects) }
+			}
+		}
 	}
 
 	private fun watchProtocolMismatch() {
@@ -282,8 +288,9 @@ class ProjectsListComponent(
 	private fun showUnreadableProjectsOnce(projects: List<ProjectData>) {
 		if (
 			!unreadableDialogShown &&
+			// The reload that ends a retry decides.
+			retryJob?.isActive != true &&
 			projects.any { it.unreadableReason != null } &&
-			// Left for a later load while another dialog, such as the startup sync, is open.
 			modalRouterState.value.child?.instance is ProjectsList.ModalDestination.None
 		) {
 			unreadableDialogShown = true

@@ -181,6 +181,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		globalSettingsStore = mockk(relaxed = true)
 		projectsRepository = mockk(relaxed = true)
 		every { projectsRepository.isSyncEnabled(any()) } returns true
+		every { projectsRepository.isUpgraded(any()) } returns true
 		every { projectsRepository.getOwner(any()) } returns null
 		serverProjectsApi = mockk()
 		ideasSynchronizer = mockk()

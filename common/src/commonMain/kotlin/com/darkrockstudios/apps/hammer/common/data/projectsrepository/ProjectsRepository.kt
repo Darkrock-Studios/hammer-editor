@@ -324,6 +324,13 @@ class ProjectsRepository(
 		projectsMetadataDatasource.readMetadata(projectDef)?.info?.syncEnabled ?: true
 
 	/**
+	 * False for a project the data migration could not read or upgrade, which is left at its old
+	 * data version: it must not be opened or synced until a later migration finishes it.
+	 */
+	fun isUpgraded(projectDef: ProjectDef): Boolean =
+		(projectsMetadataDatasource.readMetadata(projectDef)?.info?.dataVersion ?: -1) >= PROJECT_DATA_VERSION
+
+	/**
 	 * Only the flag changes: the journal keeps recording edits, so turning sync back on resumes.
 	 * False when `project.toml` cannot be read.
 	 */
@@ -649,21 +656,27 @@ class ProjectsRepository(
 	 */
 	suspend fun healUnmarkedProjectDirectories(): List<ProjectDef> =
 		scan().unmarked.mapNotNull {
-			adoptUnmarkedDirectory(it.name, it.dir, ProjectId.randomUUID(), serverKnowsProject = false, syncEnabled = false)
+			// Per folder, so one that cannot be read does not lose the others already healed.
+			try {
+				adoptUnmarkedDirectory(it.name, it.dir, ProjectId.randomUUID(), serverKnowsProject = false, syncEnabled = false)
+			} catch (e: IOException) {
+				Napier.w("Could not heal project folder '${it.name}'", e)
+				null
+			}
 		}
 
 	/**
 	 * Returns up to [limit] projects ordered by `metadata.info.lastAccessed` descending, optionally
-	 * excluding [excludeCurrent]. Projects with unreadable metadata sort last. A project the data
-	 * migration could not upgrade is left out, so no shortcut opens it at its old data version.
+	 * excluding [excludeCurrent]. Only projects that [isUpgraded] are offered, so no shortcut opens
+	 * one at its old data version.
 	 */
 	fun getRecentProjects(limit: Int, excludeCurrent: ProjectDef? = null): List<ProjectDef> =
 		getProjects()
 			.filter { excludeCurrent == null || it.name != excludeCurrent.name }
 			.mapNotNull { def ->
-				val info = runCatching { projectsMetadataDatasource.loadMetadata(def).info }.getOrNull()
-				if (info != null && info.dataVersion < PROJECT_DATA_VERSION) return@mapNotNull null
-				def to info?.lastAccessed
+				val info = projectsMetadataDatasource.readMetadata(def)?.info ?: return@mapNotNull null
+				if (info.dataVersion < PROJECT_DATA_VERSION) return@mapNotNull null
+				def to info.lastAccessed
 			}
 			.sortedByDescending { it.second }
 			.take(limit)

@@ -175,7 +175,8 @@ class SyncAccountUseCase(
 
 	/** The local projects that sync, then those with sync off on this device. */
 	private fun syncingProjects(): Pair<List<ProjectDef>, List<ProjectDef>> =
-		projectsRepository.getProjects().partition(projectsRepository::isSyncEnabled)
+		// A project the migration left at its old version would sync files it has not yet moved.
+		projectsRepository.getProjects().filter(projectsRepository::isUpgraded).partition(projectsRepository::isSyncEnabled)
 
 	private suspend fun syncProjectSafely(
 		projectDef: ProjectDef,

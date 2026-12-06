@@ -3,7 +3,6 @@ package com.darkrockstudios.apps.hammer.common.projectselection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -64,35 +63,36 @@ fun UnreadableProjectsContent(
 		onCancel = onClose,
 		modifier = modifier,
 	) {
-		Text(
-			text = Res.string.unreadable_projects_body.get(),
-			style = MaterialTheme.typography.bodyMedium,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
-		HdMetaText(text = Res.string.unreadable_projects_folder.get(projectsFolder))
+		// One scroll for the whole body, so the folder and the hint stay reachable in a short window.
 		Column(
-			modifier = Modifier
-				.heightIn(max = 240.dp)
-				.verticalScroll(rememberScrollState()),
-			verticalArrangement = Arrangement.spacedBy(8.dp),
+			modifier = Modifier.verticalScroll(rememberScrollState()),
+			verticalArrangement = Arrangement.spacedBy(20.dp),
 		) {
-			projects.forEach { project ->
-				Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-					Text(
-						text = project.definition.name,
-						style = MaterialTheme.typography.titleSmall,
-						color = MaterialTheme.colorScheme.onSurface,
-					)
-					project.unreadableReason?.let {
-						HdMetaText(text = it, color = MaterialTheme.colorScheme.error)
+			Text(
+				text = Res.string.unreadable_projects_body.get(),
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+			)
+			HdMetaText(text = Res.string.unreadable_projects_folder.get(projectsFolder))
+			Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+				projects.forEach { project ->
+					Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+						Text(
+							text = project.definition.name,
+							style = MaterialTheme.typography.titleSmall,
+							color = MaterialTheme.colorScheme.onSurface,
+						)
+						project.unreadableReason?.let {
+							HdMetaText(text = it, color = MaterialTheme.colorScheme.error)
+						}
 					}
 				}
 			}
+			Text(
+				text = Res.string.unreadable_projects_cloud_hint.get(),
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+			)
 		}
-		Text(
-			text = Res.string.unreadable_projects_cloud_hint.get(),
-			style = MaterialTheme.typography.bodyMedium,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
 	}
 }
