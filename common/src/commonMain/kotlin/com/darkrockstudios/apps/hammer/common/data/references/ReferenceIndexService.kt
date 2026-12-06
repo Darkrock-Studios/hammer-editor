@@ -51,14 +51,33 @@ class ReferenceIndexService(
 	private val matchableCacheLock = reentrantLock()
 	private var matchableCache: List<MatchableEntry>? = null
 
+	// Bumped on every invalidation, so a rebuild that raced one doesn't cache its out-of-date result.
+	private var matchableCacheGeneration = 0L
+
 	init {
 		projectScope.scope.registerCallback(this)
-		serviceScope.launch {
-			encyclopediaRepository.entryListFlow.collect {
-				matchableCacheLock.withLock { matchableCache = null }
-			}
+		// Undispatched, so both subscribe before any rebuild can cache entries.
+		serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+			encyclopediaRepository.entryListFlow.collect { invalidateMatchableCache() }
+		}
+		// Creating, renaming or deleting an entry doesn't emit on entryListFlow.
+		serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+			encyclopediaRepository.entryChangedFlow.collect { invalidateMatchableCache() }
 		}
 	}
+
+	private fun invalidateMatchableCache() {
+		matchableCacheLock.withLock {
+			matchableCache = null
+			matchableCacheGeneration++
+		}
+	}
+
+	/** Caches [entries] if nothing invalidated the cache since [generation]; returns whether it did. */
+	private fun cacheMatchable(generation: Long, entries: List<MatchableEntry>): Boolean =
+		matchableCacheLock.withLock {
+			(generation == matchableCacheGeneration).also { current -> if (current) matchableCache = entries }
+		}
 
 	suspend fun loadIndex(): ReferenceIndex {
 		val cached = repository.loadIndex()
@@ -174,7 +193,8 @@ class ReferenceIndexService(
 	 */
 	suspend fun findScenesMatchingEntry(entryId: Int, names: List<String>): List<Int> {
 		if (names.none { it.isNotBlank() }) return emptyList()
-		val matchable = listOf(MatchableEntry(entryId, names))
+		// Every entry's forms take part so a longer form of another entry claims its text first.
+		val matchable = matchableEntries().filter { it.entryId != entryId } + MatchableEntry(entryId, names)
 		val results = mutableListOf<Int>()
 
 		suspend fun consider(sceneItem: SceneItem) {
@@ -189,7 +209,7 @@ class ReferenceIndexService(
 				sceneEditorRepository.loadSceneMarkdownRaw(sceneItem)
 			}
 			val hits = matcher.findMatches(text, matchable)
-			if (hits.isNotEmpty()) results.add(sceneItem.id)
+			if (hits.any { it.entryId == entryId }) results.add(sceneItem.id)
 		}
 
 		val sceneTree = sceneEditorRepository.sceneTreeUpdates.first()
@@ -207,9 +227,20 @@ class ReferenceIndexService(
 	}
 
 	private suspend fun matchableEntries(): List<MatchableEntry> {
-		matchableCacheLock.withLock { matchableCache }?.let { return it }
+		var rebuilds = 0
+		while (true) {
+			val (cached, generation) = matchableCacheLock.withLock { matchableCache to matchableCacheGeneration }
+			cached?.let { return it }
 
-		val allEntries = encyclopediaRepository.ensureEntriesLoaded()
+			val rebuilt = rebuildMatchable()
+			// An entry changed mid-rebuild, so rebuild rather than match old names. Under constant churn, settle
+			// for the latest rebuild.
+			if (cacheMatchable(generation, rebuilt) || ++rebuilds >= MAX_MATCHABLE_REBUILDS) return rebuilt
+		}
+	}
+
+	private suspend fun rebuildMatchable(): List<MatchableEntry> {
+		val allEntries = encyclopediaRepository.readEntryDefs()
 		val entries = allEntries.filter { it.type in config.enabledEntryTypes }
 		if (entries.isEmpty()) {
 			if (allEntries.isNotEmpty()) {
@@ -219,11 +250,10 @@ class ReferenceIndexService(
 						"Available types: ${allEntries.map { it.type }.toSet()}"
 				)
 			}
-			matchableCacheLock.withLock { matchableCache = emptyList() }
 			return emptyList()
 		}
 
-		val rebuilt = coroutineScope {
+		return coroutineScope {
 			entries.map { entryDef ->
 				async {
 					try {
@@ -239,8 +269,6 @@ class ReferenceIndexService(
 				}
 			}.awaitAll().filterNotNull()
 		}
-		matchableCacheLock.withLock { matchableCache = rebuilt }
-		return rebuilt
 	}
 
 	private fun accumulate(map: MutableMap<Int, MutableSet<Int>>, sceneId: Int, entryIds: Set<Int>) {
@@ -251,5 +279,9 @@ class ReferenceIndexService(
 
 	override fun onScopeClose(scope: Scope) {
 		serviceScope.cancel("ReferenceIndexService Closed")
+	}
+
+	private companion object {
+		const val MAX_MATCHABLE_REBUILDS = 3
 	}
 }

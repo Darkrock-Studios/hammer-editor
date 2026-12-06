@@ -14,11 +14,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
-import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownConfiguration
+import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerImageBlockSize
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.withParagraphIndent
 import com.darkrockstudios.texteditor.RichTextView
-import com.darkrockstudios.texteditor.markdown.withMarkdown
-import com.darkrockstudios.texteditor.rememberTextEditorStyle
+import com.darkrockstudios.texteditor.markdown.MarkdownExtension
+import com.darkrockstudios.texteditor.richstyle.ImageBlockSize
 import com.darkrockstudios.texteditor.state.rememberTextEditorState
 
 /**
@@ -26,14 +28,19 @@ import com.darkrockstudios.texteditor.state.rememberTextEditorState
  * inline styling (bold, italic, headers, links, strikethrough) renders through the same
  * pipeline as the editor — no surface, no scrollbar, height wraps to content.
  *
- * The raw [markdown] is exposed via semantics so test matchers (`onNodeWithText`,
- * `assertTextSatisfies`) can read it; the Canvas-based render itself has no semantic text.
+ * [semanticsText], the raw [markdown] by default, is exposed via semantics so test matchers
+ * (`onNodeWithText`, `assertTextSatisfies`) and screen readers can read it.
  *
  * [importDuringComposition] parses the first text in composition instead of a frame later,
  * so the view has its real height on the first frame. A lazy list cannot scroll past a row
  * that is still empty.
  *
  * [isSelectable] lets the user select and copy text.
+ *
+ * [paragraphIndent] indents each paragraph's first line, as prose is set.
+ *
+ * [imageSize] sizes the images the [markdown] embeds. With [imageLayouts], an image whose source
+ * carries a layout is drawn as that asks instead, as the scene editor draws it.
  */
 @Composable
 fun MarkdownView(
@@ -42,29 +49,36 @@ fun MarkdownView(
 	contentPadding: PaddingValues = PaddingValues(0.dp),
 	importDuringComposition: Boolean = false,
 	isSelectable: Boolean = false,
+	paragraphIndent: Boolean = true,
+	imageSize: ImageBlockSize = HammerImageBlockSize,
+	imageLayouts: Boolean = false,
+	semanticsText: String = markdown,
 ) {
 	val richTextStyles = LocalRichTextStyles.current
 	val state = rememberTextEditorState()
 	var imported by remember(state) { mutableStateOf(if (importDuringComposition) markdown else null) }
-	val markdownExtension = remember(state) {
-		state.richTextStyles = richTextStyles
-		state.withMarkdown(HammerMarkdownConfiguration).apply {
-			if (importDuringComposition) importMarkdown(markdown)
-		}
+	val markdownExtension = state.rememberHammerMarkdown(richTextStyles) {
+		if (importDuringComposition) importLaidOut(markdown, imageLayouts)
 	}
 	LaunchedEffect(markdownExtension, markdown) {
 		if (imported != markdown) {
-			markdownExtension.importMarkdown(markdown)
+			markdownExtension.importLaidOut(markdown, imageLayouts)
 			imported = markdown
 		}
 	}
 	RichTextView(
 		state = state,
-		modifier = modifier.semantics { text = AnnotatedString(markdown) },
+		modifier = modifier.semantics { text = AnnotatedString(semanticsText) },
 		contentPadding = contentPadding,
 		isSelectable = isSelectable,
-		style = rememberTextEditorStyle(
-			textStyle = LocalEditorTextStyle.current.withParagraphIndent()
+		style = rememberHammerEditorStyle(
+			textStyle = LocalEditorTextStyle.current.let { if (paragraphIndent) it.withParagraphIndent() else it },
+			imageSize = imageSize,
 		)
 	)
+}
+
+private fun MarkdownExtension.importLaidOut(markdown: String, imageLayouts: Boolean) {
+	importMarkdown(markdown)
+	if (imageLayouts) applyImageLayouts(editorState)
 }

@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.projectselection
 
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdDropdownMenu
+import com.darkrockstudios.apps.hammer.common.compose.stampDate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +16,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,63 +43,76 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectData
 import com.darkrockstudios.apps.hammer.common.compose.Ui
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdIndentStep
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdMetaStyle
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTagChip
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdIndentFor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdIndentRails
+import com.darkrockstudios.apps.hammer.common.compose.images.CoverThumbnail
+import com.darkrockstudios.apps.hammer.common.compose.images.coverSize
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.theme.parseHexColor
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.util.format
 import com.darkrockstudios.apps.hammer.common.util.formatDecimalSeparator
 import com.darkrockstudios.apps.hammer.project_select_card_delete_button
+import com.darkrockstudios.apps.hammer.project_select_card_leave_button
+import com.darkrockstudios.apps.hammer.project_select_card_move_button
 import com.darkrockstudios.apps.hammer.project_select_card_rename_button
+import com.darkrockstudios.apps.hammer.project_select_card_sync_button
 import com.darkrockstudios.apps.hammer.projects_list_card_by_author
 import com.darkrockstudios.apps.hammer.projects_list_card_content_description
-import com.darkrockstudios.apps.hammer.projects_list_card_created
+import com.darkrockstudios.apps.hammer.projects_list_card_shared
+import com.darkrockstudios.apps.hammer.projects_list_card_shared_by
+import com.darkrockstudios.apps.hammer.projects_list_card_sync_off
+import com.darkrockstudios.apps.hammer.projects_list_card_unreadable
 import com.darkrockstudios.apps.hammer.projects_list_card_words
 import com.darkrockstudios.apps.hammer.projects_list_item_more_button
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
-import kotlin.time.Instant
+import com.darkrockstudios.apps.hammer.projects_list_opened_format
+import com.darkrockstudios.apps.hammer.projects_list_opened_inline_format
 
 val ProjectCardTestTag = "project-card"
+const val ProjectCardCoverTestTag = "project-card-cover"
+const val ProjectCardSyncOffTestTag = "project-card-sync-off"
+const val ProjectCardSharedByTestTag = "project-card-shared-by"
+const val ProjectCardUnreadableTestTag = "project-card-unreadable"
 
 private val StripeWidth: Dp = 4.dp
-private val NumberColumnWidth: Dp = 56.dp
-private val CompactNumberColumnWidth: Dp = 44.dp
+private val CoverHeight: Dp = 56.dp
+private val CompactCoverHeight: Dp = 48.dp
 
 /**
- * Editorial-index row for a single project. Reflows between Wide and Compact:
+ * Editorial-index row for a single project. Wide puts the opened date and word count in a
+ * trailing column; Compact folds them into one meta line under the tags.
  *
- * Wide:
- *     │ 01   Alice In Wonderland          29 JAN ’23   ⋮
- *     │      by Lewis Carroll · Created 29 JAN ’23
- *
- * Compact (drops the trailing mono cell, lays the dates + word count out as
- * an aligned label/value greeble grid instead of one flowing mono line):
- *     │ 01  Alice In Wonderland           ⋮
- *     │     by Lewis Carroll
- *     │     CREATED      OPENED      WORDS
- *     │     29 JAN ’23   04 MAR ’24  26,351
+ * Inside a group ([depth] > 0) the row hangs one step right of its group's chevron, with a rail
+ * per enclosing group. [groupPath], shown while the list is flattened by a filter, names the
+ * groups the project sits in.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProjectIndexRow(
 	isWide: Boolean,
-	index: Int,
 	projectData: ProjectData,
 	onProjectClick: (projectDef: ProjectDef) -> Unit,
 	onProjectAltClick: (projectDef: ProjectDef) -> Unit,
 	onProjectRenameClick: (projectDef: ProjectDef) -> Unit,
 	modifier: Modifier = Modifier,
 	onTagClick: (tag: String) -> Unit = {},
+	onProjectMoveClick: (projectDef: ProjectDef) -> Unit = {},
+	onProjectSyncClick: (projectDef: ProjectDef, enabled: Boolean) -> Unit = { _, _ -> },
+	depth: Int = 0,
+	groupPath: List<String> = emptyList(),
+	isServerSynced: Boolean = true,
 ) {
 	val storedData = projectData.storedData
 	val author = storedData.authorName?.takeIf { it.isNotBlank() }
@@ -105,81 +122,115 @@ fun ProjectIndexRow(
 	}
 	val unsetStripeColor = MaterialTheme.colorScheme.outlineVariant
 
-	val createdDate = remember(projectData.metadata.info) {
-		formatStamp(projectData.metadata.info.created)
-	}
 	val lastAccessedDate = remember(projectData.metadata.info) {
-		projectData.metadata.info.lastAccessed?.let { formatStamp(it) }
+		projectData.metadata.info.lastAccessed?.stampDate()
 	}
 	val wordsLabel = projectData.totalWords?.let {
 		Res.string.projects_list_card_words.get(it.formatDecimalSeparator())
 	}
-	val wordsValue = projectData.totalWords?.formatDecimalSeparator()
 	val byAuthor = author?.let { Res.string.projects_list_card_by_author.get(it) }
-	val createdText = Res.string.projects_list_card_created.get(createdDate)
 	val cardContentDescription =
 		Res.string.projects_list_card_content_description.get(projectData.definition.name)
-	val rowNumber = remember(index) { (index + 1).toString().padStart(2, '0') }
-	// Wide keeps the single italic subline; Compact reflows the same facts into
-	// the aligned greeble grid below, so the subline is wide-only now.
-	val subline = remember(byAuthor, createdText) {
-		listOfNotNull(byAuthor, createdText).joinToString(" · ")
-	}
 
-	Row(
+	val breadcrumb = remember(groupPath) { groupPath.takeIf { it.isNotEmpty() }?.joinToString(" › ") }
+	val shared = projectData.metadata.info.ownerId != null
+	val syncEnabled = projectData.metadata.info.syncEnabled
+	val syncOff = isServerSynced && !syncEnabled
+	val sharedBy = if (shared) sharedByLabel(projectData.metadata.info.ownerName) else null
+
+	Column(
 		modifier = modifier
 			.fillMaxWidth()
-			.height(IntrinsicSize.Min)
-			.combinedClickable(onClick = { onProjectClick(projectData.definition) })
-			.semantics {
-				contentDescription = cardContentDescription
-			}
-			.testTag(ProjectCardTestTag),
-		verticalAlignment = Alignment.CenterVertically,
+			.hdIndentRails(levels = depth, color = MaterialTheme.colorScheme.outlineVariant, gutter = ProjectTreeGutter)
+			.padding(start = if (depth > 0) hdIndentFor(depth, gutter = ProjectTreeGutter) + HdIndentStep else 0.dp),
 	) {
-		ProjectStripe(
-			themePrimary = themePrimary,
-			unsetColor = unsetStripeColor,
-		)
-
-		Text(
-			text = rowNumber,
+		Row(
 			modifier = Modifier
-				.width(if (isWide) NumberColumnWidth else CompactNumberColumnWidth)
-				.padding(start = Ui.Padding.XL),
-			style = if (isWide) {
-				MaterialTheme.typography.headlineMedium
-			} else {
-				MaterialTheme.typography.titleLarge
-			},
-			fontWeight = FontWeight.Light,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
-
-		Column(
-			modifier = Modifier
-				.weight(1f)
-				.padding(vertical = Ui.Padding.XL),
-			verticalArrangement = Arrangement.spacedBy(2.dp),
+				.fillMaxWidth()
+				.height(IntrinsicSize.Min)
+				.combinedClickable(onClick = { onProjectClick(projectData.definition) })
+				.semantics {
+					contentDescription = cardContentDescription
+				}
+				.testTag(ProjectCardTestTag),
+			verticalAlignment = Alignment.CenterVertically,
 		) {
-			Text(
-				text = projectData.definition.name,
-				style = if (isWide) {
-					MaterialTheme.typography.headlineSmall
-				} else {
-					MaterialTheme.typography.titleMedium
-				},
-				color = MaterialTheme.colorScheme.onSurface,
+			ProjectStripe(
+				themePrimary = themePrimary,
+				// Nested rows already have the group rails; a dashed stripe beside them reads as clutter.
+				unsetColor = unsetStripeColor.takeIf { depth == 0 },
 			)
-			if (isWide) {
-				Text(
-					text = subline,
-					style = MaterialTheme.typography.bodyMedium,
-					fontStyle = FontStyle.Italic,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+			Spacer(modifier = Modifier.width(Ui.Padding.XL))
+
+			val coverPath = projectData.coverImagePath
+			if (coverPath != null) {
+				CoverThumbnail(
+					path = coverPath,
+					version = projectData.coverImageVersion,
+					contentDescription = null,
+					modifier = Modifier
+						.padding(end = Ui.Padding.L)
+						.coverSize(if (isWide) CoverHeight else CompactCoverHeight)
+						.testTag(ProjectCardCoverTestTag),
 				)
-				TagChipRow(tags = tags, onTagClick = onTagClick)
-			} else {
+			}
+
+			Column(
+				modifier = Modifier
+					.weight(1f)
+					.padding(vertical = Ui.Padding.XL),
+				verticalArrangement = Arrangement.spacedBy(2.dp),
+			) {
+				Row(
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M),
+				) {
+					Text(
+						text = projectData.definition.name,
+						style = if (isWide) {
+							MaterialTheme.typography.headlineSmall
+						} else {
+							MaterialTheme.typography.titleMedium
+						},
+						color = MaterialTheme.colorScheme.onSurface,
+						modifier = Modifier.weight(1f, fill = false),
+					)
+					if (syncOff) {
+						Icon(
+							imageVector = Icons.Outlined.CloudOff,
+							contentDescription = Res.string.projects_list_card_sync_off.get(),
+							tint = MaterialTheme.colorScheme.onSurfaceVariant,
+							modifier = Modifier
+								.size(16.dp)
+								.testTag(ProjectCardSyncOffTestTag),
+						)
+					}
+				}
+				val unreadableReason = projectData.unreadableReason
+				if (unreadableReason != null) {
+					Text(
+						text = Res.string.projects_list_card_unreadable.get(),
+						style = MaterialTheme.typography.labelMedium,
+						color = MaterialTheme.colorScheme.error,
+						modifier = Modifier.testTag(ProjectCardUnreadableTestTag),
+					)
+				}
+				if (breadcrumb != null) {
+					HdMonoLabel(
+						text = breadcrumb,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+					)
+				}
+				if (sharedBy != null) {
+					// Not a mono label: that uppercases, and a pen name keeps its case.
+					Text(
+						text = sharedBy,
+						style = MaterialTheme.typography.labelMedium,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						modifier = Modifier.testTag(ProjectCardSharedByTestTag),
+					)
+				}
 				if (byAuthor != null) {
 					Text(
 						text = byAuthor,
@@ -189,59 +240,71 @@ fun ProjectIndexRow(
 					)
 				}
 				TagChipRow(tags = tags, onTagClick = onTagClick)
-				Spacer(modifier = Modifier.height(8.dp))
-				CompactMetaGrid(
-					createdValue = createdDate,
-					openedValue = lastAccessedDate,
-					wordsValue = wordsValue,
-				)
+				if (!isWide) {
+					val meta = listOfNotNull(wordsLabel, lastAccessedDate?.let { Res.string.projects_list_opened_inline_format.get(it) }).joinToString(" · ")
+					if (meta.isNotEmpty()) {
+						Text(
+							text = meta,
+							style = hdMetaStyle(),
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+						)
+					}
+				}
 			}
-		}
 
-		if (isWide) {
-			Column(
-				modifier = Modifier.padding(horizontal = Ui.Padding.L),
-				horizontalAlignment = Alignment.End,
-				verticalArrangement = Arrangement.spacedBy(2.dp),
-			) {
-				HdMonoLabel(
-					text = lastAccessedDate ?: "—",
-					color = if (lastAccessedDate != null) {
-						MaterialTheme.colorScheme.onSurfaceVariant
-					} else {
-						MaterialTheme.colorScheme.outline
-					},
-				)
-				if (wordsLabel != null) {
-					HdMonoLabel(
-						text = wordsLabel,
-						color = MaterialTheme.colorScheme.onSurfaceVariant,
-					)
+			if (isWide) {
+				Column(
+					modifier = Modifier.padding(horizontal = Ui.Padding.L),
+					horizontalAlignment = Alignment.End,
+					verticalArrangement = Arrangement.spacedBy(2.dp),
+				) {
+					// Self-labelled, so the list needs no column header.
+					if (lastAccessedDate != null) {
+						Text(
+							text = Res.string.projects_list_opened_format.get(lastAccessedDate),
+							style = hdMetaStyle(),
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+						)
+					}
+					if (wordsLabel != null) {
+						Text(
+							text = wordsLabel,
+							style = hdMetaStyle(),
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+						)
+					}
+				}
+			}
+
+			// Renaming, moving or deleting a project that cannot be read would act on files it cannot see.
+			if (projectData.unreadableReason == null) {
+				ProjectOptionsMenu(
+					items = remember(shared, syncEnabled, isServerSynced) { projectMenuItems(shared, syncEnabled, isServerSynced) },
+					toggles = remember(syncEnabled) { mapOf(Res.string.project_select_card_sync_button to syncEnabled) },
+				) {
+					when (it) {
+						Res.string.project_select_card_delete_button, Res.string.project_select_card_leave_button ->
+							onProjectAltClick(projectData.definition)
+
+						Res.string.project_select_card_rename_button ->
+							onProjectRenameClick(projectData.definition)
+
+						Res.string.project_select_card_move_button ->
+							onProjectMoveClick(projectData.definition)
+
+						Res.string.project_select_card_sync_button ->
+							onProjectSyncClick(projectData.definition, !syncEnabled)
+					}
 				}
 			}
 		}
 
-		ProjectOptionsMenu(
-			items = listOf(
-				Res.string.project_select_card_delete_button,
-				Res.string.project_select_card_rename_button,
-			),
-		) {
-			when (it) {
-				Res.string.project_select_card_delete_button ->
-					onProjectAltClick(projectData.definition)
-
-				Res.string.project_select_card_rename_button ->
-					onProjectRenameClick(projectData.definition)
-			}
-		}
+		HorizontalDivider(
+			modifier = Modifier.fillMaxWidth(),
+			thickness = Dp.Hairline,
+			color = MaterialTheme.colorScheme.outlineVariant,
+		)
 	}
-
-	HorizontalDivider(
-		modifier = Modifier.fillMaxWidth(),
-		thickness = Dp.Hairline,
-		color = MaterialTheme.colorScheme.outlineVariant,
-	)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -259,80 +322,8 @@ private fun TagChipRow(tags: List<String>, onTagClick: (String) -> Unit) {
 	}
 }
 
-/**
- * Compact label-over-value greeble grid. Equal-weight columns keep the dates
- * and word count aligned down the whole list instead of flowing and wrapping
- * at arbitrary points. The labels are faint captions; values stay at the same
- * muted weight as the rest of the row so the project title is the only bright
- * anchor per row.
- *
- *     CREATED      OPENED      WORDS
- *     29 JAN ’23   04 MAR ’24  26,351
- */
 @Composable
-private fun CompactMetaGrid(
-	createdValue: String,
-	openedValue: String?,
-	wordsValue: String?,
-) {
-	Row(
-		modifier = Modifier.fillMaxWidth(),
-		horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M),
-	) {
-		MetaColumn(
-			label = "Created",
-			value = createdValue,
-			modifier = Modifier.weight(1f),
-		)
-		MetaColumn(
-			label = "Opened",
-			value = openedValue ?: "—",
-			muted = openedValue == null,
-			modifier = Modifier.weight(1f),
-		)
-		if (wordsValue != null) {
-			MetaColumn(
-				label = "Words",
-				value = wordsValue,
-				modifier = Modifier.weight(1f),
-			)
-		}
-	}
-}
-
-@Composable
-private fun MetaColumn(
-	label: String,
-	value: String,
-	modifier: Modifier = Modifier,
-	muted: Boolean = false,
-) {
-	Column(
-		modifier = modifier,
-		verticalArrangement = Arrangement.spacedBy(3.dp),
-	) {
-		HdMonoLabel(
-			text = label,
-			color = MaterialTheme.colorScheme.outline,
-			maxLines = 1,
-			softWrap = false,
-		)
-		HdMonoLabel(
-			text = value,
-			style = MaterialTheme.typography.labelMedium,
-			color = if (muted) {
-				MaterialTheme.colorScheme.outline
-			} else {
-				MaterialTheme.colorScheme.onSurfaceVariant
-			},
-			maxLines = 1,
-			softWrap = false,
-		)
-	}
-}
-
-@Composable
-private fun ProjectStripe(themePrimary: Color?, unsetColor: Color) {
+private fun ProjectStripe(themePrimary: Color?, unsetColor: Color?) {
 	// Single drawWithCache so the modifier graph is stable per-row regardless
 	// of whether the project has a theme — switching modifier nodes per row
 	// would churn allocations in the LazyColumn.
@@ -347,7 +338,7 @@ private fun ProjectStripe(themePrimary: Color?, unsetColor: Color) {
 				onDrawBehind {
 					if (themePrimary != null) {
 						drawRect(themePrimary)
-					} else {
+					} else if (unsetColor != null) {
 						drawLine(
 							color = unsetColor,
 							start = Offset(0f, 0f),
@@ -362,14 +353,11 @@ private fun ProjectStripe(themePrimary: Color?, unsetColor: Color) {
 	)
 }
 
-private fun formatStamp(instant: Instant): String =
-	instant.toLocalDateTime(TimeZone.currentSystemDefault())
-		.format("dd MMM `yy")
-		.uppercase()
-
+/** An item in [toggles] is a switch, checked when its value is true. */
 @Composable
 fun ProjectOptionsMenu(
 	items: List<StringResource>,
+	toggles: Map<StringResource, Boolean> = emptyMap(),
 	onItemClick: (StringResource) -> Unit
 ) {
 	var expanded by remember { mutableStateOf(false) }
@@ -386,14 +374,22 @@ fun ProjectOptionsMenu(
 			)
 		}
 
-		DropdownMenu(
+		HdDropdownMenu(
 			expanded = expanded,
 			onDismissRequest = { expanded = false }
 		) {
 			items.forEach { item ->
+				val on = toggles[item]
 				DropdownMenuItem(
-					modifier = Modifier.testTag(item.get()),
+					modifier = Modifier
+						.testTag(item.get())
+						.then(if (on != null) Modifier.semantics { toggleableState = ToggleableState(on) } else Modifier),
 					text = { Text(text = item.get()) },
+					trailingIcon = if (on == true) {
+						{ Icon(Icons.Default.Check, contentDescription = null) }
+					} else {
+						null
+					},
 					onClick = {
 						onItemClick(item)
 						expanded = false
@@ -403,3 +399,26 @@ fun ProjectOptionsMenu(
 		}
 	}
 }
+
+/**
+ * While a shared project syncs, deleting it is leaving it, and with a server its owner names and
+ * places it. Parked, it is this device's copy like any other. Only the account's own projects have
+ * a sync switch.
+ */
+private fun projectMenuItems(shared: Boolean, syncEnabled: Boolean, isServerSynced: Boolean): List<StringResource> {
+	val leaves = shared && syncEnabled
+	val ownerArranges = leaves && isServerSynced
+	return listOfNotNull(
+		if (leaves) Res.string.project_select_card_leave_button else Res.string.project_select_card_delete_button,
+		Res.string.project_select_card_rename_button.takeUnless { ownerArranges },
+		Res.string.project_select_card_move_button.takeUnless { ownerArranges },
+		Res.string.project_select_card_sync_button.takeIf { !shared && isServerSynced },
+	)
+}
+
+/** "Shared by {owner}", or "Shared with you" when the owner has no pen name. */
+@Composable
+fun sharedByLabel(ownerName: String?): String =
+	ownerName?.takeIf { it.isNotBlank() }
+		?.let { Res.string.projects_list_card_shared_by.get(it) }
+		?: Res.string.projects_list_card_shared.get()

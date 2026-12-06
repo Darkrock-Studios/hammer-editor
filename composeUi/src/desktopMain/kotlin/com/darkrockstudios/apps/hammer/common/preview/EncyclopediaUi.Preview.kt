@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.arkivanov.decompose.router.slot.ChildSlot
 import com.arkivanov.decompose.router.stack.ChildStack
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -24,7 +26,9 @@ import com.darkrockstudios.apps.hammer.common.components.encyclopedia.BrowseEntr
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.CreateEntry
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.Encyclopedia
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.ViewEntry
+import com.darkrockstudios.apps.hammer.common.components.encyclopedia.rename.RenameEntry
 import com.darkrockstudios.apps.hammer.common.components.projectroot.CloseConfirm
+import com.darkrockstudios.apps.hammer.common.components.timeline.TimelinePlacementLink
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
@@ -34,11 +38,13 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImageAddResult
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndex
 import com.darkrockstudios.apps.hammer.common.encyclopedia.CreateEntryUi
 import com.darkrockstudios.apps.hammer.common.encyclopedia.EncyclopediaEntryItem
 import com.darkrockstudios.apps.hammer.common.encyclopedia.EncyclopediaUi
 import com.darkrockstudios.apps.hammer.common.encyclopedia.ViewEntryUi
+import com.darkrockstudios.apps.hammer.common.preview.timeline.previewTimelinePlacements
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Preview
@@ -96,8 +102,7 @@ private val browseEntriesComponent: BrowseEntries = object : BrowseEntries {
 		)
 	}
 
-	override fun getImagePath(entryDef: EntryDef) = null
-	override suspend fun calculateEntryImageHash(entryDef: EntryDef) = null
+	override suspend fun loadEntryImage(entry: EntryContent) = null
 	override fun clearFilterText() {}
 }
 
@@ -290,27 +295,83 @@ fun ScreenViewEntryPreview() {
 	}
 }
 
-val fakeViewEntryComponent: ViewEntry = object : ViewEntry {
-	override val state: Value<ViewEntry.State>
-		get() = MutableValue(
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview
+@Composable
+fun ScreenViewEntryTimelinesPreview() {
+	val scope = rememberCoroutineScope()
+	val rootSnackbar = rememberRootSnackbarHostState()
+	val component: ViewEntry = remember {
+		FakeViewEntryComponent(
 			ViewEntry.State(
-				entryDef = fakeEntryDef(),
-				content = fakeEntryContent()
+				entryDef = fakeEntryDef().copy(name = "The Long Silence", type = EntryType.EVENT),
+				content = fakeEntryContent().copy(name = "The Long Silence", type = EntryType.EVENT),
+				timelines = previewTimelinePlacements,
 			)
 		)
+	}
 
-	override fun getImagePath(entryDef: EntryDef) = null
+	KoinApplicationPreview {
+		AppTheme(globalSettingsPreview) {
+			Box(
+				modifier = Modifier
+					.background(MaterialTheme.colorScheme.background)
+					.fillMaxSize()
+			) {
+				SharedTransitionLayout {
+					androidx.compose.animation.AnimatedVisibility(visible = true) {
+						ViewEntryUi(
+							component = component,
+							scope = scope,
+							closeEntry = {},
+							rootSnackbar = rootSnackbar,
+							sharedTransitionScope = this@SharedTransitionLayout,
+							animatedVisibilityScope = this@AnimatedVisibility,
+						)
+					}
+				}
+			}
+		}
+	}
+}
+
+val fakeViewEntryComponent: ViewEntry = FakeViewEntryComponent(
+	ViewEntry.State(
+		entryDef = fakeEntryDef(),
+		content = fakeEntryContent()
+	)
+)
+
+val fakeViewEntryComponentWithImages: ViewEntry = FakeViewEntryComponent(
+	ViewEntry.State(
+		entryDef = fakeEntryDef(),
+		content = fakeEntryContent().copy(images = listOf(4, 7, 9)),
+		images = listOf(
+			ViewEntry.EntryImage(id = 4, name = "Portrait", path = "/preview/images/4~Portrait.png", hash = "a"),
+			ViewEntry.EntryImage(id = 7, name = "Sketch", path = "/preview/images/7~Sketch.png", hash = "b"),
+			ViewEntry.EntryImage(id = 9, name = "Map", path = "/preview/images/9~Map.png", hash = "c"),
+		),
+		currentImageIndex = 1,
+	)
+)
+
+private class FakeViewEntryComponent(initial: ViewEntry.State) : ViewEntry {
+	override val state: Value<ViewEntry.State> = MutableValue(initial)
+
 	override suspend fun loadEntryContent(entryDef: EntryDef) = fakeEntryContent()
 	override suspend fun deleteEntry(entryDef: EntryDef) = true
 	override suspend fun updateEntry(name: String, text: String, tags: Set<String>) =
 		EntryResult(EntryContainer(fakeEntryContent()), EntryError.NONE)
 
-	override suspend fun removeEntryImage() = true
-	override suspend fun setImage(path: String) {}
+	override suspend fun importImage(path: String) = ImageAddResult.Ok
+	override fun addImageFromLibrary() {}
+	override suspend fun removeImage(id: Int) = true
+	override suspend fun setPrimaryImage(id: Int) = true
+	override fun showImageAt(index: Int) {}
 	override fun showDeleteEntryDialog() {}
 	override fun closeDeleteEntryDialog() {}
-	override fun showDeleteImageDialog() {}
-	override fun closeDeleteImageDialog() {}
+	override fun showRemoveImageConfirm(id: Int) {}
+	override fun dismissRemoveImageConfirm() {}
 	override fun showAddImageDialog() {}
 	override fun closeAddImageDialog() {}
 	override fun startNameEdit() {}
@@ -333,6 +394,10 @@ val fakeViewEntryComponent: ViewEntry = object : ViewEntry {
 	override suspend fun setExcludeFromDictionary(exclude: Boolean) =
 		EntryResult(EntryContainer(fakeEntryContent()), EntryError.NONE)
 	override fun navigateToAppearance(appearance: ViewEntry.Appearance) {}
+	override fun showTimelinePlacement(placement: TimelinePlacementLink) {}
+	override val renameSlot: Value<ChildSlot<*, RenameEntry>> = MutableValue(ChildSlot<Any, RenameEntry>())
+	override fun showRename() {}
+	override fun dismissRename() {}
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()
 }
 

@@ -1,24 +1,30 @@
 package synchronizer.operations
 
+import io.mockk.coVerifyOrder
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.CancellationException
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.DeleteIdsResponse
+import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.LoadEntityResponse
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EntityTransferOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
 import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
+import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
-import com.darkrockstudios.apps.hammer.common.server.StaleServerHashException
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,14 +49,14 @@ class EntityTransferOperationTest : BaseTest() {
 	private lateinit var serverProjectApi: ServerProjectApi
 
 	@MockK(relaxed = true)
-	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
-
-	@MockK(relaxed = true)
 	private lateinit var syncJournal: SyncJournal
 
 	private lateinit var strRes: TestStrRes
 
 	private lateinit var clock: TestClock
+
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
 
 	@BeforeEach
 	override fun setup() {
@@ -79,8 +85,8 @@ class EntityTransferOperationTest : BaseTest() {
 			serverProjectApi = serverProjectApi,
 			strRes = strRes,
 			entitySynchronizers = EntitySynchronizers(projectDef),
-			projectMetadataDatasource = projectMetadataDatasource,
 			syncJournal = syncJournal,
+			syncStatisticsRefresher = syncStatisticsRefresher,
 		)
 	}
 
@@ -105,7 +111,7 @@ class EntityTransferOperationTest : BaseTest() {
 			)
 		} returns true
 		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(any(), any(), any(), any(), any(), any(), any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(any(), any(), any(), any(), any(), any(), any(), any())
 		} returns true
 
 		coEvery {
@@ -146,7 +152,6 @@ class EntityTransferOperationTest : BaseTest() {
 			onlyNew = false,
 			clientSyncData = projectData,
 			entityState = entityState,
-			serverProjectId = projId,
 			serverSyncData = beganResponse,
 			collatedIds = collatedIds,
 			maxId = 12,
@@ -178,11 +183,12 @@ class EntityTransferOperationTest : BaseTest() {
 		// (downloaded, not uploaded) remain for later handling.
 		assertEquals(produceEntityStateList(9, 11), data.collatedIds.dirtyEntities)
 
-		coVerify { mockSynchronizers.sceneSynchronizer.uploadEntity(1, any(), any(), any(), any(), any(), any()) }
-		coVerify { mockSynchronizers.sceneSynchronizer.uploadEntity(3, any(), any(), any(), any(), any(), any()) }
+		coVerify { mockSynchronizers.sceneSynchronizer.uploadEntity(1, any(), any(), any(), any(), any(), any(), any()) }
+		coVerify { mockSynchronizers.sceneSynchronizer.uploadEntity(3, any(), any(), any(), any(), any(), any(), any()) }
 		coVerify {
 			mockSynchronizers.sceneSynchronizer.uploadEntity(
 				12,
+				any(),
 				any(),
 				any(),
 				any(),
@@ -220,7 +226,6 @@ class EntityTransferOperationTest : BaseTest() {
 			deletedIds = emptySet(),
 		),
 		entityState = ClientEntityState(emptySet()),
-		serverProjectId = projId,
 		serverSyncData = ProjectSynchronizationBegan(
 			syncId = "sync-id",
 			lastSync = Instant.fromEpochSeconds(1),
@@ -260,6 +265,74 @@ class EntityTransferOperationTest : BaseTest() {
 	}
 
 	@Test
+	fun `download - not modified records the local hash as the baseline`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
+		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(4) } returns "local-hash-4"
+		coEvery {
+			serverProjectApi.downloadEntity(any(), 4, "local-hash-4", any())
+		} returns Result.failure(EntityNotModifiedException(4))
+
+		val result = op.run(singleDownloadState(4))
+
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		// The server matched our hash, so it replaces a baseline a hasher change left stale.
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, "local-hash-4") }
+	}
+
+	@Test
+	fun `download - not modified without a local entity records nothing`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery {
+			serverProjectApi.downloadEntity(any(), 4, null, any())
+		} returns Result.failure(EntityNotModifiedException(4))
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 0) { syncJournal.recordSyncedHash(any(), any()) }
+	}
+
+	@Test
+	fun `An entity rewritten during id resolution is uploaded even when the server sequence skips it`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } returns true
+		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(4) } returns "local-hash-4"
+		coEvery {
+			serverProjectApi.downloadEntity(any(), 4, any(), any())
+		} returns Result.failure(EntityNotModifiedException(4))
+		coEvery {
+			mockSynchronizers.sceneSynchronizer.uploadEntity(2, any(), any(), any(), any(), any(), any(), any())
+		} returns true
+
+		val base = singleDownloadState(4)
+		val state = EntityDeleteOperationState(
+			onlyNew = false,
+			clientSyncData = base.clientSyncData.copy(
+				dirty = listOf(EntityOriginalState(2, "synced-2")),
+				syncedHashes = mapOf(2 to "synced-2"),
+			),
+			entityState = base.entityState,
+			serverSyncData = base.serverSyncData,
+			collatedIds = base.collatedIds.copy(
+				dirtyEntities = mutableListOf(EntityOriginalState(2, "synced-2")),
+				rewrittenIds = mutableSetOf(2),
+			),
+			maxId = base.maxId,
+			newClientIds = emptyList(),
+		)
+
+		val result = op.run(state)
+
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		coVerify(exactly = 1) {
+			mockSynchronizers.sceneSynchronizer.uploadEntity(2, any(), "synced-2", any(), any(), any(), any(), any())
+		}
+		assertTrue(assertIs<EntityTransferState>(result.data).collatedIds.dirtyEntities.isEmpty())
+	}
+
+	@Test
 	fun `download - entity missing from server and client is deleted remotely`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
@@ -273,45 +346,6 @@ class EntityTransferOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
 		coVerify(exactly = 1) { serverProjectApi.deleteId(any(), 4, any()) }
-	}
-
-	@Test
-	fun `download - stale server hash is healed by a forced upload`() = runTest {
-		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		// Client owns the entity but it's neither dirty nor newer than the server, so it
-		// downloads — then the stale-hash response triggers the force-upload heal path.
-		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
-		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
-		} returns Result.failure(StaleServerHashException(4, "cached", "computed"))
-		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), true, any())
-		} returns true
-
-		val result = op.run(singleDownloadState(4))
-
-		assertTrue(isSuccess(result))
-		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
-		coVerify(exactly = 1) {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), true, any())
-		}
-	}
-
-	@Test
-	fun `download - stale server hash with no local copy fails instead of claiming healed`() = runTest {
-		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		// Fresh device: no synchronizer owns the entity, so there is nothing to force-upload.
-		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
-		} returns Result.failure(StaleServerHashException(4, "cached", "computed"))
-
-		val result = op.run(singleDownloadState(4))
-
-		assertTrue(isSuccess(result))
-		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
-		coVerify(exactly = 0) {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(any(), any(), any(), any(), any(), any(), any())
-		}
 	}
 
 	@Test
@@ -488,6 +522,110 @@ class EntityTransferOperationTest : BaseTest() {
 	}
 
 	@Test
+	fun `download - a stored scene marks the statistics stale`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
+				every { id } returns 4
+				every { type } returns ApiProjectEntity.Type.SCENE
+				every { hash() } returns "hash-4"
+			})
+		)
+		coEvery { mockSynchronizers.sceneSynchronizer.storeEntity(any(), any(), any()) } returns true
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+	}
+
+	@Test
+	fun `download - a stored note marks the statistics stale`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+			LoadEntityResponse(mockk<ApiProjectEntity.NoteEntity> {
+				every { id } returns 4
+				every { type } returns ApiProjectEntity.Type.NOTE
+				every { hash() } returns "hash-4"
+			})
+		)
+		coEvery { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) } returns true
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+	}
+
+	@Test
+	fun `download - a stored timeline event marks the statistics stale`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+			LoadEntityResponse(mockk<ApiProjectEntity.TimelineEventEntity> {
+				every { id } returns 4
+				every { type } returns ApiProjectEntity.Type.TIMELINE_EVENT
+				every { hash() } returns "hash-4"
+			})
+		)
+		coEvery { mockSynchronizers.timelineSynchronizer.storeEntity(any(), any(), any()) } returns true
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+	}
+
+	@Test
+	fun `download - the mark is saved before the scene is stored, so a cancel between keeps it`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
+				every { id } returns 4
+				every { type } returns ApiProjectEntity.Type.SCENE
+				every { hash() } returns "hash-4"
+			})
+		)
+		coEvery { mockSynchronizers.sceneSynchronizer.storeEntity(any(), any(), any()) } throws
+			CancellationException("Sync cancelled")
+
+		assertFailsWith<CancellationException> { op.run(singleDownloadState(4)) }
+
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+		coVerifyOrder {
+			syncStatisticsRefresher.contentChanged()
+			mockSynchronizers.sceneSynchronizer.storeEntity(any(), any(), any())
+		}
+	}
+
+	@Test
+	fun `upload - the version chosen for a scene conflict marks the statistics stale before it is stored`() =
+		runTest {
+			val op = createOperation(getProjectDef(PROJECT_2_NAME))
+			val serverCopy = mockk<ApiProjectEntity.SceneEntity> {
+				every { id } returns 4
+				every { type } returns ApiProjectEntity.Type.SCENE
+			}
+			coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
+			// The upload meets a conflict: the synchronizer shows the server's copy, then stores the choice.
+			coEvery {
+				mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any(), any())
+			} coAnswers {
+				arg<EntityConflictHandler<ApiProjectEntity.SceneEntity>>(3).invoke(serverCopy)
+				arg<suspend (ApiProjectEntity.SceneEntity) -> Unit>(7).invoke(serverCopy)
+				true
+			}
+			val shownToUser = mutableListOf<ApiProjectEntity>()
+
+			op.execute(
+				state = singleDownloadState(4, newClientIds = listOf(4)),
+				onProgress = { _, _ -> },
+				onLog = {},
+				onConflict = { shownToUser += it },
+				onComplete = {},
+			)
+
+			coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+			assertEquals(listOf<ApiProjectEntity>(serverCopy), shownToUser)
+		}
+
+	@Test
 	fun `download - a scene with unsaved edits is left alone and keeps its baseline`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
@@ -518,7 +656,7 @@ class EntityTransferOperationTest : BaseTest() {
 		// Known deletions never reach this point, so the local copy is the surviving truth.
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), null, any(), any(), false, any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), null, any(), any(), false, any(), any())
 		} returns true
 
 		coEvery {
@@ -530,7 +668,7 @@ class EntityTransferOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
 		coVerify(exactly = 1) {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), null, any(), any(), false, any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), null, any(), any(), false, any(), any())
 		}
 		coVerify(exactly = 0) { serverProjectApi.deleteId(any(), 4, any()) }
 	}
@@ -549,20 +687,20 @@ class EntityTransferOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `download - a failed stale-hash heal marks the transfer unsuccessful`() = runTest {
+	fun `download - a sync session the server no longer has stops the transfer`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery {
 			serverProjectApi.downloadEntity(any(), 4, any(), any())
-		} returns Result.failure(StaleServerHashException(4, "cached", "computed"))
-		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), true, any())
-		} returns false
+		} returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
 
-		val result = op.run(singleDownloadState(4))
+		val thrown = assertFailsWith<HttpFailureException> { op.run(singleDownloadState(4)) }
 
-		assertTrue(isSuccess(result))
-		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
 	}
 
 	@Test
@@ -571,7 +709,7 @@ class EntityTransferOperationTest : BaseTest() {
 		// Owned and newly created, so it takes the upload branch — which then fails.
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any(), any())
 		} returns false
 
 		val result = op.run(singleDownloadState(4, newClientIds = listOf(4)))
@@ -590,7 +728,7 @@ class EntityTransferOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
 		coVerify(exactly = 0) {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(99, any(), any(), any(), any(), any(), any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(99, any(), any(), any(), any(), any(), any(), any())
 		}
 	}
 
@@ -623,7 +761,7 @@ class EntityTransferOperationTest : BaseTest() {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(20) } returns true
 		coEvery {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(20, any(), any(), any(), any(), any(), any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(20, any(), any(), any(), any(), any(), any(), any())
 		} returns true
 
 		val state = singleDownloadState(20, onlyNew = true, newClientIds = listOf(20))
@@ -632,7 +770,7 @@ class EntityTransferOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
 		coVerify(exactly = 1) {
-			mockSynchronizers.sceneSynchronizer.uploadEntity(20, any(), any(), any(), any(), any(), any())
+			mockSynchronizers.sceneSynchronizer.uploadEntity(20, any(), any(), any(), any(), any(), any(), any())
 		}
 	}
 }

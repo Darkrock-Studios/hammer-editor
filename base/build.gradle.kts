@@ -18,9 +18,13 @@ repositories {
 }
 
 kotlin {
-	androidLibrary {
+	android {
 		namespace = "com.darkrockstudios.apps.hammer.base"
-		compileSdk = libs.versions.android.sdk.compile.get().toInt()
+		compileSdk {
+			version = release(libs.versions.android.sdk.compile.get().toInt()) {
+				minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+			}
+		}
 		minSdk = libs.versions.android.sdk.min.get().toInt()
 
 		compilerOptions {
@@ -43,7 +47,7 @@ kotlin {
 			}
 		}
 
-		val commonMain by getting {
+		getByName("commonMain") {
 			dependencies {
 				api(project.dependencies.platform(libs.koin.bom.get()))
 				api(libs.koin.core)
@@ -62,7 +66,7 @@ kotlin {
 				implementation(libs.kotlin.multiplatform.diff)
 			}
 		}
-		val commonTest by getting {
+		getByName("commonTest") {
 			dependencies {
 				implementation(kotlin("test"))
 				implementation(libs.kotlin.reflect)

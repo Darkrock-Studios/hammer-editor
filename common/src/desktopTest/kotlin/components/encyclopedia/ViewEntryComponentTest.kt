@@ -1,9 +1,5 @@
 package components.encyclopedia
 
-import com.arkivanov.decompose.ComponentContext
-import com.arkivanov.essenty.backhandler.BackHandler
-import com.arkivanov.essenty.lifecycle.Lifecycle
-import com.arkivanov.essenty.statekeeper.StateKeeper
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.ViewEntryComponent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
@@ -23,25 +19,13 @@ import org.junit.jupiter.api.Test
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import repositories.encyclopedia.fakeEntry
-import utils.BaseTest
+import utils.ComponentTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ViewEntryComponentTest : BaseTest() {
-
-	@MockK
-	lateinit var backHandler: BackHandler
-
-	@MockK
-	lateinit var stateKeeper: StateKeeper
-
-	@MockK
-	lateinit var lifecycle: Lifecycle
-
-	@MockK
-	private lateinit var context: ComponentContext
+class ViewEntryComponentTest : ComponentTest() {
 
 	@MockK
 	private lateinit var encyclopediaService: EncyclopediaService
@@ -62,13 +46,7 @@ class ViewEntryComponentTest : BaseTest() {
 			single<SceneRepository> { mockk(relaxed = true) }
 			single { backfillEntryReferences } bind BackfillEntryReferencesUseCase::class
 		}
-		setupKoin(testModule)
-
-		every { lifecycle.state } returns Lifecycle.State.STARTED
-		every { context.lifecycle } returns lifecycle
-		every { context.backHandler } returns backHandler
-		every { context.stateKeeper } returns stateKeeper
-		every { backHandler.register(any()) } just Runs
+		setupComponentKoin(testModule)
 	}
 
 	@Test
@@ -82,9 +60,7 @@ class ViewEntryComponentTest : BaseTest() {
 		val newEntry = oldEntry.copy(name = newName)
 		val newContainer = EntryContainer(newEntry)
 
-		every { encyclopediaService.findEntryImagePath(any()) } returns null
-		every { encyclopediaService.findEntryImageExtension(any()) } returns null
-		coEvery { encyclopediaService.calculateEntryImageHash(any(), any()) } returns null
+		coEvery { encyclopediaService.entryImageFiles(any()) } returns emptyList()
 		coEvery { encyclopediaService.loadEntry(entryDef = any()) } returns newContainer
 		coEvery {
 			encyclopediaService.updateEntry(
@@ -93,17 +69,17 @@ class ViewEntryComponentTest : BaseTest() {
 				text = oldEntry.text,
 				tags = oldEntry.tags,
 				excludeFromDictionary = false,
+				images = oldEntry.images,
 			)
 		} returns EntryResult(newContainer, EntryError.NONE)
 
 		val comp = ViewEntryComponent(
 			componentContext = context,
 			entryDef = origDef,
-			addMenu = {},
-			removeMenu = {},
 			closeEntry = {},
 			showScene = {},
 			onShowGlobalSearchForTag = {},
+			onShowTimelineEvent = {},
 		)
 
 		val result = comp.updateEntry(
@@ -130,8 +106,7 @@ class ViewEntryComponentTest : BaseTest() {
 		val newEntry = oldEntry.copy(name = newName)
 		val newContainer = EntryContainer(newEntry)
 
-		every { encyclopediaService.findEntryImagePath(any()) } returns null
-		every { encyclopediaService.findEntryImageExtension(any()) } returns null
+		coEvery { encyclopediaService.entryImageFiles(any()) } returns emptyList()
 		coEvery { encyclopediaService.loadEntry(entryDef = any()) } returns newContainer
 		coEvery {
 			encyclopediaService.updateEntry(
@@ -140,17 +115,17 @@ class ViewEntryComponentTest : BaseTest() {
 				text = oldEntry.text,
 				tags = oldEntry.tags,
 				excludeFromDictionary = false,
+				images = oldEntry.images,
 			)
 		} returns EntryResult(newContainer, EntryError.NAME_INVALID_CHARACTERS)
 
 		val comp = ViewEntryComponent(
 			componentContext = context,
 			entryDef = origDef,
-			addMenu = {},
-			removeMenu = {},
 			closeEntry = {},
 			showScene = {},
 			onShowGlobalSearchForTag = {},
+			onShowTimelineEvent = {},
 		)
 
 		val result = comp.updateEntry(
@@ -170,19 +145,16 @@ class ViewEntryComponentTest : BaseTest() {
 	fun `Discard edit leaves every edit mode without saving`() = runTest {
 		val proj = getProject1Def()
 		val entry = fakeEntry()
-		every { encyclopediaService.findEntryImagePath(any()) } returns null
-		every { encyclopediaService.findEntryImageExtension(any()) } returns null
-		coEvery { encyclopediaService.calculateEntryImageHash(any(), any()) } returns null
+		coEvery { encyclopediaService.entryImageFiles(any()) } returns emptyList()
 		coEvery { encyclopediaService.loadEntry(entryDef = any()) } returns EntryContainer(entry)
 
 		val comp = ViewEntryComponent(
 			componentContext = context,
 			entryDef = entry.toDef(proj),
-			addMenu = {},
-			removeMenu = {},
 			closeEntry = {},
 			showScene = {},
 			onShowGlobalSearchForTag = {},
+			onShowTimelineEvent = {},
 		)
 		comp.startNameEdit()
 		comp.startTextEdit()
@@ -195,7 +167,7 @@ class ViewEntryComponentTest : BaseTest() {
 		assertFalse(comp.state.value.editText)
 		assertFalse(comp.state.value.confirmClose)
 		coVerify(exactly = 0) {
-			encyclopediaService.updateEntry(any(), any(), any(), any(), any(), any())
+			encyclopediaService.updateEntry(any(), any(), any(), any(), any(), any(), any())
 		}
 	}
 }

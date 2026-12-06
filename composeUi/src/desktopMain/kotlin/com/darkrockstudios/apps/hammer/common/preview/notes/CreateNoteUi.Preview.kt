@@ -16,6 +16,7 @@ import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostSt
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NoteError
 import com.darkrockstudios.apps.hammer.common.notes.CreateNoteUi
+import com.darkrockstudios.apps.hammer.common.preview.FakeImageInsert
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.preview.globalSettingsPreview
 
@@ -69,6 +70,7 @@ private val component = object : CreateNote {
 	override fun closeCreate() {}
 	override fun confirmDiscard() {}
 	override fun cancelDiscard() {}
+	override val imageInsert = FakeImageInsert()
 	override fun onTextChanged(newText: String) {}
 	override fun clearText() {}
 	override fun suggestTags(prefix: String, limit: Int): List<String> = emptyList()

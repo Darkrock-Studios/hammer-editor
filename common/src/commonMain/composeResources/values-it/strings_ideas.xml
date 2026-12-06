@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="project_select_nav_story_ideas">Idee per storie</string>
+	<string name="project_select_nav_story_ideas">Story ideas</string>
 	<string name="project_select_nav_story_ideas_short">IDEA</string>
-	<string name="ideas_header">Idee per storie</string>
 	<string name="ideas_header_meta">%1$d IDEE · %2$d TAG</string>
 	<string name="ideas_list_empty">Ancora nessuna idea per storie. Cattura la tua prima scintilla.</string>
 	<string name="ideas_list_empty_archived">Nessuna idea archiviata.</string>
@@ -18,7 +17,7 @@
 	<string name="ideas_filter_archived">Archiviate</string>
 	<string name="ideas_filter_filtered">FILTRATO %1$d / %2$d</string>
 	<string name="ideas_filter_clear_all">Cancella tutto</string>
-	<string name="ideas_sort_label">ORDINA</string>
+	<string name="ideas_sort_label">Sort</string>
 	<string name="ideas_sort_newest">Più recenti</string>
 	<string name="ideas_sort_oldest">Meno recenti</string>
 	<string name="ideas_sort_title_az">Titolo A–Z</string>
@@ -27,8 +26,7 @@
 	<string name="ideas_sort_glyph_title_az">↓ A–Z</string>
 	<string name="ideas_stamp_promoted">CONVERTITA · %1$s</string>
 	<string name="ideas_stamp_archived">ARCHIVIATA · %1$s</string>
-	<string name="ideas_create_fab">Cattura una nuova idea</string>
-	<string name="ideas_create_marker">Nuova idea</string>
+	<string name="ideas_create_marker">New idea</string>
 	<string name="ideas_view_header">Idea per una storia</string>
 	<string name="ideas_view_label_editing">Modifica</string>
 	<string name="ideas_view_status_unsaved">NON SALVATO</string>
@@ -55,15 +53,19 @@
 	<string name="ideas_toast_empty">L’idea non può essere vuota</string>
 	<string name="ideas_toast_too_long">L’idea è troppo lunga: massimo %1$d caratteri</string>
 	<string name="ideas_toast_tag_too_long">I tag possono avere al massimo %1$d caratteri</string>
-	<string name="ideas_promote_button">Crea progetto</string>
-	<string name="ideas_promote_dialog_title">Crea un progetto dall’idea</string>
-	<string name="ideas_promote_dialog_message">Verrà creato un nuovo progetto e questa idea vi sarà aggiunta come prima nota.</string>
+	<string name="ideas_promote_button">Create project</string>
+	<string name="ideas_promote_dialog_title">Create a project from this idea?</string>
+	<string name="ideas_promote_dialog_message">The idea becomes the first note in a new project.</string>
 	<string name="ideas_toast_promoted">Progetto creato: %1$s</string>
 	<string name="ideas_toast_promote_failed">Impossibile creare il progetto</string>
-	<string name="ideas_delete_dialog_title">Elimina idea</string>
-	<string name="ideas_delete_dialog_message">Questa idea verrà eliminata definitivamente. Questa azione non può essere annullata.</string>
-	<string name="ideas_discard_dialog_title">Scarta le modifiche</string>
-	<string name="ideas_discard_dialog_message">Hai modifiche non salvate. Scartarle?</string>
+	<string name="ideas_delete_dialog_title">Delete this idea?</string>
+	<string name="ideas_delete_dialog_message">This can't be undone.</string>
+	<string name="ideas_delete_dialog_confirm">Elimina</string>
+	<string name="ideas_discard_dialog_title">Discard your changes?</string>
+	<string name="ideas_discard_dialog_message">Your edits to this idea haven't been saved.</string>
+	<string name="ideas_discard_dialog_confirm">Scarta</string>
+	<string name="ideas_discard_dialog_keep">Keep editing</string>
+	<string name="ideas_dialog_cancel">Annulla</string>
 	<string name="sync_log_ideas_begin">Sincronizzazione delle idee per storie</string>
 	<string name="sync_log_ideas_unchanged">Idee per storie invariate — ignorate</string>
 	<string name="sync_log_ideas_complete">Sincronizzazione delle idee per storie completata</string>
@@ -78,7 +80,7 @@
 	<string name="sync_log_ideas_conflict">Conflitto rilevato per l’idea: %1$s</string>
 	<string name="sync_log_ideas_conflict_resolved">Conflitto risolto per l’idea: %1$s</string>
 	<string name="sync_log_ideas_conflict_skipped">Conflitto lasciato irrisolto per l’idea: %1$s</string>
-	<string name="ideas_conflict_title">Conflitto di idea per una storia</string>
+	<string name="ideas_conflict_title">Story idea conflict</string>
 	<string name="ideas_conflict_field_title">Titolo</string>
 	<string name="ideas_conflict_field_tags">Tag</string>
 	<string name="ideas_conflict_field_content">Contenuto</string>

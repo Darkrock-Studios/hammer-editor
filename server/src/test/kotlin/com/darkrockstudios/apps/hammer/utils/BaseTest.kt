@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.utils
 
+import com.darkrockstudios.apps.hammer.account.mfa.MfaRepository
 import com.darkrockstudios.apps.hammer.ServerConfig
 import com.darkrockstudios.apps.hammer.dependencyinjection.DISPATCHER_DEFAULT
 import com.darkrockstudios.apps.hammer.dependencyinjection.DISPATCHER_IO
@@ -13,14 +14,21 @@ import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
 import com.darkrockstudios.apps.hammer.monitoring.MonitoringState
 import com.darkrockstudios.apps.hammer.monitoring.SecurityRepository
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderCollector
+import com.darkrockstudios.apps.hammer.monitoring.ReviewStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.StoryReaderRepository
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityCollector
 import com.darkrockstudios.apps.hammer.monitoring.UserActivityRepository
 import com.darkrockstudios.apps.hammer.plugins.LoginRateLimitConfig
+import com.darkrockstudios.apps.hammer.project.ProjectAccessResolver
+import com.darkrockstudios.apps.hammer.project.ProjectMemberRepository
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
+import com.darkrockstudios.apps.hammer.projects.DeleteProjectUseCase
 import com.darkrockstudios.apps.hammer.projects.ProjectsSynchronizationSession
 import com.darkrockstudios.apps.hammer.scheduling.RecurringTaskRegistry
+import com.darkrockstudios.apps.hammer.services.blogfeed.BlogFeedRepository
+import com.darkrockstudios.apps.hammer.story.StoryImageService
+import com.darkrockstudios.apps.hammer.story.StoryImageSigner
 import com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager
 import com.darkrockstudios.apps.hammer.plugin.PluginRegistry
 import io.ktor.server.application.Application
@@ -151,13 +159,27 @@ fun Application.setupKtorTestKoin(baseTest: BaseTest, vararg modules: Module) {
 				single<MetricsRepository> { mockk(relaxed = true) }
 				single<ErrorRepository> { mockk(relaxed = true) }
 				single<SecurityRepository> { mockk(relaxed = true) }
+				single<MfaRepository> { mockk(relaxed = true) }
 				single<UserActivityRepository> { mockk(relaxed = true) }
 				single<UserActivityCollector> { mockk(relaxed = true) }
 				single<StoryReaderRepository> { mockk(relaxed = true) }
+				single<ReviewStatsRepository> { mockk(relaxed = true) }
 				single<StoryReaderCollector> { mockk(relaxed = true) }
 				single<StoryKudosRepository> { mockk(relaxed = true) }
+				// The story, author and feed pages inject these; a relaxed gate warns no one.
+				single<com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository> { mockk(relaxed = true) }
+				single<com.darkrockstudios.apps.hammer.frontend.MatureWarningGate> { mockk(relaxed = true) }
+				// The story image routes inject these; a test module that defines its own overrides them.
+				single<StoryImageService> { mockk(relaxed = true) }
+				single<StoryImageSigner> { mockk(relaxed = true) }
+				// The story and co-author pages inject these; a test module that defines its own overrides them.
+				single<ProjectAccessResolver> { mockk(relaxed = true) }
+				single<ProjectMemberRepository> { mockk(relaxed = true) }
+				// The projects routes inject this.
+				single<DeleteProjectUseCase> { mockk(relaxed = true) }
 				single { RecurringTaskRegistry() }
 				single<HealthService> { mockk(relaxed = true) }
+				single { BlogFeedRepository() }
 				single<SyncSessionManager<Long, ProjectsSynchronizationSession>>(named(PROJECTS_SYNC_MANAGER)) {
 					mockk(relaxed = true)
 				}

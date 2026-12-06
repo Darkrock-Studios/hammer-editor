@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.wear.data
 
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 
 /**
  * What the tile and complication show without opening the app: whether there is an account to

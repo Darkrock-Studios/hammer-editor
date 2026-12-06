@@ -8,9 +8,7 @@ import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
-import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectInject
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
@@ -25,12 +23,10 @@ import io.github.aakira.napier.Napier
 class ClientSceneDraftSynchronizer(
 	projectDef: ProjectDef,
 	serverProjectApi: ServerProjectApi,
-	projectMetadataDatasource: ProjectMetadataDatasource,
 	private val strRes: StrRes,
 ) : EntitySynchronizer<ApiProjectEntity.SceneDraftEntity>(
 	projectDef,
 	serverProjectApi,
-	projectMetadataDatasource
 ), ProjectScoped {
 	override val projectScope = ProjectDefScope(projectDef)
 
@@ -84,8 +80,9 @@ class ClientSceneDraftSynchronizer(
 		}
 	}
 
-	override suspend fun reIdEntity(oldId: Int, newId: Int) {
+	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		sceneDraftRepository.reIdDraft(oldId, newId)
+		return emptySet()
 	}
 
 	override suspend fun storeEntity(
@@ -93,8 +90,8 @@ class ClientSceneDraftSynchronizer(
 		syncId: String,
 		onLog: OnSyncLog
 	): Boolean {
-		if (!SceneDraftsDatasource.validDraftName(serverEntity.name)) {
-			Napier.w("Rejected synced draft ${serverEntity.id}: invalid draft name")
+		if (sceneDraftRepository.insertSyncDraft(serverEntity) == null) {
+			Napier.w("Rejected synced draft ${serverEntity.id}: no file can hold its name")
 			onLog(
 				syncLogW(
 					strRes.get(Res.string.sync_draft_rejected_invalid_name, serverEntity.id),
@@ -104,7 +101,6 @@ class ClientSceneDraftSynchronizer(
 			return false
 		}
 
-		sceneDraftRepository.insertSyncDraft(serverEntity)
 		return true
 	}
 

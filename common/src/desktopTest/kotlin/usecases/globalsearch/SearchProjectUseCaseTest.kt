@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.globalsearch.SearchProjectUseCase
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
@@ -31,18 +32,22 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import utils.createPerson
+import utils.realEncyclopediaRepository
 
 class SearchProjectUseCaseTest : BaseTest() {
 
-	private val projectDef = ProjectDef(name = "Test", path = HPath("/projects/Test", "Test", false))
+	private val projectDef = ProjectDef(id = testProjectId("Test"), name = "Test", path = HPath("/projects/Test", "Test", false))
 
 	private lateinit var sceneEditor: SceneRepository
 	private lateinit var sceneMetadataRepository: SceneMetadataRepository
@@ -50,6 +55,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	private lateinit var notes: NotesRepository
 	private lateinit var encyclopedia: EncyclopediaRepository
 	private lateinit var timeLine: TimeLineRepository
+	private lateinit var images: ImagesRepository
 
 	@BeforeEach
 	override fun setup() {
@@ -62,6 +68,8 @@ class SearchProjectUseCaseTest : BaseTest() {
 		notes = mockk(relaxed = true)
 		encyclopedia = mockk(relaxed = true)
 		timeLine = mockk(relaxed = true)
+		images = mockk(relaxed = true)
+		coEvery { images.imageNames() } returns emptyMap()
 
 		// Defaults: empty results
 		every { sceneEditor.getScenes() } returns emptyList()
@@ -69,7 +77,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 		coEvery { sceneMetadataRepository.loadSceneMetadata(any()) } returns SceneMetadata()
 		every { notes.getNotes() } returns emptyList()
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(emptyList())
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns emptyList()
+		coEvery { encyclopedia.readEntryDefs() } returns emptyList()
 	}
 
 	private fun createUseCase() = SearchProjectUseCase(
@@ -79,12 +87,17 @@ class SearchProjectUseCaseTest : BaseTest() {
 		notes = notes,
 		encyclopedia = encyclopedia,
 		timeLine = timeLine,
+		images = images,
 	)
 
 	@Test
 	fun `global search agrees with the shared match rule`() {
-		// Global search needs offsets so it resolves separately; the two must not drift apart.
+		// Global search needs offsets so it resolves separately; the two must not drift apart. Project
+		// images are the one place they differ: global search names them and markdownContains cannot,
+		// so they agree here only because this projector has no names either.
 		val cases = listOf(
+			"A cat\n\n![image](hammer://image/3)" to "image",
+			"A cat\n\n![image](hammer://image/3)" to "A cat",
 			"A well\\-known secret" to "well-known",
 			"A well\\-known secret" to "well\\-known",
 			"A well\\-known secret" to "unrelated",
@@ -230,7 +243,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `search matches encyclopedia entry name`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 11, type = EntryType.PERSON, name = "Aragorn")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 
 		val results = createUseCase().search("aragorn", GlobalSearchFilter.All)
 			.filterIsInstance<SearchResult.EncyclopediaEntry>()
@@ -239,10 +252,52 @@ class SearchProjectUseCaseTest : BaseTest() {
 		assertEquals(11, results.first().entryDef.id)
 	}
 
+	private fun useRealEncyclopedia() {
+		encyclopedia = realEncyclopediaRepository(projectDef, FakeFileSystem())
+	}
+
+	private suspend fun createPerson(id: Int, name: String, text: String = "") =
+		encyclopedia.createPerson(projectDef, id, name, text)
+
+	@Test
+	fun `search finds a renamed entry under its new name`() = runTest {
+		useRealEncyclopedia()
+		val bob = createPerson(11, "Bob")
+		val useCase = createUseCase()
+		useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+
+		encyclopedia.updateEntry(
+			oldEntryDef = bob,
+			name = "Robert",
+			text = "",
+			tags = emptySet(),
+			excludeFromDictionary = false,
+			images = emptyList(),
+		)
+		val results = useCase.search("Robert", GlobalSearchFilter.Encyclopedia)
+			.filterIsInstance<SearchResult.EncyclopediaEntry>()
+
+		assertEquals(listOf("Robert"), results.map { it.entryDef.name })
+	}
+
+	@Test
+	fun `search finds an entry created after the list loaded`() = runTest {
+		useRealEncyclopedia()
+		createPerson(11, "Bob")
+		val useCase = createUseCase()
+		useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+
+		createPerson(12, "Carol", text = "Bob's sister")
+		val results = useCase.search("Bob", GlobalSearchFilter.Encyclopedia)
+			.filterIsInstance<SearchResult.EncyclopediaEntry>()
+
+		assertEquals(setOf(11, 12), results.map { it.entryDef.id }.toSet())
+	}
+
 	@Test
 	fun `search matches encyclopedia entry body when name does not`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 12, type = EntryType.PLACE, name = "Mordor")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 12,
@@ -264,8 +319,8 @@ class SearchProjectUseCaseTest : BaseTest() {
 	fun `search matches timeline event content`() = runTest {
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(
 			listOf(
-				TimeLineEvent(id = 21, order = 0, date = "Year 3", content = "Coronation"),
-				TimeLineEvent(id = 22, order = 1, date = null, content = "Boring meeting"),
+				TimeLineEvent(id = 21, order = 0, label = "Year 3", content = "Coronation"),
+				TimeLineEvent(id = 22, order = 1, label = null, content = "Boring meeting"),
 			)
 		)
 
@@ -546,6 +601,53 @@ class SearchProjectUseCaseTest : BaseTest() {
 	}
 
 	@Test
+	fun `an image is found and titled by its current name`() = runTest {
+		coEvery { images.imageNames() } returns mapOf(3 to "Cheshire Cat")
+		every { notes.getNotes() } returns listOf(note(1, "![Old name](hammer://image/3)\n\nThe body"))
+
+		val results = createUseCase().search("cheshire", GlobalSearchFilter.All)
+			.filterIsInstance<SearchResult.Note>()
+
+		assertEquals(1, results.size)
+		assertEquals("Cheshire Cat", results.first().title)
+		assertEquals("Cheshire Cat The body", results.first().snippet.text)
+	}
+
+	@Test
+	fun `an image with layout settings is found by its current name, not its settings`() = runTest {
+		coEvery { images.imageNames() } returns mapOf(3 to "Cheshire Cat")
+		every { notes.getNotes() } returns listOf(note(1, "![Old name](hammer://image/3?w=50&align=left)\n\nThe body"))
+
+		val results = createUseCase().search("cheshire", GlobalSearchFilter.All)
+			.filterIsInstance<SearchResult.Note>()
+
+		assertEquals(1, results.size)
+		assertEquals("Cheshire Cat", results.first().title)
+		assertEquals("Cheshire Cat The body", results.first().snippet.text)
+		assertEquals(emptyList(), createUseCase().search("align", GlobalSearchFilter.All))
+		assertEquals(emptyList(), createUseCase().search("Old name", GlobalSearchFilter.All))
+	}
+
+	@Test
+	fun `an image is not found by its alt text or an unknown id`() = runTest {
+		every { notes.getNotes() } returns listOf(note(1, "![image](hammer://image/3)\n\nThe body"))
+
+		val results = createUseCase().search("image", GlobalSearchFilter.All)
+
+		assertEquals(emptyList(), results)
+	}
+
+	@Test
+	fun `a note opening with an unnamed image is titled from its next line`() = runTest {
+		every { notes.getNotes() } returns listOf(note(1, "![image](hammer://image/3)\n\nThe body"))
+
+		val results = createUseCase().search("body", GlobalSearchFilter.All)
+			.filterIsInstance<SearchResult.Note>()
+
+		assertEquals("The body", results.single().title)
+	}
+
+	@Test
 	fun `a note whose first line is only markers is not titled empty`() = runTest {
 		every { notes.getNotes() } returns listOf(note(1, "***\nThe real body text"))
 
@@ -559,7 +661,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `timeline dates are not projected`() = runTest {
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(
-			listOf(TimeLineEvent(id = 21, order = 0, date = "1990 _to_ 2000", content = "A long war")),
+			listOf(TimeLineEvent(id = 21, order = 0, label = "1990 _to_ 2000", content = "A long war")),
 		)
 
 		val verbatim = createUseCase().search("1990 _to_ 2000", GlobalSearchFilter.All)
@@ -695,7 +797,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `timeline dates are not unescaped`() = runTest {
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(
-			listOf(TimeLineEvent(id = 21, order = 0, date = "1990\\-2000", content = "A long war")),
+			listOf(TimeLineEvent(id = 21, order = 0, label = "1990\\-2000", content = "A long war")),
 		)
 
 		val verbatim = createUseCase().search("1990\\-2000", GlobalSearchFilter.All)
@@ -751,7 +853,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag-only search returns an encyclopedia entry with no body text`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 13, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 13,
@@ -775,8 +877,8 @@ class SearchProjectUseCaseTest : BaseTest() {
 	fun `tag-only search returns timeline events with and without content`() = runTest {
 		coEvery { timeLine.loadTimeline() } returns TimeLineContainer(
 			listOf(
-				TimeLineEvent(id = 21, order = 0, date = null, content = "", tags = setOf("fantasy")),
-				TimeLineEvent(id = 22, order = 1, date = "Year 3", content = "Coronation", tags = setOf("fantasy")),
+				TimeLineEvent(id = 21, order = 0, label = null, content = "", tags = setOf("fantasy")),
+				TimeLineEvent(id = 22, order = 1, label = "Year 3", content = "Coronation", tags = setOf("fantasy")),
 			)
 		)
 
@@ -790,7 +892,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search combined with free text matches an encyclopedia entry name`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 14, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 14,
@@ -812,7 +914,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search with free text falls through to the encyclopedia entry body`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 15, type = EntryType.PLACE, name = "Mordor")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 15,
@@ -833,7 +935,7 @@ class SearchProjectUseCaseTest : BaseTest() {
 	@Test
 	fun `tag search drops an encyclopedia entry when the free text matches neither name nor body`() = runTest {
 		val def = EntryDef(projectDef = projectDef, id = 16, type = EntryType.PERSON, name = "Alice")
-		coEvery { encyclopedia.ensureEntriesLoaded() } returns listOf(def)
+		coEvery { encyclopedia.readEntryDefs() } returns listOf(def)
 		every { encyclopedia.loadEntry(def) } returns EntryContainer(
 			EntryContent(
 				id = 16,

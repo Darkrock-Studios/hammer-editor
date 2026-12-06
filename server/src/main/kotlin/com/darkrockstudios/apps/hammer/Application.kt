@@ -25,10 +25,13 @@ import com.darkrockstudios.apps.hammer.plugins.configureRouting
 import com.darkrockstudios.apps.hammer.plugins.configureSecurity
 import com.darkrockstudios.apps.hammer.plugins.configureSerialization
 import com.darkrockstudios.apps.hammer.secret.KeyringCodec
+import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolConfig
+import com.darkrockstudios.apps.hammer.services.languagetool.LanguageToolDefaults
 import com.darkrockstudios.apps.hammer.utilities.DevSelfSignedCert
 import com.darkrockstudios.apps.hammer.utilities.DiskCache
 import com.darkrockstudios.apps.hammer.utilities.applyServerTimeZone
 import com.darkrockstudios.apps.hammer.utilities.cacheDirectory
+import com.darkrockstudios.apps.hammer.services.blogfeed.configureBlogFeedJob
 import com.darkrockstudios.apps.hammer.utilities.configureDiskCachePruneJob
 import com.darkrockstudios.apps.hammer.utilities.getRootDataDirectory
 import com.darkrockstudios.apps.hammer.utilities.loadPemAsKeyStore
@@ -69,7 +72,8 @@ fun main(args: Array<String>) = HammerServerCommand()
 		InspectKeyringCommand(),
 		RotateKeyCommand(),
 		PruneKeyCommand(),
-		MigrateSecretCommand()
+		MigrateSecretCommand(),
+		ResetAdminPasswordCommand(),
 	)
 	.main(args)
 
@@ -80,10 +84,6 @@ class HammerServerCommand : CliktCommand(name = "Hammer Server") {
 	private val devMode by option("-d", "--dev", help = "Run in development mode").flag()
 	private val logLevelArg by option("-l", "--logLevel", help = "Log Level")
 		.choice("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
-	private val migrateDryRun by option(
-		"--migrate-dry-run",
-		help = "Run the SQLite-to-Postgres migration in verify-only mode (rolls back, never renames server.db)",
-	).flag()
 	private val convergeDryRun by option(
 		"--converge-dry-run",
 		help = "Report what encryption convergence would do (rows off-target, over-cap entities) and exit, writing nothing",
@@ -102,19 +102,10 @@ class HammerServerCommand : CliktCommand(name = "Hammer Server") {
 		config.storage.validate()
 		config.analytics.validate()
 
-		// Dry-run paths exit before the server starts (and never bind a port).
-		if (migrateDryRun) {
-			val exit = com.darkrockstudios.apps.hammer.database.migration.SqliteToPostgresMigrator
-				.runDryRun(config.storage, FileSystem.SYSTEM)
-			exitProcess(exit)
-		}
+		// The dry run exits before the server starts (and never binds a port).
 		if (convergeDryRun) {
 			exitProcess(runConvergeDryRun(config))
 		}
-
-		// Auto-run the one-time SQLite → Postgres migration if a legacy server.db is
-		// found alongside the Postgres config. NoOp on fresh installs.
-		runOneTimeSqliteToPostgresMigration(config)
 
 		startServer(config, devMode, logLevel)
 	}
@@ -139,7 +130,7 @@ private fun runConvergeDryRun(config: ServerConfig): Int {
 		println(
 			"Convergence dry run: ${report.total} row(s) off target " +
 				"(${report.storyEntities} entities, ${report.reviewScenes} review scenes, " +
-				"${report.storyIdeas} ideas)."
+				"${report.storyIdeas} ideas, ${report.totpSecrets} TOTP secrets)."
 		)
 		if (report.overCapEntities.isEmpty()) {
 			println("No over-cap entities; convergence would complete.")
@@ -152,23 +143,6 @@ private fun runConvergeDryRun(config: ServerConfig): Int {
 	} finally {
 		database.close()
 		koinApp.close()
-	}
-}
-
-private fun runOneTimeSqliteToPostgresMigration(config: ServerConfig) {
-	val migrator = com.darkrockstudios.apps.hammer.database.migration.SqliteToPostgresMigrator(
-		config.storage,
-		FileSystem.SYSTEM,
-	)
-	when (val result = migrator.run()) {
-		is com.darkrockstudios.apps.hammer.database.migration.SqliteToPostgresMigrator.Result.NoOp -> { /* normal boot */ }
-		is com.darkrockstudios.apps.hammer.database.migration.SqliteToPostgresMigrator.Result.Success -> {
-			println("Migrated SQLite -> Postgres. Backup: ${result.backupPath}. Rows: ${result.rowCounts}")
-		}
-		is com.darkrockstudios.apps.hammer.database.migration.SqliteToPostgresMigrator.Result.Aborted -> {
-			System.err.println("SQLite → Postgres migration aborted: ${result.reason}")
-			exitProcess(1)
-		}
 	}
 }
 
@@ -193,20 +167,11 @@ private val configLogger = KtorSimpleLogger("HammerServer")
 internal fun resolveServerConfig(
 	configPath: String?,
 	fileSystem: FileSystem = FileSystem.SYSTEM,
+	environment: (String) -> String? = System::getenv,
 ): ServerConfig {
-	val configFile: Path? = if (configPath != null) {
-		configPath.toPath()
-	} else {
-		val defaultConfig = getRootDataDirectory(fileSystem) / DEFAULT_CONFIG_FILE_NAME
-		if (fileSystem.exists(defaultConfig)) {
-			configLogger.info("Loading config from default location: $defaultConfig")
-			defaultConfig
-		} else {
-			null
-		}
-	}
-
-	val config = configFile?.let { loadConfig(fileSystem, it) } ?: ServerConfig()
+	val configFile = findConfigFile(configPath, fileSystem)
+	val loaded = configFile?.let { loadConfig(fileSystem, it) } ?: ServerConfig()
+	val config = applyLanguageToolEnvironment(loaded, environment)
 	// Validated before resolution: a blank directory resolves to the config file's own directory,
 	// which would look valid and quietly put the caches next to the database.
 	config.cache.validate()
@@ -216,7 +181,18 @@ internal fun resolveServerConfig(
 	validateCacheDirectory(resolved.cache, fileSystem)
 	resolved.extraLinks.forEach { it.validate() }
 	resolved.accountDeletion.validate()
+	resolved.home.validate(resolved.communityEnabled)
 	return resolved
+}
+
+/** A LanguageTool address in the environment turns the feature on, so a compose deployment opts in from `.env` alone. */
+private fun applyLanguageToolEnvironment(config: ServerConfig, environment: (String) -> String?): ServerConfig {
+	val url = environment(LanguageToolDefaults.URL_ENV)
+	if (url.isNullOrBlank()) return config
+	requireNotNull(LanguageToolConfig.validUrl(url)) {
+		"${LanguageToolDefaults.URL_ENV} must be an http or https address, such as http://languagetool:8010, not \"$url\""
+	}
+	return config.copy(languageToolEnabled = true)
 }
 
 /** [CacheConfig.directory] follows the same relative-to-the-config-file rule as the file settings. */
@@ -296,6 +272,19 @@ private fun validateCacheDirectory(config: CacheConfig, fileSystem: FileSystem) 
 		}
 	}
 }
+
+/** An explicit `--config` path, else the `config.toml` in the data directory if one exists. */
+internal fun findConfigFile(configPath: String?, fileSystem: FileSystem = FileSystem.SYSTEM): Path? {
+	if (configPath != null) return configPath.toPath()
+	val defaultConfig = getRootDataDirectory(fileSystem) / DEFAULT_CONFIG_FILE_NAME
+	if (!fileSystem.exists(defaultConfig)) return null
+	configLogger.info("Loading config from default location: $defaultConfig")
+	return defaultConfig
+}
+
+/** The server's config without the startup-only validation, for subcommands that only need the database. */
+internal fun loadServerConfig(configPath: String?, fileSystem: FileSystem = FileSystem.SYSTEM): ServerConfig =
+	findConfigFile(configPath, fileSystem)?.let { loadConfig(fileSystem, it) } ?: ServerConfig()
 
 fun loadConfig(path: String): ServerConfig = loadConfig(FileSystem.SYSTEM, path.toPath())
 
@@ -419,12 +408,12 @@ fun Application.appMain(
 	plugins: List<ServerPlugin> = installedPlugins(),
 ) {
 	configureDependencyInjection(config, addInModule, plugins)
-	val encryptionBootstrap: EncryptionBootstrap by inject()
-	runBlocking { encryptionBootstrap.run() }
-	// Must complete before any route is installed: routes enforce the allowed
-	// users list, and the backfill is what guarantees existing accounts are on it.
+	// Migrations run before encryption convergence so the secret guard reports before a
+	// missing-keyring error; a migration must therefore never touch encrypted content.
 	val dataMigrator: DataMigrator by inject()
 	runBlocking { dataMigrator.runMigrations() }
+	val encryptionBootstrap: EncryptionBootstrap by inject()
+	runBlocking { encryptionBootstrap.run() }
 	configureSerialization()
 	configureMonitoring(logLevel)
 	configureApiMetrics()
@@ -441,6 +430,7 @@ fun Application.appMain(
 	configureWhitelistExpiryJob()
 	configureAccountDeletionJob()
 	configureDiskCachePruneJob()
+	configureBlogFeedJob()
 }
 
 fun cliKeyringCodec(): KeyringCodec =

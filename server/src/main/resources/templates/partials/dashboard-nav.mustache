@@ -1,0 +1,12 @@
+<nav class="side-tabs">
+	<ul class="side-tabs__list">
+		{{#dashboardTabs}}
+			<li class="side-tabs__item">
+				<a href="{{href}}" class="side-tabs__link"{{#active}} aria-current="page"{{/active}}>
+					<i class="{{icon}}"></i>
+					<span>{{label}}</span>
+				</a>
+			</li>
+		{{/dashboardTabs}}
+	</ul>
+</nav>

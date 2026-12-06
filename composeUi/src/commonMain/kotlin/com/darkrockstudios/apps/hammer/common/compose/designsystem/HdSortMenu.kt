@@ -9,8 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,11 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import org.jetbrains.compose.resources.StringResource
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.hd_sort_menu_description_format
 
 interface HdSortOption {
 	/** Long-form label shown in the dropdown menu (e.g. "Newest"). */
@@ -51,33 +58,12 @@ fun <T : HdSortOption> HdSortMenu(
 ) {
 	var expanded by remember { mutableStateOf(false) }
 	Box(modifier = modifier) {
-		Row(
-			modifier = Modifier
-				.height(32.dp)
-				.border(
-					width = Dp.Hairline,
-					color = MaterialTheme.colorScheme.outlineVariant,
-					shape = RectangleShape,
-				)
-				.clickable { expanded = true }
-				.padding(horizontal = Ui.Padding.L),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(Ui.Padding.S),
-		) {
-			HdMonoLabel(
-				text = label.get(),
-				color = MaterialTheme.colorScheme.onSurfaceVariant,
-				maxLines = 1,
-				softWrap = false,
-			)
-			HdMonoLabel(
-				text = selected.glyphRes.get(),
-				color = MaterialTheme.colorScheme.onSurface,
-				maxLines = 1,
-				softWrap = false,
-			)
-		}
-		DropdownMenu(
+		HdSortPill(
+			label = label.get(),
+			value = selected.glyphRes.get(),
+			onClick = { expanded = true },
+		)
+		HdDropdownMenu(
 			expanded = expanded,
 			onDismissRequest = { expanded = false },
 		) {
@@ -101,6 +87,100 @@ fun <T : HdSortOption> HdSortMenu(
 							Spacer(modifier = Modifier.width(Ui.Padding.XL))
 							HdMonoLabel(text = option.glyphRes.get())
 						}
+					},
+					onClick = {
+						onSelect(option)
+						expanded = false
+					},
+				)
+			}
+		}
+	}
+}
+
+/** The hairline "LABEL  VALUE" pill that [HdSortMenu] opens its menu from. */
+@Composable
+fun HdSortPill(
+	label: String,
+	value: String,
+	onClick: () -> Unit,
+	modifier: Modifier = Modifier,
+	onClickLabel: String? = null,
+) {
+	Row(
+		modifier = modifier
+			.height(32.dp)
+			.border(
+				width = Dp.Hairline,
+				color = MaterialTheme.colorScheme.outlineVariant,
+				shape = RectangleShape,
+			)
+			.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+			.padding(horizontal = Ui.Padding.L),
+		verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.spacedBy(Ui.Padding.S),
+	) {
+		HdMonoLabel(
+			text = label,
+			maxLines = 1,
+			softWrap = false,
+		)
+		HdMonoLabel(
+			text = value,
+			color = MaterialTheme.colorScheme.onSurface,
+			maxLines = 1,
+			softWrap = false,
+		)
+	}
+}
+
+/**
+ * The quiet form of [HdSortMenu]: a sort icon plus the selected option's label, or with
+ * [iconOnly] an [HdToolButton] square for rows beside a framed field. Option labels show as
+ * written, so they should be sentence case in the string resources.
+ */
+@Composable
+fun <T : HdSortOption> HdQuietSortMenu(
+	options: List<T>,
+	selected: T,
+	onSelect: (T) -> Unit,
+	contentDescription: String,
+	modifier: Modifier = Modifier,
+	iconOnly: Boolean = false,
+) {
+	var expanded by remember { mutableStateOf(false) }
+	val selectedLabel = selected.labelRes.get()
+	Box(modifier = modifier) {
+		if (iconOnly) {
+			HdToolButton(active = expanded, onClick = { expanded = true }) {
+				Icon(
+					imageVector = Icons.AutoMirrored.Filled.Sort,
+					contentDescription = Res.string.hd_sort_menu_description_format.get(contentDescription, selectedLabel),
+					tint = MaterialTheme.colorScheme.onSurfaceVariant,
+					modifier = Modifier.size(16.dp),
+				)
+			}
+		} else {
+			HdQuietButton(
+				onClick = { expanded = true },
+				icon = Icons.AutoMirrored.Filled.Sort,
+				label = selectedLabel,
+				contentDescription = contentDescription,
+				trailingIcon = Icons.Filled.ArrowDropDown,
+			)
+		}
+		HdDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+			options.forEach { option ->
+				DropdownMenuItem(
+					text = {
+						Text(
+							text = option.labelRes.get(),
+							color = if (option == selected) {
+								MaterialTheme.colorScheme.onSurface
+							} else {
+								MaterialTheme.colorScheme.onSurfaceVariant
+							},
+						)
 					},
 					onClick = {
 						onSelect(option)

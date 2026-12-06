@@ -2,7 +2,9 @@ package com.darkrockstudios.apps.hammer.integration
 
 import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
@@ -10,6 +12,12 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_MAIN
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.mainModule
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflict
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
+import com.darkrockstudios.apps.hammer.common.data.projectdata.mergeDeletedTimelines
+import com.darkrockstudios.apps.hammer.common.data.projectdata.mergeDictionaryWords
+import com.darkrockstudios.apps.hammer.common.data.projectdata.mergeTimelinesByChoice
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.e2e.util.E2eTestData
 import com.darkrockstudios.apps.hammer.encryption.ContentEncryptor
@@ -17,15 +25,18 @@ import io.github.aakira.napier.DebugAntilog
 import io.github.aakira.napier.Napier
 import com.darkrockstudios.apps.hammer.e2e.util.EndToEndTest
 import com.darkrockstudios.apps.hammer.e2e.util.TestAccount
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import okio.FileSystem
@@ -45,7 +56,9 @@ import org.koin.test.get
 import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -72,8 +85,33 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 	protected val userId: Long = 1
 
 	private var mainExecutor: java.util.concurrent.ExecutorService? = null
+	private lateinit var mainDispatcher: CoroutineDispatcher
 	private val loadedClientModules = mutableListOf<Module>()
 	private val openClients = mutableListOf<HeadlessClient>()
+
+	/** One app install: its projects root, install id and persisted settings. */
+	protected class ClientInstall(
+		val projectsRoot: Path,
+		val installId: String,
+		val serverSettings: ServerSettings,
+	) {
+		internal val globalSettings = InMemoryGlobalSettingsDatasource(
+			GlobalSettings(
+				projectsDirectory = projectsRoot.toString(),
+				installId = installId,
+				// Sync's BackupOperation tries to zip the project dir; zipping on a
+				// FakeFileSystem path doesn't work cleanly. The backup feature isn't
+				// what these tests are validating.
+				automaticBackups = false,
+			)
+		)
+		internal val serverSettingsStore = InMemoryServerSettingsDatasource()
+		internal val authTokens = InMemoryAuthTokenDatasource()
+	}
+
+	/** The install the client Koin context currently runs as. */
+	protected lateinit var currentInstall: ClientInstall
+		private set
 
 	@BeforeEach
 	override fun setup() {
@@ -108,14 +146,46 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		// dispatcher under that name so `withContext(Main)` works.
 		val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "RoundTrip-Main") }
 		mainExecutor = executor
-		val mainDispatcher = executor.asCoroutineDispatcher()
+		mainDispatcher = executor.asCoroutineDispatcher()
 		Dispatchers.setMain(mainDispatcher)
 
-		startClientKoin(mainDispatcher)
+		startClientKoin(
+			ClientInstall(
+				projectsRoot,
+				installId,
+				ServerSettings(
+					ssl = false,
+					url = "127.0.0.1:$serverPort",
+					email = account.email,
+					userId = userId,
+					bearerToken = authToken.auth,
+					refreshToken = authToken.refresh,
+				),
+			)
+		)
 	}
 
 	@AfterEach
 	fun tearDownClient() {
+		stopClientKoin()
+		Dispatchers.resetMain()
+		mainExecutor?.shutdownNow()
+		mainExecutor = null
+	}
+
+	/**
+	 * Restarts the client as [install], as quitting one app and launching another would: open
+	 * clients are closed and every client singleton is rebuilt. The install's settings persist.
+	 */
+	protected suspend fun switchInstall(install: ClientInstall) {
+		if (install === currentInstall) return
+		stopClientKoin()
+		startClientKoin(install)
+		val settings = get<GlobalSettingsStore>()
+		if (settings.serverSettings == null) settings.updateServerSettings(install.serverSettings)
+	}
+
+	private fun stopClientKoin() {
 		// Close tracked clients before the modules unload, so a test that throws before its own
 		// cleanup can't leak its project scope into the next test.
 		openClients.forEach { runCatching { it.close() } }
@@ -135,9 +205,6 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 			unloadKoinModules(loadedClientModules.toList())
 			loadedClientModules.clear()
 		}
-		Dispatchers.resetMain()
-		mainExecutor?.shutdownNow()
-		mainExecutor = null
 	}
 
 	/**
@@ -199,22 +266,17 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		seedServerEntity(serverNumericProjectId, entity)
 	}
 
-	private fun startClientKoin(mainDispatcher: CoroutineDispatcher) {
-		val initialGlobalSettings = GlobalSettings(
-			projectsDirectory = projectsRoot.toString(),
-			installId = installId,
-			// Sync's BackupOperation tries to zip the project dir; zipping on a
-			// FakeFileSystem path doesn't work cleanly. The backup feature isn't
-			// what these tests are validating.
-			automaticBackups = false,
-		)
-
+	private fun startClientKoin(install: ClientInstall) {
+		fileSystem.createDirectories(install.projectsRoot)
+		currentInstall = install
+		val mainDispatcher = mainDispatcher
 		val sharedFileSystem = fileSystem  // EndToEndTest's FakeFileSystem
 		val testOverrides = module {
 			// In-memory settings datasources prevent the production filesystem ones from
 			// being instantiated, which would otherwise write to %APPDATA% via AppDirs.
-			single<GlobalSettingsDatasource> { InMemoryGlobalSettingsDatasource(initialGlobalSettings) }
-			single<ServerSettingsDatasource> { InMemoryServerSettingsDatasource() }
+			single<GlobalSettingsDatasource> { install.globalSettings }
+			single<ServerSettingsDatasource> { install.serverSettingsStore }
+			single<AuthTokenDatasource> { install.authTokens }
 
 			// Compose Resources isn't initialized in plain JVM tests; stub StrRes so any
 			// sync log path that interpolates a string doesn't blow up.
@@ -242,34 +304,41 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 	}
 
 	/**
-	 * Build the client-side [ServerSettings] pointing at the in-process Jetty
-	 * server, with this test's auth token preloaded.
+	 * The current install's [ServerSettings], pointing at the in-process Jetty server with its
+	 * auth token preloaded.
 	 */
-	protected fun makeServerSettings(): ServerSettings = ServerSettings(
-		ssl = false,
-		url = "127.0.0.1:$serverPort",
-		email = account.email,
-		userId = userId,
-		bearerToken = authToken.auth,
-		refreshToken = authToken.refresh,
-	)
+	protected fun makeServerSettings(): ServerSettings = currentInstall.serverSettings
 
 	/** Creates a client and registers it for teardown-close so it can't leak the project scope. */
 	protected suspend fun newClient(projectName: String): HeadlessClient =
 		HeadlessClient.create(projectName, makeServerSettings()).also { openClients += it }
 
+	/** Opens the local project named [projectName], which must exist, registered for teardown-close. */
+	protected suspend fun openClient(projectName: String): HeadlessClient =
+		HeadlessClient.open(projectName).also { openClients += it }
+
+	/** [HeadlessClient.reopen], registered for teardown-close like [newClient]. */
+	protected suspend fun reopen(client: HeadlessClient): HeadlessClient =
+		client.reopen().also { openClients += it }
+
 	/**
 	 * Opens a second device on the same server project as [primary], which must have synced at least
-	 * once so its server project id exists. The second device gets its own local project dir
+	 * once so the server project exists. The second device gets its own local project dir
 	 * ([localName], which must differ from the first device's name) but binds to the same server
-	 * project — the realistic "two devices, one account, one project" setup.
+	 * project: the realistic "two devices, one account, one project" setup.
 	 */
 	protected suspend fun secondDeviceFor(primary: HeadlessClient, localName: String): HeadlessClient {
-		val sharedId = get<ProjectMetadataDatasource>().loadProjectId(primary.projectDef)
-			?: error("primary device has no server project id yet — sync it before opening a second device")
-		return HeadlessClient.create(localName, makeServerSettings(), serverProjectId = sharedId)
+		return HeadlessClient.create(localName, makeServerSettings(), serverProjectId = primary.projectDef.id)
 			.also { openClients += it }
 	}
+
+	/**
+	 * Runs account sync, as the project list does; returns its success flag. Only account sync may
+	 * change a project's id, and it skips a project in use, so close any client whose id it should
+	 * settle first.
+	 */
+	protected suspend fun accountSync(): Boolean =
+		get<ClientAccountSynchronizer>().syncProjects(onLog = { }, onUnauthorized = { })
 
 	/** The hash the server currently stores for an entity, or null if it holds none. */
 	protected fun serverEntityHash(projectName: String, entityId: Int): String? {
@@ -285,6 +354,68 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		val ok = sync(resolveConflict = { entity -> conflicted = true; entity })
 		assertFalse(conflicted, "single-client resync raised a phantom conflict")
 		return ok
+	}
+
+	/** Runs a sync that is cancelled at the first log message for which [condition] holds. */
+	protected suspend fun HeadlessClient.syncCancelledWhen(condition: suspend () -> Boolean) {
+		var cancelled = false
+		assertFailsWith<CancellationException> {
+			sync(onLog = {
+				// Once only: the sync also logs while it cleans up.
+				if (!cancelled && condition()) {
+					cancelled = true
+					throw CancellationException("Sync cancelled")
+				}
+			})
+		}
+	}
+
+	/** Has the server use every id up to [lastId], as another device would. */
+	protected fun takeIdsOnServer(projectName: String, lastId: Int) {
+		val projectId = assertNotNull(serverNumericProjectIdFor(projectName))
+		database().execute("UPDATE project SET last_id = $lastId WHERE id = $projectId;")
+	}
+
+	/**
+	 * Runs a sync that answers every project data conflict with [resolve], as the conflict screen
+	 * would, and must not hit the entity conflict resolver. Returns the conflicts as the screen got
+	 * them; without a resolver a project data conflict would wait forever.
+	 */
+	protected suspend fun HeadlessClient.syncResolvingProjectData(
+		resolve: (ProjectDataConflict) -> ProjectData = { pickEveryLocalField(it) },
+	): List<ProjectDataConflict> {
+		val client = this
+		val broker: ProjectDataConflictBroker = scope.get()
+		val seen = mutableListOf<ProjectDataConflict>()
+		coroutineScope {
+			val answering = launch {
+				for (conflict in broker.conflicts) {
+					seen += conflict
+					broker.resolve(resolve(conflict))
+				}
+			}
+			try {
+				assertTrue(client.syncNoConflict(), "sync resolving project data should succeed")
+			} finally {
+				answering.cancel()
+			}
+		}
+		return seen.toList()
+	}
+
+	/**
+	 * The conflict screen's result with LOCAL picked for every field: `buildResolved` in composeUi's
+	 * ProjectDataConflict.kt, which this module cannot reach.
+	 */
+	protected fun pickEveryLocalField(conflict: ProjectDataConflict): ProjectData {
+		val local = conflict.local
+		val server = conflict.server
+		val deleted = mergeDeletedTimelines(local, server)
+		return local.copy(
+			dictionaryWords = mergeDictionaryWords(local, server),
+			timelines = mergeTimelinesByChoice(local.timelines, server.timelines, deleted, preferLocal = true),
+			deletedTimelines = deleted,
+		)
 	}
 
 	/** The live entity id→hash map the server currently holds for a project. */
@@ -332,6 +463,19 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		assertEquals(emptyList(), wire.entitiesUploaded(), "resync re-uploaded an entity")
 	}
 
+	/**
+	 * [assertResyncSilent], and also no entity deleted and no project data uploaded: an immediate
+	 * extra sync moves nothing at all.
+	 */
+	protected suspend fun assertResyncMovesNothing(client: HeadlessClient) {
+		val wire = tapWire()
+		assertTrue(client.syncNoConflict(), "resync should succeed")
+		assertEquals(emptyList(), wire.entitiesPulled(), "resync re-downloaded an entity")
+		assertEquals(emptyList(), wire.entitiesUploaded(), "resync re-uploaded an entity")
+		assertEquals(emptyList(), wire.entitiesDeleted(), "resync deleted an entity")
+		assertEquals(emptyList(), wire.projectDataUploads(), "resync re-uploaded project data")
+	}
+
 	/** One HTTP request the client made, captured by [tapWire]. */
 	protected data class WireCall(val method: String, val path: String, val status: Int)
 
@@ -353,6 +497,15 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		fun entitiesUploaded(): List<Int> = calls
 			.filter { it.path.contains("/upload_entity/") && it.status in 200..299 }
 			.mapNotNull { idFromPath(it.path) }
+
+		/** IDs the client asked the server to delete (delete_entity, any accepted status). */
+		fun entitiesDeleted(): List<Int> = calls
+			.filter { it.path.contains("/delete_entity/") && it.status in 200..299 }
+			.mapNotNull { idFromPath(it.path) }
+
+		/** Project data the client posted, accepted or refused. */
+		fun projectDataUploads(): List<WireCall> = calls
+			.filter { it.method == "POST" && it.path.substringBefore('?').endsWith("/project_data") }
 
 		// Paths can carry a query string; the id is the last path segment before any '?'.
 		private fun idFromPath(path: String): Int? =

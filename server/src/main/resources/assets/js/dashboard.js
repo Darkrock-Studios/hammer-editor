@@ -207,6 +207,11 @@ document.body.addEventListener('penNameUpdated', function (evt) {
 		bioSection.style.display = '';
 	}
 
+	const portraitContainer = document.getElementById('portrait-container');
+	if (portraitContainer) {
+		portraitContainer.style.display = '';
+	}
+
 	// Show the community section (it's hidden by default when no pen name is set)
 	const communitySection = document.getElementById('community-section');
 	if (communitySection) {
@@ -261,6 +266,11 @@ document.addEventListener('DOMContentLoaded', function () {
 					bioSection.style.display = 'none';
 				}
 
+				const portraitContainer = document.getElementById('portrait-container');
+				if (portraitContainer) {
+					portraitContainer.style.display = 'none';
+				}
+
 				// Hide the community section when pen name is released
 				const communitySection = document.getElementById('community-section');
 				if (communitySection) {
@@ -313,12 +323,13 @@ document.addEventListener('keydown', function (e) {
 // Bio Management Functions
 // ========================================
 
-function enterBioEditMode() {
+async function enterBioEditMode() {
 	document.getElementById('bio-display-state').classList.add('hidden');
 	document.getElementById('bio-edit-state').classList.remove('hidden');
 	const textarea = document.getElementById('bio-input');
-	textarea.focus();
-	updateBioCharCount(textarea.value);
+	updateBioCharCount();
+	await mountMarkdownEditor(textarea);
+	focusMarkdownEditor(textarea);
 }
 
 function exitBioEditMode() {
@@ -326,18 +337,14 @@ function exitBioEditMode() {
 	document.getElementById('bio-display-state').classList.remove('hidden');
 }
 
-function updateBioCharCount(value) {
-	const count = value.length;
-	const countEl = document.getElementById('bio-char-count');
-	countEl.textContent = `${count}/1024`;
-
-	// Apply warning styles
-	countEl.classList.toggle('at-limit', count >= 1024);
-	countEl.classList.toggle('near-limit', count >= 924 && count < 1024);
+function updateBioCharCount() {
+	const state = updateMarkdownCounter(document.getElementById('bio-input'));
+	const saveBtn = document.querySelector('.save-bio-btn');
+	if (saveBtn && state) saveBtn.disabled = state.over;
 }
 
-function onBioInput(value) {
-	updateBioCharCount(value);
+function onBioInput() {
+	updateBioCharCount();
 }
 
 function confirmClearBio() {
@@ -351,9 +358,8 @@ function confirmClearBio() {
 
 // Initialize bio char count on page load
 document.addEventListener('DOMContentLoaded', function () {
-	const bioInput = document.getElementById('bio-input');
-	if (bioInput && bioInput.value) {
-		updateBioCharCount(bioInput.value);
+	if (document.getElementById('bio-input')) {
+		updateBioCharCount();
 	}
 });
 

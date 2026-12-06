@@ -3,8 +3,10 @@ package com.darkrockstudios.apps.hammer.common.components.projectroot
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.router.stack.*
 import com.arkivanov.decompose.value.Value
+import com.arkivanov.decompose.value.operator.map
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.Encyclopedia
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.EncyclopediaComponent
+import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
 import com.darkrockstudios.apps.hammer.common.components.notes.Notes
 import com.darkrockstudios.apps.hammer.common.components.notes.NotesComponent
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ProjectHome
@@ -13,7 +15,6 @@ import com.darkrockstudios.apps.hammer.common.components.storyeditor.StoryEditor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.StoryEditorComponent
 import com.darkrockstudios.apps.hammer.common.components.timeline.TimeLine
 import com.darkrockstudios.apps.hammer.common.components.timeline.TimeLineComponent
-import com.darkrockstudios.apps.hammer.common.data.MenuDescriptor
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
@@ -28,15 +29,17 @@ import kotlin.coroutines.CoroutineContext
 internal class ProjectRootRouter(
 	componentContext: ComponentContext,
 	private val projectDef: ProjectDef,
-	private val addMenu: (menu: MenuDescriptor) -> Unit,
-	private val removeMenu: (id: String) -> Unit,
+	private val actions: ActionRegistrar,
 	private val updateShouldClose: () -> Unit,
 	private val requestProjectSync: () -> Unit,
 	private val showGlobalSearch: () -> Unit,
 	private val onShowGlobalSearchForTag: (String) -> Unit,
+	private val showImageGallery: () -> Unit,
 	private val showFocusMode: (SceneItem) -> Unit,
 	private val showEntry: (EntryDef) -> Unit,
 	private val showScene: (SceneItem) -> Unit,
+	private val showTimelineSettings: (timelineId: String) -> Unit,
+	private val showTimelineEvent: (eventId: Int) -> Unit,
 	private val onCloseProject: (() -> Unit),
 	private val scope: CoroutineScope,
 	private val dispatcherMain: CoroutineContext,
@@ -45,7 +48,7 @@ internal class ProjectRootRouter(
 
 	private val navigation = StackNavigation<Config>()
 
-	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
+	private val fullStack: Value<ChildStack<Config, ProjectRoot.Destination<*>>> =
 		componentContext.childStack(
 			source = navigation,
 			initialStack = {
@@ -61,6 +64,14 @@ internal class ProjectRootRouter(
 			childFactory = ::createChild,
 			serializer = Config.serializer()
 		)
+
+	// Destinations left for Home stay below it, so they return as they were left; Back stops at Home.
+	val state: Value<ChildStack<Config, ProjectRoot.Destination<*>>> = fullStack.map { stack ->
+		val home = stack.backStack.indexOfLast { it.configuration is Config.HomeConfig }
+		stack.copy(backStack = if (home < 0) emptyList() else stack.backStack.drop(home))
+	}
+
+	val liveDestinationKeys: Value<Set<String>> = fullStack.map { stack -> stack.items.mapTo(HashSet()) { it.key } }
 
 	private fun createChild(
 		config: Config,
@@ -92,11 +103,11 @@ internal class ProjectRootRouter(
 		val editor = StoryEditorComponent(
 			componentContext = componentContext,
 			projectDef = config.projectDef,
-			addMenu = addMenu,
-			removeMenu = removeMenu,
+			actions = actions,
 			showFocusMode = showFocusMode,
 			showEntry = showEntry,
 			showGlobalSearchForTag = onShowGlobalSearchForTag,
+			showTimelineEvent = showTimelineEvent,
 		)
 
 		scope.launch {
@@ -116,8 +127,7 @@ internal class ProjectRootRouter(
 			componentContext = componentContext,
 			projectDef = config.projectDef,
 			updateShouldClose = updateShouldClose,
-			addMenu = addMenu,
-			removeMenu = removeMenu,
+			actions = actions,
 			onShowGlobalSearchForTag = onShowGlobalSearchForTag,
 		)
 	}
@@ -127,10 +137,10 @@ internal class ProjectRootRouter(
 			componentContext = componentContext,
 			projectDef = config.projectDef,
 			updateShouldClose = updateShouldClose,
-			addMenu = addMenu,
-			removeMenu = removeMenu,
+			actions = actions,
 			showScene = showScene,
 			onShowGlobalSearchForTag = onShowGlobalSearchForTag,
+			showTimelineEvent = showTimelineEvent,
 		)
 	}
 
@@ -139,9 +149,11 @@ internal class ProjectRootRouter(
 			componentContext = componentContext,
 			projectDef = config.projectDef,
 			updateShouldClose = updateShouldClose,
-			addMenu = addMenu,
-			removeMenu = removeMenu,
+			actions = actions,
 			onShowGlobalSearchForTag = onShowGlobalSearchForTag,
+			onShowScene = showScene,
+			onShowEntry = showEntry,
+			onShowTimelineSettings = showTimelineSettings,
 		)
 	}
 
@@ -152,9 +164,11 @@ internal class ProjectRootRouter(
 			requestProjectSync = requestProjectSync,
 			onShowGlobalSearch = showGlobalSearch,
 			onShowGlobalSearchForTag = onShowGlobalSearchForTag,
+			onShowImageGallery = showImageGallery,
 			onShowScene = showScene,
 			onShowEntry = showEntry,
 			onCloseProject = onCloseProject,
+			updateShouldClose = updateShouldClose,
 		)
 	}
 
@@ -177,7 +191,7 @@ internal class ProjectRootRouter(
 	}
 
 	fun showHome() {
-		navigation.popWhile { it !is Config.HomeConfig }
+		navigation.bringToFront(Config.HomeConfig(projectDef = projectDef))
 	}
 
 	override fun isAtRoot(): Boolean {
@@ -185,17 +199,17 @@ internal class ProjectRootRouter(
 	}
 
 	override fun shouldConfirmClose(): Set<CloseConfirm> {
-		return state.value.items.flatMap {
+		return fullStack.value.items.flatMap {
 			it.instance.shouldConfirmClose()
 		}.toSet()
 	}
 
 	override fun discardUnsaved(item: CloseConfirm) {
-		state.value.items.forEach { it.instance.discardUnsaved(item) }
+		fullStack.value.items.forEach { it.instance.discardUnsaved(item) }
 	}
 
 	fun onBack() {
-		navigation.pop()
+		if (!isAtRoot()) navigation.pop()
 	}
 
 	init {

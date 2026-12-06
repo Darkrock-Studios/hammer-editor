@@ -19,9 +19,23 @@ class SyncSessionManager<K : Any, T : SynchronizationSession>(
 
 	fun terminateSession(key: K): Boolean = synchronizationSessions.remove(key) != null
 
-	/** Removes every session whose key matches [predicate]. */
-	fun terminateSessions(predicate: (K) -> Boolean) {
-		synchronizationSessions.keys.removeAll { predicate(it) }
+	/** Removes the session for [key] only while it is still the one [syncId] names. */
+	fun terminateSession(key: K, syncId: String): Boolean {
+		var removed = false
+		synchronizationSessions.computeIfPresent(key) { _, session ->
+			if (session.syncId == syncId) {
+				removed = true
+				null
+			} else {
+				session
+			}
+		}
+		return removed
+	}
+
+	/** Removes every session matching [predicate]. */
+	fun terminateSessions(predicate: (T) -> Boolean) {
+		synchronizationSessions.values.removeAll { predicate(it) }
 	}
 
 	suspend fun createNewSession(key: K, createSession: (key: K, syncId: String) -> T): String {

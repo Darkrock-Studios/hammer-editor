@@ -1,17 +1,26 @@
 package com.darkrockstudios.apps.hammer.common.components.projecthome
 
 import com.arkivanov.decompose.ComponentContext
+import com.arkivanov.decompose.childContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickSession
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
+import com.darkrockstudios.apps.hammer.common.components.images.findPickedImage
+import com.darkrockstudios.apps.hammer.common.components.projecthome.timelinesettings.TimelineSettings
+import com.darkrockstudios.apps.hammer.common.components.projecthome.timelinesettings.TimelineSettingsComponent
 import com.darkrockstudios.apps.hammer.common.components.spellchecksettings.SpellCheckSettings
 import com.darkrockstudios.apps.hammer.common.components.spellchecksettings.SpellCheckSettingsComponent
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectDisabledPluginsUseCase
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectPluginsRepository
 import com.darkrockstudios.apps.hammer.common.data.tagindex.AccountTagService
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectMainDispatcher
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryUseCase
@@ -20,6 +29,8 @@ import com.darkrockstudios.apps.hammer.common.util.AvailableLocalesProvider
 import com.darkrockstudios.apps.hammer.common.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import org.koin.core.component.inject
 
 class ProjectSettingsComponent(
@@ -32,16 +43,45 @@ class ProjectSettingsComponent(
 	private val projectDictionary: ProjectDictionaryUseCase by projectInject()
 	private val accountTagService: AccountTagService by inject()
 	private val availableLocalesProvider: AvailableLocalesProvider by inject()
+	private val projectPlugins: ProjectPluginsRepository by inject()
+	private val projectDisabledPlugins: ProjectDisabledPluginsUseCase by projectInject()
+	private val imagesService: ImagesService by projectInject()
+	private val globalSettingsStore: GlobalSettingsStore by inject()
+	private val projectsRepository: ProjectsRepository by inject()
 
 	override val projectName: String = projectDef.name
 
 	override val spellCheckSettings: SpellCheckSettings = SpellCheckSettingsComponent(componentContext)
 
+	override val timelineSettings: TimelineSettings =
+		TimelineSettingsComponent(childContext(TIMELINE_SETTINGS_KEY), projectDef)
+
 	private val _projectInfoState = MutableValue(ProjectSettings.ProjectInfoState())
 	override val projectInfoState: Value<ProjectSettings.ProjectInfoState> = _projectInfoState
 
+	// Read up front so a shared project never shows as the account's own, even before the first flag emission.
+	private val _syncState = MutableValue(ProjectSettings.SyncState(owner = projectsRepository.getOwner(projectDef)))
+	override val syncState: Value<ProjectSettings.SyncState> = _syncState
+
+	private val _disabledPlugins = MutableValue(emptySet<String>())
+	override val disabledPlugins: Value<Set<String>> = _disabledPlugins
+
+	private val coverPick = ImagePickSession(
+		requests = projectInject(),
+		stateKeeper = stateKeeper,
+		key = COVER_PICK_KEY,
+		scope = scope,
+		mainDispatcher = mainDispatcher,
+		onInProgressChange = { pending -> _projectInfoState.getAndUpdate { it.copy(pendingCoverPick = pending) } },
+	)
+
 	init {
 		scope.launch { accountTagService.refreshProjectTags() }
+		scope.launch {
+			projectDisabledPlugins.disabledPlugins.collect { disabled ->
+				withContext(mainDispatcher) { _disabledPlugins.value = disabled }
+			}
+		}
 		scope.launch {
 			projectDataRepository.load()
 			projectDataRepository.state.collect { stored ->
@@ -53,6 +93,43 @@ class ProjectSettingsComponent(
 					}
 				}
 			}
+		}
+		scope.launch {
+			coverImageFlow(projectDataRepository, imagesService).collect { cover ->
+				withContext(mainDispatcher) {
+					_projectInfoState.getAndUpdate { it.copy(coverImage = cover) }
+				}
+			}
+		}
+		scope.launch {
+			globalSettingsStore.serverSettingsUpdates.collect { settings ->
+				withContext(mainDispatcher) {
+					_syncState.getAndUpdate { it.copy(serverConfigured = settings != null) }
+				}
+			}
+		}
+		scope.launch {
+			projectsRepository.syncEnabledUpdates(projectDef).collect { enabled ->
+				withContext(mainDispatcher) {
+					_syncState.getAndUpdate { it.copy(syncEnabled = enabled) }
+				}
+			}
+		}
+		coverPick.restore(ImagePickTarget.ProjectCover, ::setCover)
+	}
+
+	override fun pickCoverImage() {
+		coverPick.start(ImagePickTarget.ProjectCover, ::setCover)
+	}
+
+	private suspend fun setCover(imageId: Int) {
+		val image = findPickedImage(imageId, imagesService) ?: return
+		projectDataRepository.updateData { it.copy(coverImageId = image.id) }
+	}
+
+	override fun clearCoverImage() {
+		scope.launch {
+			projectDataRepository.updateData { it.copy(coverImageId = null) }
 		}
 	}
 
@@ -111,6 +188,14 @@ class ProjectSettingsComponent(
 		scope.launch { projectDictionary.removeWord(word) }
 	}
 
+	override fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+		scope.launch { projectPlugins.setPluginEnabled(projectDef.id, pluginId, enabled) }
+	}
+
+	override fun setPluginsEnabled(changes: Map<String, Boolean>) {
+		scope.launch { projectPlugins.setPluginsEnabled(projectDef.id, changes) }
+	}
+
 	override fun suggestProjectTags(prefix: String): List<String> {
 		// Exclude this project's own tags so it suggests from the *other* projects' / ideas'
 		// vocabulary, rather than offering back tags already applied here.
@@ -118,3 +203,6 @@ class ProjectSettingsComponent(
 			.map { it.tag }
 	}
 }
+
+private const val COVER_PICK_KEY = "project_settings_cover_pick"
+private const val TIMELINE_SETTINGS_KEY = "project_settings_timeline"

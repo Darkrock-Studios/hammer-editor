@@ -3,8 +3,9 @@ package com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneedito
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
+import com.darkrockstudios.apps.hammer.common.components.menu.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
-import com.darkrockstudios.apps.hammer.common.data.MenuItemDescriptor
 import com.darkrockstudios.apps.hammer.common.data.PlatformRichText
 import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
@@ -61,6 +62,8 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 	/** Adds a flagged word to the project's spell-check dictionary. */
 	fun addWordToDictionary(word: String)
 
+	val imageInsert: ImageInsert
+
 	data class State(
 		val sceneItem: SceneItem,
 		val sceneBuffer: SceneBuffer? = null,
@@ -78,6 +81,10 @@ interface SceneEditor : HammerComponent, ComponentToaster {
 		val textSize: Float = GlobalSettings.DEFAULT_FONT_SIZE,
 		val editorMaxWidth: Float = GlobalSettings.DEFAULT_EDITOR_WIDTH,
 		val spellChecker: PlatformSpellChecker? = null,
+		/** The project's language, for text diagnostics; null when it has none. */
+		val language: String? = null,
+		/** Whether [language] has been read, so text diagnostics wait for it rather than guess. */
+		val languageLoaded: Boolean = false,
 		val spellCheckingEnabled: Boolean = true,
 	)
 }

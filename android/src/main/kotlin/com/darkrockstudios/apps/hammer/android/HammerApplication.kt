@@ -13,12 +13,15 @@ import coil3.SingletonImageLoader
 import com.darkrockstudios.apps.hammer.android.aboutlibraries.aboutLibrariesModule
 import com.darkrockstudios.apps.hammer.android.shortcuts.ProjectShortcutsManager
 import com.darkrockstudios.apps.hammer.android.shortcuts.shortcutsModule
+import com.darkrockstudios.apps.hammer.android.sync.NightlySyncScheduler
+import com.darkrockstudios.apps.hammer.android.sync.nightlySyncModule
 import com.darkrockstudios.apps.hammer.android.widgets.AddNoteWidgetReceiver
 import com.darkrockstudios.apps.hammer.android.widgets.StoriesListWidgetReceiver
 import com.darkrockstudios.apps.hammer.android.widgets.StoryInfoWidgetReceiver
 import com.darkrockstudios.apps.hammer.common.BuildConfig
 import com.darkrockstudios.apps.hammer.common.FileLogger
 import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
+import com.darkrockstudios.apps.hammer.common.data.secrets.EncryptedSharedPrefsSecretDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.NapierLogger
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.appModule
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.imageLoadingModule
@@ -40,6 +43,10 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext.startKoin
 import org.koin.java.KoinJavaComponent
 import org.koin.java.KoinJavaComponent.getKoin
+import com.darkrockstudios.apps.hammer.common.compose.plugin.pluginUiModule
+import com.darkrockstudios.apps.hammer.operations.plugin.PluginRegistry
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.RuntimePlugins
+import okio.FileSystem
 
 class HammerApplication : Application(), SingletonImageLoader.Factory {
 
@@ -53,6 +60,9 @@ class HammerApplication : Application(), SingletonImageLoader.Factory {
 		installGlobalExceptionHandler()
 		logStartupBanner()
 
+		val runtimePlugins = RuntimePlugins.inConfigDirectory(FileSystem.SYSTEM, EncryptedSharedPrefsSecretDatasource(this))
+		val pluginRegistry = PluginRegistry().also(runtimePlugins::activate)
+
 		startKoin {
 			logger(NapierLogger())
 			androidContext(this@HammerApplication)
@@ -62,7 +72,11 @@ class HammerApplication : Application(), SingletonImageLoader.Factory {
 					imageLoadingModule,
 					aboutLibrariesModule,
 					shortcutsModule,
+					nightlySyncModule,
 					appModule(applicationScope),
+					pluginUiModule(),
+					runtimePlugins.koinModule(),
+					pluginRegistry.koinModule(),
 				) + playServicesModules
 			)
 		}
@@ -72,6 +86,8 @@ class HammerApplication : Application(), SingletonImageLoader.Factory {
 		applicationScope.launch {
 			getKoin().get<ProjectShortcutsManager>().refresh()
 		}
+
+		getKoin().get<NightlySyncScheduler>(NightlySyncScheduler::class).start()
 
 		publishWidgetPreviews()
 	}

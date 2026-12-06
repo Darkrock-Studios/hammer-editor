@@ -23,7 +23,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 
 		coEvery { accountsRepository.checkToken(userId, BEARER_TOKEN) } returns SResult.success(0L)
 		coEvery {
-			projectsRepository.deleteProject(
+			deleteProjectUseCase(
 				userId = userId,
 				syncId = syncId,
 				projectId = projectId,
@@ -32,7 +32,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/delete") {
+		client.post("api/projects/0/delete") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 			header(HEADER_SYNC_ID, syncId)
@@ -41,7 +41,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 		}.apply {
 			assertEquals(HttpStatusCode.OK, status)
 			coVerify {
-				projectsRepository.deleteProject(
+				deleteProjectUseCase(
 					userId = userId,
 					syncId = syncId,
 					projectId = projectId,
@@ -56,7 +56,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/delete") {
+		client.post("api/projects/0/delete") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 
@@ -74,7 +74,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 
 		coEvery { accountsRepository.checkToken(userId, BEARER_TOKEN) } returns SResult.success(0L)
 		coEvery {
-			projectsRepository.deleteProject(
+			deleteProjectUseCase(
 				userId = userId,
 				syncId = syncId,
 				projectId = projectId,
@@ -83,7 +83,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/delete") {
+		client.post("api/projects/0/delete") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 			header(HEADER_SYNC_ID, syncId)
@@ -92,7 +92,7 @@ class ProjectsRoutesDeleteProjectTest : ProjectsRoutesBaseTest() {
 		}.apply {
 			assertEquals(HttpStatusCode.InternalServerError, status)
 			coVerify {
-				projectsRepository.deleteProject(
+				deleteProjectUseCase(
 					userId = userId,
 					syncId = syncId,
 					projectId = projectId,

@@ -8,25 +8,37 @@ import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.ComponentToasterImpl
 import com.darkrockstudios.apps.hammer.common.components.SavableComponent
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ImportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.components.projectselection.GroupData
+import com.darkrockstudios.apps.hammer.common.components.projectselection.MoveTarget
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectData
 import com.darkrockstudios.apps.hammer.common.components.savableState
+import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Info
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
+import com.darkrockstudios.apps.hammer.common.data.CResult
+import com.darkrockstudios.apps.hammer.common.data.ClientResult
 import com.darkrockstudios.apps.hammer.common.data.ImportOptions
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.SyncedProjectDefinition
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.findImageFile
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.readImageFileStamp
 import com.darkrockstudios.apps.hammer.common.data.importer.ImportPreview
 import com.darkrockstudios.apps.hammer.common.data.importer.StoryImporterRegistry
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
+import com.darkrockstudios.apps.hammer.common.data.migrator.PROJECT_DATA_VERSION
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.readStoredProjectData
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.GroupDef
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsService
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsCacheReader
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncLock
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncToggle
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeaConflict
@@ -44,7 +56,9 @@ import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.common.util.lifecycleCoroutineScope
 import com.darkrockstudios.apps.hammer.project_home_action_import_toast_failure
 import com.darkrockstudios.apps.hammer.project_home_action_import_toast_success
+import com.darkrockstudios.apps.hammer.projects_list_not_upgraded
 import com.darkrockstudios.apps.hammer.projects_list_toast_delete_failed
+import com.darkrockstudios.apps.hammer.projects_list_toast_leave_failed
 import com.darkrockstudios.apps.hammer.projects_list_toast_sync_complete
 import com.darkrockstudios.apps.hammer.projects_list_toast_sync_failed
 import com.darkrockstudios.apps.hammer.sync_log_account_failed
@@ -71,6 +85,7 @@ import okio.Path.Companion.toPath
 import org.koin.core.component.inject
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData as StoredData
 
 class ProjectsListComponent(
@@ -84,22 +99,29 @@ class ProjectsListComponent(
 	private val globalSettingsStore: GlobalSettingsStore by inject()
 	private val projectsRepository: ProjectsRepository by inject()
 	private val projectsSynchronizer: ClientAccountSynchronizer by inject()
+	private val projectsService: ProjectsService by inject()
+	private val syncToggle: ProjectSyncToggle by inject()
 	private val syncAccountUseCase: SyncAccountUseCase by inject()
 	private val protocolMismatchRepository: ProtocolMismatchRepository by inject()
 	private val networkConnectivity: NetworkConnectivity by inject()
-	private val projectMetadataDatasource: ProjectMetadataDatasource by inject()
 	private val statisticsCacheReader: ProjectStatisticsCacheReader by inject()
 	private val importerRegistry: StoryImporterRegistry by inject()
 	private val fileSystem: FileSystem by inject()
 	private val toml: Toml by inject()
 	private val strRes: StrRes by inject()
 	private val clock: Clock by inject()
+	private val dataMigrator: DataMigrator by inject()
+	private val accountSyncLock: AccountSyncLock by inject()
 
 	private var loadProjectsJob: Job? = null
 	private var syncProjectsJob: Job? = null
 	private var importPreviewJob: Job? = null
 	private val importPreviewLock = Mutex()
 	private var syncScope: CoroutineScope? = null
+
+	/** Raised by itself once, and again after each retry; a tap on an unreadable row raises it too. */
+	private var unreadableDialogShown = false
+	private var retryJob: Job? = null
 
 	private val modalRouter = ProjectListModalRouter(
 		componentContext = componentContext,
@@ -154,6 +176,12 @@ class ProjectsListComponent(
 		watchSettingsUpdates()
 		initialProjectSync()
 		watchProtocolMismatch()
+		// A dialog held back by another one, such as the startup sync, shows once that one closes.
+		modalRouterState.subscribe { slot ->
+			if (slot.child?.instance is ProjectsList.ModalDestination.None) {
+				scope.launch(mainDispatcher) { showUnreadableProjectsOnce(state.value.projects) }
+			}
+		}
 	}
 
 	private fun watchProtocolMismatch() {
@@ -213,36 +241,65 @@ class ProjectsListComponent(
 
 		loadProjectsJob?.cancel()
 		loadProjectsJob = scope.launch {
-			val projects = projectsRepository.getProjects(projectsDir)
-			val projectData = projects.parallelMap { projectDef ->
-				// The project can be deleted concurrently
+			val tree = projectsRepository.getProjectTree(projectsDir)
+			val groups = tree.groups.map { GroupData(it, collapsed = it.id in tree.collapsed) }
+			val notUpgraded = strRes.get(Res.string.projects_list_not_upgraded)
+			val projectData = tree.projects.parallelMap { projectDef ->
 				val metadata = try {
-					projectMetadataDatasource.loadMetadata(projectDef)
-				} catch (_: IOException) {
-					null
+					projectsRepository.loadProjectMetadata(projectDef)
+				} catch (e: IOException) {
+					// Deleted, or became unreadable, since the scan; the next load lists it as unreadable.
+					Napier.w("Failed to load metadata for project: ${projectDef.name}", e)
+					return@parallelMap null
 				}
-				if (metadata != null) {
-					ProjectData(
-						definition = projectDef,
-						metadata = metadata,
-						storedData = loadStoredProjectData(projectDef),
-						totalWords = statisticsCacheReader.loadTotalWords(projectDef),
-					)
-				} else {
-					Napier.d { "Failed to load metadata for project: ${projectDef.name}" }
-					null
+				// The data migration left it as it was, having failed to read or upgrade it.
+				if (metadata.info.dataVersion < PROJECT_DATA_VERSION) {
+					return@parallelMap ProjectData(projectDef, metadata, unreadableReason = notUpgraded)
 				}
+				val storedData = loadStoredProjectData(projectDef)
+				val cover = storedData.coverImageId?.let { findCover(projectDef, it) }
+				ProjectData(
+					definition = projectDef,
+					metadata = metadata,
+					storedData = storedData,
+					totalWords = statisticsCacheReader.loadTotalWords(projectDef),
+					coverImagePath = cover?.first,
+					coverImageVersion = cover?.second,
+				)
 			}.filterNotNull().sortedByDescending { it.metadata.info.lastAccessed }
+			val unreadableRows = tree.unreadable.map {
+				// The real id is in the file that cannot be read; this one never leaves the list.
+				val def = ProjectDef(ProjectId("unreadable:${it.path.path}"), it.name, it.path)
+				// Nothing else of the project is read: its files may be as unreadable as this one.
+				val metadata = ProjectMetadata(Info(created = Instant.DISTANT_PAST))
+				ProjectData(def, metadata, unreadableReason = it.reason) to it.parentId
+			}
+			val placement = tree.placement + unreadableRows.associate { (row, parent) -> row.definition.id to parent }
+			val projects = projectData + unreadableRows.map { (row, _) -> row }
 
 			withContext(dispatcherMain) {
-				_state.getAndUpdate { it.copy(projects = projectData) }
+				_state.getAndUpdate {
+					it.copy(projects = projects, groups = groups, placement = placement)
+				}
 				loadProjectsJob = null
+				showUnreadableProjectsOnce(projects)
 			}
 		}
 	}
 
+	private fun showUnreadableProjectsOnce(projects: List<ProjectData>) {
+		if (
+			!unreadableDialogShown &&
+			projects.any { it.unreadableReason != null } &&
+			modalRouterState.value.child?.instance is ProjectsList.ModalDestination.None
+		) {
+			unreadableDialogShown = true
+			modalRouter.showUnreadableProjects()
+		}
+	}
+
 	/**
-	 * Reads `project_data.toml` (author, theme, word-count goal) via the datasource's
+	 * Reads `settings.toml` (author, theme, word-count goal, cover) via the datasource's
 	 * scope-less helper — the projects list previews many projects and a full
 	 * per-project Koin scope per row would be wasteful. Blocking variant because
 	 * [loadProjectList]'s parallelMap workers are not a coroutine context.
@@ -250,8 +307,21 @@ class ProjectsListComponent(
 	private fun loadStoredProjectData(projectDef: ProjectDef): StoredData =
 		readStoredProjectData(projectDef, fileSystem, toml).data
 
+	/**
+	 * The cover's path and a version token from its file stamp, found without a project scope for
+	 * the same reason as [loadStoredProjectData]. Null when the image is not on this device.
+	 */
+	private fun findCover(projectDef: ProjectDef, coverImageId: Int): Pair<String, String?>? = try {
+		findImageFile(projectDef, coverImageId, fileSystem)?.let { path ->
+			val stamp = readImageFileStamp(path, fileSystem)
+			path.path to stamp?.cacheToken
+		}
+	} catch (_: IOException) {
+		null
+	}
+
 	private fun updateLastAccessed(projectDef: ProjectDef) {
-		projectMetadataDatasource.updateMetadata(projectDef) { metadata ->
+		projectsRepository.updateProjectMetadata(projectDef) { metadata ->
 			metadata.copy(
 				info = metadata.info.copy(
 					lastAccessed = clock.now()
@@ -261,12 +331,19 @@ class ProjectsListComponent(
 	}
 
 	override fun selectProject(projectDef: ProjectDef) {
+		// A retry may be migrating any project, the example included.
+		if (retryJob?.isActive == true) return
+		if (state.value.projects.any { it.definition == projectDef && it.unreadableReason != null }) {
+			unreadableDialogShown = true
+			modalRouter.showUnreadableProjects()
+			return
+		}
 		updateLastAccessed(projectDef)
 		onProjectSelected(projectDef)
 	}
 
-	override fun showCreate() {
-		modalRouter.showProjectCreate()
+	override fun showCreate(parent: GroupDef?) {
+		modalRouter.showProjectCreate(parent)
 	}
 
 	override fun hideCreate() {
@@ -276,43 +353,17 @@ class ProjectsListComponent(
 		modalRouter.dismissProjectCreate()
 	}
 
-	override fun createProject(projectName: String) {
-		val result = projectsRepository.createProject(projectName, seedDefaultLanguage = true)
-		if (isSuccess(result)) {
-			if (projectsSynchronizer.isServerSynchronized()) {
-				projectsSynchronizer.createProject(projectName)
-			}
-			Napier.i("Project created: $projectName")
-			loadProjectList()
-			hideCreate()
-		} else {
-			result.displayMessage?.let { msg ->
-				showToast(scope, msg)
-			}
-
-			Napier.e("Failed to create Project: $projectName")
+	override fun createProject(projectName: String, parent: GroupDef?) =
+		runTreeAction("create project '$projectName'", dismiss = ::hideCreate) {
+			projectsService.createProject(projectName, group = parent)
 		}
-	}
 
-	override fun deleteProject(projectDef: ProjectDef) {
+	override fun deleteProject(projectDef: ProjectDef, alsoDeleteOnServer: Boolean) {
 		scope.launch(dispatcherIo) {
-			val projectId = projectsRepository.getProjectId(projectDef)
-			val syncedProject = if (projectId != null) {
-				SyncedProjectDefinition(projectDef, projectId)
-			} else {
-				null
-			}
-
-			val deleted = projectsRepository.deleteProject(projectDef)
+			val deleted = projectsService.deleteProject(projectDef, alsoDeleteOnServer)
 
 			if (deleted) {
 				Napier.i("Project deleted: ${projectDef.name}")
-				if (syncedProject != null) {
-					projectsSynchronizer.deleteProject(syncedProject)
-				} else if (projectsSynchronizer.isServerSynchronized()) {
-					projectsSynchronizer.deleteUnsyncedProject(projectDef.name)
-				}
-
 			} else {
 				showToast(scope, Res.string.projects_list_toast_delete_failed)
 			}
@@ -322,22 +373,142 @@ class ProjectsListComponent(
 		}
 	}
 
-	override fun renameProject(projectDef: ProjectDef, newName: String) {
-		val projectId = projectsRepository.getProjectId(projectDef)
-		if (projectsRepository.renameProject(projectDef, newName).isSuccess) {
-			Napier.i("Project renamed: ${projectDef.name}")
-			if (projectId != null) {
-				projectsSynchronizer.renameProject(projectId, newName)
+	override fun leaveProject(projectDef: ProjectDef) {
+		scope.launch(dispatcherIo) {
+			if (!projectsService.leaveProject(projectDef)) {
+				showToast(scope, Res.string.projects_list_toast_leave_failed)
 			}
-
 			loadProjectList()
-		} else {
-			Napier.e("Failed to rename Project: ${projectDef.name} to '$newName'")
 		}
 	}
 
+	override fun renameProject(projectDef: ProjectDef, newName: String) =
+		runTreeAction("rename project '${projectDef.name}'") { projectsService.renameProject(projectDef, newName) }
+
+	override fun setProjectSync(projectDef: ProjectDef, enabled: Boolean) {
+		if (enabled) {
+			changeProjectSync(projectDef, "on") { syncToggle.turnOn(it) }
+		} else {
+			modalRouter.showProjectSyncOff(projectDef)
+		}
+	}
+
+	override fun confirmProjectSyncOff(projectDef: ProjectDef) {
+		changeProjectSync(projectDef, "off") { syncToggle.turnOff(it) }
+	}
+
+	override fun dismissProjectSyncOff() = modalRouter.dismiss()
+
+	private fun changeProjectSync(
+		projectDef: ProjectDef,
+		description: String,
+		change: suspend (ProjectDef) -> ProjectSyncToggle.Result,
+	) {
+		scope.launch(dispatcherIo) {
+			if (change(projectDef) == ProjectSyncToggle.Result.Failed) {
+				Napier.w("Could not turn sync $description for '${projectDef.name}'")
+			}
+			loadProjectList()
+		}
+	}
+
+	override fun moveProject(projectDef: ProjectDef, target: GroupDef?) =
+		runTreeAction("move project '${projectDef.name}'") { projectsService.moveProject(projectDef, target) }
+
+	override fun createGroup(name: String, parent: GroupDef?, description: String?) =
+		runTreeAction("create group '$name'") {
+			projectsRepository.createGroup(name, parent, description = description)
+		}
+
+	override fun renameGroup(groupDef: GroupDef, newName: String) =
+		runTreeAction("rename group '${groupDef.name}'") { projectsRepository.renameGroup(groupDef, newName) }
+
+	override fun moveGroup(groupDef: GroupDef, newParent: GroupDef?) =
+		runTreeAction("move group '${groupDef.name}'") { projectsRepository.moveGroup(groupDef, newParent) }
+
+	override fun deleteGroup(groupDef: GroupDef) =
+		runTreeAction("delete group '${groupDef.name}'", dismissOnFailure = true) {
+			projectsRepository.deleteGroup(groupDef)
+		}
+
+	override fun updateGroupDescription(groupDef: GroupDef, description: String?) =
+		runTreeAction("update description of group '${groupDef.name}'") {
+			projectsRepository.updateGroupDescription(groupDef, description)
+		}
+
+	/**
+	 * Runs a project or group [action] off the main thread. Success closes the dialog with [dismiss]
+	 * and reloads the list; failure toasts the reason and leaves the dialog open so the input is not lost.
+	 */
+	private fun runTreeAction(
+		description: String,
+		dismissOnFailure: Boolean = false,
+		dismiss: () -> Unit = modalRouter::dismiss,
+		action: () -> CResult<*>,
+	) {
+		scope.launch(dispatcherIo) {
+			val result = action()
+			withContext(dispatcherMain) {
+				if (result.isSuccess || dismissOnFailure) dismiss()
+			}
+			when (result) {
+				is ClientResult.Success -> loadProjectList()
+				is ClientResult.Failure -> {
+					Napier.w("Failed to $description: ${result.error}")
+					result.displayMessage?.let { msg -> showToast(scope, msg) }
+				}
+			}
+		}
+	}
+
+	override fun toggleGroupCollapsed(groupDef: GroupDef) {
+		val collapsed = state.value.groups.find { it.definition.id == groupDef.id }?.collapsed?.not() ?: return
+		_state.getAndUpdate { current ->
+			current.copy(
+				groups = current.groups.map { if (it.definition.id == groupDef.id) it.copy(collapsed = collapsed) else it }
+			)
+		}
+		scope.launch(dispatcherIo) { projectsRepository.setGroupCollapsed(groupDef, collapsed) }
+	}
+
+	override fun showGroupCreate(parent: GroupDef?) = modalRouter.showGroupCreate(parent)
+
+	override fun showGroupRename(groupDef: GroupDef) = modalRouter.showGroupRename(groupDef)
+
+	override fun showGroupDelete(groupDef: GroupDef) = modalRouter.showGroupDelete(groupDef)
+
+	override fun showGroupDescription(groupDef: GroupDef) = modalRouter.showGroupDescription(groupDef)
+
+	override fun showMoveToGroup(target: MoveTarget) = modalRouter.showMoveToGroup(target)
+
+	override fun dismissGroupModal() = modalRouter.dismiss()
+
+	override fun retryUnreadableProjects() {
+		modalRouter.dismiss()
+		if (retryJob?.isActive == true) return
+		retryJob = scope.launch {
+			try {
+				// The repair rewrites entries, so no account sync may download into them meanwhile.
+				accountSyncLock.mutex.withLock {
+					withContext(dispatcherIo) { dataMigrator.handleDataMigration() }
+				}
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				Napier.w("Retrying the data migration failed", e)
+			}
+			withContext(dispatcherMain) {
+				// Reset only now, so the dialog is not raised again while the migration runs.
+				unreadableDialogShown = false
+				loadProjectList()
+			}
+		}
+	}
+
+	override fun dismissUnreadableProjects() = modalRouter.dismiss()
+
 	override suspend fun loadProjectMetadata(projectDef: ProjectDef): ProjectMetadata {
-		return projectMetadataDatasource.loadMetadata(projectDef)
+		return projectsRepository.loadProjectMetadata(projectDef)
 	}
 
 	override fun onProjectNameUpdate(newProjectName: String) {
@@ -481,17 +652,13 @@ class ProjectsListComponent(
 			return
 		}
 
-		val result = projectsRepository.createProject(projectName, seedDefaultLanguage = true)
+		val result = projectsService.createProject(projectName)
 		if (!isSuccess(result)) {
 			result.displayMessage?.let { msg -> showToast(scope, msg) }
 			Napier.e("Import: failed to create project '$projectName'")
 			return
 		}
 		val newDef = result.data
-
-		if (projectsSynchronizer.isServerSynchronized()) {
-			projectsSynchronizer.createProject(projectName)
-		}
 
 		_state.getAndUpdate {
 			it.copy(
@@ -548,7 +715,6 @@ class ProjectsListComponent(
 				ProjectSyncOutcome.Failed ->
 					syncProgressStatus(projectDef.name, ProjectsList.Status.Failed)
 
-				ProjectSyncOutcome.NotOnServer,
 				ProjectSyncOutcome.Skipped ->
 					syncProgressStatus(projectDef.name, ProjectsList.Status.Pending)
 			}
@@ -661,8 +827,6 @@ class ProjectsListComponent(
 						)
 					}
 
-					loadProjectList()
-
 					if (allSuccess && globalSettingsStore.globalSettings.autoCloseSyncDialog) {
 						hideProjectsSync()
 					}
@@ -693,9 +857,10 @@ class ProjectsListComponent(
 							),
 						)
 					}
-
-					loadProjectList()
 				}
+			} finally {
+				// Also after a cancel: account sync may have changed ids before it stopped.
+				withContext(NonCancellable + mainDispatcher) { loadProjectList() }
 			}
 		}
 	}
@@ -780,7 +945,16 @@ class ProjectsListComponent(
 	}
 
 	override fun showProjectDelete(projectDef: ProjectDef) {
-		modalRouter.showProjectDelete(projectDef)
+		scope.launch(dispatcherIo) {
+			val owner = projectsService.leaveFrom(projectDef)
+			if (owner != null) {
+				withContext(mainDispatcher) { modalRouter.showProjectLeave(projectDef, owner.name) }
+				return@launch
+			}
+			val offerServerDelete = projectsService.offersServerDelete(projectDef)
+			val deletesOnServer = projectsService.deletesOnServer(projectDef)
+			withContext(mainDispatcher) { modalRouter.showProjectDelete(projectDef, offerServerDelete, deletesOnServer) }
+		}
 	}
 
 	override fun dismissProjectDelete() {

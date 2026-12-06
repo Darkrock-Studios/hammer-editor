@@ -2,7 +2,6 @@ package com.darkrockstudios.apps.hammer.wear.sync
 
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.SyncedProjectDefinition
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
@@ -11,7 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeaConflict
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
 import com.darkrockstudios.apps.hammer.wear.data.SubscribedProjectsRepository
-import com.darkrockstudios.apps.hammer.wear.data.isSignedIn
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 import com.darkrockstudios.apps.hammer.wear.tile.CaptureSurfaceUpdater
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.CancellationException
@@ -28,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun interface AccountSync {
 	suspend fun run(
 		listener: SyncAccountListener,
-		projectFilter: (SyncedProjectDefinition) -> Boolean,
+		projectFilter: suspend (ProjectDef) -> Boolean,
 	): SyncAccountResult
 }
 
@@ -88,10 +87,13 @@ class DefaultSyncCoordinator(
 		if (!mutex.tryLock()) return SyncRunResult.Busy
 
 		try {
-			val subscribed = subscriptions.currentSubscriptions()
 			_status.value = SyncStatus(running = true, trigger = trigger)
 
-			val result = accountSync.run(listener) { synced -> synced.projectId in subscribed }
+			// Read when filtering, not before: account sync can change a project's id, and the
+			// subscription is re-keyed to follow it.
+			val result = accountSync.run(listener) { projectDef ->
+				projectDef.id in subscriptions.currentSubscriptions()
+			}
 
 			_status.update { it.copy(running = false, lastResult = result) }
 			return SyncRunResult.Completed(result)

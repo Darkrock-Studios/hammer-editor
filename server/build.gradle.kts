@@ -1,7 +1,5 @@
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
-val app_version: String by extra
-
 plugins {
 	alias(libs.plugins.kotlin.jvm)
 	alias(libs.plugins.kotlin.powerassert)
@@ -40,23 +38,18 @@ kotlin {
 
 sqldelight {
 	databases {
-		// Production database — single source of truth going forward (PostgreSQL).
 		create("ServerDatabase") {
 			packageName.set("com.darkrockstudios.apps.hammer.database")
 			dialect(libs.sqldelight.postgresql.dialect.get().toString())
 			srcDirs("src/main/sqldelight")
-			version = 8
+			version = 14
 			schemaOutputDirectory.set(project.file("build/generated/sqldelight"))
 		}
-		// Read-only legacy database — used ONLY by the one-time SQLite-to-Postgres migrator.
-		// Marked for removal in a future release once production has migrated.
-		create("LegacySqliteDatabase") {
-			packageName.set("com.darkrockstudios.apps.hammer.database.legacy")
-			srcDirs("src/main/sqldelight-legacy-sqlite")
-			version = 5
-			schemaOutputDirectory.set(project.file("build/generated/sqldelight-legacy"))
-		}
 	}
+}
+
+tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>("compileTestKotlin") {
+	compilerOptions.optIn.add("com.darkrockstudios.apps.hammer.project.UncheckedOwner")
 }
 
 kover {
@@ -100,9 +93,6 @@ dependencies {
 
 	implementation(libs.okio)
 
-	// SqlDelight: legacy SQLite driver (read-only, used by the one-time migrator)
-	// and the JDBC driver (used by the production PostgreSQL backends).
-	implementation(libs.sqldelight.driver)
 	implementation(libs.sqldelight.jdbc.driver)
 
 	// PostgreSQL backends — embedded (Zonky) for local/personal installs, remote for production.
@@ -132,6 +122,7 @@ dependencies {
 	implementation(libs.resources)
 	implementation(libs.markdown)
 	implementation(libs.owasp.html.sanitizer)
+	implementation(libs.zxing.core)
 
 //	implementation(libs.cryptography.core)
 //	implementation(libs.cryptography.provider.jdk)
@@ -142,6 +133,7 @@ dependencies {
 
 	testImplementation(libs.ktor.server.test.host)
 	testImplementation(libs.coroutines.test)
+	testImplementation(libs.ktor.client.mock)
 	testImplementation(libs.mockk)
 	testImplementation(libs.koin.test)
 	testImplementation(libs.okio.fakefilesystem)
@@ -165,7 +157,6 @@ dependencies {
 	testFixturesApi(libs.bundles.ktor.server)
 	testFixturesApi(libs.okio)
 	testFixturesApi(libs.okio.fakefilesystem)
-	testFixturesApi(libs.sqldelight.driver)
 	testFixturesApi(libs.sqldelight.jdbc.driver)
 	testFixturesApi(libs.bundles.junit.jupiter)
 	testFixturesApi(libs.coroutines.core)
@@ -180,7 +171,7 @@ dependencies {
 // Runs the reviewer-editor JavaScript unit tests with Node's built-in test runner.
 // Kept separate from the Kotlin `test` task so contributors without Node can still
 // build; CI runs it as its own explicit gate (see .github/workflows/build.yml).
-val jsTest by tasks.registering(Exec::class) {
+tasks.register<Exec>("jsTest") {
 	group = "verification"
 	description = "Runs the reviewer-editor JavaScript unit tests (requires Node)."
 	workingDir = projectDir
@@ -200,5 +191,4 @@ powerAssert {
 		"kotlin.test.assertNull",
 		"kotlin.test.assertContains",
 	)
-	includedSourceSets = listOf("test")
 }

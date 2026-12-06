@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 
+import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -10,12 +11,35 @@ data class RenamedProject(
 	val newName: String,
 )
 
+/** The last name, parent and description this client and the server agreed on for a group. */
+@Serializable
+data class GroupBaseline(
+	val name: String,
+	val parentId: GroupId? = null,
+	val description: String? = null,
+)
+
+/** The last name and placement this client and the server agreed on for a project. */
+@Serializable
+data class ProjectBaseline(
+	val name: String,
+	val groupId: GroupId? = null,
+)
+
+/** The account sync file, `sync.json` in the projects directory. */
 @Serializable
 data class ProjectsSynchronizationData(
-	val deletedProjects: Set<ProjectId>,
-	val projectsToDelete: Set<ProjectId>,
-	val projectsToRename: Set<RenamedProject>,
-	val projectsToCreate: Set<String>,
+	val deletedProjects: Set<ProjectId> = emptySet(),
+	val projectsToDelete: Set<ProjectId> = emptySet(),
+	/** Renames queued by older versions; account sync migrates them into [projectBaselines] once. */
+	val projectsToRename: Set<RenamedProject> = emptySet(),
+	val groupBaselines: Map<GroupId, GroupBaseline> = emptyMap(),
+	val projectBaselines: Map<ProjectId, ProjectBaseline> = emptyMap(),
+	/**
+	 * Projects whose sync was turned on here since the last completed account sync. One of them the
+	 * server deleted meanwhile is re-minted instead of deleted, as the tombstone may predate the switch.
+	 */
+	val resumedProjects: Set<ProjectId> = emptySet(),
 )
 
 @Serializable
@@ -38,6 +62,15 @@ data class ProjectSynchronizationData(
 	val cachedProjectHash: String? = null,
 	/** [ProjectContentHasher.ALGO_VERSION] under which [cachedProjectHash] was computed. */
 	val hashAlgoVersion: Int = 0,
+	/**
+	 * Set when the project was restored from a backup. The journal came with the backup, so it
+	 * describes the server as it was then, and an entity it lists as clean would silently take the
+	 * server's newer copy. The next full sync marks every local entity dirty against its best known
+	 * baseline instead, so each one is conflict-checked against the server. A re-marked project
+	 * folder is flagged for the same reason, as is a finalize until it has checked the marks it cleared.
+	 * The flag is cleared when that full sync completes.
+	 */
+	val verifyAllEntities: Boolean = false,
 )
 
 @Serializable

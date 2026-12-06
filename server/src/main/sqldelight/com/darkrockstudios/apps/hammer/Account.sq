@@ -58,6 +58,12 @@ WHERE email = CAST(? AS CITEXT);
 count:
 SELECT COUNT(*) FROM account;
 
+getAdmins:
+SELECT *
+FROM account
+WHERE is_admin = TRUE
+ORDER BY id;
+
 createAccount:
 INSERT INTO account(email, password_hash, cipher_secret, is_admin)
 VALUES (?, ?, ?, ?);
@@ -81,9 +87,6 @@ isPenNameTaken:
 SELECT COUNT(*) > 0
 FROM account
 WHERE pen_name = CAST(? AS CITEXT) AND (:excludeUserId IS NULL OR id != :excludeUserId);
-
-migration_setCipherSecret:
-UPDATE account SET cipher_secret = :cipherSecret WHERE id = :id;
 
 getAccountsPaginated:
 SELECT id, email, pen_name, created, last_sync
@@ -158,6 +161,13 @@ UPDATE account SET community_member = ? WHERE id = ?;
 
 getCommunityMember:
 SELECT community_member FROM account WHERE id = ?;
+
+getNewestCommunityAuthors:
+SELECT id, pen_name, bio, created
+FROM account
+WHERE community_member = TRUE AND pen_name IS NOT NULL
+ORDER BY created DESC
+LIMIT :limit;
 
 getCommunityAuthors:
 SELECT id, pen_name, bio, created

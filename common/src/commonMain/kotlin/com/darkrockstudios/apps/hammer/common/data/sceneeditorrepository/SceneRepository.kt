@@ -271,6 +271,7 @@ class SceneRepository(
 			node.value = node.value.copy(
 				id = newId
 			)
+			reloadScenes()
 		}
 	}
 
@@ -368,6 +369,18 @@ class SceneRepository(
 		node.value = newDef
 
 		reloadScenes()
+		return true
+	}
+
+	suspend fun renameArchivedScene(sceneItem: SceneItem, newName: String): Boolean {
+		if (!sceneItem.archived || validateSceneName(newName).isFailure) return false
+		val oldPath = resolveScenePathFromFilesystemIncludingArchived(sceneItem.id) ?: return false
+
+		markForSynchronization(sceneItem)
+
+		val newFileName = SceneDatasource.buildArchivedSceneFileName(newName.trim(), sceneItem.id)
+		val newPath = (oldPath.toOkioPath().parent ?: return false) / newFileName
+		sceneDatasource.moveScene(oldPath, newPath.toHPath())
 		return true
 	}
 
@@ -651,16 +664,54 @@ class SceneRepository(
 		return createSceneItem(parent, groupName, true, forceId, forceOrder)
 	}
 
+	/**
+	 * Creates a scene or group downloaded by sync, named as the server holds it: the input limits of
+	 * [validateSceneName] do not apply, only a name no file can hold is refused. Not marked for sync.
+	 */
+	suspend fun createSyncedSceneItem(
+		parent: SceneItem?,
+		name: String,
+		isGroup: Boolean,
+		id: Int,
+		order: Int,
+	): SceneItem? = createSceneItem(parent, name, isGroup, id, order) { cleanedName ->
+		canWriteSyncedSceneName(cleanedName, id, order, parent?.id, isGroup, archived = false)
+	}
+
+	/**
+	 * Whether sync can write scene [id] named [name] at [order] into group [parentId] (the root when
+	 * null or not on disk), with the order padded as wide as that directory pads it once [id] is in it.
+	 * An [archived] scene is measured by its archived file name instead.
+	 */
+	fun canWriteSyncedSceneName(
+		name: String,
+		id: Int,
+		order: Int,
+		parentId: Int?,
+		isGroup: Boolean,
+		archived: Boolean,
+	): Boolean {
+		if (archived) return SceneDatasource.canWriteArchivedSceneName(name, id)
+		val parentPath = parentId?.takeIf { it != SceneItem.ROOT_ID }
+			?.let { sceneDatasource.resolveScenePathFromFilesystem(it) }
+			?: getSceneDirectory()
+		val alreadyThere = sceneDatasource.resolveScenePathFromFilesystem(id)?.toOkioPath()?.parent ==
+			parentPath.toOkioPath()
+		val siblings = sceneDatasource.countScenePathsIn(parentPath) + if (alreadyThere) 0 else 1
+		return SceneDatasource.canWriteSceneName(name, id, order, (siblings - 1).numDigits(), isGroup)
+	}
+
 	private suspend fun createSceneItem(
 		parent: SceneItem?,
 		name: String,
 		isGroup: Boolean,
 		forceId: Int?,
 		forceOrder: Int?,
+		nameAllowed: (String) -> Boolean = { validateSceneName(it).isSuccess },
 	): SceneItem? {
 		val cleanedNamed = name.trim()
 
-		return if (validateSceneName(cleanedNamed).isFailure) {
+		return if (!nameAllowed(cleanedNamed)) {
 			Napier.d("Invalid scene name")
 			null
 		} else {
@@ -676,6 +727,10 @@ class SceneRepository(
 				name = cleanedNamed,
 				order = nextOrder,
 			)
+
+			// A new scene starts with no recovery file. One left under a reused id by a failed delete would
+			// otherwise be restored onto this scene as unsaved text on the next load.
+			if (type == SceneItem.Type.Scene) sceneDatasource.clearTempScene(newSceneItem)
 
 			val newTreeNode = TreeNode(newSceneItem)
 			if (parent != null) {
@@ -732,7 +787,14 @@ class SceneRepository(
 			val sceneNode = getSceneNodeFromId(scene.id)
 
 			val parent = sceneNode?.parent
-			if (parent != null) {
+			if (scene.archived) {
+				// Archived scenes are not in the tree; the file was all there was.
+				if (syncJournal.isServerSynchronized()) {
+					syncJournal.recordIdDeletion(scene.id)
+				}
+				Napier.w("Archived scene ${scene.id} deleted")
+				true
+			} else if (parent != null) {
 				val parentId: Int = parent.value.id
 				parent.removeChild(sceneNode)
 
@@ -885,6 +947,10 @@ class SceneRepository(
 		return true
 	}
 
+	/** Renames archived [scene]'s file to [newName]; for sync, so it is not marked for sync. */
+	fun renameSyncedArchivedScene(scene: SceneItem, newName: String): HPath =
+		sceneDatasource.renameArchivedScene(scene, newName)
+
 	/**
 	 * Unarchive a scene, moving it from the .archived directory back to the scenes root.
 	 * The scene will be added at the end of the root level.
@@ -898,6 +964,12 @@ class SceneRepository(
 		// Calculate new order (append at end of root)
 		val lastOrder = getLastOrderNumber(null)
 		val newOrder = lastOrder + 1
+
+		val isGroup = scene.type == SceneItem.Type.Group
+		if (!canWriteSyncedSceneName(scene.name, scene.id, newOrder, null, isGroup, archived = false)) {
+			Napier.w("Scene ${scene.id} cannot be unarchived: no active file can hold its name")
+			return null
+		}
 
 		sceneDatasource.unarchiveScene(scene, newOrder)
 

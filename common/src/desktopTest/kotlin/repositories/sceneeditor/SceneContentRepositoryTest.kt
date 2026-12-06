@@ -4,6 +4,7 @@ import PROJECT_1_NAME
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Info
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
 import com.darkrockstudios.apps.hammer.common.data.*
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsRepository
@@ -11,6 +12,8 @@ import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexRepo
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.*
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityDatasource
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityRepository
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingSessionTracker
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
@@ -19,9 +22,17 @@ import getProject1Def
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.AbstractQueuedSynchronizer
+import java.util.concurrent.locks.LockSupport
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
+import okio.ForwardingFileSystem
 import okio.Path
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
@@ -56,6 +67,7 @@ class SceneContentRepositoryTest : BaseTest() {
 	private lateinit var sceneMetadataDatasource: SceneMetadataDatasource
 	private lateinit var sceneDatasource: SceneDatasource
 	private lateinit var statisticsRepository: StatisticsRepository
+	private lateinit var writingSessionTracker: WritingSessionTracker
 
 	private lateinit var contentRepo: SceneContentRepository
 	private lateinit var repo: SceneRepository
@@ -82,9 +94,13 @@ class SceneContentRepositoryTest : BaseTest() {
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 	}
 
-	private fun createStack(projectDef: ProjectDef) {
+	private fun createStack(
+		projectDef: ProjectDef,
+		tracker: WritingSessionTracker = mockk(relaxed = true),
+		fileSystem: FileSystem = ffs,
+	) {
 		sceneMetadataDatasource = SceneMetadataDatasource(ffs, toml, projectDef)
-		sceneDatasource = SceneDatasource(projectDef, ffs)
+		sceneDatasource = SceneDatasource(projectDef, fileSystem)
 		contentRepo = SceneContentRepository(projectDef, sceneDatasource)
 		val sceneMetadataRepository = SceneMetadataRepository(
 			projectDef = projectDef,
@@ -94,7 +110,7 @@ class SceneContentRepositoryTest : BaseTest() {
 			clock = Clock.System,
 		)
 		val referenceIndexRepository = mockk<ReferenceIndexRepository>(relaxed = true)
-		val writingSessionTracker = mockk<WritingSessionTracker>(relaxed = true)
+		writingSessionTracker = tracker
 		repo = SceneRepository(
 			projectDef = projectDef,
 			syncJournal = syncJournal,
@@ -110,6 +126,7 @@ class SceneContentRepositoryTest : BaseTest() {
 			referenceIndexRepository = referenceIndexRepository,
 			statisticsRepository = statisticsRepository,
 			writingSessionTracker = writingSessionTracker,
+			timeLineRepository = mockk(relaxed = true),
 		)
 	}
 
@@ -226,6 +243,352 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `Replace scene text saves it and drops an older pending editor edit`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Typed before the replace"), UpdateSource.Editor)
+		assertTrue(service.replaceSceneText(sceneItem, "Replaced from outside"))
+		advanceUntilIdle()
+
+		assertEquals("Replaced from outside", contentRepo.getSceneBuffer(sceneItem)?.content?.markdown)
+		assertFalse(service.hasDirtyBuffer(sceneItem.id))
+		ffs.read(repo.getSceneFilePath(3).toOkioPath()) {
+			assertEquals("Replaced from outside", readUtf8())
+		}
+	}
+
+	@Test
+	fun `Editor edit made after a replace still applies`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+
+		service.replaceSceneText(sceneItem, "Replaced from outside")
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Typed after the replace"), UpdateSource.Editor)
+		advanceUntilIdle()
+
+		assertEquals("Typed after the replace", contentRepo.getSceneBuffer(sceneItem)?.content?.markdown)
+		assertTrue(service.hasDirtyBuffer(sceneItem.id))
+	}
+
+	@Test
+	fun `A save of older text keeps the newer text typed during it`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		createStack(projDef)
+		service.initialize()
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved text and more"), UpdateSource.Editor)
+		advanceUntilIdle()
+
+		assertTrue(contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)))
+
+		assertEquals("Saved text and more", contentRepo.getSceneBuffer(3)?.content?.markdown)
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+	}
+
+	// Marking the buffer clean first would let save-all skip it, leaving a recovery file a later load restores as unsaved text.
+	@Test
+	fun `A save whose temp recovery file cannot be deleted leaves the buffer dirty and retries cleanly`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Text that gets saved"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+		failDeletes = true
+
+		assertFailsWith<java.io.IOException> { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) }
+
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		failDeletes = false
+		assertTrue(contentRepo.persistBuffer(assertNotNull(contentRepo.snapshotBuffer(3)), repo.getSceneFilePath(3)))
+		assertFalse(contentRepo.hasDirtyBuffer(3))
+		assertNull(sceneDatasource.loadTempSceneBuffer(sceneItem))
+	}
+
+	@Test
+	fun `Save all still saves the other scenes when one scene's temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (path.parent?.name == SceneDatasource.BUFFER_DIRECTORY && path.name.startsWith("3.")) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val stuck = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		val other = SceneItem(projDef, SceneItem.Type.Scene, 4, "Scene ID 4", 0)
+		service.loadSceneBuffer(stuck)
+		service.loadSceneBuffer(other)
+		contentRepo.onContentChanged(SceneContent(stuck, "Stuck scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		contentRepo.onContentChanged(SceneContent(other, "Other scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertTrue(contentRepo.hasDirtyBuffer(4))
+
+		assertFailsWith<java.io.IOException> { service.storeAllBuffers() }
+
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertFalse(contentRepo.hasDirtyBuffer(4))
+		ffs.read(repo.getSceneFilePath(4).toOkioPath()) { assertEquals("Other scene text", readUtf8()) }
+	}
+
+	@Test
+	fun `Discarding a buffer fails when its temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Unsaved text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		failDeletes = true
+
+		assertFailsWith<java.io.IOException> { contentRepo.dropBuffer(sceneItem) }
+	}
+
+	@Test
+	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val sceneWritten = CountDownLatch(1)
+		var tempLanded = false
+		var saveMidWrite: (() -> Unit)? = null
+		val racing = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				val toBuffers = target.parent?.name == SceneDatasource.BUFFER_DIRECTORY
+				if (toBuffers) saveMidWrite?.also { saveMidWrite = null }?.invoke()
+				super.atomicMove(source, target)
+				if (toBuffers) tempLanded = true
+				if (SceneDatasource.validateSceneFilename(target.name) && SceneDatasource.getSceneIdFromFilename(target.name) == 3) sceneWritten.countDown()
+			}
+		}
+		createStack(projDef, fileSystem = racing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		val saved = AtomicBoolean(false)
+		var saver: Thread? = null
+		saveMidWrite = {
+			val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+			val thread = Thread { saved.set(runBlocking { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) }) }
+			saver = thread
+			thread.start()
+			// Holds the temp write open until the save has cleared the temp file or is waiting on a lock to.
+			assertTrue(sceneWritten.await(10, TimeUnit.SECONDS))
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("persistBuffer")) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
+		}
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved while its temp save writes"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertNotNull(saver).join()
+
+		assertTrue(tempLanded)
+		assertTrue(saved.get())
+		assertFalse(contentRepo.hasDirtyBuffer(3))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
+	}
+
+	@Test
+	fun `Restoring unsaved edits while they are being rewritten restores the rewrite`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midRewrite: (() -> Unit)? = null
+		val racing = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) {
+				if (target.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midRewrite?.also { midRewrite = null }?.invoke()
+				super.atomicMove(source, target)
+			}
+		}
+		createStack(projDef, fileSystem = racing)
+		writeTempBuffer(3)
+		service.initialize(restoreUnsavedEdits = false)
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		var restorer: Thread? = null
+		midRewrite = {
+			val thread = Thread { contentRepo.restoreTempBuffers() }
+			restorer = thread
+			thread.start()
+			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+			while (thread.state != Thread.State.TERMINATED && !thread.isWaitingOnLockIn("restoreTempBuffers")) {
+				assertTrue(System.nanoTime() < deadline)
+				Thread.onSpinWait()
+			}
+		}
+
+		assertTrue(contentRepo.updateUnrestoredEdits(sceneItem) { "Rewritten" })
+		assertNotNull(restorer).join()
+
+		assertEquals("Rewritten", contentRepo.getSceneBuffer(3)?.content?.markdown)
+	}
+
+	private fun Thread.isWaitingOnLockIn(method: String): Boolean =
+		state == Thread.State.WAITING &&
+			LockSupport.getBlocker(this) is AbstractQueuedSynchronizer &&
+			stackTrace.any { it.methodName == method }
+
+	@Test
+	fun `Dropping a buffer does not wait for its temp save to finish writing`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var midWrite: (() -> Unit)? = null
+		val stalling = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): okio.Sink {
+				if (file.parent?.name == SceneDatasource.BUFFER_DIRECTORY) midWrite?.also { midWrite = null }?.invoke()
+				return super.sink(file, mustCreate)
+			}
+		}
+		createStack(projDef, fileSystem = stalling)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		var dropper: Thread? = null
+		var droppedMidWrite = false
+		midWrite = {
+			val thread = Thread { contentRepo.dropBuffer(sceneItem) }
+			dropper = thread
+			thread.start()
+			thread.join(2000)
+			droppedMidWrite = !thread.isAlive
+		}
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Dropped while its temp save writes"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertNotNull(dropper).join()
+
+		assertTrue(droppedMidWrite)
+		assertNull(contentRepo.getSceneBuffer(3))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
+	}
+
+	@Test
+	fun `Rewriting scene text keeps edits still in the debounce`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Content of scene id 3, typed"), UpdateSource.Editor)
+		assertTrue(service.rewriteSceneText(sceneItem) { it.replace("scene", "chapter") })
+		advanceUntilIdle()
+
+		assertEquals("Content of chapter id 3, typed", contentRepo.getSceneBuffer(sceneItem)?.content?.markdown)
+		assertFalse(service.hasDirtyBuffer(sceneItem.id))
+		ffs.read(repo.getSceneFilePath(3).toOkioPath()) {
+			assertEquals("Content of chapter id 3, typed", readUtf8())
+		}
+		coVerify { writingSessionTracker.onSceneSaved(3, "Content of scene id 3, typed", UpdateSource.Editor, any()) }
+		coVerify { writingSessionTracker.onSceneSaved(3, "Content of chapter id 3, typed", UpdateSource.Repository, any()) }
+	}
+
+	@Test
+	fun `Rewriting scene text keeps credit for words typed since the baseline`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val globalSettingsStore = mockk<GlobalSettingsStore>(relaxed = true)
+		coEvery { globalSettingsStore.ensureInstallId() } returns "device-test"
+		val activity = WritingActivityRepository(WritingActivityDatasource(ffs, toml, projDef), globalSettingsStore, projDef)
+
+		createStack(projDef, WritingSessionTracker(activity, Clock.System, projDef))
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Content of scene id 3 typed words here"), UpdateSource.Editor)
+		assertTrue(service.rewriteSceneText(sceneItem) { it.replace("scene", "chapter") })
+		advanceUntilIdle()
+		contentRepo.onContentChanged(
+			SceneContent(sceneItem, "Content of chapter id 3 typed words here again"),
+			UpdateSource.Editor,
+		)
+		advanceUntilIdle()
+
+		assertEquals(4, activity.loadOwnLog().sessions.sumOf { it.wordsWritten })
+	}
+
+	@Test
+	fun `A scene rewritten before it was open is anchored at the rewritten text`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef, mockk(relaxed = true))
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		assertTrue(service.rewriteSceneText(sceneItem) { it.replace("scene", "chapter") })
+		advanceUntilIdle()
+		service.loadSceneBuffer(sceneItem)
+
+		verify { writingSessionTracker.ensureBaseline(3, "Content of chapter id 3", any()) }
+	}
+
+	@Test
+	fun `Rewriting scene text that changes nothing writes nothing`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+
+		val sceneItem = SceneItem(getProject1Def(), SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+
+		assertFalse(service.rewriteSceneText(sceneItem) { it.replace("Bob", "Robert") })
+		advanceUntilIdle()
+
+		assertFalse(service.hasDirtyBuffer(sceneItem.id))
+		coVerify(exactly = 0) { writingSessionTracker.onSceneSaved(any(), any(), any(), any()) }
+		coVerify(exactly = 0) { statisticsRepository.markDirty() }
+	}
+
+	@Test
 	fun `Load Scene Buffer, then store it`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
@@ -310,6 +673,35 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `A scope that did not restore temp buffers leaves them on disk`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		writeTempBuffer(1)
+
+		service.initialize(restoreUnsavedEdits = false)
+		assertFalse(contentRepo.hasDirtyBuffer(1))
+
+		contentRepo.onScopeClose(mockk())
+		assertTrue(ffs.exists(getTempBufferPath(1)))
+	}
+
+	@Test
+	fun `Closing a project whose folder is gone neither fails nor brings the folder back`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+		ffs.deleteRecursively(projDef.path.toOkioPath())
+
+		contentRepo.onScopeClose(mockk())
+
+		assertFalse(ffs.exists(projDef.path.toOkioPath()))
+	}
+
+	@Test
 	fun `Discard Dirty buffer`() = runTest(mainTestDispatcher) {
 		val sceneId = 1
 		val projDef = getProject1Def()
@@ -362,7 +754,7 @@ class SceneContentRepositoryTest : BaseTest() {
 		writeTempBuffer(3)
 
 		service.initialize()
-		assertTrue(service.archiveScene(SceneItem(projDef, SceneItem.Type.Scene, 1, "Scene ID 1", 0)))
+		assertTrue(repo.archiveScene(SceneItem(projDef, SceneItem.Type.Scene, 1, "Scene ID 1", 0)))
 		assertTrue(contentRepo.hasDirtyBuffer(1))
 
 		service.discardAllBuffers()
@@ -435,6 +827,97 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `A flushed edit stays saved when its debounce elapses`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+		val scene = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(scene)
+
+		service.onContentChanged(SceneContent(scene, "Flushed edit"), UpdateSource.Editor)
+		contentRepo.flushPendingContent(scene.id)
+		assertTrue(service.storeSceneBuffer(scene))
+		advanceUntilIdle()
+
+		assertEquals("Flushed edit", contentRepo.getSceneBuffer(scene)?.content?.markdown)
+		assertFalse(contentRepo.hasDirtyBuffer(scene.id))
+		assertFalse(ffs.exists(getTempBufferPath(3)))
+		ffs.read(repo.getSceneFilePath(3).toOkioPath()) {
+			assertEquals("Flushed edit", readUtf8())
+		}
+	}
+
+	@Test
+	fun `Archiving a scene keeps edits still waiting in the debounce`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+		val scene = SceneItem(projDef, SceneItem.Type.Scene, 1, "Scene ID 1", 0)
+		service.loadSceneBuffer(scene)
+
+		service.onContentChanged(SceneContent(scene, "Typed just before archiving"), UpdateSource.Editor)
+		assertTrue(service.archiveScene(scene))
+		advanceUntilIdle()
+
+		val archivedPath = assertNotNull(repo.resolveScenePathFromFilesystemIncludingArchived(1))
+		ffs.read(archivedPath.toOkioPath()) {
+			assertEquals("Typed just before archiving", readUtf8())
+		}
+		assertNull(contentRepo.getSceneBuffer(1))
+		assertFalse(ffs.exists(getTempBufferPath(1)))
+	}
+
+	@Test
+	fun `Archiving a scene keeps edits typed after its last autosave`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+		val scene = SceneItem(projDef, SceneItem.Type.Scene, 1, "Scene ID 1", 0)
+		service.loadSceneBuffer(scene)
+		service.onContentChanged(SceneContent(scene, "Autosaved"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertTrue(contentRepo.hasDirtyBuffer(1))
+
+		service.onContentChanged(SceneContent(scene, "Autosaved, then more"), UpdateSource.Editor)
+		assertTrue(service.archiveScene(scene))
+		advanceUntilIdle()
+
+		val archivedPath = assertNotNull(repo.resolveScenePathFromFilesystemIncludingArchived(1))
+		ffs.read(archivedPath.toOkioPath()) {
+			assertEquals("Autosaved, then more", readUtf8())
+		}
+		assertFalse(contentRepo.hasDirtyBuffers())
+		assertFalse(ffs.exists(getTempBufferPath(1)))
+	}
+
+	@Test
+	fun `Deleting a scene drops edits still waiting in the debounce`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+
+		createStack(projDef)
+		service.initialize()
+		val scene = SceneItem(projDef, SceneItem.Type.Scene, 1, "Scene ID 1", 0)
+		service.loadSceneBuffer(scene)
+
+		service.onContentChanged(SceneContent(scene, "Typed just before deleting"), UpdateSource.Editor)
+		assertTrue(service.deleteScene(scene))
+		advanceUntilIdle()
+		service.storeAllBuffers()
+
+		assertNull(contentRepo.getSceneBuffer(1))
+		assertFalse(contentRepo.hasDirtyBuffers())
+		assertFalse(ffs.exists(getTempBufferPath(1)))
+		assertNull(repo.resolveScenePathFromFilesystemIncludingArchived(1))
+	}
+
+	@Test
 	fun `Scope close keeps the temp file of an unsaved buffer`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
@@ -471,26 +954,6 @@ class SceneContentRepositoryTest : BaseTest() {
 
 		assertTrue(contentRepo.hasDirtyBuffer(1))
 		assertEquals(content(1), contentRepo.getSceneBuffer(1)?.content?.markdown)
-	}
-
-	@Test
-	fun `A save of older text keeps the newer text typed during it`() = runTest(mainTestDispatcher) {
-		val projDef = getProject1Def()
-		createProject(ffs, PROJECT_1_NAME)
-		createStack(projDef)
-		service.initialize()
-		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
-		service.loadSceneBuffer(sceneItem)
-		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved text"), UpdateSource.Editor)
-		advanceUntilIdle()
-		val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
-		contentRepo.onContentChanged(SceneContent(sceneItem, "Saved text and more"), UpdateSource.Editor)
-		advanceUntilIdle()
-
-		assertTrue(contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)))
-
-		assertEquals("Saved text and more", contentRepo.getSceneBuffer(3)?.content?.markdown)
-		assertTrue(contentRepo.hasDirtyBuffer(3))
 	}
 
 	@Test

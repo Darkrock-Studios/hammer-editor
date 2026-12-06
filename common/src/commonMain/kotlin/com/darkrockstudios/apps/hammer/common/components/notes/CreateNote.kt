@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
 import com.arkivanov.decompose.value.Value
+import com.darkrockstudios.apps.hammer.common.components.images.ImageInsert
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NoteError
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagSuggesting
 import kotlinx.serialization.Serializable
@@ -21,4 +22,6 @@ interface CreateNote : TagSuggesting {
 	fun cancelDiscard()
 	fun onTextChanged(newText: String)
 	fun clearText()
+
+	val imageInsert: ImageInsert
 }

@@ -6,22 +6,43 @@ import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.base.image.ImageFormat
+import com.darkrockstudios.apps.hammer.base.timeline.StoryCalendar
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDateProblem
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineEntityRules
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
+import com.darkrockstudios.apps.hammer.common.data.ClientMessage
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
+import com.darkrockstudios.apps.hammer.common.data.drafts.toDraftDef
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NoteError
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ValidationFailedException
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEventError
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.liveTimelines
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.timelineDef
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.timelineId
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.toApiEntity
 import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectMainDispatcher
 import io.github.aakira.napier.Napier
@@ -47,8 +68,11 @@ class ProjectSynchronizationComponent(
 	private val notesRepository: NotesRepository by projectInject()
 	private val timeLineRepository: TimeLineRepository by projectInject()
 	private val sceneDraftRepository: SceneDraftRepository by projectInject()
+	private val imagesRepository: ImagesRepository by projectInject()
 	private val projectSynchronizer: ClientProjectSynchronizer by projectInject()
+	private val sceneSynchronizer: ClientSceneSynchronizer by projectInject()
 	private val projectDataConflictBroker: ProjectDataConflictBroker by projectInject()
+	private val projectDataRepository: ProjectDataRepository by projectInject()
 
 	private var syncJob: Job? = null
 	private var conflictListenerJob: Job? = null
@@ -61,6 +85,12 @@ class ProjectSynchronizationComponent(
 	init {
 		conflictListenerJob = scope.launch {
 			for (conflict in projectDataConflictBroker.conflicts) {
+				val coverIds = listOfNotNull(conflict.local.coverImageId, conflict.server.coverImageId)
+				val localImages = if (coverIds.isEmpty()) {
+					emptyMap()
+				} else {
+					imagesRepository.findImageFiles(coverIds).associateBy { it.def.id }
+				}
 				withContext(mainDispatcher) {
 					_state.getAndUpdate {
 						it.copy(
@@ -68,6 +98,7 @@ class ProjectSynchronizationComponent(
 								local = conflict.local,
 								server = conflict.server,
 								serverHash = conflict.serverHash,
+								localImages = localImages,
 							),
 							conflictTitle = Res.string.sync_conflict_project_data_title,
 						)
@@ -88,6 +119,12 @@ class ProjectSynchronizationComponent(
 					)
 				}
 			}
+		}
+	}
+
+	private suspend fun onWaitingElsewhere(waiting: Boolean) {
+		withContext(mainDispatcher) {
+			_state.getAndUpdate { it.copy(waitingElsewhere = waiting) }
 		}
 	}
 
@@ -113,6 +150,7 @@ class ProjectSynchronizationComponent(
 				onLog = ::updateSyncLog,
 				onConflict = ::onConflict,
 				onComplete = ::onSyncComplete,
+				onWaiting = ::onWaitingElsewhere,
 				onUnauthorized = ::onUnauthorized
 			)
 
@@ -138,7 +176,7 @@ class ProjectSynchronizationComponent(
 	override fun resolveConflict(resolvedEntity: ApiProjectEntity): ProjectSynchronization.EntityMergeError? {
 		val error = when (resolvedEntity) {
 			is ApiProjectEntity.EncyclopediaEntryEntity -> {
-				null
+				validateEncyclopediaEntry(resolvedEntity)
 			}
 
 			is ApiProjectEntity.NoteEntity -> {
@@ -155,6 +193,10 @@ class ProjectSynchronizationComponent(
 
 			is ApiProjectEntity.TimelineEventEntity -> {
 				validateTimelineEventEntity(resolvedEntity)
+			}
+
+			is ApiProjectEntity.ImageEntity -> {
+				validateImage(resolvedEntity)
 			}
 		}
 
@@ -263,6 +305,7 @@ class ProjectSynchronizationComponent(
 			is ApiProjectEntity.TimelineEventEntity -> onTimelineEventConflict(serverEntity)
 			is ApiProjectEntity.EncyclopediaEntryEntity -> onEncyclopediaEntryConflict(serverEntity)
 			is ApiProjectEntity.SceneDraftEntity -> onSceneDraftConflict(serverEntity)
+			is ApiProjectEntity.ImageEntity -> onImageConflict(serverEntity)
 		}
 	}
 
@@ -292,22 +335,29 @@ class ProjectSynchronizationComponent(
 
 	private suspend fun onTimelineEventConflict(serverEntity: ApiProjectEntity.TimelineEventEntity) {
 		val local = timeLineRepository.getTimelineEvent(serverEntity.id)
-			?: error("Failed to get local note")
+			?: error("Failed to get local timeline event")
 
-		val localEntity = ApiProjectEntity.TimelineEventEntity(
-			id = local.id,
-			date = local.date,
-			content = local.content,
-			order = local.order,
-			tags = local.tags,
-		)
+		val localEntity = local.toApiEntity()
+		// Loaded before the conflict is shown, so the non-suspend resolveConflict can read the calendars
+		// and where the subject is placed.
+		val projectData = projectDataRepository.load().data
+		val subject = local.subject
+		val subjectPlacedOn = if (local.kind.isPlacement && subject != null) {
+			timeLineRepository.placementsOf(local.kind, subject)
+				.filter { it.id != local.id }
+				.mapTo(mutableSetOf()) { it.timelineId }
+		} else {
+			emptySet()
+		}
 
 		withContext(mainDispatcher) {
 			_state.getAndUpdate {
 				it.copy(
 					entityConflict = ProjectSynchronization.EntityConflict.TimelineEventConflict(
 						serverEvent = serverEntity,
-						clientEvent = localEntity
+						clientEvent = localEntity,
+						liveTimelines = projectData.liveTimelines(),
+						subjectPlacedOn = subjectPlacedOn,
 					),
 					conflictTitle = Res.string.sync_conflict_timeline_title
 				)
@@ -317,33 +367,18 @@ class ProjectSynchronizationComponent(
 
 	private suspend fun onEncyclopediaEntryConflict(serverEntity: ApiProjectEntity.EncyclopediaEntryEntity) {
 		val local = encyclopediaService.loadEntry(serverEntity.id).entry
-		val def = local.toDef(projectDef)
-		val imageExtension = encyclopediaService.findEntryImageExtension(def)
-		val image = if (imageExtension != null) {
-			val imageBytes = encyclopediaService.loadEntryImage(def, imageExtension)
-			val imageBase64 = Base64.encode(imageBytes, url = true)
-			ApiProjectEntity.EncyclopediaEntryEntity.Image(imageBase64, imageExtension)
-		} else {
-			null
-		}
 
-		val localEntity = ApiProjectEntity.EncyclopediaEntryEntity(
-			id = local.id,
-			name = local.name,
-			entryType = local.type.text,
-			text = local.text,
-			tags = local.tags,
-			image = image,
-			aliases = local.aliases,
-			excludeFromDictionary = local.excludeFromDictionary,
-		)
+		val localEntity = local.toApiEntity()
+		val localImages = imagesRepository.findImageFiles(local.images + serverEntity.images)
+			.associateBy { it.def.id }
 
 		withContext(mainDispatcher) {
 			_state.getAndUpdate {
 				it.copy(
 					entityConflict = ProjectSynchronization.EntityConflict.EncyclopediaEntryConflict(
 						serverEntry = serverEntity,
-						clientEntry = localEntity
+						clientEntry = localEntity,
+						localImages = localImages,
 					),
 					conflictTitle = Res.string.sync_conflict_encyclopedia_title
 				)
@@ -378,6 +413,33 @@ class ProjectSynchronizationComponent(
 		}
 	}
 
+	private suspend fun onImageConflict(serverEntity: ApiProjectEntity.ImageEntity) {
+		val local = imagesRepository.findImage(serverEntity.id)
+			?: error("Failed to get local image")
+		val localBytes = imagesRepository.loadImageBytes(local)
+			?: error("Failed to read local image")
+
+		val localEntity = ApiProjectEntity.ImageEntity(
+			id = local.id,
+			name = local.name,
+			fileExtension = local.fileExtension,
+			base64 = Base64.encode(localBytes, url = true),
+		)
+
+		withContext(mainDispatcher) {
+			_state.getAndUpdate {
+				it.copy(
+					entityConflict = ProjectSynchronization.EntityConflict.ImageConflict(
+						serverImage = serverEntity,
+						clientImage = localEntity,
+						clientImagePath = imagesRepository.getImagePath(local),
+					),
+					conflictTitle = Res.string.sync_conflict_image_title
+				)
+			}
+		}
+	}
+
 	private suspend fun onSyncComplete(success: Boolean) {
 		if (success) {
 			updateSyncLog(syncLogI("Sync complete!", projectDef))
@@ -386,33 +448,7 @@ class ProjectSynchronizationComponent(
 	}
 
 	private suspend fun onSceneConflict(serverEntity: ApiProjectEntity.SceneEntity) {
-		val local = sceneEditorRepository.getSceneItemFromIdIncludingArchived(serverEntity.id)
-			?: error("Failed to get local scene")
-
-		val metadata = sceneEditorRepository.loadSceneMetadata(serverEntity.id)
-
-		val path = sceneEditorRepository.getPathSegments(local)
-
-		// For archived scenes, we need to resolve path from filesystem
-		val content = if (local.archived) {
-			val scenePath = sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(local.id)
-				?: error("Failed to resolve path for archived scene")
-			sceneEditorRepository.loadSceneMarkdownRaw(local, scenePath)
-		} else {
-			sceneEditorRepository.loadSceneMarkdownRaw(local)
-		}
-
-		val localEntity = ApiProjectEntity.SceneEntity(
-			id = local.id,
-			sceneType = local.type.toApiType(),
-			name = local.name,
-			order = local.order,
-			content = content,
-			path = path,
-			outline = metadata.outline,
-			notes = metadata.notes,
-			archived = local.archived,
-		)
+		val localEntity = sceneSynchronizer.createEntityForId(serverEntity.id)
 
 		withContext(mainDispatcher) {
 			_state.getAndUpdate {
@@ -448,28 +484,118 @@ class ProjectSynchronizationComponent(
 	private fun validateTimelineEventEntity(
 		resolvedEntity: ApiProjectEntity.TimelineEventEntity,
 	): ProjectSynchronization.EntityMergeError.TimelineEventMergeError? {
-		return when (timeLineRepository.validateTags(resolvedEntity.tags)) {
-			TimeLineEventError.NONE -> null
-			TimeLineEventError.TAG_TOO_LONG -> ProjectSynchronization.EntityMergeError.TimelineEventMergeError(
-				tagError = Res.string.timeline_create_toast_tag_too_long.toMsg()
+		val ruleProblem = TimelineEntityRules.problem(resolvedEntity)
+		val tagError = if (timeLineRepository.validateTags(resolvedEntity.tags) == TimeLineEventError.NONE) {
+			null
+		} else {
+			Res.string.timeline_create_toast_tag_too_long.toMsg()
+		}
+		val dateProblem = timelineDateProblem(resolvedEntity)
+		val placedOn = (state.value.entityConflict as? ProjectSynchronization.EntityConflict.TimelineEventConflict)
+			?.subjectPlacedOn.orEmpty()
+		val placementTaken = (resolvedEntity.timeline ?: TimelineDef.MAIN_ID) in placedOn
+		return if (ruleProblem != null || tagError != null || dateProblem != null || placementTaken) {
+			ProjectSynchronization.EntityMergeError.TimelineEventMergeError(
+				tagError = tagError,
+				ruleProblem = ruleProblem,
+				dateProblem = dateProblem,
+				placementTaken = placementTaken,
+			)
+		} else {
+			null
+		}
+	}
+
+	/** A straggler, whose timeline is not live here, gets no date checks. */
+	private fun timelineDateProblem(entity: ApiProjectEntity.TimelineEventEntity): TimelineDateProblem? {
+		val data = projectDataRepository.state.value?.data ?: return null
+		val def = data.timelineDef(entity.timeline ?: TimelineDef.MAIN_ID) ?: return null
+		if (def.mode != TimelineMode.DATED) return null
+		val calendar = def.calendar ?: return null
+		return StoryCalendar.rangeProblem(calendar, entity.start, entity.end)
+	}
+
+	/**
+	 * Whether [resolved] keeps the name one side of the shown conflict already has. Such a name is not
+	 * held to the input limits, since sync stores names past them; it only has to fit in a file.
+	 */
+	private inline fun <reified T : ApiProjectEntity> keepsConflictName(resolved: T, nameOf: (T) -> String): Boolean {
+		val conflict = state.value.entityConflict ?: return false
+		val server = conflict.serverEntity as? T ?: return false
+		val client = conflict.clientEntity as? T ?: return false
+		if (server.id != resolved.id) return false
+		val name = nameOf(resolved)
+		return name == nameOf(server) || name == nameOf(client)
+	}
+
+	private fun validateEncyclopediaEntry(
+		resolvedEntity: ApiProjectEntity.EncyclopediaEntryEntity,
+	): ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError? {
+		val inputError = if (keepsConflictName(resolvedEntity) { it.name }) {
+			EntryError.NONE
+		} else {
+			EncyclopediaRepository.validateEntryName(resolvedEntity.name)
+		}
+		val error = inputError.takeIf { it != EntryError.NONE }
+			?: EncyclopediaDatasource.entryNameWriteProblem(
+				resolvedEntity.id,
+				EntryType.fromString(resolvedEntity.entryType),
+				resolvedEntity.name,
+			)
+		val nameError = when (error) {
+			EntryError.NONE -> return null
+			EntryError.NAME_TOO_SHORT -> Res.string.encyclopedia_create_entry_toast_name_too_short.toMsg()
+			EntryError.NAME_TOO_LONG -> ClientMessage.Resource(
+				Res.string.encyclopedia_create_entry_toast_too_long,
+				EncyclopediaRepository.MAX_NAME_SIZE,
+			)
+			else -> Res.string.encyclopedia_create_entry_toast_invalid_name.toMsg()
+		}
+		return ProjectSynchronization.EntityMergeError.EncyclopediaEntryMergeError(nameError = nameError)
+	}
+
+	private fun validateScene(resolvedEntity: ApiProjectEntity.SceneEntity): ProjectSynchronization.EntityMergeError.SceneMergeError? {
+		if (!keepsConflictName(resolvedEntity) { it.name }) {
+			val result = sceneEditorRepository.validateSceneName(resolvedEntity.name)
+			if (!isSuccess(result)) {
+				return ProjectSynchronization.EntityMergeError.SceneMergeError(
+					nameError = result.displayMessage
+						?: (result.exception as? ValidationFailedException)?.errorMessage?.toMsg()
+				)
+			}
+		}
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = resolvedEntity.name,
+			id = resolvedEntity.id,
+			order = resolvedEntity.order,
+			parentId = resolvedEntity.path.lastOrNull(),
+			isGroup = resolvedEntity.sceneType == ApiSceneType.Group,
+			archived = resolvedEntity.archived,
+		)
+		return if (canWriteName) {
+			null
+		} else {
+			ProjectSynchronization.EntityMergeError.SceneMergeError(
+				nameError = Res.string.sync_conflict_scene_name_unwritable.toMsg()
 			)
 		}
 	}
 
-	private fun validateScene(resolvedEntity: ApiProjectEntity.SceneEntity): ProjectSynchronization.EntityMergeError.SceneMergeError? {
-		val result = sceneEditorRepository.validateSceneName(resolvedEntity.name)
-		return if (isSuccess(result)) {
+	private fun validateImage(resolvedEntity: ApiProjectEntity.ImageEntity): ProjectSynchronization.EntityMergeError.ImageMergeError? {
+		val limitEncodedBytes = !keepsConflictName(resolvedEntity) { it.name }
+		return if (ImageFormat.isValidName(resolvedEntity.name, limitEncodedBytes)) {
 			null
 		} else {
-			ProjectSynchronization.EntityMergeError.SceneMergeError(
-				nameError = result.displayMessage
+			ProjectSynchronization.EntityMergeError.ImageMergeError(
+				nameError = Res.string.sync_conflict_image_name_invalid.toMsg()
 			)
 		}
 	}
 
 	private fun validateSceneDraft(resolvedEntity: ApiProjectEntity.SceneDraftEntity): ProjectSynchronization.EntityMergeError.SceneDraftMergeError? {
-		val result = SceneDraftsDatasource.validDraftName(resolvedEntity.name)
-		return if (result) {
+		val withinInputRules = keepsConflictName(resolvedEntity) { it.name } ||
+			SceneDraftsDatasource.validDraftName(resolvedEntity.name)
+		return if (withinInputRules && SceneDraftsDatasource.canWriteDraftName(resolvedEntity.toDraftDef())) {
 			null
 		} else {
 			ProjectSynchronization.EntityMergeError.SceneDraftMergeError(

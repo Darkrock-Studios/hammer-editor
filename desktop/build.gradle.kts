@@ -1,10 +1,9 @@
 import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
+import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
-
-val data_version: String by extra
 
 plugins {
 	alias(libs.plugins.kotlin.multiplatform)
@@ -22,6 +21,17 @@ version = libs.versions.app.get()
 val isAppStoreRelease: Boolean = project.distributionChannel() == DistributionChannel.MAC_APP_STORE
 val macBuildNumber: String =
 	(project.findProperty("buildNumber") as String?) ?: "1"
+
+// Direct-download (GitHub) macOS builds are signed with a Developer ID cert and notarized, or
+// Gatekeeper refuses to open them. Signing is opt-in: it only happens on the github channel and
+// only when MAC_DEVELOPER_ID_IDENTITY (the full certificate name, from
+// `security find-identity -p codesigning`) is set, so local and fork builds still produce an
+// unsigned DMG instead of failing for want of a certificate.
+val developerIdIdentity: String? =
+	System.getenv("MAC_DEVELOPER_ID_IDENTITY")?.takeIf {
+		it.isNotBlank() && project.distributionChannel() == DistributionChannel.GITHUB
+	}
+val isDeveloperIdRelease: Boolean = developerIdIdentity != null
 
 // Keep JNA classes and the pre-bundled libjnidispatch.jnilib at one version.
 configurations.all {
@@ -44,33 +54,35 @@ kotlin {
 			}
 		}
 
-		val commonMain by getting {
+		getByName("commonMain") {
 			resources.srcDirs("resources")
 			dependencies {
 				implementation(libs.aboutlibraries.core)
 				implementation(libs.multiplatform.settings)
 			}
 		}
-		val jvmMain by getting {
+		getByName("jvmMain") {
 			dependencies {
 				implementation(project(":base"))
 				implementation(project(":common"))
+				implementation(project(":operations"))
 				implementation(project(":composeUi"))
+				implementation(project(":plugins:wasmhost"))
 				implementation(libs.jetbrains.compose.components.ui.tooling.preview)
 				implementation(compose.desktop.currentOs)
 				implementation(libs.cairn)
 				implementation(libs.clikt)
 				implementation(libs.nucleus.darkmode.detector)
 				implementation(libs.nucleus.application)
-				implementation(libs.nucleus.decorated.window.tao)
-				implementation(libs.nucleus.decorated.window.material3)
+				implementation(libs.nucleus.window.runtime)
+				implementation(libs.nucleus.window.material3)
 				implementation(libs.nucleus.launcher.windows)
 				implementation(libs.nucleus.launcher.linux)
 				implementation(libs.nucleus.launcher.macos)
 				implementation(libs.nucleus.updater.runtime)
 			}
 		}
-		val jvmTest by getting {
+		getByName("jvmTest") {
 			dependencies {
 				implementation(kotlin("test"))
 				implementation(libs.bundles.junit.jupiter)
@@ -79,15 +91,64 @@ kotlin {
 	}
 }
 
-// Pin jpackage's bundled runtime to the project's toolchain JDK rather than
-// whichever JVM happens to be running Gradle.
-val packagingLauncher = javaToolchains.launcherFor {
-	languageVersion.set(JavaLanguageVersion.of(libs.versions.jvm.get().toInt()))
+// Pin jpackage's bundled runtime to a Temurin desktopRuntimeJvm rather than
+// whichever JVM happens to be running Gradle. Temurin is built against an old
+// glibc; a distro's own JDK (Ubuntu 24.04's needs 2.38) would keep the Linux
+// packages off Debian 12 and the Raspberry Pi OS built on it. This resolves at
+// configuration, so a machine that can neither find nor download Temurin falls
+// back to any JDK rather than failing every build that touches :desktop.
+val packagingJavaHome: String = run {
+	val jvm = JavaLanguageVersion.of(libs.versions.desktopRuntimeJvm.get().toInt())
+	val temurin = javaToolchains.launcherFor {
+		languageVersion.set(jvm)
+		vendor.set(JvmVendorSpec.ADOPTIUM)
+	}
+	val launcher = runCatching { temurin.get() }.getOrElse { e ->
+		logger.warn("No Temurin $jvm toolchain (${e.message}); packages will bundle another JDK and may not run on older glibc.")
+		javaToolchains.launcherFor { languageVersion.set(jvm) }.get()
+	}
+	launcher.metadata.installationPath.asFile.absolutePath
+}
+
+// Temurin 25 ships no jmods (JEP 493), and such a JDK cannot link jdk.jlink, or jdk.jpackage on top of it.
+val runtimeModules: List<String> = providers.exec {
+	commandLine(File(packagingJavaHome, "bin/java").absolutePath, "--list-modules")
+}.standardOutput.asText.get().lines()
+	.map { it.substringBefore('@').trim() }
+	.filter { it.isNotEmpty() && it != "jdk.jlink" && it != "jdk.jpackage" }
+
+// ProGuard, unlike R8, ignores the rules libraries ship in META-INF/proguard and keeps no ServiceLoader
+// providers. This collects both from the runtime classpath for the release ProGuard pass.
+val proguardLibraryRules = tasks.register("proguardLibraryRules") {
+	val runtime = configurations.named("jvmRuntimeClasspath")
+	inputs.files(runtime).withPropertyName("jvmRuntimeClasspath").withNormalizer(ClasspathNormalizer::class)
+	val outFile = layout.buildDirectory.file("proguard/library-rules.pro")
+	outputs.file(outFile)
+	doLast {
+		val rules = StringBuilder()
+		val providers = sortedSetOf<String>()
+		runtime.get().files.filter { it.isFile && it.name.endsWith(".jar") }.forEach { jar ->
+			ZipFile(jar).use { zip ->
+				zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+					val text = { zip.getInputStream(entry).bufferedReader().readText() }
+					when {
+						entry.name.startsWith("META-INF/proguard/") && entry.name.endsWith(".pro") ->
+							rules.append("# ${jar.name}: ${entry.name}\n").append(text()).append("\n")
+						entry.name.startsWith("META-INF/services/") ->
+							text().lines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.forEach { providers += it }
+					}
+				}
+			}
+		}
+		rules.append("# ServiceLoader providers\n")
+		providers.forEach { rules.append("-keep class $it { <init>(); }\n") }
+		outFile.get().asFile.apply { parentFile.mkdirs() }.writeText(rules.toString())
+	}
 }
 
 compose.desktop {
 	application {
-		javaHome = packagingLauncher.get().metadata.installationPath.asFile.absolutePath
+		javaHome = packagingJavaHome
 		mainClass = "com.darkrockstudios.apps.hammer.desktop.MainKt"
 		nativeDistributions {
 			targetFormats(
@@ -98,8 +159,7 @@ compose.desktop {
 				TargetFormat.Deb,
 				TargetFormat.Rpm
 			)
-			modules = arrayListOf(":base", ":common", ":composeUi", ":desktop")
-			includeAllModules = true
+			modules = ArrayList(runtimeModules)
 			packageName = "hammer"
 			packageVersion = libs.versions.app.get()
 			description = "A simple tool for building stories."
@@ -156,24 +216,54 @@ compose.desktop {
 					entitlementsFile.set(project.file("entitlements.plist"))
 					runtimeEntitlementsFile.set(project.file("runtime-entitlements.plist"))
 				}
+
+				if (isDeveloperIdRelease) {
+					signing {
+						sign.set(true)
+						// jpackage prepends "Developer ID Application: " (and "Developer ID Installer: "
+						// for the pkg), so only the name after the prefix is given.
+						identity.set(
+							developerIdIdentity!!
+								.removePrefix("Developer ID Application: ")
+								.removePrefix("Developer ID Installer: ")
+						)
+					}
+					entitlementsFile.set(project.file("entitlements-developer-id.plist"))
+					runtimeEntitlementsFile.set(project.file("entitlements-developer-id.plist"))
+					// Notarization is requested by the notarizeReleaseDmg task, which the release
+					// workflow runs after packageReleaseDmg. All three come from the environment so
+					// nothing sensitive lands in the build script or the command line.
+					notarization {
+						appleID.set(providers.environmentVariable("MAC_NOTARIZATION_APPLE_ID"))
+						password.set(providers.environmentVariable("MAC_NOTARIZATION_PASSWORD"))
+						teamID.set(providers.environmentVariable("MAC_NOTARIZATION_TEAM_ID"))
+					}
+				}
 			}
 		}
 		jvmArgs("-Dcompose.application.configure.swing.globals=false")
+		// JNA, Skiko, and Nucleus load natives; JDK 24+ warns on every restricted call otherwise.
+		jvmArgs("--enable-native-access=ALL-UNNAMED")
 		if (isAppStoreRelease) {
 			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
 			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
 			// Lets Nucleus' System.loadLibrary find our pre-bundled signed dylibs
 			// instead of falling back to extraction (Gatekeeper blocks that).
 			jvmArgs("-Djava.library.path=\$APPDIR/resources")
+		} else if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			// Nucleus tries System.loadLibrary before extracting its own ANGLE, and the default
+			// path includes System32 and PATH, where another app's libEGL/libGLESv2 can win and
+			// fail Skia's DirectContext at startup. Nothing is bundled here, so it extracts its own.
+			jvmArgs("-Djava.library.path=\$APPDIR/resources")
 		}
 
 		buildTypes.release.proguard {
-			version.set("7.6.0")
+			version.set("7.10.0")
 			isEnabled.set(true)
-			obfuscate.set(false)
-			optimize.set(false)
+			obfuscate.set(true)
+			optimize.set(true)
 			//joinOutputJars.set(true)
-			configurationFiles.from("proguard-rules.pro")
+			configurationFiles.from(proguardLibraryRules, "proguard-rules.pro")
 		}
 	}
 }
@@ -200,13 +290,13 @@ val extractMacosNativeLibs = tasks.register("extractMacosNativeLibs") {
 		Triple("net.java.dev.jna", "jna", "com/sun/jna/darwin-aarch64/libjnidispatch.jnilib"),
 		Triple("dev.nucleusframework", "nucleus.launcher-macos", "nucleus/native/darwin-aarch64/libnucleus_launcher_macos.dylib"),
 		Triple("dev.nucleusframework", "nucleus.darkmode-detector", "nucleus/native/darwin-aarch64/libnucleus_darkmode.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-core", "nucleus/native/darwin-aarch64/libnucleus_layout_direction.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_dnd.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_deco.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_native_view.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_popup.dylib"),
-		Triple("dev.nucleusframework", "nucleus.decorated-window-tao", "nucleus/native/darwin-aarch64/libnucleus_tao_metal.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-core", "nucleus/native/darwin-aarch64/libnucleus_layout_direction.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_dnd.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_deco.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_native_view.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_popup.dylib"),
+		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_metal.dylib"),
 	)
 
 	val runtime = configurations.named("jvmRuntimeClasspath")
@@ -276,6 +366,23 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 		logger.lifecycle("Compiled ${outFile.name}")
 	}
 }
+// Compose does not rerun these when javaHome moves to another JDK of the same version, so an
+// existing build would keep bundling the old runtime.
+tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
+	inputs.property("packagingJavaHome", packagingJavaHome)
+}
+// ProGuard reads JDK classes from jmods, which Temurin 25 lacks; the code targets the toolchain's API anyway.
+// Set late because Compose sets javaHome in its own afterEvaluate.
+afterEvaluate {
+	val jvm = JavaLanguageVersion.of(libs.versions.jvm.get().toInt())
+	val proguardJavaHome = runCatching {
+		javaToolchains.launcherFor { languageVersion.set(jvm); vendor.set(JvmVendorSpec.ADOPTIUM) }.get()
+	}.getOrElse { javaToolchains.launcherFor { languageVersion.set(jvm) }.get() }
+		.metadata.installationPath.asFile.absolutePath
+	tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>().configureEach {
+		javaHome.set(proguardJavaHome)
+	}
+}
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
 	dependsOn(extractMacosNativeLibs, compileMacosBookmarksLib)
 }
@@ -292,10 +399,34 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		val dir = appDir.get().asFile
 		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
 			?: error("No .app bundle found in $dir after createReleaseDistributable")
-		execOps.exec {
+		// xattr -d has exited 1 on GitHub's macOS runners for reasons its swallowed output never
+		// showed, so its exit code is not trusted; the listing below is. -s acts on symlinks
+		// themselves instead of following them.
+		val delete = execOps.exec {
 			executable = "xattr"
-			args("-dr", "com.apple.quarantine", app.absolutePath)
-		}.result.get()
+			args("-drs", "com.apple.quarantine", app.absolutePath)
+			isIgnoreExitValue = true
+		}
+		val deleteExit = delete.result.get().exitValue
+		if (deleteExit != 0) {
+			logger.warn("xattr -d exited $deleteExit: ${delete.standardError.asText.get().trim()}")
+		}
+		// Lists "<path>: <name>" for every attribute, zero-length ones included, and exits
+		// non-zero if any file cannot be read; find -xattrname treats both as a non-match.
+		val list = execOps.exec {
+			executable = "xattr"
+			args("-rs", app.absolutePath)
+			isIgnoreExitValue = true
+		}
+		val listExit = list.result.get().exitValue
+		if (listExit != 0) {
+			error("Could not check ${app.name} for quarantine (xattr exited $listExit): ${list.standardError.asText.get().trim()}")
+		}
+		val remaining = list.standardOutput.asText.get().lines()
+			.filter { it.endsWith(": com.apple.quarantine") }
+		if (remaining.isNotEmpty()) {
+			error("Quarantine attribute still set on:\n${remaining.joinToString("\n")}")
+		}
 	}
 }
 // Compose Desktop doesn't sign files under Contents/app/resources/ — they
@@ -303,12 +434,16 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 val signMacAppResources = tasks.register("signMacAppResources") {
 	group = "macOS"
 	description = "Re-sign Mach-O files under Contents/app/resources/ and re-seal the bundle"
-	onlyIf { isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
+	onlyIf { (isAppStoreRelease || isDeveloperIdRelease) && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
 	dependsOn(unquarantineMacApp)
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
-	val appEntitlements = project.file("entitlements.plist")
-	val runtimeEntitlements = project.file("runtime-entitlements.plist")
-	val signingIdentity = "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
+	// Developer ID builds are unsandboxed and carry no provisioning profile, so they need their
+	// own entitlements; reusing the App Store ones would fail notarization.
+	val appEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "entitlements.plist")
+	val runtimeEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "runtime-entitlements.plist")
+	val signingIdentity = developerIdIdentity?.let {
+		"Developer ID Application: " + it.removePrefix("Developer ID Application: ")
+	} ?: "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
 	val execOps = project.providers
 	doLast {
 		val dir = appDir.get().asFile
@@ -350,8 +485,29 @@ val signMacAppResources = tasks.register("signMacAppResources") {
 		}.result.get()
 	}
 }
+// jpackage gives the app one launcher, and a GUI one shows no output in a terminal, so the command
+// line gets a console twin of it. The installers and the MSIX are built from this app image.
+tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+	doLast {
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			val variant = if (name == "createReleaseDistributable") "main-release" else "main"
+			val appImage = project.layout.buildDirectory.dir("installers/$variant/app/hammer").get().asFile
+			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
+		}
+	}
+}
+
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 	dependsOn(signMacAppResources)
+}
+
+// The Developer ID DMG is packaged from the same app image, whose resources jpackage leaves
+// ad-hoc signed, which notarization rejects. Only wired up when signing is on, so an unsigned
+// local DMG build does not start running the quarantine check.
+if (isDeveloperIdRelease) {
+	tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
+		dependsOn(signMacAppResources)
+	}
 }
 
 // MSIX packaging task for Windows Store

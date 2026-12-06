@@ -7,6 +7,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNotEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -66,6 +68,37 @@ class StoryReaderTest : BaseTest() {
 	}
 
 	@Test
+	fun `a signed-in reader hashes the same on any day, IP or browser, and apart per story and account`() {
+		val collector = StoryReaderCollector(clock, readerKey = ByteArray(32) { 1 })
+
+		collector.record(projectId = 1L, clientIp = "1.1.1.1", userAgent = "UA-A", readerAccountId = 7L)
+		val first = collector.drainToKeys().single()
+		clockNow = baseNow + 3.days
+		collector.record(projectId = 1L, clientIp = "2.2.2.2", userAgent = "UA-B", readerAccountId = 7L)
+		val later = collector.drainToKeys().single()
+
+		assertTrue(first.signedIn)
+		assertEquals(first.visitorHash, later.visitorHash)
+
+		collector.record(projectId = 2L, clientIp = "1.1.1.1", userAgent = "UA-A", readerAccountId = 7L)
+		collector.record(projectId = 1L, clientIp = "1.1.1.1", userAgent = "UA-A", readerAccountId = 8L)
+		val others = collector.drainToKeys().map { it.visitorHash }
+		assertEquals(2, others.toSet().size)
+		assertFalse(first.visitorHash in others)
+	}
+
+	@Test
+	fun `a signed-in reader's hash depends on the server's key`() {
+		val ours = StoryReaderCollector(clock, readerKey = ByteArray(32) { 1 })
+		val another = StoryReaderCollector(clock, readerKey = ByteArray(32) { 2 })
+
+		ours.record(projectId = 1L, clientIp = null, userAgent = null, readerAccountId = 7L)
+		another.record(projectId = 1L, clientIp = null, userAgent = null, readerAccountId = 7L)
+
+		assertNotEquals(ours.drainToKeys().single().visitorHash, another.drainToKeys().single().visitorHash)
+	}
+
+	@Test
 	fun `the collector sheds keys past its cap so a flood can't grow the set without bound`() {
 		val collector = StoryReaderCollector(clock, maxPendingKeys = 5)
 
@@ -108,6 +141,49 @@ class StoryReaderTest : BaseTest() {
 		assertEquals(2L, repo.totalReadersForProject(1L))
 		assertEquals(1L, repo.totalReadersForProject(2L))
 		assertEquals(3L, repo.readerCounts(baseNow).h24)
+	}
+
+	@Test
+	fun `a signed-in reader counts once per story, ever, and an anonymous one once a day`() = runTest {
+		val repo = StoryReaderRepository(PublishedStoryReaderDao(db))
+		val day1 = truncateToDay(baseNow)
+		val day2 = truncateToDay(baseNow + 1.days)
+
+		repo.recordKeys(listOf(ReaderKey(projectId = 1L, dayBucket = day1, visitorHash = "account", signedIn = true)))
+		repo.recordKeys(listOf(ReaderKey(projectId = 1L, dayBucket = day2, visitorHash = "account", signedIn = true)))
+		repo.recordKeys(
+			listOf(
+				ReaderKey(projectId = 1L, dayBucket = day1, visitorHash = "anonymous-day-1"),
+				ReaderKey(projectId = 1L, dayBucket = day2, visitorHash = "anonymous-day-2"),
+			)
+		)
+
+		assertEquals(3L, repo.totalReadersForProject(1L))
+		// The signed-in reader's one read is on the day it first happened.
+		assertEquals(
+			listOf(2L, 1L),
+			repo.dailyReadersForProject(1L, day1).map { it.count },
+		)
+	}
+
+	@Test
+	fun `a signed-in reader's first day wins when one drain holds the later day first`() = runTest {
+		val repo = StoryReaderRepository(PublishedStoryReaderDao(db))
+		val day1 = truncateToDay(baseNow)
+		val day2 = truncateToDay(baseNow + 1.days)
+
+		repo.recordKeys(
+			listOf(
+				ReaderKey(projectId = 1L, dayBucket = day2, visitorHash = "account", signedIn = true),
+				ReaderKey(projectId = 1L, dayBucket = day1, visitorHash = "account", signedIn = true),
+			)
+		)
+
+		assertEquals(1L, repo.totalReadersForProject(1L))
+		assertEquals(
+			listOf(day1 to 1L),
+			repo.dailyReadersForProject(1L, day1).map { it.day to it.count },
+		)
 	}
 
 	@Test

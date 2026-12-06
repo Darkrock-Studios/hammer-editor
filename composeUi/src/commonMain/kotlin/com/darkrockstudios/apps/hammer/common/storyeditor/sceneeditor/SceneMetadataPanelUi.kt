@@ -1,6 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor
 
-import androidx.compose.foundation.background
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdCloseButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,11 +23,16 @@ import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.compose.*
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.*
+import com.darkrockstudios.apps.hammer.common.compose.references.EntryReferenceBuckets
+import com.darkrockstudios.apps.hammer.common.compose.references.ReferenceBucket
+import com.darkrockstudios.apps.hammer.common.compose.references.entryTypes
+import com.darkrockstudios.apps.hammer.common.compose.references.label
+import com.darkrockstudios.apps.hammer.common.compose.references.referenceBucket
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.tagindex.replaceTagPrefix
 import com.darkrockstudios.apps.hammer.common.encyclopedia.EntryRefChipLabel
+import com.darkrockstudios.apps.hammer.common.timeline.TimelinePlacementChips
 import com.darkrockstudios.apps.hammer.common.util.format
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -36,29 +41,11 @@ import kotlin.time.Instant
 val SCENE_METADATA_MIN_WIDTH = 300.dp
 val SCENE_METADATA_MAX_WIDTH = 600.dp
 
-private enum class RefBucket { Characters, Locations, Other }
-
-private fun EntryType.bucket(): RefBucket = when (this) {
-	EntryType.PERSON -> RefBucket.Characters
-	EntryType.PLACE -> RefBucket.Locations
-	else -> RefBucket.Other
-}
-
-private fun RefBucket.types(): Set<EntryType> =
-	EntryType.entries.filterTo(mutableSetOf()) { it.bucket() == this }
-
 @Composable
-private fun RefBucket.label(): String = when (this) {
-	RefBucket.Characters -> Res.string.scene_editor_metadata_references_characters_label.get()
-	RefBucket.Locations -> Res.string.scene_editor_metadata_references_locations_label.get()
-	RefBucket.Other -> Res.string.scene_editor_metadata_references_other_label.get()
-}
-
-@Composable
-private fun RefBucket.searchPlaceholder(): String = when (this) {
-	RefBucket.Characters -> Res.string.scene_editor_metadata_references_add_dialog_search_characters.get()
-	RefBucket.Locations -> Res.string.scene_editor_metadata_references_add_dialog_search_locations.get()
-	RefBucket.Other -> Res.string.scene_editor_metadata_references_add_dialog_search_other.get()
+private fun ReferenceBucket.searchPlaceholder(): String = when (this) {
+	ReferenceBucket.Characters -> Res.string.scene_editor_metadata_references_add_dialog_search_characters.get()
+	ReferenceBucket.Locations -> Res.string.scene_editor_metadata_references_add_dialog_search_locations.get()
+	ReferenceBucket.Other, ReferenceBucket.Scenes -> Res.string.scene_editor_metadata_references_add_dialog_search_other.get()
 }
 
 @Composable
@@ -70,6 +57,14 @@ fun SceneMetadataPanelUi(
 	val state by component.state.subscribeAsState()
 	var showAddDialog by rememberSaveable { mutableStateOf(false) }
 	var showAddTagDialog by rememberSaveable { mutableStateOf(false) }
+	// Narrow reads, so the sections skip while the word count changes with every keystroke.
+	val confirmedRefs = state.confirmedRefs
+	val dismissedRefs = state.dismissedRefs
+	val timelines = state.timelines
+	val tags = state.metadata.tags
+	val sceneId = state.sceneItem.id
+	val filename = state.filename
+	val path = state.path
 
 	Surface(
 		modifier = modifier.widthIn(min = SCENE_METADATA_MIN_WIDTH),
@@ -84,62 +79,26 @@ fun SceneMetadataPanelUi(
 				Row(
 					modifier = Modifier
 						.fillMaxWidth()
-						.padding(start = Ui.Padding.M, end = Ui.Padding.L, top = Ui.Padding.S, bottom = Ui.Padding.S),
+						.padding(start = Ui.Padding.XL, end = Ui.Padding.S, top = Ui.Padding.S, bottom = Ui.Padding.S),
 					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M),
 				) {
-					IconButton(
-						onClick = closeMetadata,
-						modifier = Modifier.size(36.dp),
-					) {
-						Icon(
-							imageVector = Icons.Default.Close,
-							contentDescription = Res.string.scene_editor_metadata_hide_button.get(),
-							tint = MaterialTheme.colorScheme.onSurface,
-						)
-					}
-					Spacer(Modifier.width(Ui.Padding.S))
 					Text(
 						text = Res.string.scene_editor_metadata_title.get(),
 						style = MaterialTheme.typography.titleMedium,
 						color = MaterialTheme.colorScheme.onSurface,
 					)
+					HdEntityId(prefix = "SCN", id = state.sceneItem.id)
+					Spacer(Modifier.weight(1f))
+					HdCloseButton(onClick = closeMetadata, contentDescription = Res.string.scene_editor_metadata_hide_button.get())
 				}
 				HorizontalDivider(
 					thickness = Dp.Hairline,
 					color = MaterialTheme.colorScheme.outlineVariant,
 				)
 
-				Row(
-					modifier = Modifier
-						.fillMaxWidth()
-						.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.L),
-					verticalAlignment = Alignment.Bottom,
-				) {
-					Column(modifier = Modifier.weight(1f).padding(end = Ui.Padding.M)) {
-						Text(
-							text = state.sceneItem.name,
-							style = MaterialTheme.typography.titleLarge,
-							color = MaterialTheme.colorScheme.onSurface,
-						)
-						HdEntityId(
-							prefix = "SCN",
-							id = state.sceneItem.id,
-							modifier = Modifier.padding(top = 2.dp),
-						)
-					}
-					Row(verticalAlignment = Alignment.Bottom) {
-						HdMonoLabel(
-							text = Res.string.scene_editor_metadata_word_count_label.get().removeSuffix(":"),
-							modifier = Modifier.padding(end = 6.dp, bottom = 2.dp),
-						)
-						Text(
-							text = "${state.wordCount}",
-							style = MaterialTheme.typography.titleMedium,
-							color = MaterialTheme.colorScheme.onSurface,
-						)
-					}
-				}
 				TimestampStrip(
+					wordCount = state.wordCount,
 					created = state.metadata.created,
 					edited = state.metadata.lastEdited,
 				)
@@ -209,7 +168,7 @@ fun SceneMetadataPanelUi(
 								onClick = { showAddDialog = true },
 							)
 						},
-						body = { ReferencesBody(state, component) }
+						body = { ReferencesBody(confirmedRefs, component) }
 					)
 
 					if (state.dismissedRefs.isNotEmpty()) {
@@ -229,7 +188,27 @@ fun SceneMetadataPanelUi(
 									)
 								}
 							},
-							body = { DismissedBody(state, component) }
+							body = { DismissedBody(dismissedRefs, component) }
+						)
+					}
+
+					if (state.timelines.isNotEmpty()) {
+						SpacerXL()
+						CollapsableSection(
+							startExpanded = true,
+							header = {
+								HdMonoLabel(
+									text = Res.string.timeline_subject_timelines_label.get(),
+									modifier = Modifier.padding(end = Ui.Padding.M),
+								)
+							},
+							body = {
+								TimelinePlacementChips(
+									placements = timelines,
+									onShow = component::showTimelinePlacement,
+									modifier = Modifier.padding(top = Ui.Padding.M),
+								)
+							},
 						)
 					}
 
@@ -249,7 +228,7 @@ fun SceneMetadataPanelUi(
 								onClick = { showAddTagDialog = true },
 							)
 						},
-						body = { TagsBody(state, component) }
+						body = { TagsBody(tags, component) }
 					)
 
 					SpacerXL()
@@ -261,7 +240,7 @@ fun SceneMetadataPanelUi(
 								modifier = Modifier.padding(end = Ui.Padding.M),
 							)
 						},
-						body = { AdvancedBody(state) }
+						body = { AdvancedBody(sceneId, filename, path) }
 					)
 				}
 			}
@@ -287,14 +266,13 @@ fun SceneMetadataPanelUi(
 	)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReferencesBody(
-	state: SceneMetadataPanel.State,
+	confirmedRefs: List<EntryDef>,
 	component: SceneMetadataPanel,
 ) {
 	Column(modifier = Modifier.padding(top = Ui.Padding.M)) {
-		if (state.confirmedRefs.isEmpty()) {
+		if (confirmedRefs.isEmpty()) {
 			Text(
 				Res.string.scene_editor_metadata_references_empty.get(),
 				style = MaterialTheme.typography.bodySmall,
@@ -302,80 +280,59 @@ private fun ReferencesBody(
 			)
 			return@Column
 		}
-		val grouped = remember(state.confirmedRefs) {
-			state.confirmedRefs.groupBy { it.type.bucket() }
-		}
-		RefBucket.entries.forEach { bucket ->
-			val refs = grouped[bucket] ?: return@forEach
-			RefChipBucket(
-				label = bucket.label(),
-				refs = refs,
-				variant = HdReferenceChipVariant.Active,
-				onClickRef = component::navigateToEntry,
-				onActionRef = component::dismissReference,
-				actionDescription = Res.string.scene_editor_metadata_references_dismiss.get(),
-			)
-		}
+		EntryRefBuckets(
+			refs = confirmedRefs,
+			variant = HdReferenceChipVariant.Active,
+			onClickRef = component::navigateToEntry,
+			onActionRef = component::dismissReference,
+			actionDescription = Res.string.scene_editor_metadata_references_dismiss.get(),
+		)
 	}
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DismissedBody(
-	state: SceneMetadataPanel.State,
+	dismissedRefs: List<EntryDef>,
 	component: SceneMetadataPanel,
 ) {
 	Column(modifier = Modifier.padding(top = Ui.Padding.M)) {
-		val grouped = remember(state.dismissedRefs) {
-			state.dismissedRefs.groupBy { it.type.bucket() }
-		}
-		RefBucket.entries.forEach { bucket ->
-			val refs = grouped[bucket] ?: return@forEach
-			RefChipBucket(
-				label = bucket.label(),
-				refs = refs,
-				variant = HdReferenceChipVariant.Dismissed,
-				onClickRef = component::navigateToEntry,
-				onActionRef = component::restoreDismissedReference,
-				actionDescription = Res.string.scene_editor_metadata_references_restore.get(),
-			)
-		}
+		EntryRefBuckets(
+			refs = dismissedRefs,
+			variant = HdReferenceChipVariant.Dismissed,
+			onClickRef = component::navigateToEntry,
+			onActionRef = component::restoreDismissedReference,
+			actionDescription = Res.string.scene_editor_metadata_references_restore.get(),
+		)
 	}
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RefChipBucket(
-	label: String,
+private fun EntryRefBuckets(
 	refs: List<EntryDef>,
 	variant: HdReferenceChipVariant,
 	onClickRef: (EntryDef) -> Unit,
 	onActionRef: (Int) -> Unit,
 	actionDescription: String,
 ) {
-	HdMonoLabel(text = label)
-	SpacerM()
-	FlowRow(
-		modifier = Modifier.fillMaxWidth(),
-		horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
-		verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top),
-	) {
-		for (ref in refs) {
-			HdReferenceChip(
-				type = ref.type,
-				name = ref.name,
-				onClick = { onClickRef(ref) },
-				onAction = { onActionRef(ref.id) },
-				actionContentDescription = actionDescription,
-				variant = variant,
-			)
-		}
+	val byId = remember(refs) { refs.associateBy { it.id } }
+	val grouped = remember(refs) { refs.groupBy { it.type.referenceBucket() } }
+	EntryReferenceBuckets.forEach { bucket ->
+		val bucketRefs = grouped[bucket] ?: return@forEach
+		HdReferenceChipBucket(
+			label = bucket.label(),
+			chips = bucketRefs.map { hdEntryChipModel(key = it.id, type = it.type, name = it.name) },
+			onClick = { chip -> byId[chip.key]?.let(onClickRef) },
+			onAction = { chip -> byId[chip.key]?.let { onActionRef(it.id) } },
+			actionContentDescription = actionDescription,
+			variant = variant,
+		)
+		SpacerL()
 	}
-	SpacerL()
 }
 
 @Composable
 private fun TimestampStrip(
+	wordCount: Int,
 	created: Instant?,
 	edited: Instant?,
 ) {
@@ -383,16 +340,21 @@ private fun TimestampStrip(
 	Row(
 		modifier = Modifier
 			.fillMaxWidth()
-			.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.M),
+			.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.L),
 	) {
 		TimestampCell(
+			label = Res.string.scene_editor_metadata_word_count_label.get().removeSuffix(":"),
+			value = wordCount.toString(),
+			modifier = Modifier.weight(1f),
+		)
+		TimestampCell(
 			label = Res.string.scene_editor_metadata_created_label.get(),
-			value = created?.let(::formatStamp) ?: unset,
+			value = remember(created) { created?.let(::formatStamp) } ?: unset,
 			modifier = Modifier.weight(1f),
 		)
 		TimestampCell(
 			label = Res.string.scene_editor_metadata_edited_label.get(),
-			value = edited?.let(::formatStamp) ?: unset,
+			value = remember(edited) { edited?.let(::formatStamp) } ?: unset,
 			modifier = Modifier.weight(1f),
 		)
 	}
@@ -426,24 +388,24 @@ private fun formatStamp(instant: Instant): String =
 		.uppercase()
 
 @Composable
-private fun AdvancedBody(state: SceneMetadataPanel.State) {
+private fun AdvancedBody(sceneId: Int, filename: String, path: String) {
 	Column(
 		modifier = Modifier.padding(top = Ui.Padding.M),
 		verticalArrangement = Arrangement.spacedBy(Ui.Padding.L),
 	) {
 		HdMetadataItem(
 			label = Res.string.scene_editor_metadata_entity_id.get(),
-			value = state.sceneItem.id.toString(),
+			value = sceneId.toString(),
 			selectable = true,
 		)
 		HdMetadataItem(
 			label = Res.string.scene_editor_metadata_entity_filename.get(),
-			value = state.filename,
+			value = filename,
 			selectable = true,
 		)
 		HdMetadataItem(
 			label = Res.string.scene_editor_metadata_entity_path.get(),
-			value = state.path,
+			value = path,
 			selectable = true,
 		)
 	}
@@ -456,10 +418,10 @@ private fun AddReferenceDialog(
 	onDismiss: () -> Unit,
 ) {
 	var query by rememberSaveable { mutableStateOf("") }
-	var tab by rememberSaveable { mutableStateOf(RefBucket.Characters) }
+	var tab by rememberSaveable { mutableStateOf(ReferenceBucket.Characters) }
 
 	val suggestions = remember(query, tab) {
-		component.searchEntriesForAdd(query, types = tab.types())
+		component.searchEntriesForAdd(query, types = tab.entryTypes())
 	}
 
 	AnimatedDialog(
@@ -467,118 +429,106 @@ private fun AddReferenceDialog(
 		onCloseRequest = onDismiss,
 		dismissOnTapOutside = true,
 	) {
-		HdHairlineDialogShell(
-			title = Res.string.scene_editor_metadata_references_add_dialog_title.get(),
+		AddReferenceCard(
+			tab = tab,
+			onTabChange = {
+				tab = it
+				query = ""
+			},
+			query = query,
+			onQueryChange = { query = it },
+			suggestions = suggestions,
+			onAdd = {
+				component.addConfirmedReference(it.entryDef.id)
+				query = ""
+			},
 			onClose = { requestDismiss() },
-			closeContentDescription = Res.string.scene_editor_metadata_references_add_dialog_close.get(),
-		) {
-			Row(modifier = Modifier.fillMaxWidth()) {
-				RefBucket.entries.forEach { bucket ->
-					TabPill(
-						label = bucket.label(),
-						active = tab == bucket,
-						onClick = {
-							tab = bucket
-							query = ""
-						},
-						modifier = Modifier.weight(1f),
-					)
-				}
-			}
-
-			SpacerL()
-
-			HdSearchField(
-				value = query,
-				onValueChange = { query = it },
-				placeholder = tab.searchPlaceholder(),
-				onClear = { query = "" },
-				modifier = Modifier.fillMaxWidth(),
-			)
-
-			SpacerL()
-
-			Box(
-				modifier = Modifier
-					.fillMaxWidth()
-					.heightIn(min = 120.dp, max = 320.dp),
-			) {
-				if (suggestions.isEmpty()) {
-					Box(
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(vertical = Ui.Padding.XL),
-						contentAlignment = Alignment.Center,
-					) {
-						Text(
-							text = Res.string.scene_editor_metadata_references_add_dialog_empty.get(),
-							style = MaterialTheme.typography.bodySmall,
-							color = MaterialTheme.colorScheme.onSurfaceVariant,
-						)
-					}
-				} else {
-					LazyColumn(modifier = Modifier.fillMaxWidth()) {
-						items(suggestions, key = { it.entryDef.id }) { suggestion ->
-							SuggestionRow(
-								suggestion = suggestion,
-								onClick = {
-									component.addConfirmedReference(suggestion.entryDef.id)
-									query = ""
-								},
-							)
-							HorizontalDivider(
-								thickness = Dp.Hairline,
-								color = MaterialTheme.colorScheme.outlineVariant,
-							)
-						}
-					}
-				}
-			}
-
-			SpacerL()
-
-			Row(
-				modifier = Modifier.fillMaxWidth(),
-				horizontalArrangement = Arrangement.End,
-			) {
-				HdHairlineButton(
-					label = Res.string.scene_editor_metadata_references_add_dialog_done.get(),
-					onClick = { requestDismiss() },
-					emphasised = true,
-				)
-			}
-		}
+		)
 	}
 }
 
 @Composable
-private fun TabPill(
-	label: String,
-	active: Boolean,
-	onClick: () -> Unit,
-	modifier: Modifier = Modifier,
+internal fun AddReferenceCard(
+	tab: ReferenceBucket,
+	onTabChange: (ReferenceBucket) -> Unit,
+	query: String,
+	onQueryChange: (String) -> Unit,
+	suggestions: List<SceneMetadataPanel.AddSuggestion>,
+	onAdd: (SceneMetadataPanel.AddSuggestion) -> Unit,
+	onClose: () -> Unit,
 ) {
-	val accent = MaterialTheme.colorScheme.primary
-	val onSurface = MaterialTheme.colorScheme.onSurface
-	val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-	Box(
-		modifier = modifier
-			.clickable(onClick = onClick)
-			.padding(vertical = Ui.Padding.M),
-		contentAlignment = Alignment.Center,
+	HdHairlineDialogShell(
+		title = Res.string.scene_editor_metadata_references_add_dialog_title.get(),
+		onClose = null,
+		closeContentDescription = null,
 	) {
-		Column(horizontalAlignment = Alignment.CenterHorizontally) {
-			Text(
-				text = label,
-				style = MaterialTheme.typography.labelLarge,
-				color = if (active) onSurface else mutedColor,
-			)
-			SpacerM()
-			Box(
-				modifier = Modifier
-					.fillMaxWidth()
-					.height(2.dp)
-					.background(if (active) accent else MaterialTheme.colorScheme.outlineVariant)
+		Row(modifier = Modifier.fillMaxWidth()) {
+			EntryReferenceBuckets.forEach { bucket ->
+				HdTabPill(
+					label = bucket.label(),
+					active = tab == bucket,
+					onClick = { onTabChange(bucket) },
+					modifier = Modifier.weight(1f),
+				)
+			}
+		}
+
+		SpacerL()
+
+		HdSearchField(
+			value = query,
+			onValueChange = onQueryChange,
+			placeholder = tab.searchPlaceholder(),
+			onClear = { onQueryChange("") },
+			modifier = Modifier.fillMaxWidth(),
+		)
+
+		SpacerL()
+
+		Box(
+			modifier = Modifier
+				.fillMaxWidth()
+				.heightIn(min = 120.dp, max = 320.dp),
+		) {
+			if (suggestions.isEmpty()) {
+				Box(
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(vertical = Ui.Padding.XL),
+					contentAlignment = Alignment.Center,
+				) {
+					Text(
+						text = Res.string.scene_editor_metadata_references_add_dialog_empty.get(),
+						style = MaterialTheme.typography.bodySmall,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+					)
+				}
+			} else {
+				LazyColumn(modifier = Modifier.fillMaxWidth()) {
+					items(suggestions, key = { it.entryDef.id }) { suggestion ->
+						SuggestionRow(
+							suggestion = suggestion,
+							onClick = { onAdd(suggestion) },
+						)
+						HorizontalDivider(
+							thickness = Dp.Hairline,
+							color = MaterialTheme.colorScheme.outlineVariant,
+						)
+					}
+				}
+			}
+		}
+
+		SpacerL()
+
+		Row(
+			modifier = Modifier.fillMaxWidth(),
+			horizontalArrangement = Arrangement.End,
+		) {
+			HdHairlineButton(
+				label = Res.string.scene_editor_metadata_references_add_dialog_done.get(),
+				onClick = onClose,
+				emphasised = true,
 			)
 		}
 	}
@@ -587,10 +537,9 @@ private fun TabPill(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagsBody(
-	state: SceneMetadataPanel.State,
+	tags: Set<String>,
 	component: SceneMetadataPanel,
 ) {
-	val tags = state.metadata.tags
 	if (tags.isEmpty()) {
 		Text(
 			Res.string.scene_editor_metadata_tags_empty.get(),
@@ -636,47 +585,66 @@ private fun AddTagDialog(
 		onCloseRequest = onDismiss,
 		dismissOnTapOutside = true,
 	) {
-		val submit: () -> Unit = {
-			if (draft.isNotBlank()) component.addTags(draft)
-			requestDismiss()
-		}
-		HdHairlineDialogShell(
-			title = Res.string.scene_editor_metadata_tags_add_dialog_title.get(),
-			onClose = { requestDismiss() },
-			closeContentDescription = Res.string.scene_editor_metadata_references_add_dialog_close.get(),
+		AddTagCard(
+			draft = draft,
+			onDraftChange = { draft = it },
+			suggestions = suggestions,
+			onSelectSuggestion = { tag ->
+				component.addTags(replaceTagPrefix(draft, tag))
+				draft = ""
+			},
+			onDone = {
+				if (draft.isNotBlank()) component.addTags(draft)
+				requestDismiss()
+			},
+		)
+	}
+}
+
+@Composable
+internal fun AddTagCard(
+	draft: String,
+	onDraftChange: (String) -> Unit,
+	suggestions: List<String>,
+	onSelectSuggestion: (String) -> Unit,
+	onDone: () -> Unit,
+) {
+	HdHairlineDialogShell(
+		title = Res.string.scene_editor_metadata_tags_add_dialog_title.get(),
+		onClose = null,
+		closeContentDescription = null,
+	) {
+		HdHairlineField(
+			label = Res.string.scene_editor_metadata_tags_add_dialog_field_label.get(),
+			value = draft,
+			onValueChange = onDraftChange,
+			singleLine = true,
+			capitalization = KeyboardCapitalization.None,
+			autoCorrectEnabled = false,
+		)
+
+		SpacerM()
+
+		HdTagSuggestionStrip(
+			suggestions = suggestions,
+			onSelect = onSelectSuggestion,
+		)
+
+		SpacerL()
+
+		Row(
+			modifier = Modifier.fillMaxWidth(),
+			horizontalArrangement = Arrangement.End,
 		) {
-			HdHairlineField(
-				label = Res.string.scene_editor_metadata_tags_header.get(),
-				value = draft,
-				onValueChange = { draft = it },
-				placeholder = Res.string.scene_editor_metadata_tags_add_dialog_placeholder.get(),
-				singleLine = true,
-				capitalization = KeyboardCapitalization.None,
-				autoCorrectEnabled = false,
-			)
-
-			SpacerM()
-
-			HdTagSuggestionStrip(
-				suggestions = suggestions,
-				onSelect = { tag ->
-					component.addTags(replaceTagPrefix(draft, tag))
-					draft = ""
+			HdHairlineButton(
+				label = if (draft.isBlank()) {
+					Res.string.scene_editor_metadata_tags_add_dialog_done.get()
+				} else {
+					Res.string.scene_editor_metadata_tags_add_dialog_add.get()
 				},
+				onClick = onDone,
+				emphasised = true,
 			)
-
-			SpacerL()
-
-			Row(
-				modifier = Modifier.fillMaxWidth(),
-				horizontalArrangement = Arrangement.End,
-			) {
-				HdHairlineButton(
-					label = Res.string.scene_editor_metadata_tags_add_dialog_done.get(),
-					onClick = submit,
-					emphasised = true,
-				)
-			}
 		}
 	}
 }
@@ -704,5 +672,11 @@ private fun SuggestionRow(
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
 		}
+		Spacer(Modifier.weight(1f))
+		Icon(
+			imageVector = Icons.Default.Add,
+			contentDescription = null,
+			tint = MaterialTheme.colorScheme.onSurfaceVariant,
+		)
 	}
 }

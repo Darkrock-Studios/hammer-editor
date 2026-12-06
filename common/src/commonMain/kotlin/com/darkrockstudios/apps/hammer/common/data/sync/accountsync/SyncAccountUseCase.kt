@@ -3,9 +3,7 @@ package com.darkrockstudios.apps.hammer.common.data.sync.accountsync
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.SyncedProjectDefinition
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeaConflict
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
@@ -28,8 +26,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
-import okio.IOException
 import org.koin.core.component.KoinComponent
 import org.koin.core.parameter.parametersOf
 
@@ -41,10 +39,7 @@ enum class ProjectSyncOutcome {
 	NeedsResolution,
 	Failed,
 
-	/** Account sync has not assigned this project a server ID yet. */
-	NotOnServer,
-
-	/** Excluded by the caller's project filter. */
+	/** Excluded by the caller's project filter, or sync is off for the project on this device. */
 	Skipped,
 }
 
@@ -63,7 +58,10 @@ data class SyncAccountResult(
 interface SyncAccountListener {
 	suspend fun onLog(message: SyncLogMessage)
 
-	/** The full local project list, reported before account sync and again after it. */
+	/**
+	 * The local projects that sync, reported before account sync and again after it. A project
+	 * with sync off on this device is never reported to the listener.
+	 */
 	suspend fun onProjectsDiscovered(projects: List<ProjectDef>)
 
 	/** The project is syncing; [progress] is null until the synchronizer reports some. */
@@ -79,20 +77,40 @@ interface SyncAccountListener {
 
 /**
  * Syncs the account, then every synced project the filter admits, in parallel. Per-project
- * failures are reported as outcomes; failures outside a project propagate to the caller.
+ * failures are reported as outcomes; failures outside a project propagate to the caller. A project
+ * with sync off on this device is left out of every phase, see [ProjectsRepository.isSyncEnabled].
  */
 class SyncAccountUseCase(
 	private val projectsRepository: ProjectsRepository,
 	private val accountSynchronizer: ClientAccountSynchronizer,
-	private val projectMetadataDatasource: ProjectMetadataDatasource,
+	private val syncLock: AccountSyncLock,
 	private val strRes: StrRes,
 ) : KoinComponent {
 
+	/** Waits for any account sync already running in this process, then syncs. */
 	suspend fun execute(
 		listener: SyncAccountListener,
-		projectFilter: (SyncedProjectDefinition) -> Boolean = { true },
+		projectFilter: suspend (ProjectDef) -> Boolean = { true },
+	): SyncAccountResult = syncLock.mutex.withLock { sync(listener, projectFilter) }
+
+	/** Syncs, or returns null at once if an account sync is already running in this process. */
+	suspend fun executeIfIdle(
+		listener: SyncAccountListener,
+		projectFilter: suspend (ProjectDef) -> Boolean = { true },
+	): SyncAccountResult? {
+		if (!syncLock.mutex.tryLock()) return null
+		return try {
+			sync(listener, projectFilter)
+		} finally {
+			syncLock.mutex.unlock()
+		}
+	}
+
+	private suspend fun sync(
+		listener: SyncAccountListener,
+		projectFilter: suspend (ProjectDef) -> Boolean,
 	): SyncAccountResult {
-		val initialProjects = projectsRepository.getProjects()
+		val (initialProjects, initialExcluded) = syncingProjects()
 		listener.onProjectsDiscovered(initialProjects)
 
 		listener.onLog(syncAccLogI(strRes.get(Res.string.sync_log_begin_account)))
@@ -112,35 +130,30 @@ class SyncAccountUseCase(
 			return SyncAccountResult(
 				accountSuccess = false,
 				ideasSuccess = ideasSuccess,
-				projects = initialProjects.associate { it.name to ProjectSyncOutcome.Failed },
+				projects = initialExcluded.associate { it.name to ProjectSyncOutcome.Skipped } +
+					initialProjects.associate { it.name to ProjectSyncOutcome.Failed },
 			)
 		}
 
 		listener.onLog(syncAccLogI(strRes.get(Res.string.sync_log_begin_projects)))
 
 		// Account sync may have created or removed local projects.
-		val projects = projectsRepository.getProjects()
+		val (projects, excluded) = syncingProjects()
 		listener.onProjectsDiscovered(projects)
 
-		val outcomes = mutableMapOf<String, ProjectSyncOutcome>()
-		val candidates = projects.mapNotNull { projectDef ->
-			val outcome = classify(projectDef, projectFilter)
-			if (outcome is Candidate.Settled) {
-				outcomes[projectDef.name] = outcome.outcome
-				listener.onProjectOutcome(projectDef, outcome.outcome)
-				null
-			} else {
-				(outcome as Candidate.ToSync).synced
-			}
+		val outcomes = excluded.associateTo(mutableMapOf()) { it.name to ProjectSyncOutcome.Skipped }
+		val (candidates, skipped) = projects.partition { projectFilter(it) }
+		skipped.forEach { projectDef ->
+			outcomes[projectDef.name] = ProjectSyncOutcome.Skipped
+			listener.onProjectOutcome(projectDef, ProjectSyncOutcome.Skipped)
 		}
 
 		val unchangedProjectIds = accountSynchronizer.probeUnchangedProjects(candidates)
 
 		val synced = coroutineScope {
-			candidates.map { synced ->
+			candidates.map { projectDef ->
 				async {
-					val projectDef = synced.projectDef
-					val outcome = if (synced.projectId in unchangedProjectIds) {
+					val outcome = if (projectDef.id in unchangedProjectIds) {
 						listener.onLog(syncLogI(strRes.get(Res.string.sync_log_project_unchanged), projectDef))
 						ProjectSyncOutcome.Unchanged
 					} else {
@@ -160,36 +173,10 @@ class SyncAccountUseCase(
 		)
 	}
 
-	private sealed interface Candidate {
-		data class Settled(val outcome: ProjectSyncOutcome) : Candidate
-		data class ToSync(val synced: SyncedProjectDefinition) : Candidate
-	}
-
-	private fun classify(
-		projectDef: ProjectDef,
-		projectFilter: (SyncedProjectDefinition) -> Boolean,
-	): Candidate {
-		// The project can be deleted concurrently.
-		val metadata = try {
-			projectMetadataDatasource.loadMetadata(projectDef)
-		} catch (e: IOException) {
-			Napier.w("Failed to load metadata for '${projectDef.name}'", e)
-			return Candidate.Settled(ProjectSyncOutcome.Failed)
-		}
-
-		val serverProjectId = metadata.info.serverProjectId
-		if (serverProjectId == null) {
-			Napier.w { "Skipping project sync for '${projectDef.name}' - no server project ID yet" }
-			return Candidate.Settled(ProjectSyncOutcome.NotOnServer)
-		}
-
-		val synced = SyncedProjectDefinition(projectDef, serverProjectId)
-		return if (projectFilter(synced)) {
-			Candidate.ToSync(synced)
-		} else {
-			Candidate.Settled(ProjectSyncOutcome.Skipped)
-		}
-	}
+	/** The local projects that sync, then those with sync off on this device. */
+	private fun syncingProjects(): Pair<List<ProjectDef>, List<ProjectDef>> =
+		// A project the migration left at its old version would sync files it has not yet moved.
+		projectsRepository.getProjects().filter(projectsRepository::isUpgraded).partition(projectsRepository::isSyncEnabled)
 
 	private suspend fun syncProjectSafely(
 		projectDef: ProjectDef,

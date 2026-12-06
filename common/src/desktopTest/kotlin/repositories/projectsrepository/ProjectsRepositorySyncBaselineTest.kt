@@ -1,10 +1,12 @@
 package repositories.projectsrepository
 
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectInUseException
 import PROJECT_1_NAME
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.createProjectScope
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.BackupRestoreResult
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
@@ -12,17 +14,21 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.readStoredProject
 import com.darkrockstudios.apps.hammer.common.data.projectdata.saveStoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityOriginalState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSynchronizationData
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncDataDatasource
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
 import getProjectDef
 import kotlinx.coroutines.test.runTest
+import listedProjectId
 import okio.Path
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -39,7 +45,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 	private val projectDef = getProjectDef(PROJECT_1_NAME)
 
 	private fun syncJournalPath(): Path =
-		projectDef.path.toOkioPath() / SyncDataDatasource.SYNC_FILE_NAME
+		projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME
 
 	private val seededJournal = ProjectSynchronizationData(
 		currentSyncId = "session-on-the-old-server",
@@ -94,6 +100,28 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 		}
 
 	@Test
+	fun `Moving a project flagged for verification keeps its conflict baselines`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		ffs.write(syncJournalPath()) {
+			writeUtf8(json.encodeToString(seededJournal.copy(verifyAllEntities = true)))
+		}
+		val repo = projectsRepository()
+
+		repo.setProjectId(projectDef, ProjectId("id-on-the-new-server"))
+
+		// Without them, the verification pass baselines each pending edit on its own local hash, and
+		// the server rejects the upload as a conflict.
+		val journal = readJournal()
+		assertTrue(journal.verifyAllEntities)
+		assertEquals(seededJournal.syncedHashes, journal.syncedHashes)
+		assertEquals(seededJournal.dirty, journal.dirty)
+		assertNull(journal.currentSyncId)
+		assertEquals(Instant.DISTANT_PAST, journal.lastSync)
+		assertNull(journal.cachedProjectHash)
+		assertEquals(0, journal.hashAlgoVersion)
+	}
+
+	@Test
 	fun `Moving a project keeps local work the new server has never seen`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		seedBaseline()
@@ -146,18 +174,20 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
-	fun `Removing a project id clears its sync baseline`() = scope.runTest {
+	fun `Clearing all sync baselines resets each project but keeps its id`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
-		seedBaseline()
 		val repo = projectsRepository()
+		val projectId = repo.listedProjectId(projectDef)
+		seedBaseline()
 
-		// removeServer() and create-account both clear ids; whatever the project is uploaded to
-		// next has never seen it.
-		repo.removeProjectId(projectDef)
+		// A server change: whatever the project is uploaded to next has never seen it.
+		repo.clearAllSyncBaselines()
 
 		assertEquals(emptyMap(), readJournal().syncedHashes)
+		assertEquals(Instant.DISTANT_PAST, readJournal().lastSync)
 		assertNull(storedProjectData().lastSyncedHash)
 		assertEquals(ProjectData(authorName = "Author"), storedProjectData().data)
+		assertEquals(projectId, repo.listedProjectId(projectDef))
 	}
 
 	@Test
@@ -167,25 +197,22 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 
 		repo.setProjectId(projectDef, ProjectId("first-ever-id"))
 
-		// No journal is fabricated, and no project_data.toml is written just to hold a null.
+		// No journal is fabricated, and no settings.toml is written just to hold a null.
 		assertFalse(ffs.exists(syncJournalPath()))
 		assertFalse(ffs.exists(projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME))
 	}
 
 	@Test
-	fun `Clearing the baseline of an open project drops its cached copy too`() = scope.runTest {
+	fun `Clearing all baselines refuses while a project is open and changes nothing`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		seedBaseline()
+		// An open project serves project data from memory, which a file-level clear can't reach
 		val projectDataRepository = openProject()
-		// An open project serves project data from memory, so the stale hash has to go from there
-		// as well or the next sync still fast-forwards onto the new server's empty copy.
+
+		assertFailsWith<ProjectInUseException> { projectsRepository().clearAllSyncBaselines() }
+
 		assertEquals("hash-agreed-with-the-old-server", projectDataRepository.load().lastSyncedHash)
-
-		projectsRepository().setProjectId(projectDef, ProjectId("id-on-the-new-server"))
-
-		assertNull(projectDataRepository.load().lastSyncedHash)
-		assertNull(storedProjectData().lastSyncedHash)
-		assertEquals(ProjectData(authorName = "Author"), projectDataRepository.load().data)
+		assertEquals("hash-agreed-with-the-old-server", storedProjectData().lastSyncedHash)
 	}
 
 	/** Mirrors the project scope `mainModule` opens when a project is opened in the editor. */
@@ -201,6 +228,85 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 		)
 		return createProjectScope(projectDef).get()
 	}
+
+	@Test
+	fun `Restoring a backup over the same project flags it for a full conflict check`() =
+		scope.runTest {
+			createProject(ffs, PROJECT_1_NAME)
+			val repo = projectsRepository()
+			val projectId = repo.listedProjectId(projectDef)
+			seedBaseline()
+			val backups = backupService(repo)
+			val backup = assertNotNull(backups.createBackup(projectDef))
+
+			assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup, projectDef.path))
+
+			assertEquals(projectId, repo.listedProjectId(projectDef))
+			val journal = readJournal()
+			assertTrue(journal.verifyAllEntities, "the next sync must conflict-check every entity")
+			assertNull(journal.cachedProjectHash, "the pre-sync probe must not skip the restored project")
+			assertNull(journal.currentSyncId)
+			// Null baselines would let the restored copy overwrite the server unchecked. The backup's
+			// confirmed hashes are what make a newer server copy raise a conflict.
+			assertEquals(seededJournal.syncedHashes, journal.syncedHashes)
+			assertEquals(seededJournal.dirty, journal.dirty)
+			assertNull(storedProjectData().lastSyncedHash, "restored project data must not fast-forward")
+			assertEquals(ProjectData(authorName = "Author"), storedProjectData().data)
+		}
+
+	@Test
+	fun `Restoring a backup under a fresh id keeps its conflict baselines`() =
+		scope.runTest {
+			createProject(ffs, PROJECT_1_NAME)
+			val repo = projectsRepository()
+			val backupId = repo.listedProjectId(projectDef)
+			seedBaseline()
+			val backups = backupService(repo)
+			val backup = assertNotNull(backups.createBackup(projectDef))
+			ffs.deleteRecursively(projectDef.path.toOkioPath())
+
+			assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup, projectDef.path))
+
+			// A fresh id can still adopt a same-named server project, where these baselines raise its
+			// conflicts. A new, empty server project holds no entities to conflict-check against.
+			assertNotEquals(backupId, repo.listedProjectId(projectDef))
+			val journal = readJournal()
+			assertEquals(seededJournal.syncedHashes, journal.syncedHashes)
+			assertEquals(seededJournal.dirty, journal.dirty)
+			assertEquals(Instant.DISTANT_PAST, journal.lastSync)
+			assertNull(journal.cachedProjectHash)
+			assertTrue(journal.verifyAllEntities)
+			assertNull(storedProjectData().lastSyncedHash)
+		}
+
+	@Test
+	fun `Resetting a restored project that never synced fabricates no journal`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+
+		projectsRepository().resetSyncStateAfterRestore(projectDef, serverKnowsProject = false)
+
+		assertFalse(ffs.exists(syncJournalPath()))
+	}
+
+	@Test
+	fun `Restoring a journal-less backup over a synced project flags a fresh journal`() =
+		scope.runTest {
+			createProject(ffs, PROJECT_1_NAME)
+			val repo = projectsRepository()
+			val backups = backupService(repo)
+			val backup = assertNotNull(backups.createBackup(projectDef))
+			seedBaseline()
+
+			assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup, projectDef.path))
+
+			// A rebuilt journal would list every entity as clean, so the server's copy would win.
+			val journal = readJournal()
+			assertTrue(journal.verifyAllEntities)
+			assertEquals(emptyMap(), journal.syncedHashes)
+			assertEquals(emptyList(), journal.dirty)
+			assertEquals(emptyList(), journal.newIds)
+			assertEquals(emptySet(), journal.deletedIds)
+		}
 
 	@Test
 	fun `A corrupt journal is discarded so the next sync rebuilds it`() = scope.runTest {

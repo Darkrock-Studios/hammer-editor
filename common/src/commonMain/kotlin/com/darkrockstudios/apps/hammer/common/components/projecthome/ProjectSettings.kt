@@ -4,14 +4,22 @@ import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
+import com.darkrockstudios.apps.hammer.common.components.projecthome.timelinesettings.TimelineSettings
 import com.darkrockstudios.apps.hammer.common.components.spellchecksettings.SpellCheckSettings
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.tagindex.cleanTags
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.HammerComponent
 
 interface ProjectSettings : HammerComponent {
 	val projectName: String
 	val spellCheckSettings: SpellCheckSettings
+	val timelineSettings: TimelineSettings
 	val projectInfoState: Value<ProjectInfoState>
+
+	val syncState: Value<SyncState>
+
+	/** Ids of the plugins turned off for this project on this device. */
+	val disabledPlugins: Value<Set<String>>
 
 	/** Every language the platform offers, sorted by display name, for the language picker. */
 	val availableLanguages: List<LanguageOption>
@@ -26,9 +34,27 @@ interface ProjectSettings : HammerComponent {
 
 	fun setEncyclopediaDictionaryEnabled(enabled: Boolean)
 
+	/** Opens the image gallery to pick the book cover; ignored while a pick is pending. */
+	fun pickCoverImage()
+	fun clearCoverImage()
+
 	/** Input that normalizes to nothing storable is ignored. */
 	fun addDictionaryWord(word: String)
 	fun removeDictionaryWord(word: String)
+
+	/** Turns the installed plugin [pluginId] on or off for this project, on this device only. */
+	fun setPluginEnabled(pluginId: String, enabled: Boolean)
+
+	/** [setPluginEnabled] for each plugin of [changes] at once, such as picking one of a kind. */
+	fun setPluginsEnabled(changes: Map<String, Boolean>)
+
+	data class SyncState(
+		/** The section is shown only when a sync server is set up. */
+		val serverConfigured: Boolean = false,
+		val syncEnabled: Boolean = true,
+		/** Set for a project shared with this account: it syncs while shared and not left. */
+		val owner: ProjectOwner? = null,
+	)
 
 	data class LanguageOption(
 		val tag: String,
@@ -41,6 +67,9 @@ interface ProjectSettings : HammerComponent {
 	data class ProjectInfoState(
 		val data: ProjectData = ProjectData(),
 		val isLoaded: Boolean = false,
+		/** The image of [ProjectData.coverImageId]; null when unset or this device lacks the image. */
+		val coverImage: CoverImage? = null,
+		val pendingCoverPick: Boolean = false,
 	)
 
 	companion object {

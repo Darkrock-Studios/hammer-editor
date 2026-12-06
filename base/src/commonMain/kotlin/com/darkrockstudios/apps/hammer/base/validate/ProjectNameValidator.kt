@@ -20,10 +20,16 @@ enum class ProjectNameValidationResult {
  *
  * This object only defines what a user is allowed to *type*. The client additionally maps a few
  * OS-forbidden characters to filesystem-safe lookalikes when storing a project on disk (see
- * `ProjectsRepository` in `:common`); that encoding is a storage concern and lives there.
+ * [FilenameEncoding]).
  */
 object ProjectNameValidator {
 	const val MAX_LENGTH = 128
+
+	/**
+	 * Most UTF-8 bytes a typed name may take once encoded for disk. A file name holds 255; this leaves
+	 * room for the widest wrapper any name is stored in (a draft's two ids and timestamp).
+	 */
+	const val MAX_ENCODED_BYTES = 200
 
 	/** Delimiter used in scene filenames (e.g. `order~name~id.md`). Reserved — disallowed in user input. */
 	const val FILENAME_DELIMITER = '~'
@@ -48,6 +54,9 @@ object ProjectNameValidator {
 		}
 	}
 
+	fun fitsEncodedBytes(name: String): Boolean =
+		FilenameEncoding.encode(name).encodeToByteArray().size <= MAX_ENCODED_BYTES
+
 	/** True if [ch] may appear in a project/scene name. Used by the client when sanitizing names. */
 	fun isCharacterAllowed(ch: Char): Boolean = allowedCharRegex.matches(ch.toString())
 
@@ -66,8 +75,15 @@ object ProjectNameValidator {
 	 * dot or a Windows reserved word can never collide on disk; pass false to allow those. A
 	 * trailing `.`/` ` is rejected either way — the on-disk encoder strips it, so it could never
 	 * survive in the stored name.
+	 *
+	 * [limitEncodedBytes] adds the [MAX_ENCODED_BYTES] input rule. The server leaves it off, since
+	 * names past it already exist and sync.
 	 */
-	fun validate(name: String?, usedAsRawFilename: Boolean = true): ProjectNameValidationResult {
+	fun validate(
+		name: String?,
+		usedAsRawFilename: Boolean = true,
+		limitEncodedBytes: Boolean = false,
+	): ProjectNameValidationResult {
 		if (name == null) return ProjectNameValidationResult.NULL
 		if (name.isBlank()) return ProjectNameValidationResult.BLANK
 
@@ -79,6 +95,7 @@ object ProjectNameValidator {
 		if (!charactersValid || !rawFilenameValid) return ProjectNameValidationResult.INVALID_CHARACTERS
 
 		if (name.length > MAX_LENGTH) return ProjectNameValidationResult.TOO_LONG
+		if (limitEncodedBytes && !fitsEncodedBytes(name)) return ProjectNameValidationResult.TOO_LONG
 
 		return ProjectNameValidationResult.VALID
 	}

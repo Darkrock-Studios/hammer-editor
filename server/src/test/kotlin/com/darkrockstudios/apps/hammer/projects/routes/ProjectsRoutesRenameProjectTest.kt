@@ -6,6 +6,8 @@ import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_VERSION
 import com.darkrockstudios.apps.hammer.base.http.HEADER_SYNC_ID
 import com.darkrockstudios.apps.hammer.project.InvalidProjectName
 import com.darkrockstudios.apps.hammer.project.InvalidSyncIdException
+import com.darkrockstudios.apps.hammer.project.NotMemberException
+import com.darkrockstudios.apps.hammer.project.NotOwnerException
 import com.darkrockstudios.apps.hammer.project.ProjectNameTaken
 import com.darkrockstudios.apps.hammer.project.ProjectNotFound
 import com.darkrockstudios.apps.hammer.utilities.SResult
@@ -44,7 +46,7 @@ class ProjectsRoutesRenameProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/rename") {
+		client.post("api/projects/0/rename") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 			header(HEADER_SYNC_ID, syncId)
@@ -83,7 +85,7 @@ class ProjectsRoutesRenameProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/rename") {
+		client.post("api/projects/0/rename") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 			header(HEADER_SYNC_ID, syncId)
@@ -118,6 +120,14 @@ class ProjectsRoutesRenameProjectTest : ProjectsRoutesBaseTest() {
 					SResult.failure<Unit>(ProjectNameTaken("What Ever")),
 					HttpStatusCode.Conflict
 				),
+				Arguments.of(
+					SResult.failure<Unit>(NotOwnerException(ProjectId("TestProjectId"))),
+					HttpStatusCode.Forbidden
+				),
+				Arguments.of(
+					SResult.failure<Unit>(NotMemberException(ProjectId("TestProjectId"))),
+					HttpStatusCode.Forbidden
+				),
 			)
 		}
 	}
@@ -145,7 +155,7 @@ class ProjectsRoutesRenameProjectTest : ProjectsRoutesBaseTest() {
 
 		defaultApplication()
 
-		client.get("api/projects/0/rename") {
+		client.post("api/projects/0/rename") {
 			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION.toString())
 			header("Authorization", "Bearer $BEARER_TOKEN")
 			header(HEADER_SYNC_ID, syncId)

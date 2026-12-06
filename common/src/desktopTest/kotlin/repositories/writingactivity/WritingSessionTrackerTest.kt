@@ -17,6 +17,7 @@ import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import testProjectId
 import utils.BaseTest
 import utils.TestClock
 import kotlin.test.assertEquals
@@ -35,6 +36,7 @@ class WritingSessionTrackerTest : BaseTest() {
 	private lateinit var tracker: WritingSessionTracker
 
 	private val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)
@@ -74,6 +76,18 @@ class WritingSessionTrackerTest : BaseTest() {
 		assertEquals(1, log.sessions.size)
 		assertEquals(3, log.sessions.single().wordsWritten)
 		assertEquals("Test Device", log.deviceLabel)
+	}
+
+	@Test
+	fun `editor save adding an inline image credits nothing`() = runTest {
+		tracker.rememberBaseline(sceneId = 1, content = "I went home")
+		val credited = tracker.onSceneSaved(
+			sceneId = 1,
+			newContent = "I went home\n\n![Black cat](hammer://image/3)",
+			source = UpdateSource.Editor,
+		)
+		assertEquals(0, credited)
+		assertTrue(repository.loadOwnLog().sessions.isEmpty())
 	}
 
 	@Test

@@ -8,11 +8,17 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.Encycl
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
-import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexService
+import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndex
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityRepository
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.activityOwner
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.activityViewerId
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.attributeSlots
+import com.darkrockstudios.apps.hammer.common.data.writingactivity.viewersSlots
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import io.github.aakira.napier.Napier
@@ -36,7 +42,7 @@ import kotlin.time.Instant
  * Uses StatisticsRepository for persistence.
  */
 class StatisticsService(
-	projectDef: ProjectDef,
+	private val projectDef: ProjectDef,
 	private val statisticsRepository: StatisticsRepository,
 	private val sceneEditorRepository: SceneRepository,
 	private val sceneMetadataDatasource: SceneMetadataDatasource,
@@ -44,8 +50,9 @@ class StatisticsService(
 	private val notesRepository: NotesRepository,
 	private val timeLineRepository: TimeLineRepository,
 	private val writingActivityRepository: WritingActivityRepository,
-	private val referenceIndexService: ReferenceIndexService,
 	private val projectDataRepository: ProjectDataRepository,
+	private val projectsRepository: ProjectsRepository,
+	private val globalSettingsStore: GlobalSettingsStore,
 	private val clock: Clock,
 ) : ScopeCallback, ProjectScoped {
 
@@ -67,12 +74,17 @@ class StatisticsService(
 
 	/**
 	 * Load statistics from cache if available and not dirty.
-	 * If cache is missing, dirty, or has an outdated schema, calculates fresh statistics.
+	 * If cache is missing, dirty, has an outdated schema, or was computed for another signed-in
+	 * account, calculates fresh statistics.
+	 *
+	 * [loadReferenceIndex] supplies the scene references behind entry appearances. It is passed
+	 * in because a Service may not depend on another Service; see [ProjectStatisticsUseCase].
 	 */
-	suspend fun loadStatistics(): ProjectStatistics {
+	suspend fun loadStatistics(loadReferenceIndex: suspend () -> ReferenceIndex): ProjectStatistics {
 		val cached = statisticsRepository.loadStatistics()
 		val isCurrentSchema = cached?.schemaVersion == ProjectStatistics.CURRENT_SCHEMA_VERSION
-		return if (cached != null && isCurrentSchema && !cached.isDirty) {
+		val sameViewer = cached?.viewerId == activityViewerId(globalSettingsStore.serverSettings)
+		return if (cached != null && isCurrentSchema && sameViewer && !cached.isDirty) {
 			Napier.d("Loaded statistics from cache")
 			cached
 		} else {
@@ -83,16 +95,17 @@ class StatisticsService(
 						"expected ${ProjectStatistics.CURRENT_SCHEMA_VERSION}); recalculating"
 				)
 
+				!sameViewer -> Napier.d("Cache is for another account, will recalculate")
 				else -> Napier.d("Cache is dirty, will recalculate")
 			}
-			recalculateStatistics()
+			recalculateStatistics(loadReferenceIndex)
 		}
 	}
 
 	/**
 	 * Force recalculation of all statistics, updating the cache.
 	 */
-	suspend fun recalculateStatistics(): ProjectStatistics {
+	suspend fun recalculateStatistics(loadReferenceIndex: suspend () -> ReferenceIndex): ProjectStatistics {
 		_isCalculating.value = true
 		val startTime = clock.now()
 		Napier.d("Recalculating project statistics...")
@@ -169,7 +182,17 @@ class StatisticsService(
 			val timeZone = TimeZone.currentSystemDefault()
 			val dailyWordTotals = mutableMapOf<String, Int>()
 			val wordsPerDevice = mutableMapOf<String, Int>()
-			writingActivityRepository.loadAllLogs().values.forEach { deviceLog ->
+			val serverSettings = globalSettingsStore.serverSettings
+			val owner = activityOwner(projectsRepository.getOwner(projectDef), serverSettings)
+			val viewerId = activityViewerId(serverSettings)
+			val slots = attributeSlots(
+				writingActivityRepository.loadAllLogs(),
+				owner,
+				viewerId,
+				writingActivityRepository.ownDeviceId(),
+			)
+			slots.viewersSlots(viewerId).forEach { slot ->
+				val deviceLog = slot.log
 				var deviceTotal = 0
 				deviceLog.sessions.forEach { session ->
 					// Count every session with words, sealed or not.
@@ -183,10 +206,11 @@ class StatisticsService(
 						(wordsPerDevice[deviceLog.deviceLabel] ?: 0) + deviceTotal
 				}
 			}
+			val wordsPerAuthor = wordsByAuthor(slots)
 
 			yield()
 
-			val referenceIndex = referenceIndexService.loadIndex()
+			val referenceIndex = loadReferenceIndex()
 			var totalEntryConnections = 0
 			val appearances = entries.map { entry ->
 				val sceneCount = referenceIndex.entryToScenes[entry.id]?.size ?: 0
@@ -227,9 +251,11 @@ class StatisticsService(
 				numberOfTimelineEvents = timelineCount,
 				dailyWordTotals = dailyWordTotals,
 				wordsPerDevice = wordsPerDevice,
+				wordsPerAuthor = wordsPerAuthor,
 				topAppearances = topAppearances,
 				totalEntryConnections = totalEntryConnections,
 				wordCountGoal = wordCountGoal,
+				viewerId = viewerId,
 				isDirty = false,
 				lastCalculated = clock.now(),
 				schemaVersion = ProjectStatistics.CURRENT_SCHEMA_VERSION,
