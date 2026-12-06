@@ -110,7 +110,7 @@ open class DataMigrator(
 			// Any failure, not just IO: one project's bad data must not keep the app from starting.
 			try {
 				migrateProject(projectData, migrators)
-			} catch (e: Exception) {
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
 				logSkipped(projectData.projectDef, e)
 			}
 		}
