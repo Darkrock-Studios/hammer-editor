@@ -79,11 +79,6 @@ class ReferenceIndexService(
 			(generation == matchableCacheGeneration).also { current -> if (current) matchableCache = entries }
 		}
 
-	/** Flags the persisted index as out of date, so the next [loadIndex] recalculates it. */
-	suspend fun markIndexDirty() {
-		repository.markDirtyNow()
-	}
-
 	suspend fun loadIndex(): ReferenceIndex {
 		val cached = repository.loadIndex()
 		val isCurrentSchema = cached?.schemaVersion == ReferenceIndex.CURRENT_SCHEMA_VERSION

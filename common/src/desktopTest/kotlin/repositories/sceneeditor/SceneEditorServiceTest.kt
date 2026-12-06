@@ -429,8 +429,25 @@ class SceneEditorServiceTest : BaseTest() {
 			val stored = service.storeSceneBuffer(scene)
 
 			assertTrue(stored)
+			coVerify { writingSessionTracker.onSceneSaved(eq(3), any(), any(), any()) }
 			val path = service.getSceneFilePathOrNull(3)!!.toOkioPath()
 			ffs.read(path) { assertEquals("Edited body", readUtf8()) }
+		}
+
+	@Test
+	fun `A failing statistics update does not skip the rest of the post-save bookkeeping`() =
+		runTest(mainTestDispatcher) {
+			val service = initializedService()
+			val scene = service.getSceneItemFromId(3)!!
+
+			service.loadSceneBuffer(scene)
+			service.onContentChanged(SceneContent(scene, "Edited body"), UpdateSource.Editor)
+			advanceUntilIdle()
+			coEvery { statisticsRepository.markDirty() } throws IllegalStateException("stats down")
+
+			assertTrue(service.storeSceneBuffer(scene))
+
+			coVerify { writingSessionTracker.onSceneSaved(eq(3), any(), any(), any()) }
 		}
 
 	@Test
@@ -661,6 +678,19 @@ class SceneEditorServiceTest : BaseTest() {
 					removed = emptySet(),
 				)
 			}
+		}
+
+	@Test
+	fun `Store metadata flags the reference index for rebuild and rethrows when applying the delta fails`() =
+		runTest(mainTestDispatcher) {
+			val service = initializedService()
+			val updated = service.loadSceneMetadata(1).copy(confirmedReferences = setOf(7))
+			coEvery { referenceIndexRepository.applySceneDelta(any(), any(), any()) } throws IllegalStateException("index write failed")
+
+			val failure = runCatching { service.storeMetadata(updated, 1) }.exceptionOrNull()
+
+			assertTrue(failure is IllegalStateException)
+			coVerify(exactly = 1) { referenceIndexRepository.markDirtyNow() }
 		}
 
 	// A metadata flush can land after the scene was deleted (e.g. the metadata panel's

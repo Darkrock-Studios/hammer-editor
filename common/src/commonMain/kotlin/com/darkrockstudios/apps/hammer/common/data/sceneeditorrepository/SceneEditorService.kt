@@ -228,11 +228,20 @@ class SceneEditorService(
 		val previousConfirmed = previous?.confirmedReferences.orEmpty()
 		val newConfirmed = metadata.confirmedReferences
 		if (previousConfirmed != newConfirmed) {
-			referenceIndexRepository.applySceneDelta(
-				sceneId = sceneId,
-				added = newConfirmed - previousConfirmed,
-				removed = previousConfirmed - newConfirmed,
-			)
+			try {
+				referenceIndexRepository.applySceneDelta(
+					sceneId = sceneId,
+					added = newConfirmed - previousConfirmed,
+					removed = previousConfirmed - newConfirmed,
+				)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				// The metadata is stored, so the index is now behind it. Auto-confirm skips references that are
+				// already confirmed, so only a dirty index gets this scene's delta rebuilt.
+				markIndexDirtyBestEffort()
+				throw e
+			}
 		}
 	}
 
@@ -267,25 +276,41 @@ class SceneEditorService(
 		val buffer = snapshot.buffer
 		if (success) {
 			// The text is already on disk, so a bookkeeping failure must not be reported as a failed save.
-			try {
-				statisticsRepository.markDirty()
+			bestEffortAfterSave(sceneItem.id) { statisticsRepository.markDirty() }
+			bestEffortAfterSave(sceneItem.id) {
 				writingSessionTracker.onSceneSaved(
 					sceneId = sceneItem.id,
 					newContent = buffer.content.coerceMarkdown(),
 					source = buffer.source,
 					revision = snapshot.revision,
 				)
-				if (buffer.source == UpdateSource.Editor && sceneContentRepository.getSceneBuffer(sceneItem.id) != null) {
-					sceneMetadataRepository.recordSceneActivity(sceneItem.id)
-				}
-			} catch (e: CancellationException) {
-				throw e
-			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-				Napier.e("Scene ${sceneItem.id} was saved, but updating its statistics or activity failed", e)
+			}
+			if (buffer.source == UpdateSource.Editor && sceneContentRepository.getSceneBuffer(sceneItem.id) != null) {
+				bestEffortAfterSave(sceneItem.id) { sceneMetadataRepository.recordSceneActivity(sceneItem.id) }
 			}
 		}
 
 		return success
+	}
+
+	private suspend fun bestEffortAfterSave(sceneId: Int, block: suspend () -> Unit) {
+		try {
+			block()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.e("Scene $sceneId was saved, but a follow-up update failed", e)
+		}
+	}
+
+	private suspend fun markIndexDirtyBestEffort() {
+		try {
+			referenceIndexRepository.markDirtyNow()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.e("Could not flag the reference index for rebuild", e)
+		}
 	}
 
 	/**

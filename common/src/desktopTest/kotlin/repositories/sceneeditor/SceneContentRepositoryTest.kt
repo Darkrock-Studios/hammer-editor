@@ -330,6 +330,31 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `Forgetting a buffer does not fail when its temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Unsaved text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		failDeletes = true
+
+		contentRepo.forgetBuffer(sceneItem)
+
+		assertNull(contentRepo.getSceneBuffer(3))
+		assertFalse(contentRepo.dropBuffer(sceneItem))
+	}
+
+	@Test
 	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
