@@ -1,6 +1,7 @@
 package architecture
 
 import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
 
 /**
  * Kotlin/Native's regex engine makes a lookbehind holding a Unicode property class (`\p{L}`)
@@ -32,6 +33,29 @@ class NativeRegexLookbehindTest {
 			.toSet(),
 	)
 
+	@Test
+	fun `a lookbehind is read whole, across lines and around brackets and escapes`() {
+		// Kotlin source as the rule reads it: a raw string may break a lookbehind across lines.
+		val source = listOf(
+			"val multiline = Regex(\"\"\"(?<![",
+			"\\p{L}])Bob\"\"\")",
+			"val bracketed = Regex(\"\"\"(?<![)(\\]]\\p{N})Bob\"\"\")",
+			"val named = Regex(\"\"\"(?<name>\\p{L})\"\"\")",
+			"val ahead = Regex(\"\"\"Bob(?![\\p{L}])\"\"\")",
+		).joinToString("\n")
+
+		assertEquals(listOf("(?<![\n\\p{L}])", "(?<![)(\\]]\\p{N})"), lookbehinds(source))
+		assertEquals(listOf(true, true), lookbehinds(source).map(::isSlowOnNative))
+	}
+
+	@Test
+	fun `only property classes and interpolation make a lookbehind slow`() {
+		assertEquals(true, isSlowOnNative("(?<!\\P{L})"))
+		assertEquals(true, isSlowOnNative("(?<!\$WORD_CHAR)"))
+		assertEquals(false, isSlowOnNative("(?<![\\w+.-])"))
+		assertEquals(false, isSlowOnNative("(?<!/)"))
+	}
+
 	/** [path] from its module's directory on, e.g. `common/src/commonMain/...`. */
 	private fun modulePath(path: String): String {
 		val srcAt = path.lastIndexOf("/src/")
@@ -56,12 +80,12 @@ class NativeRegexLookbehindTest {
 		return found
 	}
 
-	/** The index just past the `)` that closes a group whose body starts at [from], or the line's end. */
+	/** The index just past the `)` that closes a group whose body starts at [from], or the source's end. */
 	private fun groupEnd(source: String, from: Int): Int {
 		var depth = 1
 		var inClass = false
 		var i = from
-		while (i < source.length && source[i] != '\n') {
+		while (i < source.length) {
 			when {
 				source[i] == '\\' -> i++
 				inClass -> if (source[i] == ']') inClass = false
