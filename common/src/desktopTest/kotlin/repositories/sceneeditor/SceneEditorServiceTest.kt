@@ -424,6 +424,8 @@ class SceneEditorServiceTest : BaseTest() {
 			service.loadSceneBuffer(scene)
 			service.onContentChanged(SceneContent(scene, "Edited body"), UpdateSource.Editor)
 			advanceUntilIdle()
+			// Autosave already reported this scene; only the explicit save's calls should count below.
+			clearMocks(writingSessionTracker, answers = false)
 			coEvery { writingSessionTracker.onSceneSaved(any(), any(), any(), any()) } throws IllegalStateException("tracker down")
 
 			val stored = service.storeSceneBuffer(scene)
@@ -443,6 +445,8 @@ class SceneEditorServiceTest : BaseTest() {
 			service.loadSceneBuffer(scene)
 			service.onContentChanged(SceneContent(scene, "Edited body"), UpdateSource.Editor)
 			advanceUntilIdle()
+			// Autosave already reported this scene; only the explicit save's calls should count below.
+			clearMocks(writingSessionTracker, answers = false)
 			coEvery { statisticsRepository.markDirty() } throws IllegalStateException("stats down")
 
 			assertTrue(service.storeSceneBuffer(scene))

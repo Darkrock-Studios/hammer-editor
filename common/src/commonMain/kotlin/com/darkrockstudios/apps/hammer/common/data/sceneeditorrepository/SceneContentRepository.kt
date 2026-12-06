@@ -364,7 +364,11 @@ class SceneContentRepository(
 	fun discardBuffer(sceneItem: SceneItem, scenePath: HPath): BufferSnapshot? =
 		if (dropBuffer(sceneItem)) loadBuffer(sceneItem, scenePath) else null
 
-	/** Drops the in-memory buffer + temp file without reloading. Returns whether one was buffered. */
+	/**
+	 * Drops the in-memory buffer + temp file without reloading. Returns whether one was buffered.
+	 * Throws if the temp file cannot be deleted: it still holds the discarded text, which a later
+	 * load would restore, so the caller must not treat the discard as done.
+	 */
 	fun dropBuffer(sceneItem: SceneItem): Boolean {
 		val wasPresent = sceneBuffersLock.withLock {
 			val removed = sceneBuffers.remove(sceneItem.id) != null
@@ -372,7 +376,7 @@ class SceneContentRepository(
 			if (removed) _dirtyBufferIds.value = getDirtyBufferIds()
 			removed
 		}
-		if (wasPresent) clearTempSceneBestEffort(sceneItem)
+		if (wasPresent) clearTempScene(sceneItem)
 		return wasPresent
 	}
 
