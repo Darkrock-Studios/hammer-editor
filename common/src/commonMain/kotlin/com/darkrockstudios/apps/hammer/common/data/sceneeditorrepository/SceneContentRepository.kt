@@ -349,12 +349,28 @@ class SceneContentRepository(
 					val unchanged = revisions[sceneId] == snapshot.revision
 					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
 					if (unchanged || sceneBuffers[sceneId]?.dirty == false) {
-						clearTempSceneBestEffort(buffer.content.scene)
+						retireTempScene(buffer.content.scene, buffer.content.coerceMarkdown())
 					}
 				}
 			}
 		}
 		return success
+	}
+
+	/**
+	 * Removes a saved scene's recovery file. If it cannot be deleted, it is overwritten with the saved
+	 * text instead, so a later restore reproduces what is on disk rather than older unsaved text that
+	 * would overwrite this save. Throws if neither works, since the stale file would then survive.
+	 */
+	private fun retireTempScene(sceneItem: SceneItem, savedMarkdown: String) {
+		try {
+			clearTempScene(sceneItem)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.w("Scene ${sceneItem.id}: could not delete its temp recovery file, overwriting it with the saved text", e)
+			tempFileLock.withLock { sceneDatasource.updateTempSceneBuffer(sceneItem) { savedMarkdown } }
+		}
 	}
 
 	/**
@@ -400,8 +416,8 @@ class SceneContentRepository(
 
 	/**
 	 * Deletes the scene's recovery file without failing the caller, whose own work has already
-	 * committed. A file that survives holds text that is on disk too (saved or archived) and is
-	 * overwritten or removed by the scene's next save or cleanup.
+	 * committed. For an archived scene the file holds text that is on disk too, and is overwritten
+	 * or removed by the scene's next cleanup.
 	 */
 	private fun clearTempSceneBestEffort(sceneItem: SceneItem) {
 		try {
