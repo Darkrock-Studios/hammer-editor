@@ -19,6 +19,7 @@ import com.darkrockstudios.apps.hammer.common.components.projectselection.accoun
 import com.darkrockstudios.apps.hammer.common.components.projectselection.projectslist.ProjectsListComponent
 import com.darkrockstudios.apps.hammer.common.components.projectselection.storyideas.StoryIdeasComponent
 import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
+import com.darkrockstudios.apps.hammer.common.data.InstallExampleProjectUseCase
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.nux.ResolveIntroUseCase
@@ -48,6 +49,7 @@ class ProjectSelectionComponent(
 	private val changelogRepository: ChangelogRepository by inject()
 	private val appUpdater: AppUpdater by inject()
 	private val resolveIntro: ResolveIntroUseCase by inject()
+	private val installExampleProject: InstallExampleProjectUseCase by inject()
 
 	private val navigation = StackNavigation<ProjectSelection.Config>()
 	override val stack = childStack(
@@ -102,11 +104,6 @@ class ProjectSelectionComponent(
 	override val appUpdate: Value<AppUpdateState> = _appUpdate
 
 	init {
-		// Fresh settings can sit on an existing projects folder (a reinstall, or a switch between
-		// snap, Flatpak and deb), where a project by this name is the user's own and must survive.
-		if (freshInstall && projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) == null) {
-			exampleProjectRepository.installFirstTime()
-		}
 		decideIntro()
 
 		scope.launch {
@@ -130,9 +127,29 @@ class ProjectSelectionComponent(
 
 	private fun decideIntro() {
 		scope.launch {
+			if (freshInstall) installExample()
 			val newUser = showIntroIfNew()
 			// Only a brand new install has nothing to compare against; anyone upgrading still gets What's new.
 			settleChangelog(suppress = freshInstall && newUser)
+		}
+	}
+
+	/** The project list may have loaded before the example was in place, so it is reloaded after. */
+	@Suppress("TooGenericExceptionCaught") // A missing example must not keep the screen from settling.
+	private suspend fun installExample() {
+		try {
+			withContext(dispatcherIo) {
+				installExampleProject(projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME))
+			}
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			Napier.e("Could not install the example project", e)
+			return
+		}
+		withContext(dispatcherMain) {
+			(stack.value.active.instance as? ProjectSelection.Destination.ProjectsListDestination)
+				?.component?.loadProjectList()
 		}
 	}
 

@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.createNetworkJsonSerializer
 import com.darkrockstudios.apps.hammer.common.components.images.ImagePickRequests
 import com.darkrockstudios.apps.hammer.common.components.projecthome.ImportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.data.InstallExampleProjectUseCase
 import com.darkrockstudios.apps.hammer.common.data.ProjectsDirectory
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.account.AccountReauthUseCase
@@ -255,6 +256,7 @@ val mainModule = module {
 	single<NuxFilesystemDatasource>() bind NuxDatasource::class
 	single { NuxRepository(get(), get()) }
 	factory<ResolveIntroUseCase>()
+	factory<InstallExampleProjectUseCase>()
 	single<ProjectPluginsDatasource>()
 	single<ProjectPluginsRepository>()
 
