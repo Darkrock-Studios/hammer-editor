@@ -105,7 +105,7 @@ class ProjectSelectionComponent(
 		// Fresh settings can sit on an existing projects folder (a reinstall, or a switch between
 		// snap, Flatpak and deb), where a project by this name is the user's own and must survive.
 		if (freshInstall && projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) == null) {
-			exampleProjectRepository.install(null)
+			exampleProjectRepository.installFirstTime()
 		}
 		decideIntro()
 

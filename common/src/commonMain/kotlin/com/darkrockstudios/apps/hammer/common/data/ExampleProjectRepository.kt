@@ -71,6 +71,18 @@ abstract class ExampleProjectRepository(
 		}
 	}
 
+	/**
+	 * The first-run install. Unlike [install] it never deletes: whatever already sits in the example's
+	 * place, loadable or not, belongs to the user.
+	 */
+	fun installFirstTime() {
+		if (fileSystem.exists(projectsDir() / PROJECT_NAME)) {
+			Napier.i("Skipping the example project: its place is taken")
+			return
+		}
+		install(null)
+	}
+
 	/** Whether the example was installed from an older [BUNDLE_REVISION] than this one. */
 	fun isOutdated(): Boolean {
 		val nux = globalSettingsStore.globalSettings.nux

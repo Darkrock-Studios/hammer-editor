@@ -257,7 +257,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 	private fun newUser(firstInstall: Boolean = true) {
 		every { exampleProjectRepository.shouldInstallFirstTime() } returns firstInstall
 		every { projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) } returns null
-		every { exampleProjectRepository.install(any()) } just Runs
+		every { exampleProjectRepository.installFirstTime() } just Runs
 		every { projectsRepository.isOnlyProject(ExampleProjectRepository.PROJECT_NAME) } returns true
 	}
 
@@ -291,7 +291,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 		newComponent()
 		advanceUntilIdle()
 
-		verify(exactly = 1) { exampleProjectRepository.install(null) }
+		verify(exactly = 1) { exampleProjectRepository.installFirstTime() }
 	}
 
 	@Test
@@ -303,7 +303,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 		newComponent()
 		advanceUntilIdle()
 
-		verify(exactly = 0) { exampleProjectRepository.install(any()) }
+		verify(exactly = 0) { exampleProjectRepository.installFirstTime() }
 	}
 
 	@Test
