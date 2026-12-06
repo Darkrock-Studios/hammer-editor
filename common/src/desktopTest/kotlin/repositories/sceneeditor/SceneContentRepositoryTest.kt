@@ -303,6 +303,66 @@ class SceneContentRepositoryTest : BaseTest() {
 		assertTrue(contentRepo.hasDirtyBuffer(3))
 	}
 
+	// Marking the buffer clean first would let save-all skip it, leaving a recovery file a later load restores as unsaved text.
+	@Test
+	fun `A save whose temp recovery file cannot be deleted leaves the buffer dirty and retries cleanly`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Text that gets saved"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+		failDeletes = true
+
+		assertFailsWith<java.io.IOException> { contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)) }
+
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		failDeletes = false
+		assertTrue(contentRepo.persistBuffer(assertNotNull(contentRepo.snapshotBuffer(3)), repo.getSceneFilePath(3)))
+		assertFalse(contentRepo.hasDirtyBuffer(3))
+		assertNull(sceneDatasource.loadTempSceneBuffer(sceneItem))
+	}
+
+	@Test
+	fun `Save all still saves the other scenes when one scene's temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (path.parent?.name == SceneDatasource.BUFFER_DIRECTORY && path.name.startsWith("3.")) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val stuck = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		val other = SceneItem(projDef, SceneItem.Type.Scene, 4, "Scene ID 4", 0)
+		service.loadSceneBuffer(stuck)
+		service.loadSceneBuffer(other)
+		contentRepo.onContentChanged(SceneContent(stuck, "Stuck scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		contentRepo.onContentChanged(SceneContent(other, "Other scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertTrue(contentRepo.hasDirtyBuffer(4))
+
+		assertFailsWith<java.io.IOException> { service.storeAllBuffers() }
+
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertFalse(contentRepo.hasDirtyBuffer(4))
+		ffs.read(repo.getSceneFilePath(4).toOkioPath()) { assertEquals("Other scene text", readUtf8()) }
+	}
+
 	@Test
 	fun `Discarding a buffer fails when its temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()

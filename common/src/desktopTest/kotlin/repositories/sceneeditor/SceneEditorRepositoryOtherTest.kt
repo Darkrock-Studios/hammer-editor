@@ -9,6 +9,9 @@ import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Pr
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
+import com.darkrockstudios.apps.hammer.common.data.UpdateSource
+import com.darkrockstudios.apps.hammer.common.data.SceneContent
+import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.migrator.PROJECT_DATA_VERSION
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
@@ -309,6 +312,25 @@ class SceneEditorRepositoryOtherTest : BaseTest() {
 		val sceneName = "New Scene"
 		val newScene = repo.createScene(null, sceneName)
 		assertNull(newScene, "Scene should not have been created")
+	}
+
+	// A recovery file that outlived its scene (e.g. its delete failed) must not attach to the next scene to take the id.
+	@Test
+	fun `Create Scene clears a stale temp recovery file left for its id`() = runTest {
+		configure(PROJECT_1_NAME)
+		every { ProjectsRepository.validateFileName(any(), any()) } returns CResult.success()
+		repo.initializeSceneEditor()
+		val reusedId = 8
+		val stale = SceneItem(projectDef, SceneItem.Type.Scene, reusedId, "Gone scene", 0)
+		sceneDatasource.storeTempSceneBuffer(
+			SceneBuffer(SceneContent(stale, "Text of a scene that no longer exists"), true, UpdateSource.Editor),
+		)
+		assertNotNull(sceneDatasource.loadTempSceneBuffer(stale))
+
+		val newScene = repo.createScene(null, "New Scene")
+
+		assertEquals(reusedId, newScene?.id)
+		assertNull(sceneDatasource.loadTempSceneBuffer(stale))
 	}
 
 	@Test
