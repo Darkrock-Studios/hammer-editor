@@ -195,11 +195,15 @@ class ClientAccountSynchronizer(
 				yield()
 
 				// The legacy rename queue is cleared only in the write that stores its seeds. Ids
-				// turned on during this run stay resumed until the next one.
+				// turned on during this run stay resumed until the next one, and so do projects not
+				// yet upgraded, which a server delete re-mints only once they are.
+				val settledResumes = clientSyncData.resumedProjects.filter { id ->
+					projectsRepository.findProject(id)?.let(projectsRepository::isUpgraded) ?: true
+				}.toSet()
 				accountSyncDatasource.update {
 					ledger.applyTo(it).copy(
 						projectsToRename = emptySet(),
-						resumedProjects = it.resumedProjects - clientSyncData.resumedProjects,
+						resumedProjects = it.resumedProjects - settledResumes,
 					)
 				}
 
@@ -450,7 +454,7 @@ class ClientAccountSynchronizer(
 
 		val (keptProjects, removedProjects) = newlyDeletedProjects.partition { (id, _) -> id in excluded }
 		val (resumedProjects, deletedProjects) = removedProjects.partition { (id, projectDef) ->
-			projectDef != null && id in clientSyncData.resumedProjects
+			projectDef != null && id in clientSyncData.resumedProjects && projectsRepository.isUpgraded(projectDef)
 		}
 		keepExcluded(keptProjects, onLog)
 
@@ -466,7 +470,12 @@ class ClientAccountSynchronizer(
 		}
 
 		deletedProjects.forEach { (_, projectDef) ->
-			if (projectDef != null) {
+			// Its content may not be upgraded yet; the folder stays rather than lose it, and no
+			// server project may claim it by name this sync.
+			if (projectDef != null && !projectsRepository.isUpgraded(projectDef)) {
+				excluded += projectDef.id
+				Napier.w("Kept '${projectDef.name}', deleted on the server: it is not yet upgraded")
+			} else if (projectDef != null) {
 				onLog(
 					syncAccLogI(
 						strRes.get(

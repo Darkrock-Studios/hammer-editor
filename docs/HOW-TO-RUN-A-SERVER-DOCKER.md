@@ -161,7 +161,7 @@ Or set it directly in `config.toml`, which takes precedence:
 timezone = "Europe/Paris"
 ```
 
-Either way the value is an IANA zone ID; see the [full list](SERVER-TIMEZONES.md). The effective
+Either way the value is an [IANA zone ID](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). The effective
 zone is logged at startup as `Server time zone: ...`. Stored data is unaffected, since everything
 is persisted as an absolute instant. See [Time zone](HOW-TO-RUN-A-SERVER.md#time-zone) for the
 full rundown, including the one caveat when changing the zone on a server already in use.

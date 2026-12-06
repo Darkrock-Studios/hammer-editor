@@ -89,6 +89,7 @@ import com.darkrockstudios.apps.hammer.health.HealthService
 import com.darkrockstudios.apps.hammer.kudos.StoryKudosRepository
 import com.darkrockstudios.apps.hammer.story.StoryMatureWarningRepository
 import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
+import com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.MetricsCollector
 import com.darkrockstudios.apps.hammer.monitoring.MetricsRepository
 import com.darkrockstudios.apps.hammer.monitoring.MonitoringMaintenanceJob
@@ -274,6 +275,7 @@ fun mainModule(
 	}
 	single<StoryReaderRepository>()
 	single<ReviewStatsRepository>()
+	single<LanguageToolStatsRepository>()
 	single<StoryKudosRepository>()
 	single<StoryMatureWarningRepository>()
 	single { MonitoringState() }

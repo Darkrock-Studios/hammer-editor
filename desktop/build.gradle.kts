@@ -22,6 +22,17 @@ val isAppStoreRelease: Boolean = project.distributionChannel() == DistributionCh
 val macBuildNumber: String =
 	(project.findProperty("buildNumber") as String?) ?: "1"
 
+// Direct-download (GitHub) macOS builds are signed with a Developer ID cert and notarized, or
+// Gatekeeper refuses to open them. Signing is opt-in: it only happens on the github channel and
+// only when MAC_DEVELOPER_ID_IDENTITY (the full certificate name, from
+// `security find-identity -p codesigning`) is set, so local and fork builds still produce an
+// unsigned DMG instead of failing for want of a certificate.
+val developerIdIdentity: String? =
+	System.getenv("MAC_DEVELOPER_ID_IDENTITY")?.takeIf {
+		it.isNotBlank() && project.distributionChannel() == DistributionChannel.GITHUB
+	}
+val isDeveloperIdRelease: Boolean = developerIdIdentity != null
+
 // Keep JNA classes and the pre-bundled libjnidispatch.jnilib at one version.
 configurations.all {
 	resolutionStrategy {
@@ -204,6 +215,29 @@ compose.desktop {
 					runtimeProvisioningProfile.set(project.file("runtime.provisionprofile"))
 					entitlementsFile.set(project.file("entitlements.plist"))
 					runtimeEntitlementsFile.set(project.file("runtime-entitlements.plist"))
+				}
+
+				if (isDeveloperIdRelease) {
+					signing {
+						sign.set(true)
+						// jpackage prepends "Developer ID Application: " (and "Developer ID Installer: "
+						// for the pkg), so only the name after the prefix is given.
+						identity.set(
+							developerIdIdentity!!
+								.removePrefix("Developer ID Application: ")
+								.removePrefix("Developer ID Installer: ")
+						)
+					}
+					entitlementsFile.set(project.file("entitlements-developer-id.plist"))
+					runtimeEntitlementsFile.set(project.file("entitlements-developer-id.plist"))
+					// Notarization is requested by the notarizeReleaseDmg task, which the release
+					// workflow runs after packageReleaseDmg. All three come from the environment so
+					// nothing sensitive lands in the build script or the command line.
+					notarization {
+						appleID.set(providers.environmentVariable("MAC_NOTARIZATION_APPLE_ID"))
+						password.set(providers.environmentVariable("MAC_NOTARIZATION_PASSWORD"))
+						teamID.set(providers.environmentVariable("MAC_NOTARIZATION_TEAM_ID"))
+					}
 				}
 			}
 		}
@@ -400,12 +434,16 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 val signMacAppResources = tasks.register("signMacAppResources") {
 	group = "macOS"
 	description = "Re-sign Mach-O files under Contents/app/resources/ and re-seal the bundle"
-	onlyIf { isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
+	onlyIf { (isAppStoreRelease || isDeveloperIdRelease) && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
 	dependsOn(unquarantineMacApp)
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
-	val appEntitlements = project.file("entitlements.plist")
-	val runtimeEntitlements = project.file("runtime-entitlements.plist")
-	val signingIdentity = "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
+	// Developer ID builds are unsandboxed and carry no provisioning profile, so they need their
+	// own entitlements; reusing the App Store ones would fail notarization.
+	val appEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "entitlements.plist")
+	val runtimeEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "runtime-entitlements.plist")
+	val signingIdentity = developerIdIdentity?.let {
+		"Developer ID Application: " + it.removePrefix("Developer ID Application: ")
+	} ?: "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
 	val execOps = project.providers
 	doLast {
 		val dir = appDir.get().asFile
@@ -461,6 +499,15 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 	dependsOn(signMacAppResources)
+}
+
+// The Developer ID DMG is packaged from the same app image, whose resources jpackage leaves
+// ad-hoc signed, which notarization rejects. Only wired up when signing is on, so an unsigned
+// local DMG build does not start running the quarantine check.
+if (isDeveloperIdRelease) {
+	tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
+		dependsOn(signMacAppResources)
+	}
 }
 
 // MSIX packaging task for Windows Store

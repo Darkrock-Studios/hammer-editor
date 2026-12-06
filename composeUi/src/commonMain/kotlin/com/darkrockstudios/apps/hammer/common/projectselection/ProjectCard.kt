@@ -73,6 +73,7 @@ import com.darkrockstudios.apps.hammer.projects_list_card_content_description
 import com.darkrockstudios.apps.hammer.projects_list_card_shared
 import com.darkrockstudios.apps.hammer.projects_list_card_shared_by
 import com.darkrockstudios.apps.hammer.projects_list_card_sync_off
+import com.darkrockstudios.apps.hammer.projects_list_card_unreadable
 import com.darkrockstudios.apps.hammer.projects_list_card_words
 import com.darkrockstudios.apps.hammer.projects_list_item_more_button
 import org.jetbrains.compose.resources.StringResource
@@ -83,6 +84,7 @@ val ProjectCardTestTag = "project-card"
 const val ProjectCardCoverTestTag = "project-card-cover"
 const val ProjectCardSyncOffTestTag = "project-card-sync-off"
 const val ProjectCardSharedByTestTag = "project-card-shared-by"
+const val ProjectCardUnreadableTestTag = "project-card-unreadable"
 
 private val StripeWidth: Dp = 4.dp
 private val CoverHeight: Dp = 56.dp
@@ -205,6 +207,15 @@ fun ProjectIndexRow(
 						)
 					}
 				}
+				val unreadableReason = projectData.unreadableReason
+				if (unreadableReason != null) {
+					Text(
+						text = Res.string.projects_list_card_unreadable.get(),
+						style = MaterialTheme.typography.labelMedium,
+						color = MaterialTheme.colorScheme.error,
+						modifier = Modifier.testTag(ProjectCardUnreadableTestTag),
+					)
+				}
 				if (breadcrumb != null) {
 					HdMonoLabel(
 						text = breadcrumb,
@@ -265,22 +276,25 @@ fun ProjectIndexRow(
 				}
 			}
 
-			ProjectOptionsMenu(
-				items = remember(shared, syncEnabled, isServerSynced) { projectMenuItems(shared, syncEnabled, isServerSynced) },
-				toggles = remember(syncEnabled) { mapOf(Res.string.project_select_card_sync_button to syncEnabled) },
-			) {
-				when (it) {
-					Res.string.project_select_card_delete_button, Res.string.project_select_card_leave_button ->
-						onProjectAltClick(projectData.definition)
+			// Renaming, moving or deleting a project that cannot be read would act on files it cannot see.
+			if (projectData.unreadableReason == null) {
+				ProjectOptionsMenu(
+					items = remember(shared, syncEnabled, isServerSynced) { projectMenuItems(shared, syncEnabled, isServerSynced) },
+					toggles = remember(syncEnabled) { mapOf(Res.string.project_select_card_sync_button to syncEnabled) },
+				) {
+					when (it) {
+						Res.string.project_select_card_delete_button, Res.string.project_select_card_leave_button ->
+							onProjectAltClick(projectData.definition)
 
-					Res.string.project_select_card_rename_button ->
-						onProjectRenameClick(projectData.definition)
+						Res.string.project_select_card_rename_button ->
+							onProjectRenameClick(projectData.definition)
 
-					Res.string.project_select_card_move_button ->
-						onProjectMoveClick(projectData.definition)
+						Res.string.project_select_card_move_button ->
+							onProjectMoveClick(projectData.definition)
 
-					Res.string.project_select_card_sync_button ->
-						onProjectSyncClick(projectData.definition, !syncEnabled)
+						Res.string.project_select_card_sync_button ->
+							onProjectSyncClick(projectData.definition, !syncEnabled)
+					}
 				}
 			}
 		}

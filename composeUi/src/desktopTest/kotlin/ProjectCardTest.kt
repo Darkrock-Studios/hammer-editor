@@ -23,6 +23,7 @@ import com.darkrockstudios.apps.hammer.common.projectselection.ProjectCardCoverT
 import com.darkrockstudios.apps.hammer.common.projectselection.ProjectCardSharedByTestTag
 import com.darkrockstudios.apps.hammer.common.projectselection.ProjectCardSyncOffTestTag
 import com.darkrockstudios.apps.hammer.common.projectselection.ProjectCardTestTag
+import com.darkrockstudios.apps.hammer.common.projectselection.ProjectCardUnreadableTestTag
 import com.darkrockstudios.apps.hammer.common.projectselection.ProjectIndexRow
 import io.mockk.*
 import org.junit.Rule
@@ -345,4 +346,22 @@ class ProjectCardTest {
 
 	private fun ProjectData.shared(ownerName: String?) =
 		copy(metadata = metadata.copy(info = metadata.info.copy(ownerId = 7L, ownerName = ownerName)))
+
+	@Test
+	fun `Project Card marks an unreadable project and offers no options`() {
+		val data = fakeProjectData().copy(unreadableReason = "The cloud file provider is not running")
+
+		compose.setContent {
+			ProjectIndexRow(
+				isWide = true,
+				projectData = data,
+				onProjectClick = {},
+				onProjectAltClick = {},
+				onProjectRenameClick = {},
+			)
+		}
+
+		compose.onNodeWithTag(ProjectCardUnreadableTestTag, useUnmergedTree = true).assertIsDisplayed()
+		compose.onNodeWithTag("More").assertDoesNotExist()
+	}
 }

@@ -122,6 +122,9 @@ fun Route.frontend() {
 	val userActivityRepository: UserActivityRepository by inject()
 	val storyReaderRepository: StoryReaderRepository by inject()
 	val reviewStatsRepository: com.darkrockstudios.apps.hammer.monitoring.ReviewStatsRepository by inject()
+	// Resolved only when the feature is on, so route tests with narrow Koin modules need not define it.
+	val languageToolStatsRepository: com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository? =
+		if (serverConfig.languageToolEnabled) inject<com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository>().value else null
 	val storyReaderCollector: StoryReaderCollector by inject()
 	val storyKudosRepository: StoryKudosRepository by inject()
 	val serverProjectDataRepository: com.darkrockstudios.apps.hammer.project.ServerProjectDataRepository by inject()
@@ -263,6 +266,7 @@ fun Route.frontend() {
 		projectsSyncManager,
 		projectSyncManager,
 		clock,
+		languageToolStatsRepository,
 	)
 	communityPage(projectAccessRepository, accountsRepository, portraitService, serverConfig, storyMatureWarningRepository)
 }
