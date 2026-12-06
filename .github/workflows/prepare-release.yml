@@ -402,6 +402,11 @@ jobs:
     runs-on: macos-latest
     permissions:
       contents: write
+    # Developer ID signing and notarization are on only when MAC_DEVELOPER_ID_IDENTITY is set.
+    # The notarization credentials are deliberately NOT set here: they go only on the steps that
+    # use them, so third-party actions in this job never see the app-specific password.
+    env:
+      MAC_DEVELOPER_ID_IDENTITY: ${{ secrets.MAC_DEVELOPER_ID_IDENTITY }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -422,12 +427,85 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      # A missing or misspelled secret must not quietly ship the unsigned installer this signing
+      # work exists to replace. Set the repository variable ALLOW_UNSIGNED_MACOS=true to opt out.
+      - name: Require macOS signing
+        if: env.MAC_DEVELOPER_ID_IDENTITY == '' && vars.ALLOW_UNSIGNED_MACOS != 'true'
+        run: |
+          echo "::error::MAC_DEVELOPER_ID_IDENTITY is not set, so hammer.dmg and hammer.pkg would be unsigned and Gatekeeper would block them. Add the signing secrets, or set the repository variable ALLOW_UNSIGNED_MACOS=true to release unsigned on purpose."
+          exit 1
+
+      - name: Warn that the macOS release will be unsigned
+        if: env.MAC_DEVELOPER_ID_IDENTITY == '' && vars.ALLOW_UNSIGNED_MACOS == 'true'
+        run: echo "::warning::Releasing UNSIGNED macOS installers (ALLOW_UNSIGNED_MACOS=true). Gatekeeper will block them."
+
+      - name: Set up Developer ID signing keychain
+        if: env.MAC_DEVELOPER_ID_IDENTITY != ''
+        env:
+          APP_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          INSTALLER_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          # Only checked for presence here, so a missing one fails now instead of after a full build.
+          NOTARIZATION_APPLE_ID: ${{ secrets.MAC_NOTARIZATION_APPLE_ID }}
+          NOTARIZATION_PASSWORD: ${{ secrets.MAC_NOTARIZATION_PASSWORD }}
+          NOTARIZATION_TEAM_ID: ${{ secrets.MAC_NOTARIZATION_TEAM_ID }}
+        run: |
+          for v in APP_P12_BASE64 INSTALLER_P12_BASE64 P12_PASSWORD NOTARIZATION_APPLE_ID NOTARIZATION_PASSWORD NOTARIZATION_TEAM_ID; do
+            if [ -z "${!v}" ]; then
+              echo "::error::A signing secret is empty ($v). Set the matching MAC_* repository secret."
+              exit 1
+            fi
+          done
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/developer-id.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "DEVELOPER_ID_KEYCHAIN_PATH=$KEYCHAIN_PATH" >> $GITHUB_ENV
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          # Developer ID certs chain through the "Developer ID - G2" intermediate. Without it in
+          # the keychain, `find-identity -v` (valid-only) silently hides them.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer \
+            -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN_PATH"
+
+          # One identity per .p12: `security import` only ingests one identity from a combined file.
+          echo -n "$APP_P12_BASE64" | base64 --decode -o "$RUNNER_TEMP/app.p12"
+          security import "$RUNNER_TEMP/app.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          echo -n "$INSTALLER_P12_BASE64" | base64 --decode -o "$RUNNER_TEMP/installer.p12"
+          security import "$RUNNER_TEMP/installer.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"' | xargs)
+
+          rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12"
+
+          echo "Signing identities available:"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+          security find-identity -v "$KEYCHAIN_PATH" | grep -q "Developer ID Installer" \
+            || { echo "::error::No Developer ID Installer identity in the keychain; the pkg cannot be signed."; exit 1; }
+
       - name: Package MacOS ".dmg" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
           max_attempts: 3
           command: ./gradlew :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg
+
+      # Submits the DMG to Apple, waits for the verdict, and staples the ticket so it opens
+      # offline. It runs before the rename because the task looks for the packaged file name.
+      # -x keeps Gradle from re-running the sign and package tasks (signMacAppResources is never
+      # up to date), so the file notarized is the one the step above built. A single attempt:
+      # an Apple rejection is deterministic and retrying only repeats the wait.
+      - name: Notarize MacOS ".dmg" distribution
+        if: env.MAC_DEVELOPER_ID_IDENTITY != ''
+        timeout-minutes: 60
+        env:
+          MAC_NOTARIZATION_APPLE_ID: ${{ secrets.MAC_NOTARIZATION_APPLE_ID }}
+          MAC_NOTARIZATION_PASSWORD: ${{ secrets.MAC_NOTARIZATION_PASSWORD }}
+          MAC_NOTARIZATION_TEAM_ID: ${{ secrets.MAC_NOTARIZATION_TEAM_ID }}
+        run: ./gradlew :desktop:notarizeReleaseDmg -x :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg
 
       - name: Rename DMG Artifact
         run: |
@@ -453,6 +531,15 @@ jobs:
           max_attempts: 3
           command: ./gradlew :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg
 
+      - name: Notarize MacOS ".pkg" distribution
+        if: env.MAC_DEVELOPER_ID_IDENTITY != ''
+        timeout-minutes: 60
+        env:
+          MAC_NOTARIZATION_APPLE_ID: ${{ secrets.MAC_NOTARIZATION_APPLE_ID }}
+          MAC_NOTARIZATION_PASSWORD: ${{ secrets.MAC_NOTARIZATION_PASSWORD }}
+          MAC_NOTARIZATION_TEAM_ID: ${{ secrets.MAC_NOTARIZATION_TEAM_ID }}
+        run: ./gradlew :desktop:notarizeReleasePkg -x :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg
+
       - name: Rename PKG Artifact
         run: |
           cd $GITHUB_WORKSPACE/desktop/build/installers/main-release/pkg/
@@ -471,6 +558,28 @@ jobs:
           echo "File renamed successfully."
           echo "Contents of pkg directory:"
           ls -la
+
+      # Fails the release if Gatekeeper would still reject either file, instead of shipping them.
+      - name: Verify macOS signatures and notarization
+        if: env.MAC_DEVELOPER_ID_IDENTITY != ''
+        working-directory: desktop/build/installers/main-release
+        run: |
+          # jpackage does not sign the DMG container itself, so `spctl -t open` would reject it
+          # for having no signature of its own. The stapled ticket and the signed app inside are
+          # what Gatekeeper actually relies on, so those are what is checked.
+          xcrun stapler validate dmg/hammer.dmg
+          xcrun stapler validate pkg/hammer.pkg
+          spctl -a -t install -vv pkg/hammer.pkg
+
+          # The app inside the DMG is what actually runs, so check it too.
+          MOUNT="$(mktemp -d)"
+          # The DMG carries the license agreement, which hdiutil asks to accept on stdin and
+          # otherwise cancels the attach; PAGER=cat keeps it from waiting on a pager as well.
+          PAGER=cat hdiutil attach dmg/hammer.dmg -mountpoint "$MOUNT" -nobrowse -readonly <<< "Y"
+          trap 'hdiutil detach "$MOUNT" -force || true' EXIT
+          APP="$(find "$MOUNT" -maxdepth 1 -name '*.app' -print -quit)"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl -a -t exec -vv "$APP"
 
       - name: Write update digests
         run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/dmg/hammer.dmg,desktop/build/installers/main-release/pkg/hammer.pkg"
@@ -492,6 +601,10 @@ jobs:
           artifactErrorsFailBuild: true
           allowUpdates: true
           artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/dmg/hammer.dmg,${{ github.workspace }}/desktop/build/installers/main-release/pkg/hammer.pkg"
+
+      - name: Remove signing keychain
+        if: always() && env.DEVELOPER_ID_KEYCHAIN_PATH != ''
+        run: security delete-keychain "$DEVELOPER_ID_KEYCHAIN_PATH" || true
 
   server:
     needs: tests
