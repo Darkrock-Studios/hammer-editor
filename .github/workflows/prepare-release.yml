@@ -4,15 +4,9 @@ on:
   push:
     tags:
       - 'v*'
-  # Manual run that builds, signs and notarizes only the macOS installers and attaches them to
-  # the run as an artifact, to check signing without tagging a release. GitHub only offers a
-  # manual run for a workflow file that is on the default branch.
-  workflow_dispatch:
 
 jobs:
   tests:
-    # Skipped on a manual run, which also skips every job that needs it except macos below.
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -405,7 +399,6 @@ jobs:
 
   macos:
     needs: tests
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.tests.result == 'success') }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -599,7 +592,6 @@ jobs:
           if-no-files-found: error
 
       - name: Create Release
-        if: github.event_name == 'push'
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -609,18 +601,6 @@ jobs:
           artifactErrorsFailBuild: true
           allowUpdates: true
           artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/dmg/hammer.dmg,${{ github.workspace }}/desktop/build/installers/main-release/pkg/hammer.pkg"
-
-      # A manual run has no release tag, so the installers are kept as a short-lived run artifact.
-      - name: Upload test installers
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-installers
-          path: |
-            desktop/build/installers/main-release/dmg/hammer.dmg
-            desktop/build/installers/main-release/pkg/hammer.pkg
-          retention-days: 3
-          if-no-files-found: error
 
       - name: Remove signing keychain
         if: always() && env.DEVELOPER_ID_KEYCHAIN_PATH != ''
