@@ -37,6 +37,9 @@ interface NameMatcher {
  * Matches every form of every entry in one pass, longest form first, so where forms overlap
  * ("Martha Tallow" and "Tallow") the text is attributed only to the longest. A form declared by
  * several entries hits each of them.
+ *
+ * Plain string comparison, not a regex: Kotlin/Native runs a regex lookbehind by scanning back from
+ * every position, which made a long scene take minutes to match on iOS. This stays linear in the text.
  */
 class WholeWordCaseSensitiveMatcher : NameMatcher {
 
@@ -46,7 +49,8 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		val entries: List<MatchableEntry>,
 		val includeAllCaps: Boolean,
 		val includePlurals: Boolean,
-		val regex: Regex?,
+		/** Every form, keyed by its first character, longest first. */
+		val formsByFirstChar: Map<Char, List<String>>,
 		val owners: Map<String, List<Owner>>,
 	)
 
@@ -62,16 +66,32 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		if (text.isEmpty() || entries.isEmpty()) return emptyList()
 
 		val compiled = compile(entries, includeAllCaps, includePlurals)
-		val regex = compiled.regex ?: return emptyList()
+		if (compiled.formsByFirstChar.isEmpty()) return emptyList()
 
 		val hits = mutableListOf<MatchHit>()
-		for (match in regex.findAll(text)) {
-			val owners = compiled.owners[match.value] ?: continue
-			for (owner in owners) {
-				hits.add(MatchHit(owner.entryId, owner.form, match.range, owner.kind))
+		var start = 0
+		while (start < text.length) {
+			val form = matchAt(text, start, compiled.formsByFirstChar)
+			if (form == null) {
+				start++
+				continue
 			}
+			val range = start until start + form.length
+			for (owner in compiled.owners.getValue(form)) {
+				hits.add(MatchHit(owner.entryId, owner.form, range, owner.kind))
+			}
+			start += form.length
 		}
 		return hits
+	}
+
+	/** The longest form that starts at [start] as a whole word, or null. */
+	private fun matchAt(text: String, start: Int, formsByFirstChar: Map<Char, List<String>>): String? {
+		val candidates = formsByFirstChar[text[start]] ?: return null
+		if (isWordCharBefore(text, start)) return null
+		return candidates.firstOrNull { form ->
+			text.startsWith(form, start) && !isWordCharAt(text, start + form.length)
+		}
 	}
 
 	private fun compile(entries: List<MatchableEntry>, includeAllCaps: Boolean, includePlurals: Boolean): Compiled {
@@ -102,26 +122,45 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 			list.filter { it.kind == best }.distinctBy { it.entryId }
 		}
 
-		val regex = if (resolved.isEmpty()) {
-			null
-		} else {
-			val alternation = resolved.keys
-				.sortedByDescending { it.length }
-				.joinToString("|") { Regex.escape(it) }
-			Regex("$NO_WORD_BEFORE(?:$alternation)$NO_WORD_AFTER")
-		}
-		return Compiled(entries, includeAllCaps, includePlurals, regex, resolved).also { cache = it }
+		val formsByFirstChar = resolved.keys
+			.sortedByDescending { it.length }
+			.groupBy { it.first() }
+		return Compiled(entries, includeAllCaps, includePlurals, formsByFirstChar, resolved).also { cache = it }
 	}
 
 	companion object {
 		private val PLURAL_SUFFIXES = listOf("s", "es")
 
-		// Reject only adjacent letters/combining marks/digits/underscores in any script;
-		// punctuation and whitespace are fine on either side. This is more permissive than `\b`,
-		// which would fail when the name itself starts or ends with a non-word character
-		// (e.g. an alias "Mr. Smith").
-		private const val WORD_CHAR = """[\p{L}\p{M}\p{N}_]"""
-		private const val NO_WORD_BEFORE = "(?<!$WORD_CHAR)"
-		private const val NO_WORD_AFTER = "(?!$WORD_CHAR)"
+		// A match may not touch a letter, combining mark, digit or underscore in any script on either
+		// side; punctuation and whitespace are fine. This is more permissive than a regex `\b`, which
+		// fails when the name itself starts or ends with a non-word character (e.g. an alias "Mr. Smith").
+		private val WORD_CATEGORY_GROUPS = setOf('L', 'M', 'N')
+
+		// Kotlin has no character category for a code point outside the basic plane, so a surrogate pair
+		// is checked with this single-character class. It only runs beside a candidate match.
+		private val SUPPLEMENTARY_WORD_CHAR = Regex("""[\p{L}\p{M}\p{N}]""")
+
+		private fun isWordChar(char: Char): Boolean =
+			char == '_' || char.category.code[0] in WORD_CATEGORY_GROUPS
+
+		/** Whether the code point ending just before [index] is a word character. */
+		private fun isWordCharBefore(text: String, index: Int): Boolean {
+			if (index == 0) return false
+			val char = text[index - 1]
+			if (char.isLowSurrogate() && index >= 2 && text[index - 2].isHighSurrogate()) {
+				return SUPPLEMENTARY_WORD_CHAR.matches(text.substring(index - 2, index))
+			}
+			return isWordChar(char)
+		}
+
+		/** Whether the code point starting at [index] is a word character. */
+		private fun isWordCharAt(text: String, index: Int): Boolean {
+			if (index >= text.length) return false
+			val char = text[index]
+			if (char.isHighSurrogate() && index + 1 < text.length && text[index + 1].isLowSurrogate()) {
+				return SUPPLEMENTARY_WORD_CHAR.matches(text.substring(index, index + 2))
+			}
+			return isWordChar(char)
+		}
 	}
 }
