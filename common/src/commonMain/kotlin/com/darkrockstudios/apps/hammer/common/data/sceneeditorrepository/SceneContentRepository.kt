@@ -348,32 +348,11 @@ class SceneContentRepository(
 					val sceneId = buffer.content.scene.id
 					val unchanged = revisions[sceneId] == snapshot.revision
 					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
-					if (unchanged || sceneBuffers[sceneId]?.dirty == false) {
-						// The buffer is clean here, so its text is what is on disk. A save that finished after this
-						// one may have committed newer text, which this snapshot must not put back in the file.
-						val saved = sceneBuffers[sceneId]?.content ?: buffer.content
-						retireTempScene(buffer.content.scene, saved.coerceMarkdown())
-					}
+					if (unchanged || sceneBuffers[sceneId]?.dirty == false) clearTempScene(buffer.content.scene)
 				}
 			}
 		}
 		return success
-	}
-
-	/**
-	 * Removes a saved scene's recovery file. If it cannot be deleted, it is overwritten with the saved
-	 * text instead, so a later restore reproduces what is on disk rather than older unsaved text that
-	 * would overwrite this save. Throws if neither works, since the stale file would then survive.
-	 */
-	private fun retireTempScene(sceneItem: SceneItem, savedMarkdown: String) {
-		try {
-			clearTempScene(sceneItem)
-		} catch (e: CancellationException) {
-			throw e
-		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-			Napier.w("Scene ${sceneItem.id}: could not delete its temp recovery file, overwriting it with the saved text", e)
-			tempFileLock.withLock { sceneDatasource.updateTempSceneBuffer(sceneItem) { savedMarkdown } }
-		}
 	}
 
 	/**
@@ -414,22 +393,7 @@ class SceneContentRepository(
 		}
 		// Joined, so a temp save already writing cannot recreate the file after it is cleared.
 		pendingSave?.cancelAndJoin()
-		clearTempSceneBestEffort(sceneItem)
-	}
-
-	/**
-	 * Deletes the scene's recovery file without failing the caller, whose own work has already
-	 * committed. For an archived scene the file holds text that is on disk too, and is overwritten
-	 * or removed by the scene's next cleanup.
-	 */
-	private fun clearTempSceneBestEffort(sceneItem: SceneItem) {
-		try {
-			clearTempScene(sceneItem)
-		} catch (e: CancellationException) {
-			throw e
-		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-			Napier.w("Scene ${sceneItem.id}: its temp recovery file could not be deleted", e)
-		}
+		clearTempScene(sceneItem)
 	}
 
 	/** Moves a scene's buffer, in memory and its temp file, to [newId]. */
