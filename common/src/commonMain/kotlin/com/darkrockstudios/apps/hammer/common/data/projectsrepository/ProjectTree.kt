@@ -17,14 +17,22 @@ data class GroupDef(
 )
 
 /**
+ * A project folder whose metadata file is there but cannot be read, as an online-only file on a
+ * cloud drive whose client is not running. It has no [ProjectDef]: its id is in that file.
+ */
+data class UnreadableProject(val name: String, val path: HPath, val parentId: GroupId?, val reason: String)
+
+/**
  * The projects directory as a tree. Groups are listed parents first. [placement] maps each project
  * to the group that holds it, null at the top level. [collapsed] is local display state.
+ * [unreadable] projects are in none of the other lists.
  */
 data class ProjectTree(
 	val groups: List<GroupDef>,
 	val projects: List<ProjectDef>,
 	val placement: Map<ProjectId, GroupId?>,
 	val collapsed: Set<GroupId> = emptySet(),
+	val unreadable: List<UnreadableProject> = emptyList(),
 ) {
 	private val groupsById: Map<GroupId, GroupDef> by lazy { groups.associateBy { it.id } }
 

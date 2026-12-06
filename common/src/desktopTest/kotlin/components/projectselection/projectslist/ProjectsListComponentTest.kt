@@ -28,11 +28,14 @@ import com.darkrockstudios.apps.hammer.common.data.importer.MarkdownStoryImporte
 import com.darkrockstudios.apps.hammer.common.data.importer.RtfStoryImporter
 import com.darkrockstudios.apps.hammer.common.data.importer.StoryImporter
 import com.darkrockstudios.apps.hammer.common.data.importer.StoryImporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
+import com.darkrockstudios.apps.hammer.common.data.migrator.PROJECT_DATA_VERSION
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.GroupDef
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectTree
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsService
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.UnreadableProject
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsCacheReader
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
@@ -60,6 +63,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -85,6 +89,7 @@ import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -99,6 +104,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	private lateinit var statsReader: ProjectStatisticsCacheReader
 	private lateinit var reauthUseCase: AccountReauthUseCase
 	private lateinit var syncToggle: ProjectSyncToggle
+	private lateinit var dataMigrator: DataMigrator
 
 	private lateinit var globalSettings: GlobalSettings
 	private lateinit var settingsUpdates: MutableSharedFlow<GlobalSettings>
@@ -156,12 +162,14 @@ class ProjectsListComponentTest : ComponentTest() {
 		globalSettingsStore = mockk(relaxed = true)
 		projectsRepository = mockk(relaxed = true)
 		every { projectsRepository.isSyncEnabled(any()) } returns true
+		every { projectsRepository.isUpgraded(any()) } returns true
 		every { projectsRepository.getOwner(any()) } returns null
 		synchronizer = mockk(relaxed = true)
 		networkConnectivity = mockk(relaxed = true)
 		statsReader = mockk(relaxed = true)
 		reauthUseCase = mockk(relaxed = true)
 		syncToggle = mockk()
+		dataMigrator = mockk(relaxed = true)
 		every { syncToggle.turnOff(any()) } returns ProjectSyncToggle.Result.Done
 		coEvery { syncToggle.turnOn(any()) } returns ProjectSyncToggle.Result.Done
 
@@ -189,7 +197,9 @@ class ProjectsListComponentTest : ComponentTest() {
 			single { statsReader }
 			single { reauthUseCase }
 			single { syncToggle }
-			factory { SyncAccountUseCase(get(), get(), AccountSyncLock(), get()) }
+			single { dataMigrator }
+			single { AccountSyncLock() }
+			factory { SyncAccountUseCase(get(), get(), get(), get()) }
 			single<FileSystem> { FakeFileSystem() }
 			single<Toml> { createTomlSerializer() }
 			single<StrRes> { TestStrRes() }
@@ -215,11 +225,12 @@ class ProjectsListComponentTest : ComponentTest() {
 	private fun flatTree(vararg projects: ProjectDef) =
 		ProjectTree(groups = emptyList(), projects = projects.toList(), placement = projects.associate { it.id to null })
 
-	private fun metadata(lastAccessed: Instant, projectId: ProjectId? = null) =
+	private fun metadata(lastAccessed: Instant, projectId: ProjectId? = null, dataVersion: Int = PROJECT_DATA_VERSION) =
 		ProjectMetadata(
 			Info(
 				created = Instant.fromEpochSeconds(1),
 				lastAccessed = lastAccessed,
+				dataVersion = dataVersion,
 				projectId = projectId
 			)
 		)
@@ -839,6 +850,150 @@ class ProjectsListComponentTest : ComponentTest() {
 				listOf("Good"),
 				comp.state.value.projects.map { it.definition.name },
 			)
+		}
+
+	/** Project A as the data migration leaves a project it could not read or upgrade. */
+	private fun givenProjectANotUpgraded() {
+		every { projectsRepository.getProjectTree(any()) } returns flatTree(projectDefA)
+		every { projectsRepository.loadProjectMetadata(projectDefA) } returns
+			metadata(Instant.fromEpochSeconds(100), dataVersion = PROJECT_DATA_VERSION - 1)
+	}
+
+	@Test
+	fun `loadProjectList marks a project the migration could not upgrade`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			val comp = newComponent()
+
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			assertNotNull(comp.state.value.projects.single().unreadableReason)
+			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `loadProjectList lists a project the scan could not read, in its group`() =
+		runTest(mainTestDispatcher) {
+			val offlinePath = HPath("/projects/Trilogy/Offline", "Offline", false)
+			every { projectsRepository.getProjectTree(any()) } returns groupedTree.copy(
+				unreadable = listOf(UnreadableProject("Offline", offlinePath, trilogy.id, "The cloud file provider is not running")),
+			)
+			every { projectsRepository.loadProjectMetadata(any()) } returns metadata(Instant.fromEpochSeconds(1))
+			val comp = newComponent()
+
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			val row = comp.state.value.projects.single { it.definition.path == offlinePath }
+			assertEquals("The cloud file provider is not running", row.unreadableReason)
+			assertEquals(trilogy.id, comp.state.value.placement[row.definition.id])
+			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `a dismissed unreadable-projects dialog stays closed when the list reloads`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			val comp = newComponent()
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			comp.dismissUnreadableProjects()
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			assertIs<ProjectsList.ModalDestination.None>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `the unreadable-projects dialog waits for another open dialog`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			val comp = newComponent()
+			context.start()
+			comp.showCreate()
+			comp.loadProjectList()
+			advanceUntilIdle()
+			assertIs<ProjectsList.ModalDestination.ProjectCreate>(comp.modalRouterState.value.child?.instance)
+
+			comp.hideCreate()
+			advanceUntilIdle()
+
+			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `selecting an unreadable project shows why instead of opening it`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			val comp = newComponent()
+			comp.loadProjectList()
+			advanceUntilIdle()
+			comp.dismissUnreadableProjects()
+
+			comp.selectProject(projectDefA)
+			advanceUntilIdle()
+
+			assertNull(selectedProject)
+			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `retryUnreadableProjects runs the migration again and reloads the list`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			coEvery { dataMigrator.handleDataMigration() } answers {
+				every { projectsRepository.loadProjectMetadata(projectDefA) } returns metadata(Instant.fromEpochSeconds(100))
+			}
+			val comp = newComponent()
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			comp.retryUnreadableProjects()
+			advanceUntilIdle()
+
+			coVerify(exactly = 1) { dataMigrator.handleDataMigration() }
+			assertNull(comp.state.value.projects.single().unreadableReason)
+			assertIs<ProjectsList.ModalDestination.None>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `retryUnreadableProjects shows the dialog again when a project is still unreadable`() =
+		runTest(mainTestDispatcher) {
+			givenProjectANotUpgraded()
+			val comp = newComponent()
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			comp.retryUnreadableProjects()
+			advanceUntilIdle()
+
+			assertIs<ProjectsList.ModalDestination.UnreadableProjects>(comp.modalRouterState.value.child?.instance)
+		}
+
+	@Test
+	fun `no project opens while a retry runs`() =
+		runTest(mainTestDispatcher) {
+			val good = ProjectDef(testProjectId("Good"), "Good", HPath("/projects/Good", "Good", false))
+			givenProjectANotUpgraded()
+			every { projectsRepository.getProjectTree(any()) } returns flatTree(projectDefA, good)
+			every { projectsRepository.loadProjectMetadata(good) } returns metadata(Instant.fromEpochSeconds(100))
+			val migrationDone = CompletableDeferred<Unit>()
+			coEvery { dataMigrator.handleDataMigration() } coAnswers { migrationDone.await() }
+			val comp = newComponent()
+			comp.loadProjectList()
+			advanceUntilIdle()
+
+			comp.retryUnreadableProjects()
+			comp.retryUnreadableProjects()
+			advanceUntilIdle()
+			comp.selectProject(good)
+			migrationDone.complete(Unit)
+			advanceUntilIdle()
+
+			assertNull(selectedProject)
+			coVerify(exactly = 1) { dataMigrator.handleDataMigration() }
 		}
 
 	@Test

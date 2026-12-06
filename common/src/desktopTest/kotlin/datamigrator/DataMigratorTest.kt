@@ -13,6 +13,7 @@ import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.runBlocking
+import okio.IOException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
@@ -470,5 +471,66 @@ class DataMigratorTest : BaseTest() {
 
 		val updated = updateMetaSlot.captured.invoke(proj1Meta)
 		assertEquals(4, updated.info.dataVersion)
+	}
+
+	private fun unmigratedMetadata() = ProjectMetadata(
+		Info(
+			created = Clock.System.now(),
+			dataVersion = 0
+		)
+	)
+
+	private fun migratorWith(migration: Migration) = object : DataMigrator(
+		globalSettingsStore = globalSettingsStore,
+		projectsRepository = projectsRepository,
+		projectMetadataDatasource = projectMetadataDatasource,
+		entryImagePromoter = entryImagePromoter,
+		refreshExampleProject = lazy { mockk(relaxed = true) },
+	) {
+		override val latestProjectDataVersion = 1
+		override fun getMigrators(): Map<Int, Migration> = mapOf(1 to migration)
+	}
+
+	@Test
+	fun `Handle Migration - A project that fails to migrate is left at its version and the rest still migrate`() {
+		setupKoin()
+		val offline = getProjectDef(PROJECT_1_NAME)
+		val readable = getProjectDef(PROJECT_2_NAME)
+		every { projectsRepository.getProjects(any()) } returns listOf(offline, readable)
+		every { projectMetadataDatasource.loadMetadata(any<ProjectDef>()) } returns unmigratedMetadata()
+		val migration = spyk(object : Migration {
+			override val toVersion = 1
+			override fun migrate(projectDef: ProjectDef) {
+				if (projectDef == offline) throw IOException("The cloud file provider is not running")
+			}
+		})
+
+		runBlocking { migratorWith(migration).handleDataMigration() }
+
+		verify(exactly = 1) { migration.migrate(readable) }
+		verify(exactly = 1) { projectMetadataDatasource.updateMetadata(readable, any()) }
+		// Left at its old version, so the next launch tries it again.
+		verify(exactly = 0) { projectMetadataDatasource.updateMetadata(offline, any()) }
+		coVerify(exactly = 1) { projectsRepository.removeOrphanedProjectCaches() }
+	}
+
+	@Test
+	fun `Handle Migration - A project whose metadata cannot be read is skipped and the rest still migrate`() {
+		setupKoin()
+		val offline = getProjectDef(PROJECT_1_NAME)
+		val readable = getProjectDef(PROJECT_2_NAME)
+		every { projectsRepository.getProjects(any()) } returns listOf(offline, readable)
+		every { projectMetadataDatasource.loadMetadata(offline) } throws
+			IOException("The cloud file provider is not running")
+		every { projectMetadataDatasource.loadMetadata(readable) } returns unmigratedMetadata()
+		val migration = spyk(object : Migration {
+			override val toVersion = 1
+			override fun migrate(projectDef: ProjectDef) {}
+		})
+
+		runBlocking { migratorWith(migration).handleDataMigration() }
+
+		verify(exactly = 1) { migration.migrate(readable) }
+		verify(exactly = 0) { migration.migrate(offline) }
 	}
 }

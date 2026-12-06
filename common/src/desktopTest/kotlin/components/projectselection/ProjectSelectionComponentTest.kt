@@ -27,6 +27,7 @@ import com.darkrockstudios.apps.hammer.common.data.changelog.ChangelogDatasource
 import com.darkrockstudios.apps.hammer.common.data.changelog.ChangelogRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
+import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.common.util.UrlLauncher
 import getProjectDef
 import getProjectsDirectory
@@ -45,6 +46,7 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 import utils.BaseTest
 import utils.FakeAppUpdater
+import utils.TestStrRes
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectSelectionComponentTest : BaseTest() {
@@ -102,6 +104,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 			single<AppUpdater> { appUpdater }
 			single { NuxRepository(NuxFilesystemDatasource(ffs, toml), globalSettingsStore) }
 			single { ResolveIntroUseCase(get(), get()) }
+			single<StrRes> { TestStrRes() }
 		}
 		setupKoin(testModule)
 		lifecycle.resume()
