@@ -192,8 +192,9 @@ class SceneEditorService(
 		if (sceneContentRepository.hasDirtyBuffer(scene.id) && !storeSceneBuffer(scene)) return false
 		val archived = sceneEditorRepository.archiveScene(scene)
 		if (archived) {
-			sceneContentRepository.forgetBuffer(scene)
+			// Marked first: the scene has already moved, so a failing buffer cleanup must not skip it.
 			statisticsRepository.markDirty()
+			sceneContentRepository.forgetBuffer(scene)
 		}
 		return archived
 	}

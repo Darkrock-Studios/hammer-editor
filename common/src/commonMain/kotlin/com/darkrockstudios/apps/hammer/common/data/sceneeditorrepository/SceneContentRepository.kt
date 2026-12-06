@@ -336,7 +336,7 @@ class SceneContentRepository(
 		}
 	}
 
-	/** Persists a buffer to its on-disk path, marks it clean, and clears its temp file. */
+	/** Persists a buffer to its on-disk path, clears its temp file, and marks it clean. */
 	suspend fun persistBuffer(snapshot: BufferSnapshot, scenePath: HPath): Boolean {
 		val buffer = snapshot.buffer
 		val success = sceneDatasource.storeSceneBuffer(buffer, scenePath)
@@ -347,8 +347,10 @@ class SceneContentRepository(
 				sceneBuffersLock.withLock {
 					val sceneId = buffer.content.scene.id
 					val unchanged = revisions[sceneId] == snapshot.revision
-					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
+					// Deleted before the buffer is marked clean: if the delete fails the buffer stays dirty, so save-all
+					// retries it instead of skipping it and leaving a recovery file that a later load restores as unsaved.
 					if (unchanged || sceneBuffers[sceneId]?.dirty == false) clearTempScene(buffer.content.scene)
+					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
 				}
 			}
 		}
