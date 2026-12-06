@@ -216,14 +216,14 @@ class SceneEditorComponent(
 			autoConfirmReferences(sceneDef)
 		} catch (e: CancellationException) {
 			throw e
-		} catch (e: Exception) {
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // A failed convenience step must not block the save
 			Napier.e("Failed to auto-confirm references for scene ${sceneDef.id}", e)
 		}
 		val saved = try {
 			sceneEditor.storeSceneBuffer(sceneDef)
 		} catch (e: CancellationException) {
 			throw e
-		} catch (e: Exception) {
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // Any storage failure is reported to the writer, never crashes the editor
 			Napier.e("Failed to save scene ${sceneDef.id}", e)
 			false
 		}
