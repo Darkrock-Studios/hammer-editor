@@ -728,6 +728,10 @@ class SceneRepository(
 				order = nextOrder,
 			)
 
+			// A new scene starts with no recovery file. One left under a reused id by a failed delete would
+			// otherwise be restored onto this scene as unsaved text on the next load.
+			if (type == SceneItem.Type.Scene) sceneDatasource.clearTempScene(newSceneItem)
+
 			val newTreeNode = TreeNode(newSceneItem)
 			if (parent != null) {
 				val parentNode = sceneTree.find { it.id == parent.id }

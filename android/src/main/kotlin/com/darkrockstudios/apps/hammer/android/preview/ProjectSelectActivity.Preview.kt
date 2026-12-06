@@ -82,6 +82,8 @@ val projectListComponent = object : ProjectsList {
 	override fun showGroupDescription(groupDef: GroupDef) {}
 	override fun showMoveToGroup(target: MoveTarget) {}
 	override fun dismissGroupModal() {}
+	override fun retryUnreadableProjects() {}
+	override fun dismissUnreadableProjects() {}
 
 	override val toast = MutableSharedFlow<ToastMessage>()
 	override fun showToast(scope: CoroutineScope, message: StringResource, vararg params: Any) {}

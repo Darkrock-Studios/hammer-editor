@@ -238,9 +238,18 @@ fun main(args: Array<String>) {
 	appInstance.started()
 
 	val initialProject: ProjectDef? = launchArgs.projectName?.let { name ->
-		val match = getKoin().get<ProjectsRepository>().findProject(name)
-		if (match == null) Napier.w("Launch arg --project requested missing project: $name")
-		match
+		val repository = getKoin().get<ProjectsRepository>()
+		val match = repository.findProject(name)
+		if (match == null) {
+			Napier.w("Launch arg --project requested missing project: $name")
+			null
+		} else if (!repository.isUpgraded(match)) {
+			// The project list explains it and offers a retry.
+			Napier.w("Launch arg --project requested a project not yet upgraded: $name")
+			null
+		} else {
+			match
+		}
 	}
 
 	if (initialProject != null) {
@@ -306,9 +315,12 @@ fun main(args: Array<String>) {
 			for (launch in launches) {
 				applicationState.raise()
 				val name = launch.projectName ?: continue
-				val project = getKoin().get<ProjectsRepository>().findProject(name)
+				val repository = getKoin().get<ProjectsRepository>()
+				val project = repository.findProject(name)
 				if (project == null) {
 					Napier.w("Handed-over launch requested missing project: $name")
+				} else if (!repository.isUpgraded(project)) {
+					Napier.w("Handed-over launch requested a project not yet upgraded: $name")
 				} else {
 					applicationState.requestOpen(project, launch.deepLink)
 				}

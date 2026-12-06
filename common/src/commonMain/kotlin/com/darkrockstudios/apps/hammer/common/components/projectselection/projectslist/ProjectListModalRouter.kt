@@ -58,6 +58,7 @@ class ProjectListModalRouter(
 			is Config.GroupDelete -> ProjectsList.ModalDestination.GroupDelete(config.groupDef)
 			is Config.GroupDescription -> ProjectsList.ModalDestination.GroupDescription(config.groupDef)
 			is Config.MoveToGroup -> ProjectsList.ModalDestination.MoveToGroup(config.target)
+			Config.UnreadableProjects -> ProjectsList.ModalDestination.UnreadableProjects
 			is Config.ServerReauth -> ProjectsList.ModalDestination.ServerReauth(
 				ServerReauthenticationComponent(
 					componentContext = componentContext,
@@ -138,6 +139,10 @@ class ProjectListModalRouter(
 		navigation.activate(Config.MoveToGroup(target))
 	}
 
+	fun showUnreadableProjects() {
+		navigation.activate(Config.UnreadableProjects)
+	}
+
 	fun dismiss() {
 		navigation.activate(Config.None)
 	}
@@ -205,6 +210,9 @@ class ProjectListModalRouter(
 
 		@Serializable
 		data class MoveToGroup(val target: MoveTarget) : Config()
+
+		@Serializable
+		data object UnreadableProjects : Config()
 
 		@Serializable
 		data object ServerReauth : Config()

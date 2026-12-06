@@ -112,8 +112,8 @@ class MetricsRepository(
 	}
 
 	companion object {
-		const val BUCKET_HOUR = "HOUR"
-		const val BUCKET_DAY = "DAY"
+		const val BUCKET_HOUR = ApiMetricDao.BUCKET_HOUR
+		const val BUCKET_DAY = ApiMetricDao.BUCKET_DAY
 	}
 }
 

@@ -620,5 +620,14 @@ fun ModalContent(component: ProjectsList, rootSnackbar: RootSnackbarHostState) {
 		is ProjectsList.ModalDestination.ProtocolMismatch -> {
 			ProtocolMismatchDialog(overlay.component)
 		}
+
+		ProjectsList.ModalDestination.UnreadableProjects -> {
+			UnreadableProjectsDialog(
+				projectsFolder = listState.projectsPath.path,
+				projects = listState.projects.filter { it.unreadableReason != null },
+				onRetry = component::retryUnreadableProjects,
+				onClose = component::dismissUnreadableProjects,
+			)
+		}
 	}
 }

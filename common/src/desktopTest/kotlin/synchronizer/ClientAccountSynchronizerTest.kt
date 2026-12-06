@@ -181,6 +181,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		globalSettingsStore = mockk(relaxed = true)
 		projectsRepository = mockk(relaxed = true)
 		every { projectsRepository.isSyncEnabled(any()) } returns true
+		every { projectsRepository.isUpgraded(any()) } returns true
 		every { projectsRepository.getOwner(any()) } returns null
 		serverProjectsApi = mockk()
 		ideasSynchronizer = mockk()
@@ -705,6 +706,45 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		assertTrue(result)
 		coVerify(exactly = 0) { serverProjectsApi.createProject(any(), any(), any()) }
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+	}
+
+	@Test
+	fun `syncProjects keeps a server-deleted project that is not yet upgraded and deletes an upgraded one`() = runTest {
+		writeSyncData(emptySyncData())
+		val oldDef = projectDef("OldNovel", ProjectId.randomUUID())
+		val upgradedDef = projectDef("UpgradedNovel", ProjectId.randomUUID())
+		coEvery { serverProjectsApi.beginProjectsSync() } returns
+			Result.success(emptyServerResponse().copy(deletedProjects = setOf(oldDef.id, upgradedDef.id)))
+		every { projectsRepository.findProject(oldDef.id) } returns oldDef
+		every { projectsRepository.findProject(upgradedDef.id) } returns upgradedDef
+		every { projectsRepository.isUpgraded(oldDef) } returns false
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 0) { projectsRepository.deleteProject(oldDef) }
+		coVerify(exactly = 1) { projectsRepository.deleteProject(upgradedDef) }
+	}
+
+	@Test
+	fun `syncProjects does not let a server project claim a kept project that is not yet upgraded`() = runTest {
+		writeSyncData(emptySyncData())
+		val oldDef = projectDef("OldNovel", ProjectId.randomUUID())
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(
+				projects = setOf(ApiProjectDefinition("OldNovel", ProjectId.randomUUID())),
+				deletedProjects = setOf(oldDef.id),
+			)
+		)
+		stubLocalProjects(listOf(oldDef))
+		every { projectsRepository.findProject(oldDef.id) } returns oldDef
+		every { projectsRepository.isUpgraded(oldDef) } returns false
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.deleteProject(any()) }
 	}
 
 	@Test
@@ -1395,6 +1435,25 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		coVerify { serverProjectsApi.createProject("Scratch", newId.captured, "sync-1") }
 		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_delete_reminted })
 		assertTrue(readSyncData().resumedProjects.isEmpty())
+	}
+
+	@Test
+	fun `a resumed project not yet upgraded that the server deleted is kept and stays resumed`() = runTest {
+		val id = ProjectId.randomUUID()
+		val def = projectDef("Scratch", id)
+		writeSyncData(emptySyncData().copy(resumedProjects = setOf(id)))
+		stubLocalProjects(listOf(def))
+		every { projectsRepository.findProject(id) } returns def
+		every { projectsRepository.isUpgraded(def) } returns false
+		coEvery { serverProjectsApi.beginProjectsSync() } returns
+			Result.success(emptyServerResponse().copy(deletedProjects = setOf(id)))
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.deleteProject(any()) }
+		assertEquals(setOf(id), readSyncData().resumedProjects)
 	}
 
 	@Test

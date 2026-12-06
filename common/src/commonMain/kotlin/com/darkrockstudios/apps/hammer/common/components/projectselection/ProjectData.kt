@@ -15,4 +15,6 @@ data class ProjectData(
 	val coverImagePath: String? = null,
 	/** Changes whenever the cover file's bytes do; keys the image cache. */
 	val coverImageVersion: String? = null,
+	/** Why the project cannot be read or upgraded right now; it is not opened while set. */
+	val unreadableReason: String? = null,
 )

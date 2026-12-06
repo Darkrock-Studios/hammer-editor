@@ -336,7 +336,7 @@ class SceneContentRepository(
 		}
 	}
 
-	/** Persists a buffer to its on-disk path, marks it clean, and clears its temp file. */
+	/** Persists a buffer to its on-disk path, clears its temp file, and marks it clean. */
 	suspend fun persistBuffer(snapshot: BufferSnapshot, scenePath: HPath): Boolean {
 		val buffer = snapshot.buffer
 		val success = sceneDatasource.storeSceneBuffer(buffer, scenePath)
@@ -347,8 +347,10 @@ class SceneContentRepository(
 				sceneBuffersLock.withLock {
 					val sceneId = buffer.content.scene.id
 					val unchanged = revisions[sceneId] == snapshot.revision
-					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
+					// Deleted before the buffer is marked clean: if the delete fails the buffer stays dirty, so save-all
+					// retries it instead of skipping it and leaving a recovery file that a later load restores as unsaved.
 					if (unchanged || sceneBuffers[sceneId]?.dirty == false) clearTempScene(buffer.content.scene)
+					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
 				}
 			}
 		}
@@ -362,7 +364,11 @@ class SceneContentRepository(
 	fun discardBuffer(sceneItem: SceneItem, scenePath: HPath): BufferSnapshot? =
 		if (dropBuffer(sceneItem)) loadBuffer(sceneItem, scenePath) else null
 
-	/** Drops the in-memory buffer + temp file without reloading. Returns whether one was buffered. */
+	/**
+	 * Drops the in-memory buffer + temp file without reloading. Returns whether one was buffered.
+	 * Throws if the temp file cannot be deleted: it still holds the discarded text, which a later
+	 * load would restore, so the caller must not treat the discard as done.
+	 */
 	fun dropBuffer(sceneItem: SceneItem): Boolean {
 		val wasPresent = sceneBuffersLock.withLock {
 			val removed = sceneBuffers.remove(sceneItem.id) != null
@@ -415,9 +421,23 @@ class SceneContentRepository(
 		if (buffer?.dirty == true) launchSaveJob(buffer.content.scene)
 	}
 
-	/** Stores all currently-dirty buffers to disk via [persist], one per dirty scene. */
+	/**
+	 * Stores all currently-dirty buffers to disk via [persist], one per dirty scene. A scene that fails
+	 * does not stop the rest; the first failure is rethrown afterwards, with the others attached to it.
+	 */
 	suspend fun forEachDirtyBuffer(persist: suspend (SceneItem) -> Unit) {
-		getDirtyBufferScenes().forEach { persist(it) }
+		var failure: Exception? = null
+		for (scene in getDirtyBufferScenes()) {
+			try {
+				persist(scene)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				Napier.e("Failed to save scene ${scene.id}, continuing with the others", e)
+				failure?.addSuppressed(e) ?: run { failure = e }
+			}
+		}
+		failure?.let { throw it }
 	}
 
 	private fun launchSaveJob(sceneDef: SceneItem) {

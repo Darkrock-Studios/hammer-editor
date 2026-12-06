@@ -6,6 +6,7 @@ import com.arkivanov.essenty.lifecycle.resume
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectSelectionComponent
 import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
+import com.darkrockstudios.apps.hammer.common.data.InstallExampleProjectUseCase
 import com.darkrockstudios.apps.hammer.common.components.intro.Intro
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectSelection
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
@@ -26,7 +27,9 @@ import com.darkrockstudios.apps.hammer.common.data.changelog.ChangelogDatasource
 import com.darkrockstudios.apps.hammer.common.data.changelog.ChangelogRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
+import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.common.util.UrlLauncher
+import getProjectDef
 import getProjectsDirectory
 import io.mockk.*
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,6 +46,7 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 import utils.BaseTest
 import utils.FakeAppUpdater
+import utils.TestStrRes
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectSelectionComponentTest : BaseTest() {
@@ -58,6 +62,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 	lateinit var serverSettingsUpdates: SharedFlow<ServerSettings?>
 	lateinit var projectsRepository: ProjectsRepository
 	lateinit var exampleProjectRepository: ExampleProjectRepository
+	lateinit var installExampleProject: InstallExampleProjectUseCase
 	lateinit var projectsSynchronizer: ClientAccountSynchronizer
 	lateinit var changelogRepository: ChangelogRepository
 	lateinit var urlLauncher: UrlLauncher
@@ -82,6 +87,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 		globalSettingsStore = mockk(relaxed = true)
 		projectsRepository = mockk()
 		exampleProjectRepository = mockk()
+		installExampleProject = mockk()
 		projectsSynchronizer = mockk()
 		changelogRepository = mockk(relaxed = true)
 		urlLauncher = mockk(relaxed = true)
@@ -91,12 +97,14 @@ class ProjectSelectionComponentTest : BaseTest() {
 			single { globalSettingsStore } bind GlobalSettingsStore::class
 			single { projectsRepository } bind ProjectsRepository::class
 			single { exampleProjectRepository } bind ExampleProjectRepository::class
+			single { installExampleProject }
 			single { projectsSynchronizer }
 			factory { changelogRepository }
 			single { urlLauncher } bind UrlLauncher::class
 			single<AppUpdater> { appUpdater }
 			single { NuxRepository(NuxFilesystemDatasource(ffs, toml), globalSettingsStore) }
 			single { ResolveIntroUseCase(get(), get()) }
+			single<StrRes> { TestStrRes() }
 		}
 		setupKoin(testModule)
 		lifecycle.resume()
@@ -256,7 +264,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 	private fun newUser(firstInstall: Boolean = true) {
 		every { exampleProjectRepository.shouldInstallFirstTime() } returns firstInstall
 		every { projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) } returns null
-		every { exampleProjectRepository.install(any()) } just Runs
+		coEvery { installExampleProject(any()) } just Runs
 		every { projectsRepository.isOnlyProject(ExampleProjectRepository.PROJECT_NAME) } returns true
 	}
 
@@ -281,6 +289,39 @@ class ProjectSelectionComponentTest : BaseTest() {
 		assertEquals(ProjectSelection.IntroStage.Deciding, stageBeforeDeciding)
 		assertTrue(component.showingIntro())
 		assertFalse(storedNuxState().introShown)
+	}
+
+	@Test
+	fun `A fresh install installs the example project`() = runTest(mainTestDispatcher) {
+		newUser()
+
+		newComponent()
+		advanceUntilIdle()
+
+		coVerify(exactly = 1) { installExampleProject(null) }
+	}
+
+	@Test
+	fun `A fresh install hands an existing project with the example's name over to be replaced`() = runTest(mainTestDispatcher) {
+		newUser()
+		val existing = getProjectDef(ExampleProjectRepository.PROJECT_NAME)
+		every { projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) } returns existing
+
+		newComponent()
+		advanceUntilIdle()
+
+		coVerify(exactly = 1) { installExampleProject(existing) }
+	}
+
+	@Test
+	fun `A failed example install still lets the intro show`() = runTest(mainTestDispatcher) {
+		newUser()
+		coEvery { installExampleProject(any()) } throws IllegalStateException("disk full")
+
+		val component = newComponent()
+		advanceUntilIdle()
+
+		assertTrue(component.showingIntro())
 	}
 
 	@Test

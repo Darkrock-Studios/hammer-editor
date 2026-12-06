@@ -12,7 +12,9 @@ import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.github.aakira.napier.Napier
 import kotlinx.serialization.Serializable
 import net.peanuuutz.tomlkt.Toml
+import okio.FileNotFoundException
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import kotlin.time.Clock
 
@@ -41,7 +43,8 @@ class ProjectMetadataDatasource(
 
 	/**
 	 * Does not mint: a file without a [Info.projectId] is returned without one. Use [loadProjectId]
-	 * for the id.
+	 * for the id. A missing or corrupt file is rebuilt; one that is there but cannot be read throws
+	 * an [IOException].
 	 */
 	fun loadMetadata(projectDef: ProjectDef): ProjectMetadata = loadMetadata(projectDef.path)
 
@@ -49,6 +52,9 @@ class ProjectMetadataDatasource(
 		val path = metadataPath(projectDir)
 
 		val metadata = fileSystem.readTomlOrNull<ProjectMetadata>(path, toml) { e ->
+			// A file that is there but cannot be read, such as an online-only file on a cloud
+			// drive, is not corrupt: rebuilding it would drop its id and sync state.
+			if (e is IOException && e !is FileNotFoundException) throw e
 			Napier.e("Failed to load project metadata: ${path.toHPath().path}", e)
 		} ?: run {
 			// Missing or corrupt (tomlkt throws beyond SerializationException): drop the
