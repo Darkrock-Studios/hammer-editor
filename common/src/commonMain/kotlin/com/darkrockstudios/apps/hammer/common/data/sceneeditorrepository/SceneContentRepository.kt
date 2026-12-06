@@ -417,9 +417,23 @@ class SceneContentRepository(
 		if (buffer?.dirty == true) launchSaveJob(buffer.content.scene)
 	}
 
-	/** Stores all currently-dirty buffers to disk via [persist], one per dirty scene. */
+	/**
+	 * Stores all currently-dirty buffers to disk via [persist], one per dirty scene. A scene that fails
+	 * does not stop the rest; the first failure is rethrown afterwards, with the others attached to it.
+	 */
 	suspend fun forEachDirtyBuffer(persist: suspend (SceneItem) -> Unit) {
-		getDirtyBufferScenes().forEach { persist(it) }
+		var failure: Exception? = null
+		for (scene in getDirtyBufferScenes()) {
+			try {
+				persist(scene)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				Napier.e("Failed to save scene ${scene.id}, continuing with the others", e)
+				failure?.addSuppressed(e) ?: run { failure = e }
+			}
+		}
+		failure?.let { throw it }
 	}
 
 	private fun launchSaveJob(sceneDef: SceneItem) {

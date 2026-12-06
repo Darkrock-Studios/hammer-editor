@@ -334,6 +334,36 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `Save all still saves the other scenes when one scene's temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (path.parent?.name == SceneDatasource.BUFFER_DIRECTORY && path.name.startsWith("3.")) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val stuck = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		val other = SceneItem(projDef, SceneItem.Type.Scene, 4, "Scene ID 4", 0)
+		service.loadSceneBuffer(stuck)
+		service.loadSceneBuffer(other)
+		contentRepo.onContentChanged(SceneContent(stuck, "Stuck scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		contentRepo.onContentChanged(SceneContent(other, "Other scene text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertTrue(contentRepo.hasDirtyBuffer(4))
+
+		assertFailsWith<java.io.IOException> { service.storeAllBuffers() }
+
+		assertTrue(contentRepo.hasDirtyBuffer(3))
+		assertFalse(contentRepo.hasDirtyBuffer(4))
+		ffs.read(repo.getSceneFilePath(4).toOkioPath()) { assertEquals("Other scene text", readUtf8()) }
+	}
+
+	@Test
 	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
