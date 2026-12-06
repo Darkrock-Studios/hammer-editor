@@ -86,8 +86,9 @@ actual fun EditorTopBar(
 				IconButton(
 					onClick = {
 						scope.launch {
-							component.storeSceneContent()
-							scope.launch { rootSnackbar.showSnackbar(strRes.get(Res.string.scene_editor_toast_save_successful)) }
+							if (component.storeSceneContent()) {
+								rootSnackbar.showSnackbar(strRes.get(Res.string.scene_editor_toast_save_successful))
+							}
 						}
 					},
 					modifier = Modifier.testTag(SCENE_EDITOR_SAVE_TAG),
