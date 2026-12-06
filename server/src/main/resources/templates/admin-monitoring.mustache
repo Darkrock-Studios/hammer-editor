@@ -193,7 +193,7 @@
 				{{/hasReaders}}
 			</section>
 
-			{{#languageToolEnabled}}
+			{{#languageToolFeatureEnabled}}
 			<!-- LanguageTool proxy usage: requests and distinct users -->
 			<section class="paper-section" id="mon-languagetool">
 				<div class="section-header">
@@ -259,7 +259,7 @@
 					</div>
 				{{/hasLanguageToolUsage}}
 			</section>
-			{{/languageToolEnabled}}
+			{{/languageToolFeatureEnabled}}
 
 			<!-- Editor reviews: "request an editor" requests, from sent to resolved -->
 			<section class="paper-section">
@@ -510,7 +510,7 @@
 			lineOptions: { hideDots: 0, regionFill: 0 }
 		});
 	})();
-	{{#languageToolEnabled}}
+	{{#languageToolFeatureEnabled}}
 	(function () {
 		var el = document.getElementById("mon-languagetool-chart");
 		if (!el) return;
@@ -533,7 +533,7 @@
 			lineOptions: { hideDots: 0, regionFill: 0 }
 		});
 	})();
-	{{/languageToolEnabled}}
+	{{/languageToolFeatureEnabled}}
 	(function () {
 		var el = document.getElementById("mon-reviews-chart");
 		if (!el) return;

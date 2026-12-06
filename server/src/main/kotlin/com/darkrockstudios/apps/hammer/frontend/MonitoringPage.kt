@@ -17,6 +17,7 @@ import com.darkrockstudios.apps.hammer.monitoring.EndpointStat
 import com.darkrockstudios.apps.hammer.monitoring.ErrorRepository
 import com.darkrockstudios.apps.hammer.monitoring.IgnoredErrorRule
 import com.darkrockstudios.apps.hammer.monitoring.LATENCY_OVERFLOW_MS
+import com.darkrockstudios.apps.hammer.monitoring.LanguageToolDay
 import com.darkrockstudios.apps.hammer.monitoring.LanguageToolStats
 import com.darkrockstudios.apps.hammer.monitoring.LanguageToolStatsRepository
 import com.darkrockstudios.apps.hammer.monitoring.LogLine
@@ -152,7 +153,6 @@ fun Route.adminMonitoringPages(
 			)
 			model.putAll(reviewStatsModel(reviews))
 			if (languageToolStatsRepository != null) {
-				model["languageToolEnabled"] = true
 				model.putAll(languageToolStatsModel(languageToolStatsRepository.overview(now)))
 			}
 
@@ -603,26 +603,26 @@ internal fun reviewStatsModel(stats: ReviewStats): Map<String, Any> {
 	)
 }
 
-internal fun languageToolStatsModel(stats: LanguageToolStats): Map<String, Any> {
-	val windows = listOf(stats.requests, stats.errors, stats.users)
-	return mapOf(
-		"hasLanguageToolUsage" to windows.any { it.h24 > 0 || it.d7 > 0 || it.d30 > 0 },
-		"ltRequests24h" to formatCount(stats.requests.h24),
-		"ltRequests7d" to formatCount(stats.requests.d7),
-		"ltRequests30d" to formatCount(stats.requests.d30),
-		"ltUsers24h" to formatCount(stats.users.h24),
-		"ltUsers7d" to formatCount(stats.users.d7),
-		"ltUsers30d" to formatCount(stats.users.d30),
-		"ltErrors30d" to formatCount(stats.errors.d30),
-		"languageToolChartJson" to Json.encodeToString(
-			LanguageToolChartPayload.serializer(),
-			LanguageToolChartPayload(
-				labels = stats.daily.map { formatInstant(it.day, "MMM dd", ZoneOffset.UTC) },
-				requests = stats.daily.map { it.requests },
-				users = stats.daily.map { it.users },
-			),
-		),
+internal fun languageToolStatsModel(stats: LanguageToolStats): Map<String, Any> = mapOf(
+	// The windows nest and errors are a subset of requests, so the 30d figures decide.
+	"hasLanguageToolUsage" to (stats.requests.d30 > 0 || stats.users.d30 > 0),
+	"ltRequests24h" to formatCount(stats.requests.h24),
+	"ltRequests7d" to formatCount(stats.requests.d7),
+	"ltRequests30d" to formatCount(stats.requests.d30),
+	"ltUsers24h" to formatCount(stats.users.h24),
+	"ltUsers7d" to formatCount(stats.users.d7),
+	"ltUsers30d" to formatCount(stats.users.d30),
+	"ltErrors30d" to formatCount(stats.errors.d30),
+	"languageToolChartJson" to buildLanguageToolChart(stats.daily),
+)
+
+internal fun buildLanguageToolChart(daily: List<LanguageToolDay>): String {
+	val payload = LanguageToolChartPayload(
+		labels = daily.map { formatInstant(it.day, "MMM dd", ZoneOffset.UTC) },
+		requests = daily.map { it.requests },
+		users = daily.map { it.users },
 	)
+	return Json.encodeToString(LanguageToolChartPayload.serializer(), payload)
 }
 
 internal fun formatTurnaround(d: Duration): String = when {
