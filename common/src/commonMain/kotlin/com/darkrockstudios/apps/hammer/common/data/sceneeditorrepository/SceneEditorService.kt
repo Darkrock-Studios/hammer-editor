@@ -266,15 +266,23 @@ class SceneEditorService(
 
 		val buffer = snapshot.buffer
 		if (success) {
-			statisticsRepository.markDirty()
-			writingSessionTracker.onSceneSaved(
-				sceneId = sceneItem.id,
-				newContent = buffer.content.coerceMarkdown(),
-				source = buffer.source,
-				revision = snapshot.revision,
-			)
-			if (buffer.source == UpdateSource.Editor && sceneContentRepository.getSceneBuffer(sceneItem.id) != null) {
-				sceneMetadataRepository.recordSceneActivity(sceneItem.id)
+			// The text is on disk by now, so a failure in this bookkeeping must not turn the save into
+			// a reported failure: the writer would be told to recover text that is already safe.
+			try {
+				statisticsRepository.markDirty()
+				writingSessionTracker.onSceneSaved(
+					sceneId = sceneItem.id,
+					newContent = buffer.content.coerceMarkdown(),
+					source = buffer.source,
+					revision = snapshot.revision,
+				)
+				if (buffer.source == UpdateSource.Editor && sceneContentRepository.getSceneBuffer(sceneItem.id) != null) {
+					sceneMetadataRepository.recordSceneActivity(sceneItem.id)
+				}
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				Napier.e("Scene ${sceneItem.id} was saved, but updating its statistics or activity failed", e)
 			}
 		}
 

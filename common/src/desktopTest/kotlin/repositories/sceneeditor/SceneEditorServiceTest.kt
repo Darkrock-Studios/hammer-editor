@@ -416,6 +416,24 @@ class SceneEditorServiceTest : BaseTest() {
 		}
 
 	@Test
+	fun `Store scene buffer still reports success when the post-save bookkeeping fails`() =
+		runTest(mainTestDispatcher) {
+			val service = initializedService()
+			val scene = service.getSceneItemFromId(3)!!
+
+			service.loadSceneBuffer(scene)
+			service.onContentChanged(SceneContent(scene, "Edited body"), UpdateSource.Editor)
+			advanceUntilIdle()
+			coEvery { writingSessionTracker.onSceneSaved(any(), any(), any(), any()) } throws IllegalStateException("tracker down")
+
+			val stored = service.storeSceneBuffer(scene)
+
+			assertTrue(stored)
+			val path = service.getSceneFilePathOrNull(3)!!.toOkioPath()
+			ffs.read(path) { assertEquals("Edited body", readUtf8()) }
+		}
+
+	@Test
 	fun `Autosave records writing activity without an explicit full save`() =
 		runTest(mainTestDispatcher) {
 			val service = initializedService()
