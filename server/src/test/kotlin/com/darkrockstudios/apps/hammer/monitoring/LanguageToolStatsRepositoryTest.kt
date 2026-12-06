@@ -28,7 +28,7 @@ class LanguageToolStatsRepositoryTest : BaseTest() {
 		setupKoin()
 		metrics = ApiMetricDao(db)
 		activity = UserActivityDao(db)
-		repository = LanguageToolStatsRepository(MetricsRepository(metrics), activity)
+		repository = LanguageToolStatsRepository(metrics, activity)
 	}
 
 	private suspend fun createAccount(email: String): Long =
@@ -39,7 +39,7 @@ class LanguageToolStatsRepositoryTest : BaseTest() {
 		route: String,
 		requests: Long,
 		errors: Long = 0,
-		size: String = MetricsRepository.BUCKET_HOUR,
+		size: String = "HOUR",
 	) = metrics.upsertBucket(
 		bucketStart = Instant.parse(start), bucketSize = size, route = route, method = "POST",
 		requestCount = requests, errorCount = errors, totalDurationMs = 0,
@@ -93,9 +93,9 @@ class LanguageToolStatsRepositoryTest : BaseTest() {
 	fun `windows split requests by age`() = runTest {
 		bucket("2026-01-15T10:00:00Z", CHECK, requests = 1)
 		bucket("2026-01-12T10:00:00Z", CHECK, requests = 10)
-		bucket("2025-12-26T00:00:00Z", CHECK, requests = 100, size = MetricsRepository.BUCKET_DAY)
+		bucket("2025-12-26T00:00:00Z", CHECK, requests = 100, size = "DAY")
 		// A DAY bucket starting at midnight six days ago is inside the 7d window.
-		bucket("2026-01-09T00:00:00Z", CHECK, requests = 1000, size = MetricsRepository.BUCKET_DAY)
+		bucket("2026-01-09T00:00:00Z", CHECK, requests = 1000, size = "DAY")
 
 		val stats = repository.overview(now)
 
@@ -119,7 +119,7 @@ class LanguageToolStatsRepositoryTest : BaseTest() {
 	@Test
 	fun `daily series is gapless zero filled and merges hour and day buckets`() = runTest {
 		bucket("2026-01-10T03:00:00Z", CHECK, requests = 2)
-		bucket("2026-01-10T00:00:00Z", CHECK, requests = 3, size = MetricsRepository.BUCKET_DAY)
+		bucket("2026-01-10T00:00:00Z", CHECK, requests = 3, size = "DAY")
 
 		val stats = repository.overview(now)
 

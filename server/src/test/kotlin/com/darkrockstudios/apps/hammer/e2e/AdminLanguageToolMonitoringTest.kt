@@ -75,6 +75,10 @@ class AdminLanguageToolMonitoringEnabledTest : AdminLanguageToolMonitoringBase()
 class AdminLanguageToolMonitoringDisabledTest : AdminLanguageToolMonitoringBase() {
 	@Test
 	fun `the overview has no languagetool section when the feature is off`() {
-		assertFalse(overviewPage().contains(SECTION))
+		val body = overviewPage()
+
+		assertFalse(body.contains(SECTION))
+		// An empty interpolation would be a JavaScript syntax error that stops every chart on the page.
+		assertFalse(body.contains("var data = ;"))
 	}
 }

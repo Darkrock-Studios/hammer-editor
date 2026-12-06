@@ -6,7 +6,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -14,6 +17,18 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 class LanguageToolStatsModelTest {
+
+	private lateinit var previousLocale: Locale
+
+	// The formatters follow the JVM default locale; pin it so "1,234" and "Jan 14" hold anywhere.
+	@BeforeEach
+	fun pinLocale() {
+		previousLocale = Locale.getDefault()
+		Locale.setDefault(Locale.US)
+	}
+
+	@AfterEach
+	fun restoreLocale() = Locale.setDefault(previousLocale)
 
 	private val day = Instant.parse("2026-01-15T00:00:00Z")
 

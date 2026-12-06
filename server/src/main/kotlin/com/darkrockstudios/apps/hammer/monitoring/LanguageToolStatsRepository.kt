@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.User_activity
 import com.darkrockstudios.apps.hammer.base.http.API_ROUTE_PREFIX
 import com.darkrockstudios.apps.hammer.base.http.HammerService
 import com.darkrockstudios.apps.hammer.base.http.SERVICES_ROUTE
+import com.darkrockstudios.apps.hammer.database.ApiMetricDao
 import com.darkrockstudios.apps.hammer.database.UserActivityDao
 import com.darkrockstudios.apps.hammer.utilities.truncateToUtcDay
 import kotlin.time.Duration.Companion.days
@@ -17,13 +18,13 @@ import kotlin.time.Instant
  * [ActivityType.LANGUAGETOOL] rows of the user activity table.
  */
 class LanguageToolStatsRepository(
-	private val metricsRepository: MetricsRepository,
+	private val apiMetricDao: ApiMetricDao,
 	private val userActivityDao: UserActivityDao,
 ) {
 
 	suspend fun overview(now: Instant): LanguageToolStats {
 		val firstDay = (now - 30.days).truncateToUtcDay()
-		val buckets = (metricsRepository.getHourBucketsSince(firstDay) + metricsRepository.getDayBucketsSince(firstDay))
+		val buckets = (apiMetricDao.getBucketsSince(BUCKET_HOUR, firstDay) + apiMetricDao.getBucketsSince(BUCKET_DAY, firstDay))
 			.filter { isLanguageToolRoute(it.route) }
 		val activity = userActivityDao.getActivitySince(firstDay)
 			.filter { it.activity_type == ActivityType.LANGUAGETOOL.dbValue }
@@ -68,6 +69,12 @@ class LanguageToolStatsRepository(
 
 	private fun isLanguageToolRoute(route: String): Boolean =
 		route.startsWith("/$API_ROUTE_PREFIX/$SERVICES_ROUTE/") && route.contains("/${HammerService.LANGUAGETOOL}/")
+
+	private companion object {
+		// The bucket sizes the API metrics are stored under (api_metric_bucket.bucket_size).
+		const val BUCKET_HOUR = "HOUR"
+		const val BUCKET_DAY = "DAY"
+	}
 }
 
 data class LanguageToolStats(

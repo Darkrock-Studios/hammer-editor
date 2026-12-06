@@ -510,6 +510,7 @@
 			lineOptions: { hideDots: 0, regionFill: 0 }
 		});
 	})();
+	{{#languageToolEnabled}}
 	(function () {
 		var el = document.getElementById("mon-languagetool-chart");
 		if (!el) return;
@@ -532,6 +533,7 @@
 			lineOptions: { hideDots: 0, regionFill: 0 }
 		});
 	})();
+	{{/languageToolEnabled}}
 	(function () {
 		var el = document.getElementById("mon-reviews-chart");
 		if (!el) return;
