@@ -304,6 +304,32 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `A save still succeeds when its temp recovery file cannot be deleted`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Text that gets saved"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val snapshot = assertNotNull(contentRepo.snapshotBuffer(3))
+		failDeletes = true
+
+		assertTrue(contentRepo.persistBuffer(snapshot, repo.getSceneFilePath(3)))
+
+		assertFalse(contentRepo.hasDirtyBuffer(3))
+		ffs.read(repo.getSceneFilePath(3).toOkioPath()) { assertEquals("Text that gets saved", readUtf8()) }
+	}
+
+	@Test
 	fun `A temp save still writing when the scene is saved leaves no temp file`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
