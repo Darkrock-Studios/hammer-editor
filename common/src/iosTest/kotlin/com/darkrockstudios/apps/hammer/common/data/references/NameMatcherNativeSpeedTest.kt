@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.measureTime
+import kotlin.time.measureTimedValue
 
 /**
  * Kotlin/Native's regex engine runs a lookbehind by scanning back from every position, which made
@@ -26,9 +26,8 @@ class NameMatcherNativeSpeedTest {
 		val text = buildString { while (length < 20_000) append(paragraph) }
 		val paragraphs = text.length / paragraph.length
 
-		var hits: List<MatchHit> = emptyList()
-		val elapsed = measureTime {
-			hits = WholeWordCaseSensitiveMatcher().findMatches(text, entries, includeAllCaps = true, includePlurals = true)
+		val (hits, elapsed) = measureTimedValue {
+			WholeWordCaseSensitiveMatcher().findMatches(text, entries, includeAllCaps = true, includePlurals = true)
 		}
 
 		// Mia, Ubud, Sayuri, Café, Donnerstag, Sommer and Kenji once each per paragraph; not "Familia" or "Bürokratie".

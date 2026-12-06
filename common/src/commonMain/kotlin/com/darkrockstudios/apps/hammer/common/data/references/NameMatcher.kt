@@ -45,13 +45,15 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 
 	private class Owner(val entryId: Int, val form: String, val kind: MatchKind)
 
+	/** A text to look for, and the entries a match of it counts for. */
+	private class Form(val text: String, val owners: List<Owner>)
+
 	private class Compiled(
 		val entries: List<MatchableEntry>,
 		val includeAllCaps: Boolean,
 		val includePlurals: Boolean,
 		/** Every form, keyed by its first character, longest first. */
-		val formsByFirstChar: Map<Char, List<String>>,
-		val owners: Map<String, List<Owner>>,
+		val formsByFirstChar: Map<Char, List<Form>>,
 	)
 
 	@Volatile
@@ -65,32 +67,26 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 	): List<MatchHit> {
 		if (text.isEmpty() || entries.isEmpty()) return emptyList()
 
-		val compiled = compile(entries, includeAllCaps, includePlurals)
-		if (compiled.formsByFirstChar.isEmpty()) return emptyList()
+		val formsByFirstChar = compile(entries, includeAllCaps, includePlurals).formsByFirstChar
 
 		val hits = mutableListOf<MatchHit>()
 		var start = 0
 		while (start < text.length) {
-			val form = matchAt(text, start, compiled.formsByFirstChar)
-			if (form == null) {
-				start++
-				continue
+			val form = matchAt(text, start, formsByFirstChar)
+			form?.owners?.forEach { owner ->
+				hits.add(MatchHit(owner.entryId, owner.form, start until start + form.text.length, owner.kind))
 			}
-			val range = start until start + form.length
-			for (owner in compiled.owners.getValue(form)) {
-				hits.add(MatchHit(owner.entryId, owner.form, range, owner.kind))
-			}
-			start += form.length
+			start += form?.text?.length ?: 1
 		}
 		return hits
 	}
 
 	/** The longest form that starts at [start] as a whole word, or null. */
-	private fun matchAt(text: String, start: Int, formsByFirstChar: Map<Char, List<String>>): String? {
+	private fun matchAt(text: String, start: Int, formsByFirstChar: Map<Char, List<Form>>): Form? {
 		val candidates = formsByFirstChar[text[start]] ?: return null
 		if (isWordCharBefore(text, start)) return null
 		return candidates.firstOrNull { form ->
-			text.startsWith(form, start) && !isWordCharAt(text, start + form.length)
+			text.startsWith(form.text, start) && !isWordCharAt(text, start + form.text.length)
 		}
 	}
 
@@ -117,40 +113,37 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		}
 		// Where one text is several kinds of variant (an entry named "BOB" and the caps of "Bob"),
 		// only its most literal owners count.
-		val resolved = owners.mapValues { (_, list) ->
+		val forms = owners.map { (text, list) ->
 			val best = list.minOf { it.kind }
-			list.filter { it.kind == best }.distinctBy { it.entryId }
+			Form(text, list.filter { it.kind == best }.distinctBy { it.entryId })
 		}
 
-		val formsByFirstChar = resolved.keys
-			.sortedByDescending { it.length }
-			.groupBy { it.first() }
-		return Compiled(entries, includeAllCaps, includePlurals, formsByFirstChar, resolved).also { cache = it }
+		val formsByFirstChar = forms
+			.sortedByDescending { it.text.length }
+			.groupBy { it.text.first() }
+		return Compiled(entries, includeAllCaps, includePlurals, formsByFirstChar).also { cache = it }
 	}
 
 	companion object {
 		private val PLURAL_SUFFIXES = listOf("s", "es")
 
-		// A match may not touch a letter, combining mark, digit or underscore in any script on either
-		// side; punctuation and whitespace are fine. This is more permissive than a regex `\b`, which
-		// fails when the name itself starts or ends with a non-word character (e.g. an alias "Mr. Smith").
-		private val WORD_CATEGORY_GROUPS = setOf('L', 'M', 'N')
-
 		// Kotlin has no character category for a code point outside the basic plane, so a surrogate pair
 		// is checked with this single-character class. It only runs beside a candidate match.
 		private val SUPPLEMENTARY_WORD_CHAR = Regex("""[\p{L}\p{M}\p{N}]""")
 
-		private fun isWordChar(char: Char): Boolean =
-			char == '_' || char.category.code[0] in WORD_CATEGORY_GROUPS
+		// A match may not touch a letter, combining mark, digit or underscore in any script on either
+		// side; punctuation and whitespace are fine. This is more permissive than a regex `\b`, which
+		// fails when the name itself starts or ends with a non-word character (e.g. an alias "Mr. Smith").
+		private fun isWordChar(char: Char): Boolean = when (char.category.code[0]) {
+			'L', 'M', 'N' -> true
+			else -> char == '_'
+		}
 
 		/** Whether the code point ending just before [index] is a word character. */
 		private fun isWordCharBefore(text: String, index: Int): Boolean {
 			if (index == 0) return false
-			val char = text[index - 1]
-			if (char.isLowSurrogate() && index >= 2 && text[index - 2].isHighSurrogate()) {
-				return SUPPLEMENTARY_WORD_CHAR.matches(text.substring(index - 2, index))
-			}
-			return isWordChar(char)
+			val isPair = index >= 2 && text[index - 1].isLowSurrogate() && text[index - 2].isHighSurrogate()
+			return isWordCharAt(text, if (isPair) index - 2 else index - 1)
 		}
 
 		/** Whether the code point starting at [index] is a word character. */
