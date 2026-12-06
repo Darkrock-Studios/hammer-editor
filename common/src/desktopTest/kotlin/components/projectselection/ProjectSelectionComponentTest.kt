@@ -27,6 +27,7 @@ import com.darkrockstudios.apps.hammer.common.data.changelog.ChangelogRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.util.UrlLauncher
+import getProjectDef
 import getProjectsDirectory
 import io.mockk.*
 import kotlinx.coroutines.flow.SharedFlow
@@ -281,6 +282,28 @@ class ProjectSelectionComponentTest : BaseTest() {
 		assertEquals(ProjectSelection.IntroStage.Deciding, stageBeforeDeciding)
 		assertTrue(component.showingIntro())
 		assertFalse(storedNuxState().introShown)
+	}
+
+	@Test
+	fun `A fresh install installs the example project`() = runTest(mainTestDispatcher) {
+		newUser()
+
+		newComponent()
+		advanceUntilIdle()
+
+		verify(exactly = 1) { exampleProjectRepository.install(null) }
+	}
+
+	@Test
+	fun `A fresh install leaves an existing project with the example's name alone`() = runTest(mainTestDispatcher) {
+		newUser()
+		every { projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME) } returns
+			getProjectDef(ExampleProjectRepository.PROJECT_NAME)
+
+		newComponent()
+		advanceUntilIdle()
+
+		verify(exactly = 0) { exampleProjectRepository.install(any()) }
 	}
 
 	@Test
