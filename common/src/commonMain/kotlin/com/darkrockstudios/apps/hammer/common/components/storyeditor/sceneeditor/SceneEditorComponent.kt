@@ -32,6 +32,7 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEd
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryUseCase
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -209,8 +210,26 @@ class SceneEditorComponent(
 		// Auto-confirm reference matches before flushing the buffer. Running this
 		// first lets the resulting metadata write piggyback on the same dirty-mark
 		// that the buffer save will trigger, instead of fighting it for the hash.
-		autoConfirmReferences(sceneDef)
-		sceneEditor.storeSceneBuffer(sceneDef)
+		// Reference confirmation is a convenience on top of the save, so a failure there is logged
+		// and must not stop the writer's text from being written.
+		try {
+			autoConfirmReferences(sceneDef)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			Napier.e("Failed to auto-confirm references for scene ${sceneDef.id}", e)
+		}
+		val saved = try {
+			sceneEditor.storeSceneBuffer(sceneDef)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			Napier.e("Failed to save scene ${sceneDef.id}", e)
+			false
+		}
+		// The save button, its shortcut and the menu item all land here, so a failure is reported once for all.
+		if (!saved) showToast(Res.string.scene_editor_toast_save_failed)
+		saved
 	}
 
 	override fun onContentChanged(content: PlatformRichText) {
