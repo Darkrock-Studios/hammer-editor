@@ -288,8 +288,6 @@ class ProjectsListComponent(
 	private fun showUnreadableProjectsOnce(projects: List<ProjectData>) {
 		if (
 			!unreadableDialogShown &&
-			// The reload that ends a retry decides.
-			retryJob?.isActive != true &&
 			projects.any { it.unreadableReason != null } &&
 			modalRouterState.value.child?.instance is ProjectsList.ModalDestination.None
 		) {
@@ -334,6 +332,7 @@ class ProjectsListComponent(
 		// A retry may be migrating any project, the example included.
 		if (retryJob?.isActive == true) return
 		if (state.value.projects.any { it.definition == projectDef && it.unreadableReason != null }) {
+			unreadableDialogShown = true
 			modalRouter.showUnreadableProjects()
 			return
 		}
@@ -485,7 +484,6 @@ class ProjectsListComponent(
 	override fun retryUnreadableProjects() {
 		modalRouter.dismiss()
 		if (retryJob?.isActive == true) return
-		unreadableDialogShown = false
 		retryJob = scope.launch {
 			try {
 				withContext(dispatcherIo) { dataMigrator.handleDataMigration() }
@@ -494,7 +492,11 @@ class ProjectsListComponent(
 			} catch (e: Exception) {
 				Napier.w("Retrying the data migration failed", e)
 			}
-			withContext(dispatcherMain) { loadProjectList() }
+			withContext(dispatcherMain) {
+				// Reset only now, so the dialog is not raised again while the migration runs.
+				unreadableDialogShown = false
+				loadProjectList()
+			}
 		}
 	}
 

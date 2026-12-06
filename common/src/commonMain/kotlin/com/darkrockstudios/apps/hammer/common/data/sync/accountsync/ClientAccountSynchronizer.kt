@@ -466,7 +466,10 @@ class ClientAccountSynchronizer(
 		}
 
 		deletedProjects.forEach { (_, projectDef) ->
-			if (projectDef != null) {
+			// Its content may not be upgraded yet; the folder stays rather than lose it.
+			if (projectDef != null && !projectsRepository.isUpgraded(projectDef)) {
+				Napier.w("Kept '${projectDef.name}', deleted on the server: it is not yet upgraded")
+			} else if (projectDef != null) {
 				onLog(
 					syncAccLogI(
 						strRes.get(
