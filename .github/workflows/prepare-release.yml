@@ -580,7 +580,9 @@ jobs:
 
           # The app inside the DMG is what actually runs, so check it too.
           MOUNT="$(mktemp -d)"
-          hdiutil attach dmg/hammer.dmg -mountpoint "$MOUNT" -nobrowse -readonly
+          # The DMG carries the license agreement, which hdiutil asks to accept on stdin and
+          # otherwise cancels the attach; PAGER=cat keeps it from waiting on a pager as well.
+          PAGER=cat hdiutil attach dmg/hammer.dmg -mountpoint "$MOUNT" -nobrowse -readonly <<< "Y"
           trap 'hdiutil detach "$MOUNT" -force || true' EXIT
           APP="$(find "$MOUNT" -maxdepth 1 -name '*.app' -print -quit)"
           codesign --verify --deep --strict --verbose=2 "$APP"
