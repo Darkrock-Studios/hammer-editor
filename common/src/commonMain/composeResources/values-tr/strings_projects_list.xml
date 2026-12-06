@@ -145,4 +145,12 @@
 	<string name="move_to_group_no_results">No groups match</string>
 	<string name="move_to_group_move_button">Move</string>
 	<string name="move_to_group_cancel_button">Cancel</string>
+	<string name="projects_list_card_unreadable">Can't be read right now</string>
+	<string name="projects_list_not_upgraded">Could not be upgraded to this version of Hammer</string>
+	<string name="unreadable_projects_title">Some projects can't be read</string>
+	<string name="unreadable_projects_body">Hammer couldn't read or upgrade these projects, so it left them for now. Your files are still there.</string>
+	<string name="unreadable_projects_folder">Projects folder: %1$s</string>
+	<string name="unreadable_projects_cloud_hint">This usually means the projects folder is on a cloud drive, such as Proton Drive, OneDrive or iCloud, whose app isn't running, or that the files are kept online only. Start the drive's app or make the folder available offline, then try again.</string>
+	<string name="unreadable_projects_retry_button">Try again</string>
+	<string name="unreadable_projects_close_button">Close</string>
 </resources>
