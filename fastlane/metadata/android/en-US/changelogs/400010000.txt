@@ -1,0 +1,4 @@
+Hammer 4.0: plugins for grammar checking and more, images in your projects, Timeline 2.0 with multiple timelines, co-authoring, project groups, Standard Manuscript Format export, full keyboard navigation, paragraph alignment and a better format bar. Existing projects are upgraded automatically; back them up first. Servers upgrade from 3.12.0 or later.
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v4.0.0
