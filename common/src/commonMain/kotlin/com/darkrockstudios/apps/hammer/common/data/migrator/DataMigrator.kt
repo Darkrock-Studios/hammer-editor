@@ -9,6 +9,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetada
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import io.github.aakira.napier.Napier
+import okio.IOException
 import okio.Path.Companion.toPath
 import org.koin.mp.KoinPlatform.getKoin
 
@@ -35,20 +36,32 @@ open class DataMigrator(
 		return migrators
 	}
 
+	/** Leaves out a project whose metadata cannot be read. */
 	private fun getProjects(): List<ProjectData> {
 		val projDir = globalSettingsStore.globalSettings.projectsDirectory.toPath()
-		val projects = projectsRepository.getProjects(projDir.toHPath()).map { projDef ->
-			val metadata = projectMetadataDatasource.loadMetadata(projDef)
-			ProjectData(projDef, metadata)
+		return projectsRepository.getProjects(projDir.toHPath()).mapNotNull { projDef ->
+			try {
+				ProjectData(projDef, projectMetadataDatasource.loadMetadata(projDef))
+			} catch (e: IOException) {
+				logSkipped(projDef, e)
+				null
+			}
 		}
-		return projects
 	}
 
+	/**
+	 * A project that cannot be read or upgraded, such as an online-only file on a cloud drive whose
+	 * client is not running, is left as it is at its old data version, which the next run retries;
+	 * the rest carry on.
+	 */
 	suspend fun handleDataMigration() {
 		// Healed projects start at data version 0, so they are migrated below.
-		val healed = projectsRepository.healUnmarkedProjectDirectories()
+		val healed = tryStep("heal unmarked projects") { projectsRepository.healUnmarkedProjectDirectories() }
+			?: emptyList()
 		// Before migrating, so an outdated example is replaced rather than migrated.
-		refreshExampleProject.value(projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME))
+		tryStep("refresh the example project") {
+			refreshExampleProject.value(projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME))
+		}
 
 		if (checkIfMigrationNeeded()) {
 			doMigration()
@@ -59,11 +72,26 @@ open class DataMigrator(
 
 		// Migration3_4 moves a pre-4 settings file, stale sync baseline included, into place only
 		// after the heal reset the project's sync state.
-		healed.forEach { projectsRepository.resetSyncStateAfterRestore(it, serverKnowsProject = false) }
+		healed.forEach {
+			tryStep("reset sync state of '${it.name}'") {
+				projectsRepository.resetSyncStateAfterRestore(it, serverKnowsProject = false)
+			}
+		}
 
-		projectsRepository.resolveDuplicateProjectIds()
+		tryStep("resolve duplicate project ids") { projectsRepository.resolveDuplicateProjectIds() }
 		// Last, once the steps above have put every project where it stays.
-		projectsRepository.removeOrphanedProjectCaches()
+		tryStep("remove orphaned project caches") { projectsRepository.removeOrphanedProjectCaches() }
+	}
+
+	private inline fun <T> tryStep(step: String, block: () -> T): T? = try {
+		block()
+	} catch (e: IOException) {
+		Napier.w("Data migration could not $step", e)
+		null
+	}
+
+	private fun logSkipped(projectDef: ProjectDef, e: Exception) {
+		Napier.w("Project '${projectDef.name}' could not be read or upgraded; leaving it as it is", e)
 	}
 
 	fun checkIfMigrationNeeded(): Boolean {
@@ -79,7 +107,12 @@ open class DataMigrator(
 		val migrators = getMigrators()
 
 		projects.forEach { projectData ->
-			migrateProject(projectData, migrators)
+			// Any failure, not just IO: one project's bad data must not keep the app from starting.
+			try {
+				migrateProject(projectData, migrators)
+			} catch (e: Exception) {
+				logSkipped(projectData.projectDef, e)
+			}
 		}
 	}
 
@@ -87,7 +120,7 @@ open class DataMigrator(
 	private fun repairMigratedProjects() {
 		getProjects()
 			.filter { it.projectMetadata.info.dataVersion >= ENTRY_IMAGES_PROMOTED_VERSION }
-			.forEach { entryImagePromoter.promote(it.projectDef) }
+			.forEach { tryStep("promote entry images of '${it.projectDef.name}'") { entryImagePromoter.promote(it.projectDef) } }
 	}
 
 	/** Brings one project up to the current data version, e.g. one just restored from a backup. */

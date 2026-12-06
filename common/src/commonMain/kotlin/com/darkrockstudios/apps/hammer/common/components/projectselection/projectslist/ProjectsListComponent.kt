@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.components.projectselection.GroupD
 import com.darkrockstudios.apps.hammer.common.components.projectselection.MoveTarget
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectData
 import com.darkrockstudios.apps.hammer.common.components.savableState
+import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.Info
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
@@ -23,12 +24,15 @@ import com.darkrockstudios.apps.hammer.common.data.imagesrepository.readImageFil
 import com.darkrockstudios.apps.hammer.common.data.importer.ImportPreview
 import com.darkrockstudios.apps.hammer.common.data.importer.StoryImporterRegistry
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
+import com.darkrockstudios.apps.hammer.common.data.migrator.PROJECT_DATA_VERSION
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.readStoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.GroupDef
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsService
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsCacheReader
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
@@ -51,6 +55,7 @@ import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.common.util.lifecycleCoroutineScope
 import com.darkrockstudios.apps.hammer.project_home_action_import_toast_failure
 import com.darkrockstudios.apps.hammer.project_home_action_import_toast_success
+import com.darkrockstudios.apps.hammer.projects_list_not_upgraded
 import com.darkrockstudios.apps.hammer.projects_list_toast_delete_failed
 import com.darkrockstudios.apps.hammer.projects_list_toast_leave_failed
 import com.darkrockstudios.apps.hammer.projects_list_toast_sync_complete
@@ -79,6 +84,7 @@ import okio.Path.Companion.toPath
 import org.koin.core.component.inject
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData as StoredData
 
 class ProjectsListComponent(
@@ -103,12 +109,17 @@ class ProjectsListComponent(
 	private val toml: Toml by inject()
 	private val strRes: StrRes by inject()
 	private val clock: Clock by inject()
+	private val dataMigrator: DataMigrator by inject()
 
 	private var loadProjectsJob: Job? = null
 	private var syncProjectsJob: Job? = null
 	private var importPreviewJob: Job? = null
 	private val importPreviewLock = Mutex()
 	private var syncScope: CoroutineScope? = null
+
+	/** Raised by itself once, and again after each retry; a tap on an unreadable row raises it too. */
+	private var unreadableDialogShown = false
+	private var retryJob: Job? = null
 
 	private val modalRouter = ProjectListModalRouter(
 		componentContext = componentContext,
@@ -224,36 +235,59 @@ class ProjectsListComponent(
 		loadProjectsJob = scope.launch {
 			val tree = projectsRepository.getProjectTree(projectsDir)
 			val groups = tree.groups.map { GroupData(it, collapsed = it.id in tree.collapsed) }
+			val notUpgraded = strRes.get(Res.string.projects_list_not_upgraded)
 			val projectData = tree.projects.parallelMap { projectDef ->
-				// The project can be deleted concurrently
 				val metadata = try {
 					projectsRepository.loadProjectMetadata(projectDef)
-				} catch (_: IOException) {
-					null
+				} catch (e: IOException) {
+					// Deleted, or became unreadable, since the scan; the next load lists it as unreadable.
+					Napier.w("Failed to load metadata for project: ${projectDef.name}", e)
+					return@parallelMap null
 				}
-				if (metadata != null) {
-					val storedData = loadStoredProjectData(projectDef)
-					val cover = storedData.coverImageId?.let { findCover(projectDef, it) }
-					ProjectData(
-						definition = projectDef,
-						metadata = metadata,
-						storedData = storedData,
-						totalWords = statisticsCacheReader.loadTotalWords(projectDef),
-						coverImagePath = cover?.first,
-						coverImageVersion = cover?.second,
-					)
-				} else {
-					Napier.d { "Failed to load metadata for project: ${projectDef.name}" }
-					null
+				// The data migration left it as it was, having failed to read or upgrade it.
+				if (metadata.info.dataVersion < PROJECT_DATA_VERSION) {
+					return@parallelMap ProjectData(projectDef, metadata, unreadableReason = notUpgraded)
 				}
+				val storedData = loadStoredProjectData(projectDef)
+				val cover = storedData.coverImageId?.let { findCover(projectDef, it) }
+				ProjectData(
+					definition = projectDef,
+					metadata = metadata,
+					storedData = storedData,
+					totalWords = statisticsCacheReader.loadTotalWords(projectDef),
+					coverImagePath = cover?.first,
+					coverImageVersion = cover?.second,
+				)
 			}.filterNotNull().sortedByDescending { it.metadata.info.lastAccessed }
+			val unreadableRows = tree.unreadable.map {
+				// The real id is in the file that cannot be read; this one never leaves the list.
+				val def = ProjectDef(ProjectId("unreadable:${it.path.path}"), it.name, it.path)
+				// Nothing else of the project is read: its files may be as unreadable as this one.
+				val metadata = ProjectMetadata(Info(created = Instant.DISTANT_PAST))
+				ProjectData(def, metadata, unreadableReason = it.reason) to it.parentId
+			}
+			val placement = tree.placement + unreadableRows.associate { (row, parent) -> row.definition.id to parent }
+			val projects = projectData + unreadableRows.map { (row, _) -> row }
 
 			withContext(dispatcherMain) {
 				_state.getAndUpdate {
-					it.copy(projects = projectData, groups = groups, placement = tree.placement)
+					it.copy(projects = projects, groups = groups, placement = placement)
 				}
 				loadProjectsJob = null
+				showUnreadableProjectsOnce(projects)
 			}
+		}
+	}
+
+	private fun showUnreadableProjectsOnce(projects: List<ProjectData>) {
+		if (
+			!unreadableDialogShown &&
+			projects.any { it.unreadableReason != null } &&
+			// Left for a later load while another dialog, such as the startup sync, is open.
+			modalRouterState.value.child?.instance is ProjectsList.ModalDestination.None
+		) {
+			unreadableDialogShown = true
+			modalRouter.showUnreadableProjects()
 		}
 	}
 
@@ -290,6 +324,12 @@ class ProjectsListComponent(
 	}
 
 	override fun selectProject(projectDef: ProjectDef) {
+		// A retry may be migrating any project, the example included.
+		if (retryJob?.isActive == true) return
+		if (state.value.projects.any { it.definition == projectDef && it.unreadableReason != null }) {
+			modalRouter.showUnreadableProjects()
+			return
+		}
 		updateLastAccessed(projectDef)
 		onProjectSelected(projectDef)
 	}
@@ -434,6 +474,24 @@ class ProjectsListComponent(
 	override fun showMoveToGroup(target: MoveTarget) = modalRouter.showMoveToGroup(target)
 
 	override fun dismissGroupModal() = modalRouter.dismiss()
+
+	override fun retryUnreadableProjects() {
+		modalRouter.dismiss()
+		if (retryJob?.isActive == true) return
+		unreadableDialogShown = false
+		retryJob = scope.launch {
+			try {
+				withContext(dispatcherIo) { dataMigrator.handleDataMigration() }
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				Napier.w("Retrying the data migration failed", e)
+			}
+			withContext(dispatcherMain) { loadProjectList() }
+		}
+	}
+
+	override fun dismissUnreadableProjects() = modalRouter.dismiss()
 
 	override suspend fun loadProjectMetadata(projectDef: ProjectDef): ProjectMetadata {
 		return projectsRepository.loadProjectMetadata(projectDef)

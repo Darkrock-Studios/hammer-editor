@@ -13,11 +13,16 @@ import createProject
 import getProject1Def
 import getProjectDef
 import net.peanuuutz.tomlkt.Toml
+import okio.ForwardingFileSystem
+import okio.IOException
+import okio.Path
+import okio.Source
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -136,6 +141,25 @@ class ProjectMetadataDatasourceTest : BaseTest() {
 		assertFalse(metadata.info.syncEnabled)
 		assertEquals(metadata, projectMetadataDatasource.readMetadata(def))
 		assertEquals(metadata.info.projectId, projectMetadataDatasource.loadProjectId(def.path))
+	}
+
+	@Test
+	fun `Unreadable project metadata throws and leaves the file as it is`() {
+		createProject(fileSystem, PROJECT_2_NAME)
+		val def = getProjectDef(PROJECT_2_NAME)
+		val path = projectMetadataDatasource.getMetadataPath(def.path).toOkioPath()
+		val original = fileSystem.read(path) { readUtf8() }
+		// An online-only file on a cloud drive whose sync client is not running.
+		val offline = object : ForwardingFileSystem(fileSystem) {
+			override fun source(file: Path): Source =
+				if (file == path) throw IOException("The cloud file provider is not running") else super.source(file)
+		}
+		val datasource = ProjectMetadataDatasource(fileSystem = offline, toml = toml)
+
+		assertFailsWith<IOException> { datasource.loadMetadata(def) }
+		assertFailsWith<IOException> { datasource.loadProjectId(def.path) }
+
+		assertEquals(original, fileSystem.read(path) { readUtf8() })
 	}
 
 	@Test

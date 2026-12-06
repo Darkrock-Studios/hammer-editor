@@ -290,6 +290,8 @@ fun fakeProjectsList(
 	override fun showGroupDescription(groupDef: GroupDef) {}
 	override fun showMoveToGroup(target: MoveTarget) {}
 	override fun dismissGroupModal() {}
+	override fun retryUnreadableProjects() {}
+	override fun dismissUnreadableProjects() {}
 
 	override fun showToast(scope: CoroutineScope, message: StringResource, vararg params: Any) {}
 	override fun showToast(scope: CoroutineScope, message: String) {}

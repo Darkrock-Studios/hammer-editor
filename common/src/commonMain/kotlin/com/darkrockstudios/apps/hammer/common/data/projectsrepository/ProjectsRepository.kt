@@ -78,6 +78,7 @@ import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * Told when a project's id changes; see [ProjectsRepository.addProjectIdChangeListener]. One bound in
@@ -233,7 +234,11 @@ class ProjectsRepository(
 		byId.filterValues { it.size > 1 }.forEach { (projectId, holders) ->
 			val keeper = holders.minWith(
 				compareBy<ProjectDef> { !hasSyncJournal(it) }
-					.thenBy { projectsMetadataDatasource.loadMetadata(it).info.created }
+					// An unreadable holder sorts last rather than stopping the whole pass.
+					.thenBy {
+						runCatching { projectsMetadataDatasource.loadMetadata(it).info.created }.getOrNull()
+							?: Instant.DISTANT_FUTURE
+					}
 			)
 			holders.filter { it != keeper }.forEach { duplicate ->
 				val newId = ProjectId.randomUUID()
@@ -400,7 +405,8 @@ class ProjectsRepository(
 	 * if it contains a [ProjectMetadata.FILENAME] file and its (decoded) name is a valid project name.
 	 * Each id is read from that file, minted if it has none (see
 	 * [ProjectMetadataDatasource.loadProjectId]). A project deleted while the list is built is left
-	 * out. Groups are not read; [getProjectTree] lists them.
+	 * out, as is one whose file cannot be read ([getProjectTree] lists those). Groups are not read;
+	 * [getProjectTree] lists them.
 	 */
 	fun getProjects(projectsDir: HPath = getProjectsDirectory()): List<ProjectDef> =
 		scan(projectsDir.toOkioPath()).projects.mapNotNull { loadProjectDef(it.name, it.dir) }
@@ -434,21 +440,29 @@ class ProjectsRepository(
 			loaded.def
 		}
 		val placement = mutableMapOf<ProjectId, GroupId?>()
+		val unreadable = mutableListOf<UnreadableProject>()
 		val projects = scan.projects
 			.filterNot { it.parentDir in skippedDirs }
 			.mapNotNull { scanned ->
-				loadProjectDef(scanned.name, scanned.dir)
-					?.also { placement[it.id] = scanned.parentDir?.let(groupIds::get) }
+				val parentId = scanned.parentDir?.let(groupIds::get)
+				loadProjectDef(scanned.name, scanned.dir) { reason ->
+					unreadable += UnreadableProject(scanned.name, scanned.dir.toHPath(), parentId, reason)
+				}?.also { placement[it.id] = parentId }
 			}
-		return ProjectTree(groups, projects, placement, collapsed)
+		return ProjectTree(groups, projects, placement, collapsed, unreadable)
 	}
 
-	/** Null when its [ProjectMetadata.FILENAME] cannot be read, as when the project is deleted meanwhile. */
-	private fun loadProjectDef(name: String, dir: Path): ProjectDef? =
+	/**
+	 * Null when its [ProjectMetadata.FILENAME] cannot be read: gone, as when the project is deleted
+	 * meanwhile, or there but unreadable, which is passed to [onUnreadable].
+	 */
+	private fun loadProjectDef(name: String, dir: Path, onUnreadable: (reason: String) -> Unit = {}): ProjectDef? =
 		try {
 			ProjectDef(projectsMetadataDatasource.loadProjectId(dir.toHPath()), name, dir.toHPath())
 		} catch (e: IOException) {
 			Napier.w("Skipped project '$name': could not read its ${ProjectMetadata.FILENAME}", e)
+			val metadataPath = projectsMetadataDatasource.getMetadataPath(dir.toHPath()).toOkioPath()
+			if (fileSystem.exists(metadataPath)) onUnreadable(e.message ?: e::class.simpleName.orEmpty())
 			null
 		}
 
@@ -638,15 +652,18 @@ class ProjectsRepository(
 			adoptUnmarkedDirectory(it.name, it.dir, ProjectId.randomUUID(), serverKnowsProject = false, syncEnabled = false)
 		}
 
-	/** Returns up to [limit] projects ordered by `metadata.info.lastAccessed` descending, optionally excluding [excludeCurrent]. Projects with unreadable metadata sort last. */
+	/**
+	 * Returns up to [limit] projects ordered by `metadata.info.lastAccessed` descending, optionally
+	 * excluding [excludeCurrent]. Projects with unreadable metadata sort last. A project the data
+	 * migration could not upgrade is left out, so no shortcut opens it at its old data version.
+	 */
 	fun getRecentProjects(limit: Int, excludeCurrent: ProjectDef? = null): List<ProjectDef> =
 		getProjects()
 			.filter { excludeCurrent == null || it.name != excludeCurrent.name }
-			.map { def ->
-				val lastAccessed = runCatching {
-					projectsMetadataDatasource.loadMetadata(def).info.lastAccessed
-				}.getOrNull()
-				def to lastAccessed
+			.mapNotNull { def ->
+				val info = runCatching { projectsMetadataDatasource.loadMetadata(def).info }.getOrNull()
+				if (info != null && info.dataVersion < PROJECT_DATA_VERSION) return@mapNotNull null
+				def to info?.lastAccessed
 			}
 			.sortedByDescending { it.second }
 			.take(limit)

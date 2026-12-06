@@ -84,6 +84,10 @@ interface ProjectsList : HammerComponent, ComponentToaster {
 	fun showMoveToGroup(target: MoveTarget)
 	fun dismissGroupModal()
 
+	/** Runs the data migration again and reloads the list; see [ModalDestination.UnreadableProjects]. */
+	fun retryUnreadableProjects()
+	fun dismissUnreadableProjects()
+
 	@Serializable
 	data class State(
 		val projects: List<ProjectData> = mutableListOf(),
@@ -156,6 +160,8 @@ interface ProjectsList : HammerComponent, ComponentToaster {
 		data class GroupDescription(val groupDef: GroupDef) : ModalDestination()
 		data class MoveToGroup(val target: MoveTarget) : ModalDestination()
 		data class ServerReauth(val component: ServerReauthentication) : ModalDestination()
+		/** Lists the projects whose [ProjectData.unreadableReason] is set. */
+		data object UnreadableProjects : ModalDestination()
 		data class ProtocolMismatch(val component: com.darkrockstudios.apps.hammer.common.components.protocolmismatch.ProtocolMismatch) :
 			ModalDestination()
 	}
