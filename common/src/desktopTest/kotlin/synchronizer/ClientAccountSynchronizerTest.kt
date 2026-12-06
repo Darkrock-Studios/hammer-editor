@@ -1438,6 +1438,25 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `a resumed project not yet upgraded that the server deleted is kept and stays resumed`() = runTest {
+		val id = ProjectId.randomUUID()
+		val def = projectDef("Scratch", id)
+		writeSyncData(emptySyncData().copy(resumedProjects = setOf(id)))
+		stubLocalProjects(listOf(def))
+		every { projectsRepository.findProject(id) } returns def
+		every { projectsRepository.isUpgraded(def) } returns false
+		coEvery { serverProjectsApi.beginProjectsSync() } returns
+			Result.success(emptyServerResponse().copy(deletedProjects = setOf(id)))
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.deleteProject(any()) }
+		assertEquals(setOf(id), readSyncData().resumedProjects)
+	}
+
+	@Test
 	fun `a resumed project in use that the server deleted is kept with sync off`() = runTest {
 		val id = ProjectId.randomUUID()
 		val def = projectDef("Scratch", id)
