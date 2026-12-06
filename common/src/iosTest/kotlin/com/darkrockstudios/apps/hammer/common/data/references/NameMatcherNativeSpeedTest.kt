@@ -7,8 +7,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
 
 /**
- * Kotlin/Native's regex engine runs a lookbehind by scanning back from every position, which made
- * matching quadratic in the scene's length: a 10,000 character scene took minutes to save on iOS.
+ * On Kotlin/Native a lookbehind holding a Unicode property class is quadratic in the text's length,
+ * so the regex this matcher used to be took minutes to match a 10,000 character scene on iOS.
  */
 class NameMatcherNativeSpeedTest {
 

@@ -38,8 +38,9 @@ interface NameMatcher {
  * ("Martha Tallow" and "Tallow") the text is attributed only to the longest. A form declared by
  * several entries hits each of them.
  *
- * Plain string comparison, not a regex: Kotlin/Native runs a regex lookbehind by scanning back from
- * every position, which made a long scene take minutes to match on iOS. This stays linear in the text.
+ * Plain string comparison, not a regex: on Kotlin/Native a lookbehind holding a Unicode property class
+ * is quadratic in the text's length, which made a long scene take minutes to match on iOS. This stays
+ * linear in the text.
  */
 class WholeWordCaseSensitiveMatcher : NameMatcher {
 
