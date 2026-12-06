@@ -3,17 +3,16 @@
 <link rel="stylesheet" href="/assets/css/monitoring.css?v={{version}}">
 
 <main class="page">
-	<div class="admin-layout">
+	<div class="tabbed-layout">
+		<div class="page-header">
+			<div class="page-header__content">
+				<h1 class="page-header__title">{{msg.admin_mon_security_title}}</h1>
+				<p class="page-header__subtitle">{{msg.admin_mon_security_subtitle}}</p>
+			</div>
+		</div>
 		{{> partials/admin-nav}}
 
-		<div class="admin-content">
-			<div class="page-header">
-				<div class="page-header__content">
-					<h1 class="page-header__title">{{msg.admin_mon_security_title}}</h1>
-					<p class="page-header__subtitle">{{msg.admin_mon_security_subtitle}}</p>
-				</div>
-			</div>
-
+		<div class="tabbed-layout__content">
 			{{> partials/monitoring-nav}}
 
 			<section class="paper-section">

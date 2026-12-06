@@ -18,6 +18,7 @@ data class LoadEntityResponse(
 	constructor(note: ApiProjectEntity.TimelineEventEntity) : this(ApiProjectEntity.Type.TIMELINE_EVENT, note)
 	constructor(note: ApiProjectEntity.EncyclopediaEntryEntity) : this(ApiProjectEntity.Type.ENCYCLOPEDIA_ENTRY, note)
 	constructor(note: ApiProjectEntity.SceneDraftEntity) : this(ApiProjectEntity.Type.SCENE_DRAFT, note)
+	constructor(image: ApiProjectEntity.ImageEntity) : this(ApiProjectEntity.Type.IMAGE, image)
 }
 
 @Serializable
@@ -32,14 +33,6 @@ data class ProjectSynchronizationBegan(
 @Serializable
 data class DeleteIdsResponse(
 	val deleted: Boolean
-)
-
-@Serializable
-data class StaleHashResponse(
-	val entityId: Int,
-	val message: String,
-	val cachedHash: String,
-	val computedHash: String
 )
 
 enum class ApiSceneType {

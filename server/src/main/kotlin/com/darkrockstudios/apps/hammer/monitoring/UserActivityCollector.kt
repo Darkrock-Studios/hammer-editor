@@ -58,4 +58,5 @@ data class ActivityKey(
 enum class ActivityType(val dbValue: String) {
 	SYNC("SYNC"),
 	WEB("WEB"),
+	LANGUAGETOOL("LANGUAGETOOL"),
 }

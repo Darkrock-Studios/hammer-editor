@@ -3,6 +3,8 @@ package synchronizer
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityIdChange
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityIdChangeListener
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import getProjectDef
@@ -10,10 +12,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.core.context.loadKoinModules
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
@@ -49,6 +54,7 @@ class EntitySynchronizersTest : BaseTest() {
 		assertSame(mocks.timelineSynchronizer, es[EntityType.TimelineEvent])
 		assertSame(mocks.encyclopediaSynchronizer, es[EntityType.EncyclopediaEntry])
 		assertSame(mocks.sceneDraftSynchronizer, es[EntityType.SceneDraft])
+		assertSame(mocks.imageSynchronizer, es[EntityType.Image])
 	}
 
 	@Test
@@ -89,6 +95,7 @@ class EntitySynchronizersTest : BaseTest() {
 			Triple(mocks.timelineSynchronizer, 3, "timeline-hash"),
 			Triple(mocks.encyclopediaSynchronizer, 4, "encyclopedia-hash"),
 			Triple(mocks.sceneDraftSynchronizer, 5, "draft-hash"),
+			Triple(mocks.imageSynchronizer, 6, "image-hash"),
 		)
 		cases.forEach { (sync, id, hash) ->
 			coEvery { sync.ownsEntity(id) } returns true
@@ -99,6 +106,24 @@ class EntitySynchronizersTest : BaseTest() {
 
 		cases.forEach { (_, id, hash) -> assertEquals(hash, es.getLocalEntityHash(id)) }
 		assertNull(es.getLocalEntityHash(404))
+	}
+
+	@Test
+	fun `getReferencedIds reads the owner's entity, but not an image's or an unowned id's`() = runTest {
+		coEvery { mocks.noteSynchronizer.ownsEntity(2) } returns true
+		coEvery { mocks.noteSynchronizer.createEntityForId(2) } returns ApiProjectEntity.NoteEntity(
+			id = 2,
+			content = "![image](hammer://image/6)",
+			created = Instant.fromEpochSeconds(0),
+		)
+		coEvery { mocks.imageSynchronizer.ownsEntity(6) } returns true
+
+		val es = entitySynchronizers()
+
+		assertEquals(setOf(6), es.getReferencedIds(2))
+		assertEquals(emptySet(), es.getReferencedIds(6))
+		assertEquals(emptySet(), es.getReferencedIds(404))
+		coVerify(exactly = 0) { mocks.imageSynchronizer.createEntityForId(any()) }
 	}
 
 	@Test
@@ -128,6 +153,7 @@ class EntitySynchronizersTest : BaseTest() {
 			mocks.timelineSynchronizer to 3,
 			mocks.encyclopediaSynchronizer to 4,
 			mocks.sceneDraftSynchronizer to 5,
+			mocks.imageSynchronizer to 6,
 		)
 		cases.forEach { (sync, id) -> coEvery { sync.ownsEntity(id) } returns true }
 
@@ -140,6 +166,36 @@ class EntitySynchronizersTest : BaseTest() {
 	}
 
 	@Test
+	fun `reIdEntry says what changed, and nothing for a phantom id`() = runTest {
+		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(4) } returns true
+		coEvery { mocks.encyclopediaSynchronizer.reIdEntity(4, 104) } returns setOf(9)
+
+		val es = entitySynchronizers()
+
+		assertEquals(
+			EntityIdChange(EntityType.EncyclopediaEntry, 4, 104, rewrittenReferrers = setOf(9)),
+			es.reIdEntry(oldId = 4, newId = 104),
+		)
+		assertNull(es.reIdEntry(oldId = 404, newId = 9))
+	}
+
+	@Test
+	fun `a sync's id changes are told to every listener bound in Koin at once, even when one fails`() = runTest {
+		val told = mutableListOf<Pair<ProjectDef, List<EntityIdChange>>>()
+		loadKoinModules(module {
+			single<EntityIdChangeListener>(named("failing")) { EntityIdChangeListener { _, _ -> error("boom") } }
+			single<EntityIdChangeListener>(named("recording")) { EntityIdChangeListener { project, changes -> told += project to changes } }
+		})
+		val changes = listOf(EntityIdChange(EntityType.Scene, 4, 104), EntityIdChange(EntityType.Note, 5, 105))
+
+		val es = entitySynchronizers()
+		es.notifyEntityIdsChanged(emptyList())
+		es.notifyEntityIdsChanged(changes)
+
+		assertEquals(listOf(projectDef to changes), told)
+	}
+
+	@Test
 	fun `reIdEntry skips a phantom id that no synchronizer owns`() = runTest {
 		val es = entitySynchronizers()
 		es.reIdEntry(oldId = 404, newId = 9)
@@ -149,6 +205,7 @@ class EntitySynchronizersTest : BaseTest() {
 		coVerify(exactly = 0) { mocks.timelineSynchronizer.reIdEntity(any(), any()) }
 		coVerify(exactly = 0) { mocks.encyclopediaSynchronizer.reIdEntity(any(), any()) }
 		coVerify(exactly = 0) { mocks.sceneDraftSynchronizer.reIdEntity(any(), any()) }
+		coVerify(exactly = 0) { mocks.imageSynchronizer.reIdEntity(any(), any()) }
 	}
 
 	@Test
@@ -158,18 +215,21 @@ class EntitySynchronizersTest : BaseTest() {
 		val timelineCh = Channel<ApiProjectEntity.TimelineEventEntity>(Channel.UNLIMITED)
 		val encyclopediaCh = Channel<ApiProjectEntity.EncyclopediaEntryEntity>(Channel.UNLIMITED)
 		val draftCh = Channel<ApiProjectEntity.SceneDraftEntity>(Channel.UNLIMITED)
+		val imageCh = Channel<ApiProjectEntity.ImageEntity>(Channel.UNLIMITED)
 
 		every { mocks.sceneSynchronizer.conflictResolution } returns sceneCh
 		every { mocks.noteSynchronizer.conflictResolution } returns noteCh
 		every { mocks.timelineSynchronizer.conflictResolution } returns timelineCh
 		every { mocks.encyclopediaSynchronizer.conflictResolution } returns encyclopediaCh
 		every { mocks.sceneDraftSynchronizer.conflictResolution } returns draftCh
+		every { mocks.imageSynchronizer.conflictResolution } returns imageCh
 
 		val scene = mockk<ApiProjectEntity.SceneEntity>()
 		val note = mockk<ApiProjectEntity.NoteEntity>()
 		val timeline = mockk<ApiProjectEntity.TimelineEventEntity>()
 		val encyclopedia = mockk<ApiProjectEntity.EncyclopediaEntryEntity>()
 		val draft = mockk<ApiProjectEntity.SceneDraftEntity>()
+		val image = mockk<ApiProjectEntity.ImageEntity>()
 
 		val es = entitySynchronizers()
 		es.handleConflict(scene)
@@ -177,11 +237,13 @@ class EntitySynchronizersTest : BaseTest() {
 		es.handleConflict(timeline)
 		es.handleConflict(encyclopedia)
 		es.handleConflict(draft)
+		es.handleConflict(image)
 
 		assertSame(scene, sceneCh.tryReceive().getOrNull())
 		assertSame(note, noteCh.tryReceive().getOrNull())
 		assertSame(timeline, timelineCh.tryReceive().getOrNull())
 		assertSame(encyclopedia, encyclopediaCh.tryReceive().getOrNull())
 		assertSame(draft, draftCh.tryReceive().getOrNull())
+		assertSame(image, imageCh.tryReceive().getOrNull())
 	}
 }

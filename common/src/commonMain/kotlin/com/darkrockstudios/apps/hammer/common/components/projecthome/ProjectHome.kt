@@ -6,12 +6,14 @@ import com.arkivanov.essenty.backhandler.BackHandlerOwner
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.projectroot.Router
-import com.darkrockstudios.apps.hammer.common.data.ExportFormat
 import com.darkrockstudios.apps.hammer.common.data.ExportOptions
 import com.darkrockstudios.apps.hammer.common.data.ExportableScene
+import com.darkrockstudios.apps.hammer.common.data.ManuscriptContact
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.export.ExportFileName
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupDef
+import com.darkrockstudios.apps.hammer.common.data.projectstatistics.AuthorWords
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.EntryAppearance
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.WritingActivityDerived
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
@@ -19,6 +21,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.HammerComponen
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 interface ProjectHome : Router, HammerComponent, BackHandlerOwner, ComponentToaster {
 	val state: Value<State>
@@ -29,6 +32,7 @@ interface ProjectHome : Router, HammerComponent, BackHandlerOwner, ComponentToas
 	fun beginProjectExport()
 	fun cancelExportDialog()
 	fun updateExportOptions(options: ExportOptions)
+	fun updateManuscriptContact(contact: ManuscriptContact)
 	fun confirmExportDialog(options: ExportOptions)
 	fun endProjectExport()
 
@@ -38,16 +42,21 @@ interface ProjectHome : Router, HammerComponent, BackHandlerOwner, ComponentToas
 	fun startProjectSync()
 	fun showGlobalSearch()
 	fun showGlobalSearchForTag(tag: String)
+	fun showImageGallery()
 	fun showLongestScene()
 	fun showLastEditedScene()
 	fun showEntry(entry: EntryAppearance)
 	fun supportsBackup(): Boolean
 	fun createBackup(callback: (ProjectBackupDef?) -> Unit)
-	fun getExportStoryFileName(format: ExportFormat): String
+
+	fun getExportStoryFileName(format: String): ExportFileName
 	fun refreshStatistics()
 
 	fun showProjectStats()
 	fun showProjectSettings()
+
+	/** Opens the project settings with the timeline editor on [timelineId]. */
+	fun showTimelineSettings(timelineId: String)
 
 	fun closeProject()
 
@@ -73,6 +82,7 @@ interface ProjectHome : Router, HammerComponent, BackHandlerOwner, ComponentToas
 		val numberOfTimelineEvents: Int = 0,
 		val dailyWordTotals: Map<LocalDate, Int> = emptyMap(),
 		val wordsPerDevice: Map<String, Int> = emptyMap(),
+		val wordsPerAuthor: List<AuthorWords> = emptyList(),
 		val topAppearances: List<EntryAppearance> = emptyList(),
 		val totalEntryConnections: Int = 0,
 		val tagBreakdowns: List<TagBreakdown> = emptyList(),
@@ -83,10 +93,17 @@ interface ProjectHome : Router, HammerComponent, BackHandlerOwner, ComponentToas
 		val showExportFilePicker: Boolean = false,
 		val isExporting: Boolean = false,
 		val exportOptions: ExportOptions = ExportOptions(),
+		/** The contact block being edited in the export dialog; saved to global settings on confirm. */
+		val manuscriptContact: ManuscriptContact = ManuscriptContact(),
 		val exportableScenes: List<ExportableScene> = emptyList(),
 		val hasServer: Boolean = false,
+		/** Sync is on for this project on this device; meaningful only with [hasServer]. */
+		val syncEnabled: Boolean = true,
 		val isLoadingStats: Boolean = false,
 		val isStatsDirty: Boolean = false,
+		/** The book cover; null when unset or this device lacks the image. */
+		@Transient
+		val coverImage: CoverImage? = null,
 	) {
 		val averageWordsPerScene: Int
 			get() = if (numberOfScenes > 0) totalWords / numberOfScenes else 0

@@ -4,16 +4,14 @@ import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdServi
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
-import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectDictionaryService
+import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import io.github.aakira.napier.Napier
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
-import kotlinx.atomicfu.update
 import org.koin.core.Koin
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.getScopeId
 import org.koin.core.parameter.parametersOf
 import org.koin.core.qualifier.TypeQualifier
 import org.koin.core.scope.Scope
@@ -24,10 +22,11 @@ private val temporaryScopeLock = reentrantLock()
 private val temporaryScopeUsers = mutableMapOf<ScopeID, Int>()
 private val temporaryScopesToClose = mutableSetOf<ScopeID>()
 
-// Scopes an editor has opened. A temporary task that created the scope must not close it
-// once an editor owns it, and an editor opening an existing temporary scope must still
-// start the editor-only services.
-private val editorScopes = atomic(emptySet<ScopeID>())
+// How many editors have each scope open. A temporary task that created the scope must not close
+// it once an editor owns it, an editor opening an existing temporary scope must still start the
+// editor-only services, and the scope stays open until its last editor closes (Android can show
+// one project in two tasks).
+private val editorScopes = atomic(emptyMap<ScopeID, Int>())
 
 /**
  * Opens a project scope for [block], closing it afterwards only if this call is what brought it
@@ -40,7 +39,7 @@ private val editorScopes = atomic(emptySet<ScopeID>())
  * project is the ordinary case, not a rare one.
  */
 suspend fun KoinComponent.temporaryProjectTask(projectDef: ProjectDef, block: suspend (projectScope: Scope) -> Unit) {
-	val scopeId = ProjectDefScope(projectDef).getScopeId()
+	val scopeId = ProjectDefScope(projectDef).scopeId
 
 	temporaryScopeLock.withLock {
 		val users = temporaryScopeUsers[scopeId] ?: 0
@@ -73,19 +72,27 @@ suspend fun KoinComponent.temporaryProjectTask(projectDef: ProjectDef, block: su
 	}
 }
 
+/** Whether [projectDef]'s scope is open, for an editor or a temporary task such as a sync. */
+fun isProjectOpen(projectDef: ProjectDef): Boolean =
+	getKoin().getScopeOrNull(ProjectDefScope(projectDef).scopeId) != null
+
+/** Whether an editor has [projectDef] open; temporary tasks do not count. */
+fun isProjectOpenForEditing(projectDef: ProjectDef): Boolean =
+	ProjectDefScope(projectDef).scopeId in editorScopes.value
+
 fun createProjectScope(projectDef: ProjectDef): Scope {
-	val alreadyCreated = getKoin().getScopeOrNull(ProjectDefScope(projectDef).getScopeId()) != null
+	val alreadyCreated = getKoin().getScopeOrNull(ProjectDefScope(projectDef).scopeId) != null
 	if (alreadyCreated) error("Scope was already created")
 
 	val defScope = ProjectDefScope(projectDef)
-	val projScope = getKoin().createScope<ProjectDefScope>(defScope.getScopeId(), source = defScope)
+	val projScope = getKoin().createScope<ProjectDefScope>(defScope.scopeId, source = defScope)
 
 	return projScope
 }
 
 suspend fun openProjectScope(projectDef: ProjectDef, temporary: Boolean = false): Scope {
 	val defScope = ProjectDefScope(projectDef)
-	val scopeId = defScope.getScopeId()
+	val scopeId = defScope.scopeId
 
 	val needsInit = getKoin().getScopeOrNull(scopeId) == null
 	val projScope = getKoin().getOrCreateScope<ProjectDefScope>(scopeId, source = defScope)
@@ -93,7 +100,7 @@ suspend fun openProjectScope(projectDef: ProjectDef, temporary: Boolean = false)
 	if (needsInit) {
 		initializeProjectScope(projectDef, temporary)
 	} else if (!temporary && markOpenedForEditing(scopeId)) {
-		initializeEditorServices(projScope)
+		onOpenedForEditing(projScope)
 	}
 
 	return projScope
@@ -101,14 +108,15 @@ suspend fun openProjectScope(projectDef: ProjectDef, temporary: Boolean = false)
 
 suspend fun initializeProjectScope(projectDef: ProjectDef, temporary: Boolean = false) {
 	val defScope = ProjectDefScope(projectDef)
-	getKoin().getScopeOrNull(defScope.getScopeId())?.let { projScope ->
+	getKoin().getScopeOrNull(defScope.scopeId)?.let { projScope ->
 		val duplicateIdService: DuplicateIdService = projScope.get()
 		duplicateIdService.rationalizeOnOpen()
 
 		// Creates the service (activating its autosave side-effect subscription from project open)
 		// and runs the scene-editor init sequence: tree, then content (autosave), then metadata.
 		val sceneEditorService: SceneEditorService = projScope.get()
-		sceneEditorService.initialize()
+		// Unsaved edits belong to editors; a temporary scope must neither restore nor discard them.
+		sceneEditorService.initialize(restoreUnsavedEdits = !temporary)
 
 		val timeLineRepository: TimeLineRepository = projScope.get { parametersOf(projectDef) }
 		timeLineRepository.initialize()
@@ -117,25 +125,33 @@ suspend fun initializeProjectScope(projectDef: ProjectDef, temporary: Boolean = 
 
 		// Skipped for temporary scopes (background sync, import): loading session words
 		// there only churns the shared checker while the sync rewrites entries.
-		if (!temporary && markOpenedForEditing(defScope.getScopeId())) {
-			initializeEditorServices(projScope)
+		if (!temporary && markOpenedForEditing(defScope.scopeId)) {
+			onOpenedForEditing(projScope)
 		}
 	} ?: throw IllegalStateException("No scope found for $projectDef")
 }
 
-private fun initializeEditorServices(projScope: Scope) {
-	projScope.get<ProjectDictionaryService>().initialize()
+private fun onOpenedForEditing(projScope: Scope) {
+	projScope.get<SceneEditorService>().restoreUnsavedEdits()
+	projScope.get<ProjectSpellCheckService>().initialize()
 }
 
-/** Returns true the first time [scopeId] is marked. */
+/** Counts an editor on [scopeId]; returns true for the first one. */
 private fun markOpenedForEditing(scopeId: ScopeID): Boolean {
-	val before = editorScopes.getAndUpdate { it + scopeId }
+	val before = editorScopes.getAndUpdate { it + (scopeId to (it[scopeId] ?: 0) + 1) }
 	return scopeId !in before
 }
 
+/** Releases one editor's hold on the scope, closing it once no editor has it open. */
 fun closeProjectScope(projectScope: Scope, projectDef: ProjectDef) {
 	Napier.d { "closeProjectScope: ${projectDef.name}" }
-	editorScopes.update { it - ProjectDefScope(projectDef).getScopeId() }
+	val scopeId = ProjectDefScope(projectDef).scopeId
+	val editors = editorScopes.getAndUpdate { open ->
+		val remaining = (open[scopeId] ?: 0) - 1
+		if (remaining > 0) open + (scopeId to remaining) else open - scopeId
+	}[scopeId] ?: 0
+
+	if (editors > 1) return
 	projectScope.close()
 }
 

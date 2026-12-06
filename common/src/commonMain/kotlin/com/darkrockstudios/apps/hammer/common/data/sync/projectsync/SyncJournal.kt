@@ -1,16 +1,35 @@
 package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 
+import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
+import kotlinx.coroutines.withContext
+import org.koin.core.component.KoinComponent
+import kotlin.math.max
+import kotlin.time.Instant
 
+/**
+ * A project's record of what has changed locally since the server last agreed with it: dirty
+ * entities, newly claimed IDs, deleted IDs, and the hashes the server last confirmed. It holds no
+ * state in memory; every call reads and rewrites `sync.json` through [SyncJournalDatasource],
+ * rebuilding the file from the entities on disk when it is missing or corrupt.
+ */
 class SyncJournal(
+	private val projectDef: ProjectDef,
 	private val globalSettingsStore: GlobalSettingsStore,
 	private val networkConnectivity: NetworkConnectivity,
-	private val datasource: SyncDataDatasource,
-) {
+	private val datasource: SyncJournalDatasource,
+) : KoinComponent {
+	private val ioDispatcher by injectIoDispatcher()
+
+	private val idDatasources = IdAllocator.getIdSources(ProjectDefScope(projectDef))
+
 	suspend fun needsSync(): Boolean {
-		datasource.loadSyncData().apply {
-			return (dirty.isNotEmpty() || newIds.isNotEmpty())
+		loadSyncData().apply {
+			return (dirty.isNotEmpty() || newIds.isNotEmpty() || verifyAllEntities)
 		}
 	}
 
@@ -24,7 +43,7 @@ class SyncJournal(
 		needsSync()
 
 	suspend fun isEntityDirty(id: Int): Boolean {
-		val syncData = datasource.loadSyncData()
+		val syncData = loadSyncData()
 		return syncData.dirty.any { it.id == id }
 	}
 
@@ -36,13 +55,12 @@ class SyncJournal(
 	suspend fun markEntityAsDirty(id: Int) {
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
-		val syncData = datasource.loadSyncData()
-		if (syncData.dirty.any { it.id == id }) return
+		updateInvalidatingProjectHash { syncData ->
+			if (syncData.dirty.any { it.id == id }) return@updateInvalidatingProjectHash null
 
-		val baseline = syncData.syncedHashes[id]
-		saveInvalidatingProjectHash(
+			val baseline = syncData.syncedHashes[id]
 			syncData.copy(dirty = syncData.dirty + EntityOriginalState(id, baseline))
-		)
+		}
 	}
 
 	/**
@@ -53,60 +71,154 @@ class SyncJournal(
 	suspend fun recordSyncedHash(id: Int, hash: String) {
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
-		val syncData = datasource.loadSyncData()
-		val newSyncData = syncData.copy(
-			syncedHashes = syncData.syncedHashes + (id to hash)
-		)
-		datasource.saveSyncData(newSyncData)
+		update { syncData -> syncData.copy(syncedHashes = syncData.syncedHashes + (id to hash)) }
+	}
+
+	/** Drops the baselines of entities about to be re-IDed, which no longer describe what has their ids. */
+	suspend fun forgetSyncedHashes(ids: Set<Int>) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		update { syncData -> syncData.copy(syncedHashes = syncData.syncedHashes - ids) }
 	}
 
 	suspend fun recordNewId(claimedId: Int) {
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
-		val syncData = datasource.loadSyncData()
-		saveInvalidatingProjectHash(syncData.copy(newIds = syncData.newIds + claimedId))
+		updateInvalidatingProjectHash(atLeastLastId = claimedId - 1) { syncData ->
+			// An id can be claimed again if the app stopped before its entity was saved.
+			if (claimedId in syncData.newIds) return@updateInvalidatingProjectHash null
+			syncData.copy(newIds = syncData.newIds + claimedId)
+		}
+	}
+
+	/** Moves the record of new entity [oldId] to [newId], which [recordNewId] has already claimed. */
+	suspend fun recordReId(oldId: Int, newId: Int) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		updateInvalidatingProjectHash { syncData ->
+			syncData.copy(
+				newIds = syncData.newIds - oldId,
+				dirty = syncData.dirty.map { if (it.id == oldId) it.copy(id = newId) else it },
+			)
+		}
 	}
 
 	suspend fun recordIdDeletion(deletedId: Int) {
 		if (globalSettingsStore.isServerSynchronized().not()) return
 
-		val syncData = datasource.loadSyncData()
-		val withoutSyncedHash = syncData.copy(syncedHashes = syncData.syncedHashes - deletedId)
-		val newSyncData = if (withoutSyncedHash.newIds.contains(deletedId)) {
-			// Brand-new entity the server never saw: drop the claim so it can't
-			// become a phantom newId. Nothing to tell the server to delete.
-			withoutSyncedHash.copy(newIds = withoutSyncedHash.newIds - deletedId)
-		} else {
-			withoutSyncedHash.copy(deletedIds = withoutSyncedHash.deletedIds + deletedId)
+		updateInvalidatingProjectHash(atLeastLastId = deletedId) { syncData ->
+			if (syncData.newIds.contains(deletedId)) {
+				// Drop the claim so it can't become a phantom newId. A synced hash means a sync that didn't
+				// finish uploaded it: the hash stays so the delete can check the server's copy is still it.
+				val withoutClaim = syncData.copy(newIds = syncData.newIds - deletedId)
+				if (deletedId in syncData.syncedHashes) {
+					withoutClaim.copy(deletedIds = withoutClaim.deletedIds + deletedId)
+				} else {
+					withoutClaim
+				}
+			} else {
+				syncData.copy(
+					syncedHashes = syncData.syncedHashes - deletedId,
+					deletedIds = syncData.deletedIds + deletedId,
+				)
+			}
 		}
-		saveInvalidatingProjectHash(newSyncData)
+	}
+
+	/** Drops the recorded deletion of [id], and its synced hash: the server's copy is another device's entity. */
+	suspend fun forgetDeletion(id: Int) {
+		if (globalSettingsStore.isServerSynchronized().not()) return
+
+		update { syncData ->
+			syncData.copy(deletedIds = syncData.deletedIds - id, syncedHashes = syncData.syncedHashes - id)
+		}
 	}
 
 	/**
-	 * Single chokepoint for content mutations: persists [data] with the cached project-wide hash
+	 * Single chokepoint for content mutations: applies [change] with the cached project-wide hash
 	 * cleared in the same write. This keeps the invariant "cached hash present ⟹ no pending local
 	 * work" airtight (see SYNCING-PROTOCOL.md) so a new mutation path can't silently leave the probe
 	 * able to skip a project that actually changed. Sync-internal writes that must preserve the cache
-	 * (e.g. [recordSyncedHash], FinalizeSync) go through [datasource] directly instead.
+	 * (e.g. [recordSyncedHash], FinalizeSync) use [update] or [datasource] instead. A null from
+	 * [change] leaves the journal, cached hash included, as it is.
 	 */
-	private fun saveInvalidatingProjectHash(data: ProjectSynchronizationData) {
-		datasource.saveSyncData(data.copy(cachedProjectHash = null))
+	private suspend fun updateInvalidatingProjectHash(
+		atLeastLastId: Int = 0,
+		change: (ProjectSynchronizationData) -> ProjectSynchronizationData?,
+	) {
+		update(atLeastLastId) { syncData -> change(syncData)?.copy(cachedProjectHash = null) ?: syncData }
 	}
+
+	/**
+	 * Applies [change] to the journal under the journal's lock, so no other change can land between
+	 * its read and its write, and returns the journal as stored. [change] must not wait on anything.
+	 * A missing or corrupt journal is rebuilt first.
+	 */
+	suspend fun update(change: (ProjectSynchronizationData) -> ProjectSynchronizationData): ProjectSynchronizationData =
+		update(atLeastLastId = 0, change)
+
+	/**
+	 * [atLeastLastId] is an ID the caller knows has been claimed. The entities on disk can't
+	 * show it when the newest entity has already been deleted.
+	 */
+	private suspend fun update(
+		atLeastLastId: Int,
+		change: (ProjectSynchronizationData) -> ProjectSynchronizationData,
+	): ProjectSynchronizationData =
+		datasource.update { current -> current?.let(change) }
+			?: storeIfMissing(buildSyncData(atLeastLastId), change)
 
 	fun isServerSynchronized(): Boolean {
 		return globalSettingsStore.serverSettings != null
 	}
 
 	suspend fun createSyncData(): Boolean {
-		return if (datasource.syncDataExists().not()) {
-			val newData = datasource.createSyncData()
-			datasource.saveSyncData(newData)
-			true
-		} else {
-			false
+		if (datasource.syncDataExists()) return false
+
+		val rebuilt = buildSyncData(atLeastLastId = 0)
+		var created = false
+		datasource.update { current ->
+			current ?: rebuilt.also { created = true }
 		}
+		return created
 	}
 
-	suspend fun loadSyncData() = datasource.loadSyncData()
+	suspend fun loadSyncData(): ProjectSynchronizationData =
+		datasource.loadSyncDataOrNull() ?: storeIfMissing(buildSyncData(atLeastLastId = 0)) { it }
+
+	/**
+	 * Stores [rebuilt] with [change] applied, unless another caller stored a journal while it was
+	 * being built: [change] then applies to that one. Rebuilding scans every entity's storage, so it
+	 * can't run under the journal's lock.
+	 */
+	private fun storeIfMissing(
+		rebuilt: ProjectSynchronizationData,
+		change: (ProjectSynchronizationData) -> ProjectSynchronizationData,
+	): ProjectSynchronizationData =
+		checkNotNull(datasource.update { current -> change(current ?: rebuilt) })
+
+	/**
+	 * A rebuilt journal infers no deletions from id gaps: on a partial copy every gap would be
+	 * deleted on the server. A gap the server still holds downloads again instead.
+	 */
+	private suspend fun buildSyncData(atLeastLastId: Int): ProjectSynchronizationData {
+		// Scans every entity's storage, and callers include the UI's close check
+		val entityIds = withContext(ioDispatcher) { IdAllocator.findEntityIds(projectDef, idDatasources) }
+		val lastId = max(entityIds.ids.maxOrNull() ?: 0, atLeastLastId)
+
+		return ProjectSynchronizationData(
+			lastId = lastId,
+			newIds = emptyList(),
+			lastSync = Instant.DISTANT_PAST,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			// A rebuilt journal is a guess: it marks nothing dirty, so the next sync checks everything.
+			verifyAllEntities = true,
+		)
+	}
+
 	fun saveSyncData(syncData: ProjectSynchronizationData) = datasource.saveSyncData(syncData)
+
+	/** Drops what one specific server confirmed, keeping local work it hasn't seen. */
+	fun clearSyncBaseline() = datasource.clearSyncBaseline()
 }

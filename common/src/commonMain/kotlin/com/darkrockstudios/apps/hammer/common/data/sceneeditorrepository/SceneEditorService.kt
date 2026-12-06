@@ -1,10 +1,12 @@
 package com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository
 
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
 import com.darkrockstudios.apps.hammer.common.data.*
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsRepository
 import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.data.tree.ImmutableTree
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingSessionTracker
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -43,6 +45,7 @@ class SceneEditorService(
 	private val referenceIndexRepository: ReferenceIndexRepository,
 	private val statisticsRepository: StatisticsRepository,
 	private val writingSessionTracker: WritingSessionTracker,
+	private val timeLineRepository: TimeLineRepository,
 ) : ScopeCallback, ProjectScoped, KoinComponent {
 
 	override val projectScope: ProjectDefScope get() = sceneEditorRepository.projectScope
@@ -88,7 +91,7 @@ class SceneEditorService(
 	// region Writes / orchestration
 
 	/** Re-ids a scene, taking its unsaved buffer with it. */
-	fun reIdScene(oldId: Int, newId: Int) {
+	suspend fun reIdScene(oldId: Int, newId: Int) {
 		sceneEditorRepository.reIdScene(oldId, newId)
 		sceneContentRepository.reIdBuffer(oldId, newId)
 		writingSessionTracker.reIdBaseline(oldId, newId)
@@ -102,11 +105,14 @@ class SceneEditorService(
 	 * Project-open entry point: loads the scene tree, then starts the content (autosave) and
 	 * metadata engines, in order.
 	 */
-	suspend fun initialize() {
+	suspend fun initialize(restoreUnsavedEdits: Boolean = true) {
 		sceneEditorRepository.initializeSceneEditor()
-		sceneContentRepository.initialize()
+		sceneContentRepository.initialize(restoreUnsavedEdits)
 		sceneMetadataRepository.initialize()
 	}
+
+	/** Restores unsaved edits left by a previous session, for a scope opened without them. */
+	fun restoreUnsavedEdits() = sceneContentRepository.restoreTempBuffers()
 
 	suspend fun createScene(
 		parent: SceneItem?,
@@ -130,14 +136,38 @@ class SceneEditorService(
 		return created
 	}
 
-	suspend fun deleteScene(scene: SceneItem): Boolean {
+	/** Creates a scene or group downloaded by sync; see [SceneRepository.createSyncedSceneItem]. */
+	suspend fun createSyncedSceneItem(
+		parent: SceneItem?,
+		name: String,
+		isGroup: Boolean,
+		id: Int,
+		order: Int,
+	): SceneItem? {
+		val created = sceneEditorRepository.createSyncedSceneItem(parent, name, isGroup, id, order)
+		if (created != null) statisticsRepository.markDirty()
+		return created
+	}
+
+	/**
+	 * With [detachTimeline], the scene's timeline placement becomes a plain event and references to it
+	 * are dropped. A delete arriving by sync passes false: the deleting device already did both.
+	 */
+	suspend fun deleteScene(scene: SceneItem, detachTimeline: Boolean = true): Boolean {
 		val deleted = sceneEditorRepository.deleteScene(scene)
 		if (deleted) {
+			sceneContentRepository.forgetBuffer(scene)
 			statisticsRepository.markDirty()
 			referenceIndexRepository.markSceneDeleted(scene.id)
 			writingSessionTracker.forgetBaseline(scene.id)
-			// A leftover temp file would attach itself to a later scene that reuses this id.
-			sceneContentRepository.dropBuffer(scene)
+			if (detachTimeline) {
+				timeLineRepository.detachSubject(
+					scene.id,
+					TimelineKind.SCENE,
+					titleFallback = scene.name,
+					markForSync = true,
+				)
+			}
 		}
 		return deleted
 	}
@@ -151,11 +181,21 @@ class SceneEditorService(
 	suspend fun renameScene(sceneItem: SceneItem, newName: String): Boolean =
 		sceneEditorRepository.renameScene(sceneItem, newName)
 
+	suspend fun renameArchivedScene(sceneItem: SceneItem, newName: String): Boolean =
+		sceneEditorRepository.renameArchivedScene(sceneItem, newName)
+
 	suspend fun moveScene(moveRequest: MoveRequest) = sceneEditorRepository.moveScene(moveRequest)
 
+	/** Saves the scene's unsaved edits first, including any still in the debounce, so they are archived with it. */
 	suspend fun archiveScene(scene: SceneItem): Boolean {
+		sceneContentRepository.flushPendingContent(scene.id)
+		if (sceneContentRepository.hasDirtyBuffer(scene.id) && !storeSceneBuffer(scene)) return false
 		val archived = sceneEditorRepository.archiveScene(scene)
-		if (archived) statisticsRepository.markDirty()
+		if (archived) {
+			// Marked first: the scene has already moved, so a failing buffer cleanup must not skip it.
+			statisticsRepository.markDirty()
+			sceneContentRepository.forgetBuffer(scene)
+		}
 		return archived
 	}
 
@@ -189,11 +229,20 @@ class SceneEditorService(
 		val previousConfirmed = previous?.confirmedReferences.orEmpty()
 		val newConfirmed = metadata.confirmedReferences
 		if (previousConfirmed != newConfirmed) {
-			referenceIndexRepository.applySceneDelta(
-				sceneId = sceneId,
-				added = newConfirmed - previousConfirmed,
-				removed = previousConfirmed - newConfirmed,
-			)
+			try {
+				referenceIndexRepository.applySceneDelta(
+					sceneId = sceneId,
+					added = newConfirmed - previousConfirmed,
+					removed = previousConfirmed - newConfirmed,
+				)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				// The metadata is stored, so the index is now behind it. Auto-confirm skips references that are
+				// already confirmed, so only a dirty index gets this scene's delta rebuilt.
+				markIndexDirtyBestEffort()
+				throw e
+			}
 		}
 	}
 
@@ -227,20 +276,80 @@ class SceneEditorService(
 
 		val buffer = snapshot.buffer
 		if (success) {
-			statisticsRepository.markDirty()
-			writingSessionTracker.onSceneSaved(
-				sceneId = sceneItem.id,
-				newContent = buffer.content.coerceMarkdown(),
-				source = buffer.source,
-				revision = snapshot.revision,
-			)
+			// The text is already on disk, so a bookkeeping failure must not be reported as a failed save.
+			bestEffortAfterSave(sceneItem.id) { statisticsRepository.markDirty() }
+			bestEffortAfterSave(sceneItem.id) {
+				writingSessionTracker.onSceneSaved(
+					sceneId = sceneItem.id,
+					newContent = buffer.content.coerceMarkdown(),
+					source = buffer.source,
+					revision = snapshot.revision,
+				)
+			}
 			if (buffer.source == UpdateSource.Editor && sceneContentRepository.getSceneBuffer(sceneItem.id) != null) {
-				sceneMetadataRepository.recordSceneActivity(sceneItem.id)
+				bestEffortAfterSave(sceneItem.id) { sceneMetadataRepository.recordSceneActivity(sceneItem.id) }
 			}
 		}
 
 		return success
 	}
+
+	private suspend fun bestEffortAfterSave(sceneId: Int, block: suspend () -> Unit) {
+		try {
+			block()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.e("Scene $sceneId was saved, but a follow-up update failed", e)
+		}
+	}
+
+	private suspend fun markIndexDirtyBestEffort() {
+		try {
+			referenceIndexRepository.markDirtyNow()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.e("Could not flag the reference index for rebuild", e)
+		}
+	}
+
+	/**
+	 * Replaces a scene's text from outside the editor and saves it; an open editor shows the new text.
+	 * The words are not credited to the writer's activity.
+	 */
+	suspend fun replaceSceneText(sceneItem: SceneItem, markdown: String): Boolean {
+		sceneContentRepository.replaceBuffer(SceneContent(sceneItem, markdown))
+		return storeSceneBuffer(sceneItem)
+	}
+
+	/**
+	 * Rewrites a scene's text from outside the editor, including edits still in the debounce, and saves
+	 * it; an open editor shows the new text. The rewritten words are not credited to the writer's
+	 * activity, while words typed since the baseline still are. False when [transform] changes nothing.
+	 */
+	suspend fun rewriteSceneText(sceneItem: SceneItem, transform: (String) -> String): Boolean {
+		sceneContentRepository.flushPendingContent(sceneItem.id)
+		val snapshot = sceneContentRepository.snapshotBuffer(sceneItem.id)
+		val current = snapshot?.buffer?.content?.coerceMarkdown() ?: getCurrentSceneContentOrNull(sceneItem) ?: return false
+		val rewritten = transform(current)
+		if (rewritten == current) return false
+		if (snapshot != null && snapshot.buffer.dirty && snapshot.buffer.source == UpdateSource.Editor) {
+			writingSessionTracker.onSceneSaved(sceneItem.id, current, UpdateSource.Editor, snapshot.revision)
+		}
+		sceneContentRepository.replaceBuffer(SceneContent(sceneItem, rewritten))
+		return storeSceneBuffer(sceneItem)
+	}
+
+	/**
+	 * Rewrites unsaved edits left by an earlier session that this scope has not restored, so restoring
+	 * them later brings back the rewritten text. Returns true when they changed.
+	 */
+	fun updateUnrestoredEdits(sceneItem: SceneItem, transform: (String) -> String): Boolean =
+		sceneContentRepository.updateUnrestoredEdits(sceneItem, transform)
+
+	/** Unsaved edits left by an earlier session that this scope has not restored, or null. */
+	fun loadUnrestoredEdits(sceneItem: SceneItem): String? = sceneContentRepository.loadUnrestoredEdits(sceneItem)
 
 	suspend fun storeAllBuffers() {
 		sceneContentRepository.forEachDirtyBuffer { scene -> storeSceneBuffer(scene) }
@@ -377,6 +486,8 @@ class SceneEditorService(
 
 	fun hasDirtyBuffer(sceneId: Int): Boolean = sceneContentRepository.hasDirtyBuffer(sceneId)
 
+	fun hasUnrestoredEdits(sceneItem: SceneItem): Boolean = sceneContentRepository.hasUnrestoredEdits(sceneItem)
+
 	suspend fun getMetadata(): ProjectMetadata = sceneMetadataRepository.getMetadata()
 
 	suspend fun loadSceneMetadata(sceneId: Int): SceneMetadata =
@@ -414,6 +525,15 @@ class SceneEditorService(
 
 	fun validateSceneName(sceneName: String): CResult<Unit> =
 		sceneEditorRepository.validateSceneName(sceneName)
+
+	fun canWriteSyncedSceneName(
+		name: String,
+		id: Int,
+		order: Int,
+		parentId: Int?,
+		isGroup: Boolean,
+		archived: Boolean,
+	): Boolean = sceneEditorRepository.canWriteSyncedSceneName(name, id, order, parentId, isGroup, archived)
 
 	// endregion
 

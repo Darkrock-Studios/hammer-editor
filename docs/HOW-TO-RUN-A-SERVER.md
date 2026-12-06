@@ -83,6 +83,32 @@ would let anyone enumerate your users — so the log above is the place to look.
 A login answering `403 Forbidden` with `not_whitelisted` means the credentials were fine and the
 account simply isn't allowed in; see [Allowed Users](#allowed-users).
 
+### Resetting the admin password
+
+If the admin is locked out and the "forgot password" email flow is not an option (no email
+provider configured, or the admin's inbox is the problem), set a new password from the server's
+command line. Only the admin account can be reset this way; for everyone else use the email flow.
+
+```bash
+./server/bin/server reset-admin-password
+```
+
+Run in a terminal, it asks for the password twice without echoing it. Run from a script, pipe the
+password in on stdin:
+
+```bash
+printf '%s\n' "$NEW_PASSWORD" | ./server/bin/server reset-admin-password
+```
+
+The password is never accepted as a command-line argument. Pass `--config` the same way you do when
+starting the server so the command opens the same database; without it the default
+`~/hammer_data/config.toml` is used. With more than one admin account add `--email` to say which
+one. The usual 8 to 64 character rule applies, and the account is signed out of every device.
+
+With the default embedded storage the running server holds a lock on the data directory, so stop
+the server before running the command and start it again afterwards. With `[storage] type =
+"remote"` it can run against a live server.
+
 ## Network binding
 
 By default the server binds to all IPv4 interfaces (`0.0.0.0`), so it accepts connections from the
@@ -101,8 +127,7 @@ SSL cert is configured).
 ## Time zone
 
 The server stamps timestamps in the host's time zone, which on most containers and fresh installs
-is UTC. To use your local zone instead, set `timezone` to an IANA zone ID
-([full list of accepted IDs](SERVER-TIMEZONES.md)):
+is UTC. To use your local zone instead, set `timezone` to an [IANA zone ID](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
 
 ```toml
 timezone = "Europe/Paris"
@@ -205,15 +230,15 @@ poolSize = 10
 useSsl = true
 ```
 
-### Upgrading from a pre-PostgreSQL version
+### Upgrading from an older release
 
-Older releases (prior to v3.1.0) used SQLite (`~/hammer_data/server.db`). The first run after
-upgrading auto-detects the file and migrates its contents into PostgreSQL inside a single
-transaction, then renames the source to `server.db.migrated-<timestamp>.bak`. If migration fails for
-any reason, the SQLite file is left untouched and the server exits with an error. Fix the cause and
-start again.
+A 4.0 server upgrades from **3.12.0 or later** only. The SQLite storage of releases before 3.1.0
+and its automatic migration are gone, so a server still on SQLite (`~/hammer_data/server.db`)
+must first run 3.12.0 once, which moves that data into PostgreSQL, before moving to 4.0.
 
-To rehearse the migration against a copy of production before flipping the live config, run with `--migrate-dry-run`: it does everything except commit and rename.
+If the server still relies on a pre-keyring `server.secret` for its encryption, 4.0 refuses to
+start until it is converted to a keyring; see
+[Upgrading an existing (already-encrypted) server](SERVER-SECRET-STORAGE.md#upgrading-an-existing-already-encrypted-server).
 
 ## Disk cache
 
@@ -588,12 +613,16 @@ proxy_set_header X-Forwarded-For $remote_addr;
 
 Create your base file. Make sure to change `hammer.example.com` to your domain!
 
+Nginx rejects request bodies over 1 MB by default. Images sync as base64 inside the request
+(up to 8 MB raw, about 11 MB encoded), so raise the limit with `client_max_body_size`.
+
 `nano /etc/nginx/sites-available/hammer`
 
 ```nginx
 server {
 	listen 80;
 	server_name hammer.example.com;
+	client_max_body_size 16m;
 
     location / {
         proxy_set_header Host $host;
@@ -630,6 +659,7 @@ server {
 	ssl_certificate_key /etc/letsencrypt/live/hammer.example.com/privkey.pem;
 
 	server_name hammer.example.com;
+	client_max_body_size 16m;
 
 	location / {
         proxy_set_header Host $host;
@@ -720,6 +750,50 @@ communityEnabled = true
 This will enable several new pages on the website found at: `/community`
 
 Users will now be able to opt-in to the community if they have already selected a **Pen Name**.
+
+## Home page
+
+The `[home]` block picks which home page your server shows:
+
+```toml
+[home]
+mode = "community"
+```
+
+- `promo` (the default): the full Hammer page, as on hammer.ink.
+- `community`: a page for your writing group, with its latest stories, authors, the About text and how
+  to join. Requires `communityEnabled = true`.
+- `minimal`: a card with the server's name and the app download, hidden from search engines. Suits a
+  private server.
+
+The community and minimal pages are titled with the **Server Name** from the admin Settings page, with
+the **Tagline** under it. Without a name they use the host from `publicUrl`, or "Hammer" if that isn't set.
+
+### Home page blog feed
+
+The promo home page lists the latest posts from the [Hammer blog](https://hammer.ink/blog/). To fill it,
+the server fetches `https://hammer.ink/blog/feed.xml` at startup and once an hour, which means
+hammer.ink sees your server's address. To switch it off, add this to your server config:
+
+```toml
+[home]
+blogFeed = false
+```
+
+## Enable Grammar Checking (_Optional_)
+
+The server can forward grammar checks from signed-in users' LanguageTool plugin to a
+[LanguageTool](https://languagetool.org) server only it can reach. It is off by default; to turn it
+on, add this line to your server config:
+
+```toml
+languageToolEnabled = true
+```
+
+Then set the LanguageTool server's address on **Admin → Grammar**. Setting the
+`HAMMER_LANGUAGETOOL_URL` environment variable instead does both: it turns the feature on and is
+the address until an admin saves one. With Docker, see
+[Grammar checking](HOW-TO-RUN-A-SERVER-DOCKER.md#grammar-checking-languagetool).
 
 ## Setup Email Sending (_Optional_)
 

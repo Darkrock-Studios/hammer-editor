@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
@@ -39,6 +40,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.darkrockstudios.apps.hammer.android.ProjectRootActivity
 import com.darkrockstudios.apps.hammer.android.ProjectSelectActivity
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.common.data.projectdata.loadStoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
@@ -50,6 +52,7 @@ import kotlin.time.Instant
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
 import org.koin.java.KoinJavaComponent.getKoin
+import com.darkrockstudios.apps.hammer.android.R
 
 class StoriesListWidget : GlanceAppWidget() {
 
@@ -64,16 +67,16 @@ class StoriesListWidget : GlanceAppWidget() {
 }
 
 private val SAMPLE_ROWS = listOf(
-	StoryRow(name = "Apophis", path = "p/apophis", accentHex = "#5A66B5", words = 81402, lastAccessed = null),
-	StoryRow(name = "Alice In Wonderland", path = "p/alice", accentHex = "#B65648", words = 26890, lastAccessed = null),
-	StoryRow(name = "The Pilgrimage", path = "p/pilgrim", accentHex = "#6750A4", words = 54310, lastAccessed = null),
-	StoryRow(name = "Longshore Drift", path = "p/longshore", accentHex = "#5B8A58", words = 18204, lastAccessed = null),
+	StoryRow(projectId = ProjectId("sample-apophis"), name = "Apophis", accentHex = "#5A66B5", words = 81402, lastAccessed = null),
+	StoryRow(projectId = ProjectId("sample-alice"), name = "Alice In Wonderland", accentHex = "#B65648", words = 26890, lastAccessed = null),
+	StoryRow(projectId = ProjectId("sample-pilgrim"), name = "The Pilgrimage", accentHex = "#6750A4", words = 54310, lastAccessed = null),
+	StoryRow(projectId = ProjectId("sample-longshore"), name = "Longshore Drift", accentHex = "#5B8A58", words = 18204, lastAccessed = null),
 )
 
 @Immutable
 private data class StoryRow(
+	val projectId: ProjectId,
 	val name: String,
-	val path: String,
 	val accentHex: String?,
 	val words: Int?,
 	val lastAccessed: Instant?,
@@ -88,23 +91,24 @@ private suspend fun loadRows(): List<StoryRow> {
 	val toml = koin.get<Toml>()
 
 	return projects.getProjects().map { def ->
-		val lastAccessed = runCatching { meta.loadMetadata(def).info.lastAccessed }.getOrNull()
+		val info = runCatching { meta.loadMetadata(def).info }.getOrNull()
 		val accentHex = runCatching {
 			loadStoredProjectData(def, fs, toml).data.theme?.primary
 		}.getOrNull()
 		val words = stats.loadTotalWords(def)
 		StoryRow(
+			projectId = def.id,
 			name = def.name,
-			path = def.path.path,
 			accentHex = accentHex,
 			words = words,
-			lastAccessed = lastAccessed,
+			lastAccessed = info?.lastAccessed,
 		)
 	}.sortedByDescending { it.lastAccessed }
 }
 
 @Composable
 private fun StoriesListWidgetContent(rows: List<StoryRow>) {
+	val ctx = LocalContext.current
 	Box(
 		modifier = GlanceModifier
 			.fillMaxSize()
@@ -124,12 +128,12 @@ private fun StoriesListWidgetContent(rows: List<StoryRow>) {
 				verticalAlignment = Alignment.Vertical.Bottom,
 			) {
 				Text(
-					text = "HAMMER · LIBRARY",
+					text = ctx.getString(R.string.stories_list_widget_header),
 					style = monoMicroStyle(widgetColor { it.onSurfaceVariant }),
 				)
 				Spacer(modifier = GlanceModifier.defaultWeight())
 				Text(
-					text = if (rows.isEmpty()) "—" else "${rows.size} STORIES",
+					text = if (rows.isEmpty()) "—" else ctx.resources.getQuantityString(R.plurals.stories_list_widget_count, rows.size, rows.size),
 					style = monoMicroStyle(widgetColor { it.onSurface }),
 				)
 			}
@@ -151,13 +155,13 @@ private fun StoriesListWidgetContent(rows: List<StoryRow>) {
 						contentAlignment = Alignment.Center,
 					) {
 						Text(
-							text = "No projects yet — tap to open",
+							text = ctx.getString(R.string.stories_list_widget_empty),
 							style = monoMicroStyle(widgetColor { it.onSurfaceMuted }),
 						)
 					}
 				} else {
 					LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-						items(rows, itemId = { it.path.hashCode().toLong() }) { row ->
+						items(rows, itemId = { it.projectId.id.hashCode().toLong() }) { row ->
 							StoryRowUi(row)
 						}
 					}
@@ -174,7 +178,7 @@ private fun StoriesListWidgetContent(rows: List<StoryRow>) {
 				)
 				Spacer(modifier = GlanceModifier.defaultWeight())
 				Text(
-					text = "TAP TO OPEN",
+					text = ctx.getString(R.string.stories_list_widget_tap_to_open),
 					style = monoMicroStyle(widgetColor { it.onSurfaceDim }),
 				)
 			}
@@ -184,11 +188,12 @@ private fun StoriesListWidgetContent(rows: List<StoryRow>) {
 
 @Composable
 private fun StoryRowUi(row: StoryRow) {
+	val ctx = LocalContext.current
 	val accent = parseAccent(row.accentHex)
 	Column(
 		modifier = GlanceModifier
 			.fillMaxWidth()
-			.clickable(openProjectAction(row.name)),
+			.clickable(openProjectAction(row.projectId)),
 	) {
 		Row(
 			modifier = GlanceModifier
@@ -217,7 +222,7 @@ private fun StoryRowUi(row: StoryRow) {
 			}
 			Spacer(modifier = GlanceModifier.width(8.dp))
 			Text(
-				text = "${formatWidgetWords(row.words)} w",
+				text = ctx.getString(R.string.stories_list_widget_row_words, formatWidgetWords(row.words)),
 				style = monoMicroStyle(widgetColor { it.onSurfaceMuted }, size = 10.sp),
 			)
 			Spacer(modifier = GlanceModifier.width(6.dp))
@@ -242,12 +247,12 @@ private fun titleStyle(): TextStyle = TextStyle(
 	fontWeight = FontWeight.Medium,
 )
 
-private const val ACTION_KEY_OPEN_PROJECT_NAME = "open_project_name"
-private val OpenProjectNameKey = ActionParameters.Key<String>(ACTION_KEY_OPEN_PROJECT_NAME)
+private const val ACTION_KEY_OPEN_PROJECT_ID = "open_project_id"
+private val OpenProjectIdKey = ActionParameters.Key<String>(ACTION_KEY_OPEN_PROJECT_ID)
 
-private fun openProjectAction(projectName: String): Action =
+private fun openProjectAction(projectId: ProjectId): Action =
 	actionRunCallback<OpenProjectClickAction>(
-		actionParametersOf(OpenProjectNameKey to projectName),
+		actionParametersOf(OpenProjectIdKey to projectId.id),
 	)
 
 class StoriesListWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -260,12 +265,9 @@ class OpenProjectClickAction : ActionCallback {
 		glanceId: GlanceId,
 		parameters: ActionParameters,
 	) {
-		val name = parameters[OpenProjectNameKey].orEmpty()
-		if (name.isBlank()) return
+		val def = findWidgetProject(parameters[OpenProjectIdKey]) ?: return
 
-		val def = getKoin().get<ProjectsRepository>().getProjectDefinition(name)
-
-		Napier.d { "Stories list widget tapped: `$name`" }
+		Napier.d { "Stories list widget tapped: `${def.name}`" }
 
 		val intent = ProjectRootActivity.createIntent(context, def)
 			.setFlags(FLAG_ACTIVITY_NEW_TASK)

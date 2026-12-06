@@ -15,12 +15,12 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
-import com.darkrockstudios.apps.hammer.common.fileio.ExternalFileIo
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
 import getProjectDef
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
 import okio.fakefilesystem.FakeFileSystem
@@ -40,8 +40,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 	@MockK
 	lateinit var idAllocator: IdAllocator
 
-	@MockK
-	lateinit var externalFileIo: ExternalFileIo
 
 	@MockK
 	lateinit var syncJournal: SyncJournal
@@ -70,7 +68,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			projectDef = projDef,
 			toml = toml,
 			fileSystem = fileSystem,
-			externalFileIo = externalFileIo,
 		)
 		return EncyclopediaRepository(
 			projectDef = projDef,
@@ -98,6 +95,7 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			text = entry.text,
 			tags = entry.tags,
 			excludeFromDictionary = false,
+			images = emptyList(),
 		)
 
 
@@ -130,6 +128,7 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			text = oldEntry.text,
 			tags = oldEntry.tags,
 			excludeFromDictionary = false,
+			images = emptyList(),
 		)
 
 		assertInvalid(EntryError.NAME_INVALID_CHARACTERS, result, repo, oldEntry, newEntry)
@@ -146,6 +145,7 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			text = oldEntry.text,
 			tags = oldEntry.tags,
 			excludeFromDictionary = false,
+			images = emptyList(),
 		)
 
 		assertInvalid(EntryError.NAME_TOO_SHORT, result, repo, oldEntry, newEntry)
@@ -162,6 +162,7 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			text = oldEntry.text,
 			tags = oldEntry.tags,
 			excludeFromDictionary = false,
+			images = emptyList(),
 		)
 
 		assertInvalid(EntryError.NAME_TOO_LONG, result, repo, oldEntry, newEntry)
@@ -187,7 +188,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			type = container.entry.type,
 			text = container.entry.text,
 			tags = container.entry.tags,
-			imagePath = null,
 			forceId = null,
 		)
 
@@ -210,7 +210,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			type = EntryType.PERSON,
 			text = "A person",
 			tags = setOf("tag1"),
-			imagePath = null,
 			forceId = null,
 			aliases = listOf("Bob", "Bobby"),
 		)
@@ -234,7 +233,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			type = EntryType.PERSON,
 			text = "A person",
 			tags = emptySet(),
-			imagePath = null,
 			forceId = null,
 			aliases = listOf("  Bob  ", "Bob", "", "  ", "Robert"),
 		)
@@ -255,7 +253,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 			type = EntryType.PERSON,
 			text = "A person",
 			tags = emptySet(),
-			imagePath = null,
 			forceId = null,
 			aliases = listOf(tooLong),
 		)
@@ -299,6 +296,16 @@ class EncyclopediaRepositoryTest : BaseTest() {
 		val newDef = entry2().copy(id = 3).toDef(projDef)
 		val newPath = datasource.getEntryPath(newDef).toOkioPath()
 		assertTrue(fileSystem.exists(newPath))
+	}
+
+	@Test
+	fun `ReId Entry updates the entry list`() = runTest {
+		val repo = createRepository()
+		val idsBefore = repo.loadEntriesImperative().map { it.id }.toSet()
+
+		repo.reIdEntry(2, 3)
+
+		assertEquals(idsBefore - 2 + 3, repo.entryListFlow.first().map { it.id }.toSet())
 	}
 
 	@Test
@@ -375,7 +382,6 @@ class EncyclopediaRepositoryTest : BaseTest() {
 				type = EntryType.PERSON,
 				text = "",
 				tags = emptySet(),
-				imagePath = null,
 				forceId = null,
 			)
 			awaitItem()
@@ -386,6 +392,7 @@ class EncyclopediaRepositoryTest : BaseTest() {
 				text = "updated text",
 				tags = entry1().tags,
 				excludeFromDictionary = false,
+				images = emptyList(),
 			)
 			awaitItem()
 

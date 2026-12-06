@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer
 import com.darkrockstudios.apps.hammer.analytics.AnalyticsProvider
 import com.darkrockstudios.apps.hammer.analytics.AnalyticsProviderFactory
 import com.darkrockstudios.apps.hammer.email.EmailProvider
+import com.darkrockstudios.apps.hammer.utilities.isHttpUrl
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import java.net.URI
@@ -66,7 +67,14 @@ data class ServerConfig(
 	val privacyPolicy: String? = null,
 	val emailProvider: String? = null,
 	val communityEnabled: Boolean = false,
+	/**
+	 * Offer LanguageTool grammar checks to signed-in users, forwarded to the server set on
+	 * Admin → Grammar. Off, its routes and admin page don't exist. `HAMMER_LANGUAGETOOL_URL` also
+	 * turns it on.
+	 */
+	val languageToolEnabled: Boolean = false,
 	val extraLinks: List<ExtraLink> = emptyList(),
+	val home: HomeConfig = HomeConfig(),
 	val accountDeletion: AccountDeletionConfig = AccountDeletionConfig(),
 	val storage: StorageConfig = StorageConfig(),
 	val cache: CacheConfig = CacheConfig(),
@@ -74,6 +82,9 @@ data class ServerConfig(
 	val encryption: EncryptionConfig = EncryptionConfig(),
 	val secret: SecretConfig = SecretConfig(),
 ) {
+	/** The host of [publicUrl], or null when it is unset or malformed. */
+	fun publicHost(): String? = publicUrl?.let { runCatching { URI(it).host }.getOrNull() }
+
 	@Transient
 	val emailProviderType: EmailProvider? = emailProvider?.let { provider ->
 		EmailProvider.entries.find { it.name.equals(provider, ignoreCase = true) }
@@ -95,6 +106,40 @@ enum class LinkPlacement(val serial: String) {
 
 	object Serializer : CaseInsensitiveEnumSerializer<LinkPlacement>(
 		"LinkPlacement", entries.toTypedArray(), { it.serial }
+	)
+}
+
+/** Home page settings. */
+@Serializable
+data class HomeConfig(
+	val mode: HomeMode = HomeMode.PROMO,
+	/** List the latest hammer.ink blog posts. The server fetches the feed from hammer.ink hourly while on. */
+	val blogFeed: Boolean = true,
+) {
+	/** Only the promo page lists the feed, so no other mode contacts hammer.ink for it. */
+	val fetchesBlogFeed: Boolean get() = mode == HomeMode.PROMO && blogFeed
+
+	fun validate(communityEnabled: Boolean) {
+		require(!mode.requiresCommunity || communityEnabled) {
+			"home.mode = \"${mode.serial}\" requires communityEnabled = true"
+		}
+	}
+}
+
+/** Which home page the server shows. */
+@Serializable(with = HomeMode.Serializer::class)
+enum class HomeMode(val serial: String, val indexable: Boolean = true, val requiresCommunity: Boolean = false) {
+	/** The full Hammer promo page, as on hammer.ink. */
+	PROMO("promo"),
+
+	/** A writing group's page: its stories, authors and About text. */
+	COMMUNITY("community", requiresCommunity = true),
+
+	/** A card with the server's name and the app download, kept out of search engines. */
+	MINIMAL("minimal", indexable = false);
+
+	object Serializer : CaseInsensitiveEnumSerializer<HomeMode>(
+		"HomeMode", entries.toTypedArray(), { it.serial }
 	)
 }
 
@@ -183,9 +228,7 @@ private fun requireHttpUrl(value: String, label: String, bareOrigin: Boolean = f
 	} catch (e: URISyntaxException) {
 		throw IllegalArgumentException("$label is not a valid URL: $value", e)
 	}
-	require(uri.scheme?.lowercase() in setOf("http", "https") && uri.host != null) {
-		"$label must be an absolute http(s) URL: $value"
-	}
+	require(isHttpUrl(uri)) { "$label must be an absolute http(s) URL: $value" }
 	if (bareOrigin) {
 		require(uri.path.isNullOrEmpty() && uri.query == null && uri.fragment == null) {
 			"$label must be a bare origin (scheme://host[:port], no path): $value"

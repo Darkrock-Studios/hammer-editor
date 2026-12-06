@@ -4,11 +4,14 @@ import com.arkivanov.decompose.DefaultComponentContext
 import com.arkivanov.essenty.lifecycle.LifecycleRegistry
 import com.arkivanov.essenty.lifecycle.resume
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
+import com.darkrockstudios.apps.hammer.base.http.MfaMethod
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.components.projectselection.accountsettings.AccountSettingsComponent
 import com.darkrockstudios.apps.hammer.common.components.projectselection.accountsettings.PlatformSettings
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata
+import com.darkrockstudios.apps.hammer.common.data.createProjectScope
 import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
@@ -17,8 +20,18 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.NewUserExperience
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.SpellCheckerSettings
+import com.darkrockstudios.apps.hammer.common.data.groupmetadata.GroupMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxFilesystemDatasource
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxProgress
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxPlatform
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSynchronizationData
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
+import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.getDefaultRootDocumentDirectory
 import com.darkrockstudios.apps.hammer.common.util.StrRes
@@ -33,8 +46,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import listedProjectId
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
 import okio.ForwardingFileSystem
@@ -50,6 +65,7 @@ import org.koin.dsl.module
 import org.koin.test.get
 import utils.BaseTest
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountSettingsComponentTest : BaseTest() {
@@ -64,6 +80,8 @@ class AccountSettingsComponentTest : BaseTest() {
 	private lateinit var serverSettingsUpdates: MutableSharedFlow<ServerSettings?>
 	private lateinit var accountUseCase: AccountUseCase
 	private lateinit var projectsRepository: ProjectsRepository
+	private lateinit var accountSynchronizer: ClientAccountSynchronizer
+	private lateinit var nuxRepository: NuxRepository
 
 	/** Set by a test to interleave an action with the post-success wipe. */
 	private var onFirstDelete: (() -> Unit)? = null
@@ -106,6 +124,12 @@ class AccountSettingsComponentTest : BaseTest() {
 		every { spellCheckerFactory.availableLocales() } returns emptyList()
 
 		accountUseCase = mockk(relaxed = true)
+		accountSynchronizer = mockk(relaxed = true)
+		nuxRepository = NuxRepository(
+			NuxFilesystemDatasource(ffs, toml),
+			globalSettingsStore,
+			platform = NuxPlatform.Desktop,
+		)
 
 		val testModule = module {
 			single<FileSystem> { hookedFs }
@@ -117,6 +141,7 @@ class AccountSettingsComponentTest : BaseTest() {
 					fileSystem = hookedFs,
 					globalSettingsStore = globalSettingsStore,
 					projectsMetadataDatasource = ProjectMetadataDatasource(hookedFs, toml),
+					groupMetadataDatasource = GroupMetadataDatasource(hookedFs, toml),
 					toml = toml,
 					json = createJsonSerializer(),
 					deviceLocaleResolver = mockk(relaxed = true),
@@ -126,6 +151,8 @@ class AccountSettingsComponentTest : BaseTest() {
 				FakeExampleProjectRepository(globalSettingsStore, hookedFs, toml, get())
 			} bind ExampleProjectRepository::class
 			single { accountUseCase } bind AccountUseCase::class
+			single { accountSynchronizer } bind ClientAccountSynchronizer::class
+			single { nuxRepository }
 			single { mockk<StrRes>(relaxed = true) } bind StrRes::class
 			single { spellCheckerFactory }
 			factory { mockk<PlatformSettings>(relaxed = true) } bind PlatformSettings::class
@@ -232,6 +259,140 @@ class AccountSettingsComponentTest : BaseTest() {
 	}
 
 	@Test
+	fun `Tips setting update is reflected in state`() = runTest {
+		val component = newComponent()
+		advanceUntilIdle()
+		assertTrue(component.state.value.tipsEnabled)
+
+		globalSettingsUpdates.emit(globalSettings.copy(tipsEnabled = false))
+		advanceUntilIdle()
+
+		assertFalse(component.state.value.tipsEnabled)
+	}
+
+	@Test
+	fun `Turning tips off saves the setting`() = runTest {
+		coEvery { globalSettingsStore.updateSettings(any()) } answers {
+			globalSettings = firstArg<(GlobalSettings) -> GlobalSettings>()(globalSettings)
+		}
+		val component = newComponent()
+		advanceUntilIdle()
+
+		component.setTipsEnabled(false)
+		advanceUntilIdle()
+
+		assertFalse(globalSettings.tipsEnabled)
+	}
+
+	@Test
+	fun `Resetting tips brings back the ones already dismissed`() = runTest {
+		globalSettingsUpdates.emit(globalSettings)
+		nuxRepository.markSeen(NuxHint.SceneListSwipeMenu)
+		nuxRepository.markSeen(NuxHint.SceneListReorder)
+		val component = newComponent()
+		advanceUntilIdle()
+
+		component.resetTips()
+		advanceUntilIdle()
+
+		assertEquals(NuxHint.entries, nuxRepository.unseen(NuxHint.entries).first())
+	}
+
+	@Test
+	fun `Resetting tips while they are off turns them back on`() = runTest {
+		globalSettings = globalSettings.copy(tipsEnabled = false)
+		globalSettingsUpdates.emit(globalSettings)
+		coEvery { globalSettingsStore.updateSettings(any()) } coAnswers {
+			globalSettings = firstArg<(GlobalSettings) -> GlobalSettings>()(globalSettings)
+			globalSettingsUpdates.emit(globalSettings)
+		}
+		nuxRepository.markSeen(NuxHint.SceneListSwipeMenu)
+		val component = newComponent()
+		advanceUntilIdle()
+
+		component.resetTips()
+		advanceUntilIdle()
+
+		assertTrue(component.state.value.tipsEnabled)
+		assertEquals(NuxHint.entries, nuxRepository.unseen(NuxHint.entries).first())
+	}
+
+	@Test
+	fun `Tips progress counts only the tips this platform can show`() = runTest {
+		globalSettingsUpdates.emit(globalSettings)
+		nuxRepository.markSeen(NuxHint.SceneListSwipeMenu)
+		nuxRepository.markSeen(NuxHint.SceneListReorder)
+
+		val component = newComponent()
+		advanceUntilIdle()
+
+		assertEquals(NuxProgress(seen = 1, total = 2), component.state.value.tipsProgress)
+	}
+
+	@Test
+	fun `Tips progress follows a tip dismissed elsewhere and a reset`() = runTest {
+		globalSettingsUpdates.emit(globalSettings)
+		val component = newComponent()
+		advanceUntilIdle()
+
+		nuxRepository.markSeen(NuxHint.SceneListContextMenu)
+		advanceUntilIdle()
+		val afterDismissal = component.state.value.tipsProgress
+		component.resetTips()
+		advanceUntilIdle()
+
+		assertEquals(NuxProgress(seen = 1, total = 2), afterDismissal)
+		assertEquals(NuxProgress(seen = 0, total = 2), component.state.value.tipsProgress)
+	}
+
+	@Test
+	fun `Smart punctuation is off until the setting turns it on`() = runTest {
+		val component = newComponent()
+		advanceUntilIdle()
+		assertFalse(component.state.value.smartPunctuation)
+
+		globalSettingsUpdates.emit(globalSettings.copy(smartPunctuation = true))
+		advanceUntilIdle()
+
+		assertTrue(component.state.value.smartPunctuation)
+	}
+
+	@Test
+	fun `Turning on smart punctuation saves the setting`() = runTest {
+		coEvery { globalSettingsStore.updateSettings(any()) } answers {
+			globalSettings = firstArg<(GlobalSettings) -> GlobalSettings>()(globalSettings)
+		}
+		val component = newComponent()
+		advanceUntilIdle()
+
+		component.setSmartPunctuation(true)
+		advanceUntilIdle()
+
+		assertTrue(globalSettings.smartPunctuation)
+	}
+
+	private val syncedAt = Instant.fromEpochSeconds(1_000_000)
+
+	private fun writeJournal(projectName: String) {
+		val journal = ProjectSynchronizationData(
+			lastId = 3,
+			newIds = emptyList(),
+			lastSync = syncedAt,
+			dirty = emptyList(),
+			deletedIds = emptySet(),
+			syncedHashes = mapOf(1 to "hash-on-the-old-server"),
+		)
+		ffs.write(projectsDir / projectName / SyncJournalDatasource.SYNC_FILE_NAME) {
+			writeUtf8(createJsonSerializer().encodeToString(journal))
+		}
+	}
+
+	private fun journalLastSync(projectName: String): Instant =
+		ffs.read(projectsDir / projectName / SyncJournalDatasource.SYNC_FILE_NAME) {
+			createJsonSerializer().decodeFromString<ProjectSynchronizationData>(readUtf8()).lastSync
+		}
+
+	@Test
 	fun `A configured server with no auth token still reads as configured`() = runTest {
 		serverSettingsUpdates.emit(
 			ServerSettings(
@@ -288,47 +449,98 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertFalse(component.state.value.serverIsConfigured)
 	}
 
-
 	@Test
-	fun `Creating a new account clears stale server project IDs`() = runTest {
+	fun `Creating a new account resets sync state but keeps project ids`() = runTest {
 		seedProject(PROJECT_A)
-		seedProject(PROJECT_B)
 		setupSucceeds()
 
 		val component = newComponent()
 		advanceUntilIdle()
-		projectsRepository.setProjectId(
-			projectsRepository.getProjectDefinition(PROJECT_A),
-			ProjectId("stale-a"),
-		)
-		projectsRepository.setProjectId(
-			projectsRepository.getProjectDefinition(PROJECT_B),
-			ProjectId("stale-b"),
-		)
+		val projectA = assertNotNull(projectsRepository.findProject(PROJECT_A))
+		projectsRepository.setProjectId(projectA, ProjectId("id-a"))
+		writeJournal(PROJECT_A)
 
 		component.createAccount()
 		advanceUntilIdle()
 
-		assertNull(projectsRepository.getProjectId(projectsRepository.getProjectDefinition(PROJECT_A)))
-		assertNull(projectsRepository.getProjectId(projectsRepository.getProjectDefinition(PROJECT_B)))
+		assertEquals(ProjectId("id-a"), projectsRepository.listedProjectId(projectA))
+		assertEquals(Instant.DISTANT_PAST, journalLastSync(PROJECT_A))
+		coVerify(exactly = 1) { accountSynchronizer.deleteSyncData() }
 	}
 
 	@Test
-	fun `Logging in to an existing account leaves server project IDs untouched`() = runTest {
+	fun `Logging in to a different server resets sync state but keeps project ids`() = runTest {
 		seedProject(PROJECT_A)
 		setupSucceeds()
 
 		val component = newComponent()
 		advanceUntilIdle()
-		val projectA = projectsRepository.getProjectDefinition(PROJECT_A)
+		val projectA = assertNotNull(projectsRepository.findProject(PROJECT_A))
 		projectsRepository.setProjectId(projectA, ProjectId("keep-me"))
+		writeJournal(PROJECT_A)
 
 		component.logIn()
 		advanceUntilIdle()
 		component.chooseMerge()
 		advanceUntilIdle()
 
-		assertEquals(ProjectId("keep-me"), projectsRepository.getProjectId(projectA))
+		assertEquals(ProjectId("keep-me"), projectsRepository.listedProjectId(projectA))
+		assertEquals(Instant.DISTANT_PAST, journalLastSync(PROJECT_A))
+		coVerify(exactly = 1) { accountSynchronizer.deleteSyncData() }
+	}
+
+	@Test
+	fun `Re-authenticating against the configured server keeps sync state`() = runTest {
+		seedProject(PROJECT_A)
+		setupSucceeds()
+		serverSettingsUpdates.emit(
+			ServerSettings(
+				url = "example.com",
+				email = "writer@example.com",
+				userId = 1L,
+				bearerToken = null,
+				refreshToken = null,
+			)
+		)
+
+		val component = newComponent()
+		advanceUntilIdle()
+		writeJournal(PROJECT_A)
+		component.logIn()
+		advanceUntilIdle()
+
+		assertEquals(syncedAt, journalLastSync(PROJECT_A))
+		coVerify(exactly = 0) { accountSynchronizer.deleteSyncData() }
+	}
+
+	@Test
+	fun `Removing the server resets sync state`() = runTest {
+		seedProject(PROJECT_A)
+
+		val component = newComponent()
+		advanceUntilIdle()
+		writeJournal(PROJECT_A)
+		component.removeServer()
+		advanceUntilIdle()
+
+		assertEquals(Instant.DISTANT_PAST, journalLastSync(PROJECT_A))
+		coVerify(exactly = 1) { accountSynchronizer.deleteSyncData() }
+	}
+
+	@Test
+	fun `Removing the server is refused while a project is open`() = runTest {
+		seedProject(PROJECT_A)
+
+		val component = newComponent()
+		advanceUntilIdle()
+		writeJournal(PROJECT_A)
+		createProjectScope(projectsRepository.getProjects().single { it.name == PROJECT_A })
+		component.removeServer()
+		advanceUntilIdle()
+
+		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { accountSynchronizer.deleteSyncData() }
+		assertEquals(syncedAt, journalLastSync(PROJECT_A))
 	}
 
 	@Test
@@ -549,6 +761,9 @@ class AccountSettingsComponentTest : BaseTest() {
 
 		val component = newComponent()
 		advanceUntilIdle()
+		// Listing projects mints the seeded project's id, which writes (and deletes a temp file);
+		// done now so the hook's first delete is the wipe's and not the open-project check's.
+		projectsRepository.getProjects()
 		// The wipe runs off the main dispatcher, so a close or ESC can land while it is in flight.
 		// By then the account exists and its tokens must survive.
 		onFirstDelete = { component.cancelServerSetup() }
@@ -605,6 +820,148 @@ class AccountSettingsComponentTest : BaseTest() {
 		coVerify(exactly = 1) { accountUseCase.setupServer(any(), any(), any(), any(), any()) }
 	}
 
+
+	private val challenge = MfaChallenge(
+		token = "challenge-token",
+		methods = listOf(MfaMethod.TOTP, MfaMethod.RECOVERY),
+	)
+
+	private fun setupNeedsSecondFactor() {
+		coEvery { accountUseCase.setupServer(any(), any(), any(), any(), any(), any()) } returns
+			ServerSetupResult.MfaRequired(challenge)
+	}
+
+	/** Opens the dialog and logs in, the way the UI reaches the code step. */
+	private fun AccountSettingsComponent.openAndLogIn() {
+		beginSetupServer()
+		logIn()
+	}
+
+	@Test
+	fun `A second-factor challenge keeps the dialog open on the code step`() = runTest {
+		setupNeedsSecondFactor()
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+
+		assertEquals(challenge, component.state.value.mfaChallenge)
+		assertTrue(component.state.value.serverSetup)
+		assertFalse(component.state.value.serverWorking)
+		assertNull(component.state.value.serverError)
+		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+	}
+
+	@Test
+	fun `Submitting the code finishes the login`() = runTest {
+		setupNeedsSecondFactor()
+		coEvery { accountUseCase.completeMfa("123456") } returns ServerSetupResult.Success
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.submitMfaCode(" 123456 ")
+		advanceUntilIdle()
+
+		assertNull(component.state.value.mfaChallenge)
+		assertFalse(component.state.value.serverSetup)
+		assertFalse(component.state.value.serverWorking)
+		coVerify { accountUseCase.completeMfa("123456") }
+		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+	}
+
+	@Test
+	fun `A refused code shows the message and stays on the code step`() = runTest {
+		setupNeedsSecondFactor()
+		coEvery { accountUseCase.completeMfa(any()) } returns
+			ServerSetupResult.MfaRequired(challenge, error = "That code did not work".toMsg())
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.submitMfaCode("000000")
+		advanceUntilIdle()
+
+		assertEquals("That code did not work", component.state.value.serverError)
+		assertEquals(challenge, component.state.value.mfaChallenge)
+		assertTrue(component.state.value.serverSetup)
+		assertFalse(component.state.value.serverWorking)
+	}
+
+	@Test
+	fun `A failure while completing the second factor returns to the password step`() = runTest {
+		setupNeedsSecondFactor()
+		coEvery { accountUseCase.completeMfa(any()) } returns
+			ServerSetupResult.Failure(displayMessage = "Account pending deletion".toMsg(), exception = null)
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.submitMfaCode("123456")
+		advanceUntilIdle()
+
+		assertNull(component.state.value.mfaChallenge)
+		assertTrue(component.state.value.serverSetup)
+		assertEquals("Account pending deletion", component.state.value.serverError)
+	}
+
+	@Test
+	fun `Submitting a blank code does nothing`() = runTest {
+		setupNeedsSecondFactor()
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.submitMfaCode("   ")
+		advanceUntilIdle()
+
+		coVerify(exactly = 0) { accountUseCase.completeMfa(any()) }
+		assertEquals(challenge, component.state.value.mfaChallenge)
+		assertFalse(component.state.value.serverWorking)
+	}
+
+	@Test
+	fun `Submitting a code with no challenge pending does nothing`() = runTest {
+		val component = newComponent()
+		component.submitMfaCode("123456")
+		advanceUntilIdle()
+
+		coVerify(exactly = 0) { accountUseCase.completeMfa(any()) }
+		assertFalse(component.state.value.serverWorking)
+	}
+
+	@Test
+	fun `Backing out of the second factor returns to the password step and drops the provisional settings`() = runTest {
+		setupNeedsSecondFactor()
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.cancelMfa()
+		advanceUntilIdle()
+
+		assertNull(component.state.value.mfaChallenge)
+		assertTrue(component.state.value.serverSetup)
+		verify { accountUseCase.cancelMfa() }
+		verify { globalSettingsStore.deleteServerSettings() }
+	}
+
+	@Test
+	fun `Closing the dialog during the second factor drops the challenge`() = runTest {
+		setupNeedsSecondFactor()
+
+		val component = newComponent()
+		component.openAndLogIn()
+		advanceUntilIdle()
+		component.cancelServerSetup()
+		advanceUntilIdle()
+
+		assertNull(component.state.value.mfaChallenge)
+		assertFalse(component.state.value.serverSetup)
+		verify { accountUseCase.cancelMfa() }
+		verify { globalSettingsStore.deleteServerSettings() }
+	}
+
 	private companion object {
 		const val PROJECT_A = "Test Project A"
 		const val PROJECT_B = "Test Project B"
@@ -633,10 +990,6 @@ private class FakeExampleProjectRepository(
 	toml: Toml,
 	clock: Clock,
 ) : ExampleProjectRepository(globalSettingsStore, fileSystem, toml, clock) {
-	override fun removeExampleProject() {
-		fileSystem.deleteRecursively(projectsDir() / PROJECT_NAME)
-	}
-
 	override fun platformInstall() {
 		val dir = projectsDir() / PROJECT_NAME
 		fileSystem.createDirectories(dir)

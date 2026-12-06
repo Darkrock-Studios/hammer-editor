@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.focusmode
 
+import com.darkrockstudios.apps.hammer.common.compose.actions.rememberOverlayContextMenuState
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdCloseButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -14,11 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
@@ -41,7 +39,8 @@ import com.darkrockstudios.apps.hammer.common.compose.LocalEditorTextStyle
 import com.darkrockstudios.apps.hammer.common.compose.LocalRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.findShortcutModifier
-import com.darkrockstudios.apps.hammer.common.compose.markdown.HammerMarkdownConfiguration
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerEditorStyle
+import com.darkrockstudios.apps.hammer.common.compose.markdown.rememberHammerMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.rememberDefaultDispatcher
 import com.darkrockstudios.apps.hammer.common.compose.markdown.updateRichTextStyles
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdResizeHandle
@@ -59,8 +58,6 @@ import com.darkrockstudios.apps.hammer.scene_editor_add_to_dictionary
 import com.darkrockstudios.apps.hammer.scene_editor_menu_item_close
 import com.darkrockstudios.texteditor.find.FindBar
 import com.darkrockstudios.texteditor.find.rememberFindState
-import com.darkrockstudios.texteditor.markdown.withMarkdown
-import com.darkrockstudios.texteditor.rememberTextEditorStyle
 import com.darkrockstudios.texteditor.spellcheck.SpellCheckingTextEditor
 import com.darkrockstudios.texteditor.spellcheck.rememberSpellCheckState
 import kotlinx.coroutines.withContext
@@ -84,10 +81,7 @@ fun FocusModeUi(component: FocusMode) {
 		initialText = null,
 		enableSpellChecking = state.spellCheckingEnabled,
 	)
-	val markdownExtension = remember {
-		textEditorState.textState.richTextStyles = richTextStyles
-		textEditorState.textState.withMarkdown(HammerMarkdownConfiguration)
-	}
+	val markdownExtension = textEditorState.textState.rememberHammerMarkdown(richTextStyles)
 
 	val findState = rememberFindState(textEditorState.textState)
 	var showFindBar by remember { mutableStateOf(false) }
@@ -135,7 +129,6 @@ fun FocusModeUi(component: FocusMode) {
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
-				.focusModeChromePadding()
 				.findShortcutModifier { showFindBar = true }
 				.textSizeShortcutModifier(
 					onIncrease = component::increaseTextSize,
@@ -145,27 +138,23 @@ fun FocusModeUi(component: FocusMode) {
 		) {
 			Row(
 				modifier = Modifier
-					.fillMaxWidth(),
+					.fillMaxWidth()
+					.background(MaterialTheme.colorScheme.surfaceContainerLow),
 				horizontalArrangement = Arrangement.SpaceBetween,
+				verticalAlignment = Alignment.CenterVertically,
 			) {
+				// No insert image action: focus mode fills the project's one modal slot, which the
+				// image gallery would need.
 				MarkdownFormatBar(
 					markdownState = markdownExtension,
 					decreaseTextSize = component::decreaseTextSize,
 					increaseTextSize = component::increaseTextSize,
 					onFindReplace = { showFindBar = true },
 					modifier = Modifier.weight(1f),
+					imageLayouts = true,
 				)
 
-				IconButton(
-					onClick = component::dismiss,
-					modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-				) {
-					Icon(
-						imageVector = Icons.Default.Close,
-						contentDescription = Res.string.scene_editor_menu_item_close.get(),
-						tint = MaterialTheme.colorScheme.onBackground
-					)
-				}
+				HdCloseButton(onClick = component::dismiss, contentDescription = Res.string.scene_editor_menu_item_close.get())
 			}
 
 			AnimatedVisibility(
@@ -203,12 +192,14 @@ fun FocusModeUi(component: FocusMode) {
 
 					SpellCheckingTextEditor(
 						state = textEditorState,
+						contextMenuState = rememberOverlayContextMenuState(),
 						contentPadding = PaddingValues(Ui.Padding.XL),
 						enabled = hasReceivedInitialBuffer,
 						spellCheckMenuItems = spellCheckMenuItems,
-						style = rememberTextEditorStyle(
+						style = rememberHammerEditorStyle(
 							textStyle = LocalEditorTextStyle.current.withParagraphIndent(),
 							focusedBorderColor = Color.Transparent,
+							unfocusedBorderColor = Color.Transparent,
 						),
 						modifier = Modifier
 							.background(MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp))

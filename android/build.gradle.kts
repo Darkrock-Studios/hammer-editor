@@ -30,6 +30,7 @@ repositories {
 
 dependencies {
 	api(project(":composeUi"))
+	implementation(project(":plugins:wasmhost"))
 	implementation(libs.activity.compose)
 	implementation(libs.koin.android)
 	implementation(libs.glance)
@@ -66,7 +67,11 @@ dependencies {
 
 android {
 	namespace = "com.darkrockstudios.apps.hammer.android"
-	compileSdk = libs.versions.android.sdk.compile.get().toInt()
+	compileSdk {
+		version = release(libs.versions.android.sdk.compile.get().toInt()) {
+			minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+		}
+	}
 	defaultConfig {
 		applicationId = "com.darkrockstudios.apps.hammer.android"
 		minSdk = libs.versions.android.sdk.min.get().toInt()
@@ -81,11 +86,11 @@ android {
 	}
 	// Wear OS pairing needs Google Play services, which F-Droid builds may not ship.
 	if (isFDroidBuild) {
-		sourceSets.getByName("main").kotlin.srcDir("src/nogms/kotlin")
+		sourceSets.getByName("main").kotlin.directories.add("src/nogms/kotlin")
 	} else {
-		sourceSets.getByName("main").kotlin.srcDir("src/gms/kotlin")
-		sourceSets.getByName("main").res.srcDir("src/gms/res")
-		sourceSets.getByName("test").kotlin.srcDir("src/testGms/kotlin")
+		sourceSets.getByName("main").kotlin.directories.add("src/gms/kotlin")
+		sourceSets.getByName("main").res.directories.add("src/gms/res")
+		sourceSets.getByName("test").kotlin.directories.add("src/testGms/kotlin")
 	}
 	if (isFDroidBuild) {
 		// Swap in the manifest that also declares the public-storage permissions.

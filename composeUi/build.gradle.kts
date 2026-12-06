@@ -8,7 +8,7 @@ plugins {
 	alias(libs.plugins.android.kotlin.multiplatform.library)
 	alias(libs.plugins.jetbrains.kover)
 	//alias(libs.plugins.compose.report.generator)
-	id("ee.schimke.composeai.preview") version "2.34.0"
+	alias(libs.plugins.composeai.preview)
 }
 
 group = "com.darkrockstudios.apps.hammer.composeui"
@@ -18,9 +18,13 @@ kotlin {
 	jvmToolchain {
 		languageVersion.set(JavaLanguageVersion.of(libs.versions.jvm.get().toInt()))
 	}
-	androidLibrary {
+	android {
 		namespace = "com.darkrockstudios.apps.hammer.composeui"
-		compileSdk = libs.versions.android.sdk.compile.get().toInt()
+		compileSdk {
+			version = release(libs.versions.android.sdk.compile.get().toInt()) {
+				minorApiLevel = libs.versions.android.sdk.compileMinor.get().toInt()
+			}
+		}
 		minSdk = libs.versions.android.sdk.min.get().toInt()
 
 		androidResources {
@@ -45,7 +49,7 @@ kotlin {
 			baseName = "Hammer"
 			// libbacktrace gives Kotlin/Native crashes file/line numbers in stack traces.
 			binaryOption("sourceInfoType", "libbacktrace")
-			export(project(":common"))
+			export(project.dependencies.project(":common"))
 			export(libs.decompose)
 			export(libs.essenty.lifecycle)
 			export(libs.coroutines.core)
@@ -65,9 +69,12 @@ kotlin {
 			}
 		}
 
-		val commonMain by getting {
+		getByName("commonMain") {
 			dependencies {
 				api(project(":common"))
+				api(project(":operations"))
+				implementation(project(":plugins:wasmhost"))
+				implementation(libs.kotlinx.atomicfu)
 				api(libs.jetbrains.compose.runtime)
 				api(libs.jetbrains.compose.components.resources)
 				api(libs.jetbrains.compose.ui.tooling.preview)
@@ -86,11 +93,11 @@ kotlin {
 				api(libs.filekit.dialogs.compose)
 				api(libs.coil.compose)
 				api(libs.coil.svg)
+				implementation(libs.telephoto.zoomable)
 				api(libs.kmpalette.core)
 				api(libs.kmpalette.extensions.file)
 				implementation(libs.colorpicker.compose)
 				implementation(libs.material.kolor)
-				implementation(libs.koalaplot.core)
 				implementation(libs.cairn)
 				implementation(libs.aboutlibraries.core)
 				implementation(libs.aboutlibraries.compose)
@@ -101,14 +108,14 @@ kotlin {
 				implementation(libs.platform.spellcheckerkt)
 			}
 		}
-		val commonTest by getting {
+		getByName("commonTest") {
 			dependencies {
 				implementation(kotlin("test"))
 				implementation(libs.okio.fakefilesystem)
 				implementation(libs.kotlin.reflect)
 			}
 		}
-		val androidMain by getting {
+		getByName("androidMain") {
 			dependencies {
 				api(libs.jetbrains.compose.ui.tooling)
 				implementation(libs.androidx.window)
@@ -116,23 +123,29 @@ kotlin {
 				implementation(libs.moko.permissions.compose)
 			}
 		}
-		val desktopMain by getting {
+		getByName("desktopMain") {
 			dependencies {
 				api(libs.jetbrains.compose.ui.tooling)
 				implementation(compose.desktop.currentOs)
 			}
 		}
-		val iosMain by getting
 
-		val desktopTest by getting {
+		getByName("desktopTest") {
 			dependencies {
 				implementation(libs.junit.jupiter)
 				runtimeOnly(libs.junit.vintage.engine)
 				implementation(libs.mockk)
 				implementation(libs.jetbrains.compose.ui.test.junit4)
+				// Plugin settings tests build the settings store's Koin module.
+				implementation(libs.tomlkt)
 			}
 		}
 	}
+}
+
+// Strings for the UI halves of in-tree plugins. The app's own strings live in :common.
+compose.resources {
+	packageOfResClass = "com.darkrockstudios.apps.hammer.composeui.resources"
 }
 
 composeCompiler {
@@ -153,3 +166,18 @@ kover {
 }
 
 apply(from = "crowdin-screenshots.gradle.kts")
+
+tasks.register<Test>("renderScreenGallery") {
+	group = "documentation"
+	description = "Render every major screen (phone + tablet, light + dark) to build/screen-gallery/index.html."
+	val desktopTest = tasks.named<Test>("desktopTest").get()
+	testClassesDirs = desktopTest.testClassesDirs
+	classpath = desktopTest.classpath
+	useJUnitPlatform()
+	filter.includeTestsMatching("*.ScreenGalleryTest")
+	systemProperty("hammer.screenGallery", "true")
+	systemProperty("hammer.screenGallery.outDir", layout.buildDirectory.dir("screen-gallery").get().asFile.absolutePath)
+	providers.gradleProperty("galleryOnly").orNull?.let { systemProperty("hammer.screenGallery.only", it) }
+	testLogging.showStandardStreams = true
+	outputs.upToDateWhen { false }
+}

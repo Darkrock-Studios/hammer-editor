@@ -14,6 +14,7 @@ import com.darkrockstudios.apps.hammer.encryption.ContentEncryptorRegistry
 import com.darkrockstudios.apps.hammer.encryption.PlaintextContentEncryptor
 import com.darkrockstudios.apps.hammer.encryption.SimpleFileBasedAesGcmKeyProvider
 import com.darkrockstudios.apps.hammer.project.*
+import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.secret.KeyringCodec
 import com.darkrockstudios.apps.hammer.secret.KeyringManager
 import com.darkrockstudios.apps.hammer.secret.ServerSecretProvider
@@ -26,7 +27,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
@@ -50,6 +50,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 	private lateinit var base64: Base64
 
 	private val userId = 1L
+	private val owner = OwnerId.unchecked(userId)
 	private val projectDef = ProjectDefinition("Test Project", ProjectId("11111111-1111-1111-1111-111111111111"))
 
 	@BeforeEach
@@ -64,7 +65,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val keyringJson = codec.serialize(codec.generate())
 		val keyringManager = KeyringManager(
 			object : ServerSecretProvider { override fun loadKeyring() = keyringJson },
-			codec, fileSystem, "/nonexistent".toPath(),
+			codec,
 		)
 		contentEncryptor = AesGcmContentEncryptor(
 			keyringManager.activeContentKey(),
@@ -103,7 +104,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 	fun `Check Project Exists`() = runTest {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
-		val result = datasource.checkProjectExists(userId, projectDef)
+		val result = datasource.checkProjectExists(owner, projectDef)
 		assertTrue(result)
 	}
 
@@ -111,7 +112,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 	fun `Check Project Exists - No Project`() = runTest {
 		setupAccount(testDatabase)
 		val datasource = createDatasource()
-		val result = datasource.checkProjectExists(userId, projectDef)
+		val result = datasource.checkProjectExists(owner, projectDef)
 		assertFalse(result)
 	}
 
@@ -125,13 +126,54 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 			.executeAsOneOrNull()
 		assertNull(result)
 
-		val created = datasource.createProject(userId, projectDef.name)
+		val created = datasource.createProject(owner, projectDef.name, projectDef.uuid)
+		assertEquals(projectDef, created)
 
 		result = testDatabase.serverDatabase.projectQueries
 			.findProjectByName(1, projectDef.name)
 			.executeAsOneOrNull()
 		assertNotNull(result)
-		assertEquals(created.uuid.id, result.uuid)
+		assertEquals(projectDef.uuid.id, result.uuid)
+	}
+
+	@Test
+	fun `Create Project - id held by another account`() = runTest {
+		setupAccount(testDatabase)
+		testDatabase.serverDatabase.accountQueries.createAccount(
+			email = "other@test.com",
+			password_hash = "hash",
+			cipher_secret = cipherSecretGenerator.generateToken(),
+			is_admin = false,
+		)
+		val otherUserId = testDatabase.serverDatabase.accountQueries
+			.findAccount("other@test.com").executeAsOne().id
+		val datasource = createDatasource()
+		datasource.createProject(OwnerId.unchecked(otherUserId), "Their Project", projectDef.uuid)
+
+		assertNull(datasource.createProject(owner, projectDef.name, projectDef.uuid))
+		assertNull(datasource.findProjectByName(owner, projectDef.name))
+	}
+
+	@Test
+	fun `Create Project - repeating a create inserts nothing`() = runTest {
+		setupAccount(testDatabase)
+		val datasource = createDatasource()
+		datasource.createProject(owner, projectDef.name, projectDef.uuid)
+
+		assertNull(datasource.createProject(owner, projectDef.name, projectDef.uuid))
+		assertEquals(projectDef, datasource.getProject(owner, projectDef.uuid))
+	}
+
+	@Test
+	fun `Create Project - duplicate name is not an id clash`() = runTest {
+		setupAccount(testDatabase)
+		val datasource = createDatasource()
+		datasource.createProject(owner, projectDef.name, projectDef.uuid)
+
+		val failure = assertFails {
+			datasource.createProject(owner, projectDef.name, ProjectId("22222222-2222-2222-2222-222222222222"))
+		}
+		assertFalse(failure is ProjectIdTakenException)
 	}
 
 	@Test
@@ -139,7 +181,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
 
-		val result = datasource.deleteProject(userId, projectDef.uuid)
+		val result = datasource.deleteProject(owner, projectDef.uuid)
 		assertTrue(isSuccess(result))
 
 		val projectExists = testDatabase.serverDatabase.projectQueries
@@ -156,7 +198,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 	@Test
 	fun `Load Project Sync Data`() = runTest {
 		val syncData = ProjectSyncData(
-			lastSync = sqliteDateTimeStringToInstant("2023-10-03 17:08:13"),
+			lastSync = Instant.parse("2023-10-03T17:08:13Z"),
 			lastId = 20,
 			deletedIds = setOf(3, 8, 9, 11, 13, 17, 18, 19)
 		)
@@ -164,7 +206,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
 
-		val result = datasource.loadProjectSyncData(userId, projectDef)
+		val result = datasource.loadProjectSyncData(owner, projectDef)
 		assertEquals(syncData, result)
 	}
 
@@ -173,7 +215,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
 
-		val lastId = datasource.findLastId(userId, projectDef)
+		val lastId = datasource.findLastId(owner, projectDef)
 		assertEquals(20, lastId)
 	}
 
@@ -182,20 +224,38 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
 
-		var entityType = datasource.findEntityType(1, userId, projectDef)
+		var entityType = datasource.findEntityType(1, owner, projectDef)
 		assertEquals(ApiProjectEntity.Type.SCENE, entityType)
 
-		entityType = datasource.findEntityType(6, userId, projectDef)
+		entityType = datasource.findEntityType(6, owner, projectDef)
 		assertEquals(ApiProjectEntity.Type.SCENE_DRAFT, entityType)
 
-		entityType = datasource.findEntityType(10, userId, projectDef)
+		entityType = datasource.findEntityType(10, owner, projectDef)
 		assertEquals(ApiProjectEntity.Type.TIMELINE_EVENT, entityType)
 
-		entityType = datasource.findEntityType(14, userId, projectDef)
+		entityType = datasource.findEntityType(14, owner, projectDef)
 		assertEquals(ApiProjectEntity.Type.ENCYCLOPEDIA_ENTRY, entityType)
 
-		entityType = datasource.findEntityType(16, userId, projectDef)
+		entityType = datasource.findEntityType(16, owner, projectDef)
 		assertEquals(ApiProjectEntity.Type.NOTE, entityType)
+	}
+
+	@Test
+	fun `Load Entity Hash - Typed Lookup Matches Only Its Type`() = runTest {
+		setupEntities(testDatabase, contentEncryptor)
+		val datasource = createDatasource()
+
+		val untyped = assertIs<ServerResult.Success<String>>(datasource.loadEntityHash(owner, projectDef, 1))
+		val typed = assertIs<ServerResult.Success<String>>(
+			datasource.loadEntityHash(owner, projectDef, 1, ApiProjectEntity.Type.SCENE)
+		)
+		assertEquals(untyped.data, typed.data)
+
+		val wrongType = datasource.loadEntityHash(owner, projectDef, 1, ApiProjectEntity.Type.IMAGE)
+		assertIs<EntityNotFound>(assertIs<ServerResult.Failure<String>>(wrongType).exception)
+
+		val missing = datasource.loadEntityHash(owner, projectDef, 999, ApiProjectEntity.Type.SCENE)
+		assertIs<EntityNotFound>(assertIs<ServerResult.Failure<String>>(missing).exception)
 	}
 
 	@Test
@@ -203,7 +263,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
 
-		val entityDefs = datasource.getEntityDefs(userId, projectDef) { true }
+		val entityDefs = datasource.getEntityDefs(owner, projectDef) { true }
 		val expectedDefs = listOf(
 			EntityDefinition(1, ApiProjectEntity.Type.SCENE),
 			EntityDefinition(2, ApiProjectEntity.Type.SCENE),
@@ -238,7 +298,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val datasource = createDatasource()
 
 		val result = datasource.loadEntity(
-			userId,
+			owner,
 			projectDef,
 			entityId,
 			ApiProjectEntity.Type.SCENE,
@@ -258,7 +318,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val datasource = createDatasource()
 
 		val result = datasource.loadEntity(
-			userId,
+			owner,
 			projectDef,
 			entityId,
 			ApiProjectEntity.Type.SCENE,
@@ -279,7 +339,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 
 		val result =
 			datasource.deleteEntity(
-				userId,
+				owner,
 				ApiProjectEntity.Type.SCENE,
 				projectDef,
 				entityId.toInt()
@@ -310,7 +370,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 
 		val result =
 			datasource.deleteEntity(
-				userId,
+				owner,
 				ApiProjectEntity.Type.NOTE,
 				projectDef,
 				entityId.toInt()
@@ -344,7 +404,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 			.createProject(userId, projectDef.name, projectDef.uuid.id)
 
 		val result = datasource.storeEntity(
-			userId,
+			owner,
 			projectDef,
 			entity,
 			ApiProjectEntity.Type.SCENE,
@@ -379,7 +439,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 			.createProject(userId, projectDef.name, projectDef.uuid.id)
 
 		val result = datasource.storeEntity(
-			userId,
+			owner,
 			projectDef,
 			entity,
 			ApiProjectEntity.Type.SCENE,
@@ -403,7 +463,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 	fun `Get Project`() = runTest {
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
-		val project = datasource.getProject(userId, projectDef.uuid)
+		val project = datasource.getProject(owner, projectDef.uuid)
 		assertEquals(projectDef, project)
 	}
 
@@ -412,10 +472,10 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val newProjectName = "New Project Name"
 		setupEntities(testDatabase, contentEncryptor)
 		val datasource = createDatasource()
-		val success = datasource.renameProject(userId, projectDef.uuid, newProjectName)
+		val success = datasource.renameProject(owner, projectDef.uuid, newProjectName)
 		assertTrue(success)
 
-		val renamed = datasource.getProject(userId, projectDef.uuid)
+		val renamed = datasource.getProject(owner, projectDef.uuid)
 		assertEquals(newProjectName, renamed?.name)
 	}
 
@@ -448,7 +508,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 
 		assertFailsWith<IllegalStateException> {
 			datasource.loadEntity(
-				userId, projectDef, 1,
+				owner, projectDef, 1,
 				ApiProjectEntity.Type.SCENE,
 				ApiProjectEntity.SceneEntity.serializer(),
 			)
@@ -466,7 +526,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		insertSceneEntityRaw(1, "content", plaintextEncryptor, cipherTag = contentEncryptor.cipherName())
 
 		val result = createDatasource().loadEntity(
-			userId, projectDef, 1,
+			owner, projectDef, 1,
 			ApiProjectEntity.Type.SCENE,
 			ApiProjectEntity.SceneEntity.serializer(),
 		)
@@ -513,7 +573,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val aesDatasource = createDatasource(activeEncryptor = contentEncryptor)
 		assertTrue(
 			aesDatasource.storeEntity(
-				userId, projectDef, entity,
+				owner, projectDef, entity,
 				ApiProjectEntity.Type.SCENE,
 				ApiProjectEntity.SceneEntity.serializer(),
 			).isSuccess
@@ -524,7 +584,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		val plainDatasource = createDatasource(activeEncryptor = plaintextEncryptor)
 		assertTrue(
 			plainDatasource.storeEntity(
-				userId, projectDef, entity,
+				owner, projectDef, entity,
 				ApiProjectEntity.Type.SCENE,
 				ApiProjectEntity.SceneEntity.serializer(),
 			).isSuccess
@@ -541,7 +601,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		entityId: Int,
 	): ApiProjectEntity.SceneEntity {
 		val result = datasource.loadEntity(
-			userId, projectDef, entityId,
+			owner, projectDef, entityId,
 			ApiProjectEntity.Type.SCENE,
 			ApiProjectEntity.SceneEntity.serializer(),
 		)

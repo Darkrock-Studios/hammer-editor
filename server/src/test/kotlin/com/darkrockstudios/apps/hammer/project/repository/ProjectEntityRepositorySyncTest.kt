@@ -1,17 +1,24 @@
 package com.darkrockstudios.apps.hammer.project.repository
 
+import com.darkrockstudios.apps.hammer.project.OwnerId
+import com.darkrockstudios.apps.hammer.project.OwnerSyncInProgressException
 import com.darkrockstudios.apps.hammer.project.ProjectEntityRepository
+import com.darkrockstudios.apps.hammer.project.ProjectSyncBusyException
 import com.darkrockstudios.apps.hammer.project.ProjectSyncData
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.project.ProjectSynchronizationSession
+import com.darkrockstudios.apps.hammer.syncsessionmanager.SyncSessionManager
+import com.darkrockstudios.apps.hammer.utilities.ServerResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.security.SecureRandom
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
@@ -23,7 +30,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectSessionManager.validateSyncId(any(), any(), any()) } returns false
 
 		ProjectEntityRepository(clock, projectEntityDatasource).apply {
-			val result = getProjectSyncData(userId, projectDefinition, "invalid-id")
+			val result = getProjectSyncData(userId, OwnerId.unchecked(userId), projectDefinition, "invalid-id")
 			assertFalse(result.isSuccess)
 		}
 	}
@@ -41,14 +48,14 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 
 		coEvery {
 			projectEntityDatasource.checkProjectExists(
-				userId,
+				OwnerId.unchecked(userId),
 				projectDefinition
 			)
 		} returns true
 
 		coEvery {
 			projectEntityDatasource.loadProjectSyncData(
-				userId,
+				OwnerId.unchecked(userId),
 				projectDefinition
 			)
 		} returns syncData
@@ -56,7 +63,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		mockCreateSession(syncId)
 
 		createProjectRepository().apply {
-			val result = beginProjectSync(userId, projectDefinition, clientState, false)
+			val result = beginProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, clientState, false)
 
 			assertTrue(isSuccess(result))
 			val syncBegan = result.data
@@ -65,6 +72,75 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 			assertEquals(syncData.lastSync, syncBegan.lastSync)
 			assertEquals(syncData.deletedIds, syncBegan.deletedIds)
 		}
+	}
+
+	@Test
+	fun `Begin Project Sync gives the slot back when the owner's account sync began meanwhile`() = runTest {
+		val memberId = 2L
+		val owner = OwnerId.unchecked(userId)
+
+		coEvery { projectsSessionManager.hasActiveSyncSession(memberId) } returns false
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } returnsMany listOf(false, true)
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		every { projectSessionManager.terminateSession(any(), any()) } returns true
+		mockCreateSession("sync-id")
+
+		createProjectRepository().apply {
+			val result = beginProjectSync(memberId, owner, projectDefinition, clientState, false)
+
+			assertTrue(result is ServerResult.Failure && result.exception is OwnerSyncInProgressException)
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid), "sync-id") }
+		}
+	}
+
+	@Test
+	fun `Begin Project Sync gives the slot back when the caller's own account sync began meanwhile`() = runTest {
+		val owner = OwnerId.unchecked(userId)
+
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } returnsMany listOf(false, true)
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		every { projectSessionManager.terminateSession(any(), any()) } returns true
+		mockCreateSession("sync-id")
+
+		createProjectRepository().apply {
+			val result = beginProjectSync(userId, owner, projectDefinition, clientState, false)
+
+			assertTrue(result is ServerResult.Failure && result.exception is ProjectSyncBusyException)
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid), "sync-id") }
+		}
+	}
+
+	@Test
+	fun `Begin Project Sync that gives the slot back leaves a newer session from the same install alone`() = runTest {
+		val installId = "install-1"
+		val owner = OwnerId.unchecked(userId)
+		val sessions = SyncSessionManager<ProjectSyncKey, ProjectSynchronizationSession>(clock, SecureRandom())
+		projectSessionManager = sessions
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		coEvery { projectEntityDatasource.loadProjectSyncData(owner, projectDefinition) } returns
+			ProjectSyncData(lastSync = clock.now(), lastId = 1, deletedIds = emptySet())
+		val repository = createProjectRepository()
+		var retrySyncId: String? = null
+		var checks = 0
+		// A retry from the same install begins between the first begin's claim and its second check,
+		// and the account session starts just after the retry's checks.
+		coEvery { projectsSessionManager.hasActiveSyncSession(userId) } coAnswers {
+			checks++
+			if (checks == 2) {
+				val retry = repository.beginProjectSync(userId, owner, projectDefinition, clientState, false, installId)
+				if (isSuccess(retry)) retrySyncId = retry.data.syncId
+				true
+			} else {
+				false
+			}
+		}
+
+		val first = repository.beginProjectSync(userId, owner, projectDefinition, clientState, false, installId)
+
+		assertTrue(first is ServerResult.Failure)
+		val retried = retrySyncId
+		assertNotNull(retried)
+		assertTrue(sessions.validateSyncId(ProjectSyncKey(projectDefinition.uuid), retried))
 	}
 
 	@Test
@@ -83,10 +159,10 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectsSessionManager.hasActiveSyncSession(any()) } returns false
 
 		coEvery {
-			projectEntityDatasource.checkProjectExists(userId, projectDefinition)
+			projectEntityDatasource.checkProjectExists(OwnerId.unchecked(userId), projectDefinition)
 		} returns true
 		coEvery {
-			projectEntityDatasource.loadProjectSyncData(userId, projectDefinition)
+			projectEntityDatasource.loadProjectSyncData(OwnerId.unchecked(userId), projectDefinition)
 		} returns syncData
 
 		mockCreateSession(
@@ -97,7 +173,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		)
 
 		createProjectRepository().apply {
-			val result = beginProjectSync(userId, projectDefinition, clientState, false, installId)
+			val result = beginProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, clientState, false, installId)
 
 			assertTrue(isSuccess(result))
 			// A fresh syncId must be issued, not the stale session's id echoed back.
@@ -110,7 +186,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectsSessionManager.hasActiveSyncSession(any()) } returns false
 
 		coEvery {
-			projectEntityDatasource.checkProjectExists(userId, projectDefinition)
+			projectEntityDatasource.checkProjectExists(OwnerId.unchecked(userId), projectDefinition)
 		} returns true
 
 		mockCreateSession(
@@ -121,7 +197,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		)
 
 		createProjectRepository().apply {
-			val result = beginProjectSync(userId, projectDefinition, clientState, false, "install-1")
+			val result = beginProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, clientState, false, "install-1")
 
 			assertFalse(isSuccess(result))
 		}
@@ -143,39 +219,41 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 
 		coEvery {
 			projectEntityDatasource.checkProjectExists(
-				userId,
+				OwnerId.unchecked(userId),
 				projectDefinition
 			)
 		} returns true
 
 		coEvery {
 			projectEntityDatasource.loadProjectSyncData(
-				userId,
+				OwnerId.unchecked(userId),
 				projectDefinition
 			)
 		} returns syncData
 
 		mockCreateSession(syncId)
 
+		coEvery { imageSynchronizer.getUpdateSequence(any(), any(), any()) } returns listOf(15, 1)
 		coEvery { sceneSynchronizer.getUpdateSequence(any(), any(), any()) } returns listOf(1, 2, 3)
 		coEvery {
 			sceneDraftSynchronizer.getUpdateSequence(any(), any(), any())
 		} returns listOf(4, 5, 6)
 		coEvery { noteSynchronizer.getUpdateSequence(any(), any(), any()) } returns listOf(6, 7, 8)
 		coEvery {
-			timelineEventSynchronizer.getUpdateSequence(any(), any(), any())
+			encyclopediaSynchronizer.getUpdateSequence(any(), any(), any())
 		} returns listOf(8, 9, 10, 11)
 		coEvery {
-			encyclopediaSynchronizer.getUpdateSequence(any(), any(), any())
+			timelineEventSynchronizer.getUpdateSequence(any(), any(), any())
 		} returns listOf(11, 12, 13, 14)
 
 		createProjectRepository().apply {
-			val result = beginProjectSync(userId, projectDefinition, clientState, false)
+			val result = beginProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, clientState, false)
 
 			assertTrue(isSuccess(result))
 			val syncBegan = result.data
 			assertEquals(syncId, syncBegan.syncId)
-			assertEquals((1..14).toList(), syncBegan.idSequence)
+			// Images come first and timeline events last: referenced types precede their referrers.
+			assertEquals(listOf(15) + (1..14).toList(), syncBegan.idSequence)
 		}
 	}
 
@@ -196,21 +274,21 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 
 			coEvery {
 				projectEntityDatasource.checkProjectExists(
-					userId,
+					OwnerId.unchecked(userId),
 					projectDefinition
 				)
 			} returns true
 
 			coEvery {
 				projectEntityDatasource.loadProjectSyncData(
-					userId,
+					OwnerId.unchecked(userId),
 					projectDefinition
 				)
 			} returns syncData
 
 			var updatedSyncData: ProjectSyncData? = null
 			coEvery {
-				projectEntityDatasource.updateSyncData(userId, projectDefinition, captureLambda())
+				projectEntityDatasource.updateSyncData(OwnerId.unchecked(userId), projectDefinition, captureLambda())
 			} answers {
 				updatedSyncData =
 					lambda<(ProjectSyncData) -> ProjectSyncData>().captured.invoke(syncData)
@@ -218,7 +296,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 
 			mockCreateSession(syncId)
 
-			val beginResult = beginProjectSync(userId, projectDefinition, clientState, false)
+			val beginResult = beginProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, clientState, false)
 
 			assertTrue(isSuccess(beginResult))
 
@@ -235,6 +313,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 			val endLastId = 42
 			val endResult = endProjectSync(
 				userId,
+				OwnerId.unchecked(userId),
 				projectDefinition,
 				syncBegan.syncId,
 				endLastSync,
@@ -246,7 +325,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 				syncData.copy(lastSync = endLastSync, lastId = endLastId),
 				updatedSyncData
 			)
-			verify { projectSessionManager.terminateSession(ProjectSyncKey(userId, projectDefinition)) }
+			verify { projectSessionManager.terminateSession(ProjectSyncKey(projectDefinition.uuid)) }
 		}
 	}
 
@@ -255,7 +334,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectSessionManager.findSession(any()) } returns null
 
 		createProjectRepository().apply {
-			val endResult = endProjectSync(userId, projectDefinition, "invalid-id", null, null)
+			val endResult = endProjectSync(userId, OwnerId.unchecked(userId), projectDefinition, "invalid-id", null, null)
 			assertFalse { endResult.isSuccess }
 		}
 	}
@@ -269,7 +348,7 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectSessionManager.validateSyncId(any(), any(), false) } returns false
 
 		createProjectRepository().apply {
-			val result = getProjectSyncData(userId, projectDefinition, "expired-sync-id")
+			val result = getProjectSyncData(userId, OwnerId.unchecked(userId), projectDefinition, "expired-sync-id")
 			assertFalse(result.isSuccess)
 		}
 	}
@@ -285,14 +364,14 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 		coEvery { projectsSessionManager.hasActiveSyncSession(any()) } returns false
 		coEvery { projectSessionManager.validateSyncId(any(), any(), false) } returns true
 		coEvery {
-			projectEntityDatasource.checkProjectExists(userId, projectDefinition)
+			projectEntityDatasource.checkProjectExists(OwnerId.unchecked(userId), projectDefinition)
 		} returns true
 		coEvery {
-			projectEntityDatasource.loadProjectSyncData(userId, projectDefinition)
+			projectEntityDatasource.loadProjectSyncData(OwnerId.unchecked(userId), projectDefinition)
 		} returns syncData
 
 		createProjectRepository().apply {
-			val result = getProjectSyncData(userId, projectDefinition, "valid-sync-id")
+			val result = getProjectSyncData(userId, OwnerId.unchecked(userId), projectDefinition, "valid-sync-id")
 			assertTrue(isSuccess(result))
 			assertEquals(syncData.lastId, result.data.lastId)
 			assertEquals(syncData.lastSync, result.data.lastSync)

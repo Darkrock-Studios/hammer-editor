@@ -2,7 +2,10 @@ package com.darkrockstudios.apps.hammer.integration.scenarios
 
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
+import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
+import com.darkrockstudios.apps.hammer.integration.TestImages
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
@@ -118,37 +121,72 @@ class ResyncStabilityMatrixTest : RoundTripTestBase() {
 			),
 			one(
 				"timeline event, null date",
-				ApiProjectEntity.TimelineEventEntity(id = 1, order = 0, date = null, content = "event"),
+				ApiProjectEntity.TimelineEventEntity(id = 1, order = 0, label = null, content = "event"),
 			),
 			one(
 				"timeline event, with date and tags",
 				ApiProjectEntity.TimelineEventEntity(
-					id = 1, order = 0, date = "1920", content = "event", tags = setOf("war"),
+					id = 1, order = 0, label = "1920", content = "event", tags = setOf("war"),
+				),
+			),
+			one(
+				"timeline event, dated milestone with references",
+				ApiProjectEntity.TimelineEventEntity(
+					id = 1, order = 0, label = "  Late autumn  ", content = "event", tags = setOf("war"),
+					title = " The storm ", references = setOf(12, 31), lane = "The  Keep", milestone = true,
+					start = StoryDate(mapOf("year" to -97L, "day" to 210L)),
+					end = StoryDate(mapOf("year" to -97L, "day" to 212L, "hour" to 6L)),
+				),
+			),
+			Case(
+				"timeline scene placement with cachedTitle",
+				listOf(
+					scene(id = 1),
+					ApiProjectEntity.TimelineEventEntity(
+						id = 2, order = 0, label = null, content = "", kind = TimelineKind.SCENE, subject = 1,
+						lane = "Alice", cachedTitle = "Landfall",
+						start = StoryDate(mapOf("year" to 97L, "day" to 214L, "hour" to 6L, "minute" to 30L)),
+					),
 				),
 			),
 			one(
 				"encyclopedia entry, minimal",
 				ApiProjectEntity.EncyclopediaEntryEntity(
 					id = 1, name = "Hero", entryType = "person", text = "brave", tags = emptySet(),
-					image = null, aliases = emptyList(),
+					aliases = emptyList(),
 				),
 			),
 			one(
 				"encyclopedia entry, tags and aliases",
 				ApiProjectEntity.EncyclopediaEntryEntity(
 					id = 1, name = "Hero", entryType = "person", text = "brave",
-					tags = setOf("legend"), image = null, aliases = listOf("The Brave", "Champion"),
+					tags = setOf("legend"), aliases = listOf("The Brave", "Champion"),
+				),
+			),
+			Case(
+				"encyclopedia entry with images, not in id order",
+				listOf(
+					TestImages.entity(id = 1, name = "Portrait", fileExtension = "png", bytes = TestImages.png(1)),
+					TestImages.entity(id = 2, name = "Sketch", fileExtension = "jpg", bytes = TestImages.jpeg(2)),
+					ApiProjectEntity.EncyclopediaEntryEntity(
+						id = 3, name = "Hero", entryType = "person", text = "brave", tags = emptySet(),
+						images = listOf(2, 1),
+					),
 				),
 			),
 			one(
-				"encyclopedia entry, with image",
+				"encyclopedia entry listing an image the server does not have",
 				ApiProjectEntity.EncyclopediaEntryEntity(
 					id = 1, name = "Hero", entryType = "person", text = "brave", tags = emptySet(),
-					// Canonical url-safe base64 of "img" so the client's re-encode matches.
-					image = ApiProjectEntity.EncyclopediaEntryEntity.Image(base64 = "aW1n", fileExtension = "png"),
-					aliases = emptyList(),
+					images = listOf(40),
 				),
 			),
+			one("image, png", TestImages.entity(id = 1, name = "Map", fileExtension = "png", bytes = TestImages.png())),
+			one(
+				"image, name with dots and encoded characters",
+				TestImages.entity(id = 1, name = "map.v2: what?", fileExtension = "jpeg", bytes = TestImages.jpeg()),
+			),
+			one("image, svg", TestImages.entity(id = 1, name = "Vector", fileExtension = "svg", bytes = TestImages.svg())),
 			Case(
 				"scene draft references its scene",
 				listOf(

@@ -1,17 +1,22 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor
 
+import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
+import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionMenuItems
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement.Start
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.SceneEditor
@@ -73,10 +78,11 @@ actual fun EditorTopBar(
 				)
 					.weight(1f),
 				onClick = { component.beginSceneNameEdit() },
-				style = MaterialTheme.typography.headlineMedium
+				maxLines = 1,
+				overflow = TextOverflow.Ellipsis,
+				style = MaterialTheme.typography.headlineSmall
 					.copy(
 						color = MaterialTheme.colorScheme.onBackground,
-						//textAlign = TextAlign.Center
 					),
 			)
 
@@ -95,12 +101,13 @@ actual fun EditorTopBar(
 
 					IconButton(onClick = {
 						scope.launch {
-							component.storeSceneContent()
-							rootSnackbar.showSnackbar(strRes.get(Res.string.scene_editor_toast_save_successful))
+							if (component.storeSceneContent()) {
+								rootSnackbar.showSnackbar(strRes.get(Res.string.scene_editor_toast_save_successful))
+							}
 						}
 					}) {
 						Icon(
-							Icons.Filled.Save,
+							Icons.Outlined.Save,
 							contentDescription = Res.string.scene_editor_save_button.get(),
 							tint = MaterialTheme.colorScheme.onSurface
 						)
@@ -110,17 +117,17 @@ actual fun EditorTopBar(
 
 			IconButton(onClick = onToggleMetadata) {
 				Icon(
-					imageVector = Icons.Default.Info,
-					contentDescription = Res.string.scene_editor_metadata_hide_button.get(),
-					tint = MaterialTheme.colorScheme.onBackground
+					imageVector = Icons.Outlined.Info,
+					contentDescription = Res.string.scene_editor_metadata_button.get(),
+					tint = MaterialTheme.colorScheme.onSurfaceVariant
 				)
 			}
 
 			IconButton(onClick = component::readScene) {
 				Icon(
-					imageVector = Icons.AutoMirrored.Filled.MenuBook,
+					imageVector = Icons.AutoMirrored.Outlined.MenuBook,
 					contentDescription = Res.string.scene_editor_menu_item_read.get(),
-					tint = MaterialTheme.colorScheme.onBackground
+					tint = MaterialTheme.colorScheme.onSurfaceVariant
 				)
 			}
 
@@ -128,7 +135,7 @@ actual fun EditorTopBar(
 				Icon(
 					imageVector = Icons.Default.Fullscreen,
 					contentDescription = Res.string.scene_editor_focus_mode_button.get(),
-					tint = MaterialTheme.colorScheme.onBackground
+					tint = MaterialTheme.colorScheme.onSurfaceVariant
 				)
 			}
 
@@ -136,11 +143,14 @@ actual fun EditorTopBar(
 				Icon(
 					imageVector = Icons.Default.Close,
 					contentDescription = Res.string.scene_editor_menu_item_close.get(),
-					tint = MaterialTheme.colorScheme.onBackground
+					tint = MaterialTheme.colorScheme.onSurfaceVariant
 				)
 			}
 
-			TopAppBarDropdownMenu(menuItems = state.menuItems)
+			TopAppBarDropdownMenu(
+				menuItems = state.menuItems,
+				extraItems = { close -> PluginActionMenuItems(ActionPlace.Scene, state.sceneItem.id, onChosen = close) },
+			)
 		}
 	}
 }

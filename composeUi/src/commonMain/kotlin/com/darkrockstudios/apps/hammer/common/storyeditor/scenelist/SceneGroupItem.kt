@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -20,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdIndentStep
@@ -30,6 +30,7 @@ import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdIndentRails
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeValue
+import com.darkrockstudios.apps.hammer.scene_chapter_mark
 import com.darkrockstudios.apps.hammer.scene_group_item_collapsed
 import com.darkrockstudios.apps.hammer.scene_group_item_expanded
 import com.darkrockstudios.apps.hammer.scene_group_scene_count_format
@@ -43,15 +44,17 @@ internal fun SceneGroupItem(
 	hasDirtyBuffer: Set<Int>,
 	toggleExpand: (nodeId: Int) -> Unit,
 	collapsed: Boolean,
-	shouldNux: Boolean,
+	demonstrateSwipe: Boolean,
+	isChapter: Boolean,
 	onSceneDeleteRequest: (SceneItem) -> Unit,
 	onSceneRenameRequest: (SceneItem) -> Unit,
 	onSceneMoveRequest: (SceneItem) -> Unit,
 	onCreateSceneClick: (SceneItem) -> Unit,
 	onCreateGroupClick: (scene: SceneItem) -> Unit,
+	modifier: Modifier = Modifier,
 ) {
-	val (scene: SceneItem, _, _, children: List<TreeValue<SceneItem>>) = sceneNode
-	val isTopLevel = sceneNode.depth <= 1
+	val scene = sceneNode.value
+	val isTopLevel = isChapter
 	val indent = hdIndentFor(sceneNode.depth)
 	val railColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -65,21 +68,23 @@ internal fun SceneGroupItem(
 
 	SceneGroupActionContainer(
 		scene = scene,
-		shouldNux = shouldNux,
+		demonstrateSwipe = demonstrateSwipe,
 		onSceneAltClick = onSceneDeleteRequest,
 		onSceneRenameClick = onSceneRenameRequest,
 		onSceneMoveClick = onSceneMoveRequest,
 		onCreateSceneClick = onCreateSceneClick,
 		onCreateGroupClick = onCreateGroupClick,
+		modifier = modifier,
 	) {
 		Box(modifier = groupModifier) {
 			Column(modifier = Modifier.fillMaxWidth()) {
-				// A chapter break cuts the full panel; a nested rule hangs at the group's own indent.
-				HorizontalDivider(
-					modifier = Modifier.padding(start = if (isTopLevel) 0.dp else indent),
-					thickness = Dp.Hairline,
-					color = MaterialTheme.colorScheme.outlineVariant,
-				)
+				// Only chapters get a rule; nested groups are set off by the indent rails.
+				if (isTopLevel) {
+					HorizontalDivider(
+						thickness = Dp.Hairline,
+						color = MaterialTheme.colorScheme.outlineVariant,
+					)
+				}
 
 				Row(
 					modifier = Modifier
@@ -107,6 +112,10 @@ internal fun SceneGroupItem(
 						modifier = Modifier.size(HdIndentStep),
 					)
 
+					if (isChapter) {
+						ChapterMark()
+					}
+
 					Text(
 						text = scene.name,
 						style = if (isTopLevel) {
@@ -119,17 +128,30 @@ internal fun SceneGroupItem(
 						modifier = Modifier.weight(1f),
 					)
 
-					if (sceneCount > 0) {
+					// An open nested group lists its scenes right below, so the count would repeat them.
+					if (sceneCount > 0 && (isTopLevel || collapsed)) {
 						HdMonoLabel(
 							text = Res.string.scene_group_scene_count_format.get(sceneCount),
 							modifier = Modifier.padding(start = Ui.Padding.M),
 						)
 					}
+
+					if (collapsed && sceneNode.any { it.value.id in hasDirtyBuffer }) UnsavedMark()
 				}
 			}
-
-			val groupHasDirtyBuffer = children.any { hasDirtyBuffer.contains(it.value.id) }
-			Unsaved(groupHasDirtyBuffer)
 		}
 	}
+}
+
+/** Chapter glyph in a top-level row. Deliberately unnumbered: a prologue would put every count off by one. */
+@Composable
+internal fun ChapterMark() {
+	Icon(
+		imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+		contentDescription = Res.string.scene_chapter_mark.get(),
+		tint = MaterialTheme.colorScheme.onSurfaceVariant,
+		modifier = Modifier
+			.padding(start = Ui.Padding.S, end = Ui.Padding.M)
+			.size(HdIndentStep),
+	)
 }

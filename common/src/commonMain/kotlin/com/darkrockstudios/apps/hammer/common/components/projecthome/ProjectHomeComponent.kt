@@ -5,6 +5,7 @@ import com.arkivanov.decompose.router.stack.ChildStack
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.arkivanov.decompose.value.getAndUpdate
+import com.arkivanov.decompose.value.subscribe
 import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.ComponentToasterImpl
@@ -15,24 +16,36 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.Encycl
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupDef
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupRepository
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectplugins.ProjectDisabledPluginsUseCase
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.EntryAppearance
+import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStatisticsUseCase
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsService
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.deriveWritingStats
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.parseDailyWordTotals
-import com.darkrockstudios.apps.hammer.common.data.references.ReferenceIndexService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
+import com.darkrockstudios.apps.hammer.common.data.export.ExportStoryUseCase
+import com.darkrockstudios.apps.hammer.common.data.export.StoryExporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.export.exportFileName
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectMainDispatcher
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.util.formatLocal
+import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
+import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import org.koin.core.component.inject
 import kotlin.time.Clock
 
@@ -42,27 +55,37 @@ class ProjectHomeComponent(
 	private val requestProjectSync: () -> Unit,
 	private val onShowGlobalSearch: () -> Unit,
 	private val onShowGlobalSearchForTag: (String) -> Unit,
+	private val onShowImageGallery: () -> Unit,
 	private val onShowScene: (SceneItem) -> Unit,
 	private val onShowEntry: (EntryDef) -> Unit,
 	private val onCloseProject: (() -> Unit)? = null,
+	private val updateShouldClose: () -> Unit = {},
 ) : ProjectComponentBase(projectDef, componentContext), ProjectHome,
 	ComponentToaster by ComponentToasterImpl() {
 
 	private val mainDispatcher by injectMainDispatcher()
 
 	private val globalSettingsStore: GlobalSettingsStore by inject()
-	private val projectBackupRepository: ProjectBackupRepository by inject()
+	private val projectsRepository: ProjectsRepository by inject()
+	private val projectBackupService: ProjectBackupService by inject()
+	private val exporters: StoryExporterRegistry by inject()
 	private val sceneEditorRepository: SceneEditorService by projectInject()
 	private val exportStoryUseCase: ExportStoryUseCase by projectInject()
 	private val encyclopediaService: EncyclopediaService by projectInject()
 	private val projectSynchronizer: ClientProjectSynchronizer by projectInject()
 	private val statisticsService: StatisticsService by projectInject()
+	private val projectStatistics: ProjectStatisticsUseCase by projectInject()
 	private val tagIndexService: TagIndexService by projectInject()
-	private val referenceIndexService: ReferenceIndexService by projectInject()
+	private val projectDisabledPlugins: ProjectDisabledPluginsUseCase by projectInject()
+	private val projectDataRepository: ProjectDataRepository by projectInject()
+	private val imagesService: ImagesService by projectInject()
+
+	// Read on export lookups, which cannot wait on a file.
+	private var disabledPlugins = emptySet<String>()
 
 	private val contentRouter = ProjectHomeContentRouter(componentContext, projectDef)
 	override val contentRouterState: Value<ChildStack<ProjectHomeContentRouter.Config, ProjectHome.ContentDestination>> =
-		contentRouter.state
+		contentRouter.state.also { it.subscribe(lifecycle) { updateShouldClose() } }
 
 	private val _state = MutableValue(
 		ProjectHome.State(
@@ -78,15 +101,22 @@ class ProjectHomeComponent(
 	// cancelled edits don't become the next export's defaults. Lives outside State:
 	// it is dialog-session bookkeeping, not something the UI renders.
 	private var exportOptionsBeforeDialog: ExportOptions? = null
+	private var manuscriptContactBeforeDialog: ManuscriptContact? = null
+
+	// The use case reads the contact from global settings, so an export waits for a confirmed save.
+	private var manuscriptContactSave: Job? = null
 
 	override fun beginProjectExport() {
+		// A scene limit from a previous export would silently narrow this one.
+		val options = _state.value.exportOptions.withAvailableFormat().copy(sceneIds = null)
+		val contact = globalSettingsStore.globalSettings.manuscriptContact
+		exportOptionsBeforeDialog = options
+		manuscriptContactBeforeDialog = contact
 		_state.getAndUpdate {
-			// A scene limit from a previous export would silently narrow this one.
-			val options = it.exportOptions.copy(sceneIds = null)
-			exportOptionsBeforeDialog = options
 			it.copy(
 				showExportDialog = true,
 				exportOptions = options,
+				manuscriptContact = contact,
 			)
 		}
 		// The tree walk reads from the repository and can be large; keep it off the click handler.
@@ -108,18 +138,25 @@ class ProjectHomeComponent(
 
 	override fun updateExportOptions(options: ExportOptions) {
 		_state.getAndUpdate {
-			it.copy(exportOptions = options)
+			it.copy(exportOptions = options.withAvailableFormat())
 		}
+	}
+
+	override fun updateManuscriptContact(contact: ManuscriptContact) {
+		_state.getAndUpdate { it.copy(manuscriptContact = contact) }
 	}
 
 	override fun exportDialogDismissed() {
 		// Runs after the close animation, so restoring options and dropping the scene
 		// snapshot can't visibly change the still-composed dialog content.
 		val restore = exportOptionsBeforeDialog
+		val restoreContact = manuscriptContactBeforeDialog
 		exportOptionsBeforeDialog = null
+		manuscriptContactBeforeDialog = null
 		_state.getAndUpdate {
 			it.copy(
 				exportOptions = restore ?: it.exportOptions,
+				manuscriptContact = restoreContact ?: it.manuscriptContact,
 				exportableScenes = emptyList(),
 			)
 		}
@@ -128,13 +165,39 @@ class ProjectHomeComponent(
 	override fun confirmExportDialog(options: ExportOptions) {
 		// Confirmed edits are the new defaults; nothing to restore on dismissal.
 		exportOptionsBeforeDialog = null
+		manuscriptContactBeforeDialog = null
+		saveManuscriptContact(_state.value.manuscriptContact)
 		// Keep the dialog open through the file picker and export so it can show the working state.
 		_state.getAndUpdate {
 			it.copy(
-				exportOptions = options,
+				exportOptions = options.withAvailableFormat(),
 				showExportFilePicker = true,
 			)
 		}
+	}
+
+	private fun saveManuscriptContact(contact: ManuscriptContact) {
+		if (contact == globalSettingsStore.globalSettings.manuscriptContact) return
+		manuscriptContactSave = scope.launch {
+			try {
+				globalSettingsStore.updateSettings { it.copy(manuscriptContact = contact) }
+			} catch (e: CancellationException) {
+				throw e
+			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+				// An unwritable settings file must not block the export, which keeps the previously saved contact.
+				Napier.e("Failed to save the manuscript contact", e)
+				showToast(scope, Res.string.project_home_action_export_toast_contact_failure)
+			}
+		}
+	}
+
+	/** These options, with the default format in place of one the project cannot export to. */
+	private fun ExportOptions.withAvailableFormat(): ExportOptions =
+		if (exporters.isRegistered(format, disabledPlugins)) this else copy(format = ExportOptions().format)
+
+	private fun dropUnavailableExportFormat() {
+		exportOptionsBeforeDialog = exportOptionsBeforeDialog?.withAvailableFormat()
+		_state.getAndUpdate { it.copy(exportOptions = it.exportOptions.withAvailableFormat()) }
 	}
 
 	override fun endProjectExport() {
@@ -155,6 +218,7 @@ class ProjectHomeComponent(
 		)
 		withContext(mainDispatcher) { setExporting() }
 		return try {
+			manuscriptContactSave?.join()
 			exportStoryUseCase.execute(hpath, options)
 		} finally {
 			withContext(mainDispatcher) { endProjectExport() }
@@ -169,6 +233,7 @@ class ProjectHomeComponent(
 		)
 		withContext(mainDispatcher) { setExporting() }
 		return try {
+			manuscriptContactSave?.join()
 			exportStoryUseCase.executeToFile(hpath, options)
 		} finally {
 			withContext(mainDispatcher) { endProjectExport() }
@@ -184,6 +249,8 @@ class ProjectHomeComponent(
 	override fun showGlobalSearch() = onShowGlobalSearch()
 
 	override fun showGlobalSearchForTag(tag: String) = onShowGlobalSearchForTag(tag)
+
+	override fun showImageGallery() = onShowImageGallery()
 
 	override fun showLongestScene() {
 		val id = _state.value.longestSceneId ?: return
@@ -202,11 +269,11 @@ class ProjectHomeComponent(
 		onShowEntry(def)
 	}
 
-	override fun supportsBackup(): Boolean = projectBackupRepository.supportsBackup()
+	override fun supportsBackup(): Boolean = projectBackupService.supportsBackup()
 
 	override fun createBackup(callback: (ProjectBackupDef?) -> Unit) {
 		scope.launch {
-			val backup = projectBackupRepository.createBackup(projectDef)
+			val backup = projectBackupService.createBackup(projectDef)
 
 			withContext(mainDispatcher) {
 				callback(backup)
@@ -230,6 +297,24 @@ class ProjectHomeComponent(
 		subscribeToStats()
 		loadData()
 		listenForSyncEvents()
+		scope.launch {
+			coverImageFlow(projectDataRepository, imagesService).collect { cover ->
+				withContext(dispatcherMain) {
+					_state.getAndUpdate { it.copy(coverImage = cover) }
+				}
+			}
+		}
+		scope.launch {
+			// The registry's changes never emit when it has no sources.
+			combine(exporters.changes.onStart { emit(Unit) }, projectDisabledPlugins.disabledPlugins) { _, disabled ->
+				disabled
+			}.collect { disabled ->
+				withContext(dispatcherMain) {
+					disabledPlugins = disabled
+					dropUnavailableExportFormat()
+				}
+			}
+		}
 	}
 
 	override fun onResume() {
@@ -237,7 +322,7 @@ class ProjectHomeComponent(
 		// Stats are marked dirty on every scene save; trigger a recalc so
 		// the dashboard reflects edits made since this home was last shown
 		// (e.g. user popped back from the editor with new lastEdited data).
-		scope.launch { statisticsService.loadStatistics() }
+		scope.launch { projectStatistics.load() }
 	}
 
 	private fun subscribeToStats() {
@@ -266,6 +351,7 @@ class ProjectHomeComponent(
 							numberOfTimelineEvents = stats.numberOfTimelineEvents,
 							dailyWordTotals = dailyTotals,
 							wordsPerDevice = stats.wordsPerDevice,
+							wordsPerAuthor = stats.wordsPerAuthor,
 							topAppearances = stats.topAppearances,
 							totalEntryConnections = stats.totalEntryConnections,
 							wordCountGoal = stats.wordCountGoal,
@@ -309,6 +395,13 @@ class ProjectHomeComponent(
 
 	private fun listenForSyncEvents() {
 		scope.launch {
+			projectsRepository.syncEnabledUpdates(projectDef).collect { enabled ->
+				withContext(dispatcherMain) {
+					_state.getAndUpdate { it.copy(syncEnabled = enabled) }
+				}
+			}
+		}
+		scope.launch {
 			projectSynchronizer.syncCompleteEvent.receiveAsFlow().collect { success ->
 				if (success) {
 					loadData()
@@ -336,24 +429,30 @@ class ProjectHomeComponent(
 			}
 
 			// Load statistics from service (cached or calculated)
-			statisticsService.loadStatistics()
+			projectStatistics.load()
 		}
 	}
 
 	override fun refreshStatistics() {
 		scope.launch {
 			_state.getAndUpdate { it.copy(isLoadingStats = true) }
-			statisticsService.recalculateStatistics()
-			referenceIndexService.recalculate()
+			projectStatistics.recalculate()
 		}
 	}
 
-	override fun isAtRoot() = true
+	override fun isAtRoot() = contentRouter.isAtRoot()
 	override fun shouldConfirmClose() = emptySet<CloseConfirm>()
-	override fun getExportStoryFileName(format: ExportFormat) = exportFileName(projectDef.name, format)
+	override fun getExportStoryFileName(format: String) =
+		exportFileName(projectDef.name, exporters.forFormatOrDefault(format, disabledPlugins).fileExtension)
 
 	override fun showProjectStats() = contentRouter.showProjectStats()
 	override fun showProjectSettings() = contentRouter.showProjectSettings()
+
+	override fun showTimelineSettings(timelineId: String) {
+		showProjectSettings()
+		(contentRouter.state.value.active.instance as? ProjectHome.ContentDestination.ProjectSettings)
+			?.component?.timelineSettings?.editTimeline(timelineId)
+	}
 
 	override fun closeProject() {
 		onCloseProject?.invoke()
@@ -361,3 +460,4 @@ class ProjectHomeComponent(
 
 	override fun onBack() = contentRouter.onBack()
 }
+

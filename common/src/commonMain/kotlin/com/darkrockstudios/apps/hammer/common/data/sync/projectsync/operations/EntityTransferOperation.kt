@@ -7,7 +7,6 @@ import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isFailure
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer.Companion.ENTITY_END
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer.Companion.ENTITY_START
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer.Companion.ENTITY_TOTAL
@@ -19,8 +18,10 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityTransf
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSynchronizationData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncOperationState
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.isSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogW
@@ -28,7 +29,6 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.toEntityType
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
 import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
-import com.darkrockstudios.apps.hammer.common.server.StaleServerHashException
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.sync_log_entities_transferred
 import com.darkrockstudios.apps.hammer.sync_log_entity_conflict
@@ -41,9 +41,6 @@ import com.darkrockstudios.apps.hammer.sync_log_entity_download_rejected_mismatc
 import com.darkrockstudios.apps.hammer.sync_log_entity_download_skipped_unsaved
 import com.darkrockstudios.apps.hammer.sync_log_entity_download_success
 import com.darkrockstudios.apps.hammer.sync_log_entity_upload_entity_not_owned
-import com.darkrockstudios.apps.hammer.sync_log_stale_hash_detected
-import com.darkrockstudios.apps.hammer.sync_log_stale_hash_heal_failed
-import com.darkrockstudios.apps.hammer.sync_log_stale_hash_healed
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.yield
 
@@ -51,9 +48,9 @@ class EntityTransferOperation(
 	projectDef: ProjectDef,
 	private val strRes: StrRes,
 	private val entitySynchronizers: EntitySynchronizers,
-	private val projectMetadataDatasource: ProjectMetadataDatasource,
 	private val serverProjectApi: ServerProjectApi,
 	private val syncJournal: SyncJournal,
+	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -72,7 +69,8 @@ class EntityTransferOperation(
 			resolvedClientSyncData = state.clientSyncData,
 			serverSyncData = state.serverSyncData,
 			newClientIds = state.newClientIds,
-			dirtyEntities = state.collatedIds.dirtyEntities
+			dirtyEntities = state.collatedIds.dirtyEntities,
+			rewrittenIds = state.collatedIds.rewrittenIds,
 		)
 
 		// Transfer Entities
@@ -144,13 +142,14 @@ class EntityTransferOperation(
 	): Boolean {
 		var allSuccess = true
 
-		// Add local IDs on top of the server sequence
+		// Add local IDs on top of the server sequence, then any entity id resolution rewrote that
+		// neither covers, so its rewrite is still uploaded.
 		val combinedSequence = if (state.maxId > state.serverSyncData.lastId) {
 			val localIds = (state.serverSyncData.lastId + 1..state.maxId).toList()
 			state.serverSyncData.idSequence + localIds
 		} else {
 			state.serverSyncData.idSequence
-		}.toSet()
+		}.toSet() + state.rewrittenIds
 
 		val totalIds = combinedSequence.size
 		var currentIndex = 0
@@ -250,9 +249,8 @@ class EntityTransferOperation(
 		onLog: OnSyncLog
 	): CResult<Unit> {
 		val localEntityHash = entitySynchronizers.getLocalEntityHash(id)
-		val serverProjectId = projectMetadataDatasource.requireProjectId(projectDef)
 		val entityResponse = serverProjectApi.downloadEntity(
-			projectId = serverProjectId,
+			projectId = projectDef.id,
 			entityId = id,
 			syncId = syncId,
 			localHash = localEntityHash
@@ -290,6 +288,8 @@ class EntityTransferOperation(
 				return CResult.success()
 			}
 
+			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
+			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
 			val success = when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
@@ -325,6 +325,13 @@ class EntityTransferOperation(
 						syncId,
 						onLog
 					)
+
+				is ApiProjectEntity.ImageEntity ->
+					entitySynchronizers.imageSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
 			}
 
 			if (success) {
@@ -351,6 +358,9 @@ class EntityTransferOperation(
 		} else {
 			when (val exception = entityResponse.exceptionOrNull()) {
 				is EntityNotModifiedException -> {
+					// The server matched our hash, so it is the baseline. Without this a baseline
+					// left stale by a hasher change would raise a false conflict on the next edit.
+					if (localEntityHash != null) syncJournal.recordSyncedHash(id, localEntityHash)
 					onLog(
 						syncLogI(
 							strRes.get(Res.string.sync_log_entity_download_not_modified, id),
@@ -372,46 +382,8 @@ class EntityTransferOperation(
 					CResult.failure(EntityNotFoundException(id))
 				}
 
-				is StaleServerHashException -> {
-					onLog(
-						syncLogW(
-							strRes.get(Res.string.sync_log_stale_hash_detected, id),
-							projectDef
-						)
-					)
-					Napier.w("Stale server hash detected for entity $id. Cached: ${exception.cachedHash}, Computed: ${exception.computedHash}")
-
-					// Heal the server by force uploading our local copy. Legacy servers
-					// (pre read-repair) refuse the download until healed, so without a
-					// local copy to upload this is a real failure, not a heal.
-					suspend fun onConflict(entity: ApiProjectEntity) {
-						val message = strRes.get(Res.string.sync_log_entity_conflict, entity.id, entity.type)
-						onLog(syncLogE(message, projectDef))
-						throw IllegalStateException(message)
-					}
-
-					val uploadSuccess = entitySynchronizers.clientHasEntity(id) &&
-						uploadEntity(id, syncId, null, ::onConflict, onLog, force = true)
-					if (uploadSuccess) {
-						onLog(
-							syncLogI(
-								strRes.get(Res.string.sync_log_stale_hash_healed, id),
-								projectDef
-							)
-						)
-						CResult.success()
-					} else {
-						onLog(
-							syncLogE(
-								strRes.get(Res.string.sync_log_stale_hash_heal_failed, id),
-								projectDef
-							)
-						)
-						CResult.failure(IllegalStateException("Failed to heal stale server hash"))
-					}
-				}
-
 				else -> {
+					if (exception.isSyncSessionInvalid()) throw exception!!
 					val message = strRes.get(Res.string.sync_log_entity_download_failed_general, id)
 					Napier.e(message, exception)
 					onLog(syncLogE(message, projectDef))
@@ -453,13 +425,16 @@ class EntityTransferOperation(
 		originalHash: String?,
 		onConflict: EntityConflictHandler<ApiProjectEntity>,
 		onLog: OnSyncLog,
-		force: Boolean = false
 	): Boolean {
 		val type: EntityType? = entitySynchronizers.findEntityType(id)
 		return if (type != null) {
 			entitySynchronizers[type].uploadEntity(
-				id, syncId, originalHash, onConflict, onLog, force,
+				id, syncId, originalHash, onConflict, onLog,
 				onSynced = { syncedId, hash -> syncJournal.recordSyncedHash(syncedId, hash) },
+				// The chosen version may be the server's, so the caches no longer match.
+				beforeStoringResolved = { resolved: ApiProjectEntity ->
+					if (resolved.countsInStatistics()) syncStatisticsRefresher.contentChanged()
+				},
 			)
 		} else {
 			onLog(
@@ -473,13 +448,14 @@ class EntityTransferOperation(
 	}
 
 	private suspend fun deleteEntityRemote(id: Int, syncId: String, onLog: OnSyncLog): Boolean {
-		val projectId = projectMetadataDatasource.requireProjectId(projectDef)
-		val result = serverProjectApi.deleteId(projectId, id, syncId)
+		val result = serverProjectApi.deleteId(projectDef.id, id, syncId)
 		return if (result.isSuccess) {
 			onLog(syncLogI(strRes.get(Res.string.sync_log_entity_delete_success, id), projectDef))
 			true
 		} else {
-			val message = result.exceptionOrNull()?.message
+			val exception = result.exceptionOrNull()
+			if (exception.isSyncSessionInvalid()) throw exception!!
+			val message = exception?.message
 
 			onLog(
 				syncLogE(
@@ -503,5 +479,13 @@ class EntityTransferOperation(
 		var serverSyncData: ProjectSynchronizationBegan,
 		var newClientIds: List<Int>,
 		var dirtyEntities: MutableList<EntityOriginalState>,
+		val rewrittenIds: Set<Int>,
 	)
 }
+
+/** Scenes, encyclopedia entries, notes and timeline events feed the project's statistics. */
+private fun ApiProjectEntity.countsInStatistics(): Boolean =
+	this is ApiProjectEntity.SceneEntity ||
+		this is ApiProjectEntity.EncyclopediaEntryEntity ||
+		this is ApiProjectEntity.NoteEntity ||
+		this is ApiProjectEntity.TimelineEventEntity

@@ -27,7 +27,9 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.InitialProject
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.UiTheme
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.isInsecureServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.parseServerUrl
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectMainDispatcher
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.server_setup_error_invalid_email
@@ -40,8 +42,10 @@ import com.darkrockstudios.apps.hammer.server_setup_error_password_too_long
 import com.darkrockstudios.apps.hammer.server_setup_error_password_too_short
 import com.darkrockstudios.apps.hammer.settings_server_setup_toast_failure
 import com.darkrockstudios.apps.hammer.settings_server_setup_toast_failure_unknown
+import com.darkrockstudios.apps.hammer.settings_server_change_project_open
 import com.darkrockstudios.apps.hammer.settings_server_setup_toast_success
 import com.darkrockstudios.apps.hammer.settings_server_tos_declined
+import com.darkrockstudios.apps.hammer.settings_tips_reset_toast
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -64,6 +68,8 @@ class AccountSettingsComponent(
 	private val exampleProjectRepository: ExampleProjectRepository by inject()
 	private val accountUseCase: AccountUseCase by inject()
 	private val projectsRepository: ProjectsRepository by inject()
+	private val accountSynchronizer: ClientAccountSynchronizer by inject()
+	private val nuxRepository: NuxRepository by inject()
 
 	private val backupManagerNavigation = SlotNavigation<BackupManagerConfig>()
 
@@ -92,6 +98,8 @@ class AccountSettingsComponent(
 			syncAutomaticBackups = globalSettingsStore.globalSettings.automaticBackups,
 			maxBackups = globalSettingsStore.globalSettings.maxBackups,
 			initialProjectScreen = globalSettingsStore.globalSettings.initialProjectScreen,
+			tipsEnabled = globalSettingsStore.globalSettings.tipsEnabled,
+			smartPunctuation = globalSettingsStore.globalSettings.smartPunctuation,
 		)
 	}
 	override val state: Value<AccountSettings.State> = _state
@@ -99,6 +107,17 @@ class AccountSettingsComponent(
 
 	init {
 		watchSettingsUpdates()
+		watchTipsProgress()
+	}
+
+	private fun watchTipsProgress() {
+		scope.launch {
+			nuxRepository.progress().collect { progress ->
+				withContext(dispatcherMain) {
+					_state.getAndUpdate { it.copy(tipsProgress = progress) }
+				}
+			}
+		}
 	}
 
 	private fun cancelSetupJob() {
@@ -118,6 +137,8 @@ class AccountSettingsComponent(
 							syncAutomaticBackups = settings.automaticBackups,
 							maxBackups = settings.maxBackups,
 							initialProjectScreen = settings.initialProjectScreen,
+							tipsEnabled = settings.tipsEnabled,
+							smartPunctuation = settings.smartPunctuation,
 						)
 					}
 				}
@@ -161,9 +182,26 @@ class AccountSettingsComponent(
 		}
 	}
 
+	override fun setTipsEnabled(enabled: Boolean) {
+		nuxRepository.setTipsEnabled(enabled)
+	}
+
+	override fun resetTips() {
+		scope.launch {
+			nuxRepository.resetHints()
+			showToast(Res.string.settings_tips_reset_toast)
+		}
+	}
+
+	override fun setSmartPunctuation(enabled: Boolean) {
+		scope.launch {
+			globalSettingsStore.updateSettings { it.copy(smartPunctuation = enabled) }
+		}
+	}
+
 	override fun reinstallExampleProject(onComplete: (Boolean) -> Unit) {
 		scope.launch {
-			exampleProjectRepository.install()
+			exampleProjectRepository.install(projectsRepository.findProject(ExampleProjectRepository.PROJECT_NAME)?.path)
 			onComplete(true)
 		}
 	}
@@ -182,6 +220,7 @@ class AccountSettingsComponent(
 	override fun cancelServerSetup() {
 		cancelSetupJob()
 		cleanUpServerSetup()
+		accountUseCase.cancelMfa()
 		// A pending setup means setupServer already persisted provisional settings; drop them.
 		if (pendingServerSetup != null) {
 			globalSettingsStore.deleteServerSettings()
@@ -194,6 +233,7 @@ class AccountSettingsComponent(
 				serverError = null,
 				serverWorking = false,
 				tosChallenge = null,
+				mfaChallenge = null,
 				mergePrompt = false,
 			)
 		}
@@ -214,14 +254,29 @@ class AccountSettingsComponent(
 	}
 
 	override suspend fun removeServer() {
+		if (refuseServerChangeWhileProjectOpen()) return
 		globalSettingsStore.deleteServerSettings()
-		clearAllProjectIds()
+		resetSyncStateForServerChange()
 	}
 
-	private suspend fun clearAllProjectIds() {
-		projectsRepository.getProjects().forEach { projectDef ->
-			projectsRepository.removeProjectId(projectDef = projectDef)
-		}
+	/**
+	 * A server change clears every project's sync baseline, which can't be done while a project is
+	 * open. Checked before any server settings change, so a refusal leaves everything as it was.
+	 */
+	private suspend fun refuseServerChangeWhileProjectOpen(): Boolean {
+		val open = projectsRepository.findProjectInUse() ?: return false
+		Napier.w("Refusing to change servers while '${open.name}' is open")
+		showToast(Res.string.settings_server_change_project_open)
+		return true
+	}
+
+	/**
+	 * Sync baselines and the account queues record what one server confirmed. On any other server
+	 * they would make untouched projects read as already uploaded, so they go; project ids stay.
+	 */
+	private suspend fun resetSyncStateForServerChange() {
+		projectsRepository.clearAllSyncBaselines()
+		accountSynchronizer.deleteSyncData()
 	}
 
 	override suspend fun setAutomaticBackups(value: Boolean) {
@@ -349,6 +404,11 @@ class AccountSettingsComponent(
 				sameServer = current.currentUrl == cleanUrl && current.currentEmail == cleanEmail,
 			)
 
+			if ((pending.create || !pending.sameServer) && refuseServerChangeWhileProjectOpen()) {
+				withContext(mainDispatcher) { _state.getAndUpdate { it.copy(serverWorking = false) } }
+				return@launch
+			}
+
 			if (shouldPromptForMerge(pending)) {
 				promptedSetup = pending
 				withContext(mainDispatcher) {
@@ -452,6 +512,44 @@ class AccountSettingsComponent(
 		showToast(scope, Res.string.settings_server_tos_declined)
 	}
 
+	override fun submitMfaCode(code: String) {
+		val pending = pendingServerSetup ?: return
+		val cleanCode = code.trim()
+		if (_state.value.mfaChallenge == null || cleanCode.isEmpty()) return
+
+		cancelSetupJob()
+		serverSetupJob = scope.launch {
+			withContext(mainDispatcher) {
+				_state.getAndUpdate {
+					it.copy(
+						serverError = null,
+						serverWorking = true,
+					)
+				}
+			}
+			handleSetupResult(pending, accountUseCase.completeMfa(cleanCode))
+		}
+	}
+
+	override fun cancelMfa() {
+		if (_state.value.mfaChallenge == null) return
+
+		cancelSetupJob()
+		accountUseCase.cancelMfa()
+		// setupServer persisted provisional settings for the challenge; backing out discards them.
+		if (pendingServerSetup != null) {
+			globalSettingsStore.deleteServerSettings()
+		}
+		pendingServerSetup = null
+		_state.getAndUpdate {
+			it.copy(
+				mfaChallenge = null,
+				serverError = null,
+				serverWorking = false,
+			)
+		}
+	}
+
 	private suspend fun performServerSetup(pending: PendingServerSetup, acceptedTosVersion: String?) {
 		val result = accountUseCase.setupServer(
 			url = pending.url,
@@ -461,6 +559,10 @@ class AccountSettingsComponent(
 			acceptedTosVersion = acceptedTosVersion,
 			ssl = pending.ssl,
 		)
+		handleSetupResult(pending, result)
+	}
+
+	private suspend fun handleSetupResult(pending: PendingServerSetup, result: ServerSetupResult) {
 		withContext(mainDispatcher) {
 			when (result) {
 				is ServerSetupResult.Success -> withContext(NonCancellable) {
@@ -473,16 +575,15 @@ class AccountSettingsComponent(
 					if (shouldRemoveLocalContent(pending)) {
 						withContext(dispatcherIo) { removeLocalContent() }
 					}
-					// A freshly created account holds no projects, so any serverProjectId from a
-					// previous server is stale and would make sync skip re-creating the project.
-					if (pending.create) {
-						clearAllProjectIds()
+					if (pending.create || !pending.sameServer) {
+						withContext(dispatcherIo) { resetSyncStateForServerChange() }
 					}
 					cleanUpServerSetup()
 					_state.getAndUpdate {
 						it.copy(
 							serverSetup = false,
 							serverWorking = false,
+							mfaChallenge = null,
 						)
 					}
 					showToast(Res.string.settings_server_setup_toast_success)
@@ -499,6 +600,18 @@ class AccountSettingsComponent(
 					}
 				}
 
+				// The dialog stays open and swaps the password field for the code field.
+				is ServerSetupResult.MfaRequired -> {
+					val message = result.error?.text(strRes)
+					_state.getAndUpdate {
+						it.copy(
+							mfaChallenge = result.challenge,
+							serverError = message,
+							serverWorking = false,
+						)
+					}
+				}
+
 				is ServerSetupResult.Failure -> {
 					pendingServerSetup = null
 					val message = result.displayMessage?.text(strRes)
@@ -507,6 +620,7 @@ class AccountSettingsComponent(
 						it.copy(
 							serverError = message,
 							serverWorking = false,
+							mfaChallenge = null,
 						)
 					}
 					showToast(scope, Res.string.settings_server_setup_toast_failure, message)

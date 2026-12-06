@@ -1,12 +1,30 @@
-- Projects with several files claiming the same id now open. Identical copies are merged automatically, and a new dialog lets you choose which of the rest to keep. Sync waits until they are resolved
-- Items of different types that share an id are renumbered, so sync uploads all of them instead of only one
-- Writing statistics: autosaves landing mid-word, fixed typos, undone deletions, moved or pasted-back text and text arriving by sync or a draft restore no longer add words, and punctuation or formatting changes are not new words. "This week" is now "Last 7 days", which is what it always measured
-- Sync no longer leaves synced scenes behind as unsaved edits, and skips downloading a scene that has unsaved edits
-- Sync keeps a scene's missing created and edited dates missing instead of filling them per device, which made other devices conflict on scenes they had only opened
-- Settings shows a sync server whose login has lapsed, with Log In Again and Remove Server
-- Projects open even when a file sync tool such as Syncthing leaves its own files in the scene buffers folder
-- Fix a crash when renaming the same scene twice
-- Fix a crash when an encyclopedia entry can't be read
-- Story ideas show a warning when the ideas folder can't be read
-- Show an error when deleting a project fails
-- Updated translations
+New features
+- Client plugins: sandboxed plugins add things like grammar checking, name generators and exporters. Install one from a package, give it only the permissions it asks for, and turn it on or off per project from Project Settings
+- Grammar checking: the LanguageTool plugin can use your Hammer server, with no key or address to enter, where the server offers it. Text you check is sent to that server, including text in projects you don't sync
+- Images: pictures are now part of your project and sync with it. Encyclopedia entries hold several images, scenes, notes and timeline events can embed them, and a project can have a cover. Set a picture's size and alignment in a scene
+- Timeline 2.0: place scenes and encyclopedia events on a story-time timeline, with lanes, milestones and references. Choose a manual order, or dated on a Story or Gregorian calendar and the timeline draws to scale. A project can hold several timelines
+- Co-authoring: invite another Hammer account by email from the website and they can write in your project, syncing it like another of your devices. Up to five co-authors per project
+- Project groups: nest projects in groups on the project list, and the groups sync
+- Sync: keep a project on this device only, from its menu on the project list, while the rest of your projects go on syncing
+- Export: Word export produces Standard Manuscript Format for submitting to editors, agents and publishers, with a title page, double spacing, a running header and `#` between scenes
+- Keyboard: drive a project without the mouse. Ctrl/Cmd+1 to 5 jump between Home, Story, Notes, Encyclopedia and Timeline, F6 moves between panes, Ctrl/Cmd+K opens a command palette and F1 lists every shortcut
+- Text editor: align paragraphs left, center, right or justified; an extended format bar with highlight, task lists and tables; and an optional smart punctuation setting
+- Rename an encyclopedia entry and every mention of it follows
+- A first-run slideshow, in-app help and first-visit tips. The example project is updated
+- Two-factor sign-in: add an authenticator app to your account, and the app asks for the code at login
+
+Improvements
+- UI 2.1: every screen and dialog reworked to cut duplicated information
+- Ctrl/Cmd+W closes the open scene, note, entry or event; Ctrl/Cmd+Shift+W closes the project
+- Top-level items in the scene list are marked as chapters
+- Long dropdowns can be searched by typing, and name filters ignore accents
+- Notes show their images on cards, and creating a note or timeline event offers to insert an image
+- Writing statistics count each word you type once, and on a co-authored project show your own words
+- Sync: conflict screens highlight what differs, and two devices can sync one project at the same time
+
+Fixes
+- A failed scene save now tells you, and a scene's recovery file no longer restores stale text after a failed delete
+- Scenes, drafts, notes, encyclopedia entries and the timeline can't be left half saved by a crash
+- The app keeps running when a project's files can't be read
+- Sync no longer loses edits made while it runs, or duplicates items after a failed sync
+- A fresh install no longer deletes an existing "Alice In Wonderland" project; it is backed up first

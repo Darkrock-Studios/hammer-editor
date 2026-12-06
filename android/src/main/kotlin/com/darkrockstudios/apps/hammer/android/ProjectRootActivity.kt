@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -27,10 +28,11 @@ import com.arkivanov.decompose.retainedComponent
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.getAndUpdate
 import com.darkrockstudios.apps.hammer.android.shortcuts.ProjectShortcutsManager
+import com.darkrockstudios.apps.hammer.common.components.actions.ChordRepeats
+import com.darkrockstudios.apps.hammer.common.components.actions.DoubleShiftDetector
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectDeepLink
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
-import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRootComponent
-import com.darkrockstudios.apps.hammer.common.compose.ProjectShortcutHost
+import com.darkrockstudios.apps.hammer.common.components.projectroot.confirmingProjectRootComponent
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.closeProjectScope
@@ -53,7 +55,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
-import org.koin.core.component.getScopeId
 import org.koin.java.KoinJavaComponent.getKoin
 import kotlin.time.Clock
 
@@ -71,7 +72,8 @@ class ProjectRootActivity : AppCompatActivity() {
 	private val viewModel: ProjectRootViewModel by viewModels()
 
 	private var projectRoot: ProjectRoot? = null
-	private val shortcutHost = ProjectShortcutHost()
+	private val doubleShift = DoubleShiftDetector()
+	private val chordRepeats = ChordRepeats()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -94,14 +96,7 @@ class ProjectRootActivity : AppCompatActivity() {
 
 			val deepLink = resolveDeepLink(intent)
 			val component = retainedComponent { componentContext ->
-				ProjectRootComponent(
-					componentContext = componentContext,
-					projectDef = projectDef,
-					addMenu = { /* Not needed on Android */ },
-					removeMenu = { /* Not needed on Android */ },
-					onCloseProject = { projectRoot?.requestClose() },
-					initialDeepLink = deepLink,
-				)
+				confirmingProjectRootComponent(componentContext, projectDef, deepLink)
 			}
 			projectRoot = component
 
@@ -186,26 +181,18 @@ class ProjectRootActivity : AppCompatActivity() {
 		settingsUpdateJob = null
 	}
 
+	// Ahead of Compose focus, so project chords work with nothing focused.
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-		if (event.action == KeyEvent.ACTION_DOWN) {
-			// hasModifiers matches exactly, so AltGr chords fall through and type their character.
-			val ctrlShift = KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON
-			if (event.keyCode == KeyEvent.KEYCODE_F && event.hasModifiers(ctrlShift)) {
-				projectRoot?.let {
-					it.showGlobalSearch()
-					return true
-				}
-			}
+		val actions = projectRoot?.actions
+		feedDoubleShift(doubleShift, actions, event.action, event.keyCode, event.eventTime)
+		return dispatchProjectKey(actions, chordRepeats, event.action, event.keyCode, event.metaState, event.repeatCount) ||
+			super.dispatchKeyEvent(event)
+	}
 
-			if (event.keyCode == KeyEvent.KEYCODE_F3 && event.hasNoModifiers()) {
-				if (shortcutHost.startProjectSync()) return true
-			}
-
-			if (event.keyCode == KeyEvent.KEYCODE_S && event.hasModifiers(ctrlShift)) {
-				if (shortcutHost.saveAllBuffers()) return true
-			}
-		}
-		return super.dispatchKeyEvent(event)
+	// A tap or click between two Shift taps (Shift+click) must not open the palette.
+	override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+		if (event.actionMasked == MotionEvent.ACTION_DOWN) doubleShift.reset()
+		return super.dispatchTouchEvent(event)
 	}
 
 	@Composable
@@ -218,14 +205,16 @@ class ProjectRootActivity : AppCompatActivity() {
 		val imageLoader: ImageLoader = getKoin().get()
 		setSingletonImageLoaderFactory { imageLoader }
 
-		// Only intercept back when at Home AND there's potential unsaved work to confirm
+		// Only intercept back when at Home AND there's potential unsaved work to confirm,
+		// including in destinations kept below Home.
 		// Otherwise, let Android's default back behavior close the activity
 		val unsavedBuffers by component.unsavedBuffers.subscribeAsState()
-		BackHandler(enabled = backEnabled && (unsavedBuffers || shouldConfirmClose.isNotEmpty())) {
+		val unsavedEdits by component.unsavedEdits.subscribeAsState()
+		BackHandler(enabled = backEnabled && (unsavedBuffers || unsavedEdits || shouldConfirmClose.isNotEmpty())) {
 			component.requestClose()
 		}
 
-		ProjectRootScaffold(component, onCloseRequest = ::finish, shortcutHost = shortcutHost)
+		ProjectRootScaffold(component, onCloseRequest = ::finish)
 	}
 
 	companion object {
@@ -263,7 +252,7 @@ class ProjectRootViewModel : ViewModel() {
 
 	override fun onCleared() {
 		projectDef?.let {
-			closeProjectScope(getKoin().getScope(ProjectDefScope(it).getScopeId()), it)
+			closeProjectScope(getKoin().getScope(ProjectDefScope(it).scopeId), it)
 		}
 	}
 }

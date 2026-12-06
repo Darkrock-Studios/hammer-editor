@@ -9,9 +9,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.darkrockstudios.apps.hammer.common.data.ExportOptions
 import com.darkrockstudios.apps.hammer.common.data.ExportableScene
+import com.darkrockstudios.apps.hammer.common.data.ManuscriptContact
 import com.darkrockstudios.apps.hammer.common.preview.KoinApplicationPreview
 import com.darkrockstudios.apps.hammer.common.projecthome.ExportOptionsDialog
-import com.darkrockstudios.apps.hammer.common.projecthome.exportSceneRowTag
+import com.darkrockstudios.apps.hammer.common.projecthome.sceneSelectorSceneTag
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -48,8 +49,10 @@ class ExportOptionsDialogRotationTest : BaseTest() {
 					ExportOptionsDialog(
 						visible = true,
 						options = options,
+						contact = ManuscriptContact(),
 						exportableScenes = entries,
 						onOptionsChanged = { options = it },
+						onContactChanged = {},
 						onCancel = {},
 						onConfirm = {},
 					)
@@ -57,7 +60,7 @@ class ExportOptionsDialogRotationTest : BaseTest() {
 			}
 		}
 
-		compose.onNodeWithTag(exportSceneRowTag(3)).performClick()
+		compose.onNodeWithTag(sceneSelectorSceneTag(3)).performClick()
 		compose.waitForIdle()
 		assertEquals(setOf(3), options.sceneIds)
 
@@ -65,6 +68,6 @@ class ExportOptionsDialogRotationTest : BaseTest() {
 		compose.waitForIdle()
 
 		assertEquals(2, buildCount, "The subtree should have been thrown away and built again")
-		compose.onNodeWithTag(exportSceneRowTag(3)).assertIsOn()
+		compose.onNodeWithTag(sceneSelectorSceneTag(3)).assertIsOn()
 	}
 }

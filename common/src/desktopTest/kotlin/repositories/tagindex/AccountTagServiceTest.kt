@@ -19,6 +19,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSeri
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -27,6 +28,8 @@ import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import testProjectId
+import utils.projectsDirectoryOf
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -34,7 +37,7 @@ import kotlin.time.Clock
 
 /**
  * Classical-style: real ideas on a [FakeFileSystem] via a real [IdeasRepository], real
- * `project_data.toml` files; only [ProjectsRepository] (a directory-scanner over global
+ * `settings.toml` files; only [ProjectsRepository] (a directory-scanner over global
  * settings) is mocked to supply the project defs.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,16 +57,18 @@ class AccountTagServiceTest : BaseTest() {
 
 		val globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
+		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
 
 		setupKoin()
 
 		projectsRepository = mockk()
 		every { projectsRepository.getProjects() } returns emptyList()
 
-		val ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(toml), globalSettingsStore)
+		val ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(toml), projectsDirectoryOf(globalSettingsStore))
 		ideasRepository = IdeasRepository(
 			ideasDatasource = ideasDatasource,
-			ideasSyncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), ideasDatasource),
+			ideasSyncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore)),
+			globalSettingsStore = globalSettingsStore,
 			clock = Clock.System,
 		)
 		service = AccountTagService(ideasRepository, projectsRepository, ffs, toml)
@@ -77,7 +82,7 @@ class AccountTagServiceTest : BaseTest() {
 			toml,
 			StoredProjectData(ProjectData(tags = tags)),
 		)
-		return ProjectDef(name = name, path = dir.toHPath())
+		return ProjectDef(id = testProjectId(name), name = name, path = dir.toHPath())
 	}
 
 	@Test
@@ -176,9 +181,9 @@ class AccountTagServiceTest : BaseTest() {
 	}
 
 	@Test
-	fun `Tolerates a project with no project_data toml`() = runTest {
+	fun `Tolerates a project with no project settings file`() = runTest {
 		advanceUntilIdle()
-		val bare = ProjectDef(name = "Bare", path = "/projects/Bare".toPath().toHPath())
+		val bare = ProjectDef(id = testProjectId("Bare"), name = "Bare", path = "/projects/Bare".toPath().toHPath())
 		ffs.createDirectories("/projects/Bare".toPath())
 		val tagged = seedProject("Tagged", setOf("fantasy"))
 		every { projectsRepository.getProjects() } returns listOf(bare, tagged)

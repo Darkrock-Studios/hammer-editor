@@ -42,4 +42,25 @@ class SeoMetaTest {
 		assertNull(metaDescription(null))
 		assertNull(metaDescription("   \n  "))
 	}
+
+	@Test
+	fun `meta description strips markdown`() {
+		assertEquals("Hi there", metaDescription("**Hi** [there](https://x.test)"))
+	}
+
+	@Test
+	fun `meta description first line keeps the first heading or paragraph line`() {
+		assertEquals("Head", metaDescription("# Head\n\nRest", firstLine = true))
+		assertEquals("First line", metaDescription("\n\n**First** line\nsecond", firstLine = true))
+	}
+
+	@Test
+	fun `meta description unescapes markdown escapes and hard breaks`() {
+		assertEquals("snake_case a b", metaDescription("snake\\_case a\\\nb"))
+	}
+
+	@Test
+	fun `meta description can skip markdown stripping`() {
+		assertEquals("1. The Start by *Night* Owl", metaDescription("1. The Start by *Night* Owl", markdown = false))
+	}
 }

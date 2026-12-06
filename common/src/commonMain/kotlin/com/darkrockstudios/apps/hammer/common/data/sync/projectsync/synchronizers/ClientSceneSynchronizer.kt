@@ -6,12 +6,13 @@ import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -27,10 +28,10 @@ class ClientSceneSynchronizer(
 	private val sceneEditorService: SceneEditorService,
 	private val draftRepository: SceneDraftRepository,
 	serverProjectApi: ServerProjectApi,
-	projectMetadataDatasource: ProjectMetadataDatasource,
+	private val timelineReferenceRemapper: TimelineReferenceRemapper,
 	private val strRes: StrRes,
 ) : EntitySynchronizer<ApiProjectEntity.SceneEntity>(
-	projectDef, serverProjectApi, projectMetadataDatasource
+	projectDef, serverProjectApi
 ) {
 	override suspend fun createEntityForId(id: Int): ApiProjectEntity.SceneEntity {
 		val scene = sceneEditorRepository.getSceneItemFromId(id)
@@ -77,7 +78,12 @@ class ClientSceneSynchronizer(
 	/** Unsaved buffers are left alone: whether they join the project is the user's call, not sync's. */
 	override suspend fun prepareForSync() = Unit
 
-	override suspend fun hasUnsavedEdits(id: Int): Boolean = sceneEditorService.hasDirtyBuffer(id)
+	// A temporary scope leaves earlier sessions' temp buffers unrestored; they are unsaved edits too.
+	override suspend fun hasUnsavedEdits(id: Int): Boolean {
+		if (sceneEditorService.hasDirtyBuffer(id)) return true
+		val sceneItem = sceneEditorRepository.getSceneItemFromIdIncludingArchived(id) ?: return false
+		return sceneEditorService.hasUnrestoredEdits(sceneItem)
+	}
 
 	override suspend fun ownsEntity(id: Int): Boolean {
 		return sceneEditorRepository.getSceneItemFromId(id) != null
@@ -133,6 +139,18 @@ class ClientSceneSynchronizer(
 		val id = serverEntity.id
 		val tree = sceneEditorRepository.rawTree
 
+		val canWriteName = sceneEditorRepository.canWriteSyncedSceneName(
+			name = serverEntity.name,
+			id = id,
+			order = serverEntity.order,
+			parentId = serverEntity.path.lastOrNull(),
+			isGroup = serverEntity.sceneType == ApiSceneType.Group,
+			archived = serverEntity.archived,
+		)
+		if (!canWriteName) {
+			return rejectSceneName(id, onLog)
+		}
+
 		// Handle archived scenes from server
 		if (serverEntity.archived) {
 			return handleArchivedSceneFromServer(serverEntity, onLog)
@@ -141,8 +159,9 @@ class ClientSceneSynchronizer(
 		// Check if this scene is currently archived locally but server says it's not
 		val existingArchived = sceneEditorRepository.getArchivedSceneFromId(id)
 		if (existingArchived != null) {
-			// Unarchive it first since server says it's active
-			sceneEditorService.unarchiveScene(existingArchived)
+			// Restored under the server's name: the local one may fit only in the archive.
+			sceneEditorService.unarchiveScene(existingArchived.copy(name = serverEntity.name))
+				?: return rejectSceneName(id, onLog)
 			onLog(syncLogI(strRes.get(Res.string.sync_scene_downloading, id), projectDef))
 		}
 
@@ -161,13 +180,13 @@ class ClientSceneSynchronizer(
 				existingScene
 			} else {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_creating, id), projectDef))
-				sceneEditorService.createScene(
+				sceneEditorService.createSyncedSceneItem(
 					parent = parent,
-					sceneName = serverEntity.name,
-					forceId = serverEntity.id,
-					forceOrder = serverEntity.order
-				)
-					?: error("Failed to create scene")
+					name = serverEntity.name,
+					isGroup = false,
+					id = serverEntity.id,
+					order = serverEntity.order
+				) ?: return rejectSceneName(id, onLog)
 			}
 
 			val treeNode = tree.find { it.id == id }
@@ -227,13 +246,13 @@ class ClientSceneSynchronizer(
 				existingGroup
 			} else {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_group_creating, id), projectDef))
-				sceneEditorService.createGroup(
+				sceneEditorService.createSyncedSceneItem(
 					parent = parent,
-					groupName = serverEntity.name,
-					forceId = serverEntity.id,
-					forceOrder = serverEntity.order
-				)
-					?: error("Failed to create scene")
+					name = serverEntity.name,
+					isGroup = true,
+					id = serverEntity.id,
+					order = serverEntity.order
+				) ?: return rejectSceneName(id, onLog)
 			}
 
 			val treeNode = tree.findById(id)
@@ -267,6 +286,12 @@ class ClientSceneSynchronizer(
 		}
 	}
 
+	private suspend fun rejectSceneName(id: Int, onLog: OnSyncLog): Boolean {
+		Napier.w("Rejected synced scene $id: no file can hold its name")
+		onLog(syncLogW(strRes.get(Res.string.sync_scene_rejected_invalid_name, id), projectDef))
+		return false
+	}
+
 	private suspend fun handleArchivedSceneFromServer(
 		serverEntity: ApiProjectEntity.SceneEntity,
 		onLog: OnSyncLog
@@ -278,7 +303,10 @@ class ClientSceneSynchronizer(
 		val existingActive = sceneEditorRepository.getSceneItemFromId(id)
 		if (existingActive != null) {
 			// Archive it to match server state
-			sceneEditorService.archiveScene(existingActive)
+			if (!sceneEditorService.archiveScene(existingActive)) {
+				onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+				return false
+			}
 			onLog(syncLogI(strRes.get(Res.string.sync_scene_downloading, id), projectDef))
 		}
 
@@ -288,8 +316,16 @@ class ClientSceneSynchronizer(
 			// Scene exists in archive, update its content
 			val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 			if (archivedScene != null) {
-				val content = SceneContent(archivedScene, serverEntity.content)
-				sceneEditorRepository.storeSceneMarkdownRaw(content, scenePath)
+				val archivedPath = if (archivedScene.name != serverEntity.name) {
+					sceneEditorRepository.renameSyncedArchivedScene(archivedScene, serverEntity.name)
+				} else {
+					scenePath
+				}
+				val content = SceneContent(archivedScene.copy(name = serverEntity.name), serverEntity.content)
+				if (!sceneEditorRepository.storeSceneMarkdownRaw(content, archivedPath)) {
+					onLog(syncLogE(strRes.get(Res.string.sync_scene_store_content_failed, id), projectDef))
+					return false
+				}
 
 				val updatedMetadata = mergeServerMetadata(serverEntity)
 				sceneEditorService.storeMetadata(updatedMetadata, serverEntity.id, UpdateSource.Sync)
@@ -338,7 +374,7 @@ class ClientSceneSynchronizer(
 		)
 	}
 
-	override suspend fun reIdEntity(oldId: Int, newId: Int) {
+	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		Napier.d("Re-Id Scene $oldId to $newId")
 
 		sceneEditorService.reIdScene(oldId, newId)
@@ -347,6 +383,7 @@ class ClientSceneSynchronizer(
 			oldId = oldId,
 			newId = newId,
 		)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE)
 	}
 
 	override suspend fun finalizeSync() {
@@ -360,7 +397,7 @@ class ClientSceneSynchronizer(
 	override suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
 		val sceneItem = sceneEditorRepository.getSceneItemFromId(id)
 		if (sceneItem != null) {
-			if (sceneEditorService.deleteScene(sceneItem)) {
+			if (sceneEditorService.deleteScene(sceneItem, detachTimeline = false)) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))
@@ -370,7 +407,7 @@ class ClientSceneSynchronizer(
 
 		val archivedScene = sceneEditorRepository.getArchivedSceneFromId(id)
 		if (archivedScene != null) {
-			if (sceneEditorService.deleteScene(archivedScene)) {
+			if (sceneEditorService.deleteScene(archivedScene, detachTimeline = false)) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))

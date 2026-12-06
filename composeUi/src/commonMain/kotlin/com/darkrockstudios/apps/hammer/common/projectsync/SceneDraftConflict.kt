@@ -42,9 +42,6 @@ internal fun SceneDraftConflict(
 	var nameError by rememberSaveable(client) { mutableStateOf<String?>(null) }
 
 	val contentDiff = rememberContentDiff(server.content, contentTextValue)
-	val deletedStyle = diffDeletedStyle()
-	val insertedStyle = diffInsertedStyle()
-	val movedStyle = diffMovedStyle()
 
 	val useLocal = {
 		val error = component.resolveConflict(
@@ -54,7 +51,8 @@ internal fun SceneDraftConflict(
 			scope.launch { nameError = error.nameError?.text(strRes) }
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	EntityConflict(
 		entityConflict = entityConflict,
@@ -82,9 +80,7 @@ internal fun SceneDraftConflict(
 						modifier = Modifier.fillMaxWidth(),
 					)
 				}
-				val contentTransformation = remember(contentDiff, insertedStyle, movedStyle) {
-					DiffHighlightTransformation(contentDiff?.rightSpans.orEmpty(), insertedStyle, movedStyle)
-				}
+				val contentTransformation = rememberLocalDiffHighlight(contentDiff)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_scene_draft_field_content.get(),
 					conflict = c.serverEntity.content != c.clientEntity.content,
@@ -108,15 +104,14 @@ internal fun SceneDraftConflict(
 					.verticalScroll(rememberScrollState()),
 				verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 			) {
+				RemoteRefusal(remoteError)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_scene_draft_field_name.get(),
 					conflict = c.serverEntity.name != c.clientEntity.name,
 				) {
 					ReadOnlyLine(c.serverEntity.name)
 				}
-				val highlighted = remember(c.serverEntity.content, contentDiff, deletedStyle, movedStyle) {
-					diffHighlightedString(c.serverEntity.content, contentDiff?.leftSpans.orEmpty(), deletedStyle, movedStyle)
-				}
+				val highlighted = rememberRemoteDiffHighlight(c.serverEntity.content, contentDiff)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_scene_draft_field_content.get(),
 					conflict = c.serverEntity.content != c.clientEntity.content,

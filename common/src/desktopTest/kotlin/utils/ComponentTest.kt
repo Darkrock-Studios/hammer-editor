@@ -10,7 +10,7 @@ import com.arkivanov.essenty.statekeeper.StateKeeperDispatcher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.TagIndexService
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
-import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckRepository
+import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.emptyFlow
@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import testProjectId
 
 /**
  * A real [ComponentContext] for testing Decompose components, backed by the genuine Essenty
@@ -58,6 +59,21 @@ class TestComponentContext private constructor(
 	fun saveAndRecreate(): TestComponentContext =
 		create(stateKeeper.save()).also { recreated.add(it) }
 
+	/**
+	 * Simulate a configuration change: destroy this lifecycle and return a fresh context that keeps
+	 * the same retained instances, with saved state carried over.
+	 */
+	fun recreateForConfigurationChange(): TestComponentContext {
+		val saved = stateKeeper.save()
+		lifecycle.destroy()
+		return TestComponentContext(
+			lifecycle = LifecycleRegistry(),
+			stateKeeper = StateKeeperDispatcher(saved),
+			backDispatcher = BackDispatcher(),
+			instanceKeeper = instanceKeeper,
+		).also { recreated.add(it) }
+	}
+
 	/** Destroy this lifecycle and any contexts recreated from it, cancelling their component scopes. */
 	fun destroyAll() {
 		recreated.forEach { it.destroyAll() }
@@ -85,7 +101,7 @@ open class ComponentTest : BaseTest() {
 	protected lateinit var context: TestComponentContext
 
 	/** Default project for project-scoped components; override if a test needs a different one. */
-	protected open val projectDef = ProjectDef("Test", HPath("/projects/Test", "Test", false))
+	protected open val projectDef = ProjectDef(testProjectId("Test"), "Test", HPath("/projects/Test", "Test", false))
 
 	@BeforeEach
 	override fun setup() {
@@ -96,7 +112,7 @@ open class ComponentTest : BaseTest() {
 	/**
 	 * Like [setupKoin] but also registers the dependencies every project-scoped component injects
 	 * via [com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase] — currently a
-	 * relaxed [TagIndexService] and a [ProjectSpellCheckRepository] whose flows never emit (both
+	 * relaxed [TagIndexService] and a [ProjectSpellCheckService] whose flows never emit (both
 	 * lazy, so harmless when a component never uses them). A test that needs to control either
 	 * should register its own via plain [setupKoin] instead.
 	 */
@@ -104,7 +120,7 @@ open class ComponentTest : BaseTest() {
 		setupKoin(
 			module {
 				single<TagIndexService> { mockk(relaxed = true) }
-				single<ProjectSpellCheckRepository> {
+				single<ProjectSpellCheckService> {
 					mockk(relaxed = true) {
 						every { spellCheckAllowed } returns emptyFlow()
 						every { dictionaryFlow } returns emptyFlow()

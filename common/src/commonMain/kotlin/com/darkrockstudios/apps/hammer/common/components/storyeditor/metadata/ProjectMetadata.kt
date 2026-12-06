@@ -18,5 +18,14 @@ data class Info(
 	val created: Instant,
 	val lastAccessed: Instant? = null,
 	val dataVersion: Int = 0, // Default to 0, if we don't know the version, assume its the oldest
-	val serverProjectId: ProjectId? = null,
+	/**
+	 * Null only in a file that predates project ids or lost the field to a hand edit. Read it through
+	 * `ProjectMetadataDatasource.loadProjectId`, which mints and saves one when it is missing.
+	 */
+	val projectId: ProjectId? = null,
+	/** False keeps the project off the sync server from this device; read via `ProjectsRepository.isSyncEnabled`. */
+	val syncEnabled: Boolean = true,
+	/** The owner's account id for a project shared with this account; null for the account's own. */
+	val ownerId: Long? = null,
+	val ownerName: String? = null,
 )

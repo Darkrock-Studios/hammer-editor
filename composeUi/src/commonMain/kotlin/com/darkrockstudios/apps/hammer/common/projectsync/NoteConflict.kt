@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.compose.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,13 +38,16 @@ internal fun NoteConflict(
 	var contentTextValue by rememberSaveable(client) { mutableStateOf(client.content) }
 	var contentError by rememberSaveable(client) { mutableStateOf<String?>(null) }
 
+	val contentDiff = rememberContentDiff(entityConflict.serverEntity.content, contentTextValue)
+
 	val useLocal = {
 		val error = component.resolveConflict(client.copy(content = contentTextValue))
 		if (error is ProjectSynchronization.EntityMergeError.NoteMergeError) {
 			scope.launch { contentError = error.noteError?.text(strRes) }
 		}
 	}
-	val useRemote = { component.resolveConflict(entityConflict.serverEntity); Unit }
+	var remoteError by remember(client) { mutableStateOf<ProjectSynchronization.EntityMergeError?>(null) }
+	val useRemote = { remoteError = component.resolveConflict(entityConflict.serverEntity) }
 
 	EntityConflict(
 		entityConflict = entityConflict,
@@ -58,6 +62,7 @@ internal fun NoteConflict(
 					.verticalScroll(rememberScrollState()),
 				verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 			) {
+				val contentTransformation = rememberLocalDiffHighlight(contentDiff)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_note_field_name.get(),
 					conflict = c.serverEntity.content != c.clientEntity.content,
@@ -69,6 +74,7 @@ internal fun NoteConflict(
 						singleLine = false,
 						minLines = 6,
 						error = contentError,
+						visualTransformation = contentTransformation,
 						modifier = Modifier.fillMaxWidth(),
 					)
 				}
@@ -81,11 +87,13 @@ internal fun NoteConflict(
 					.verticalScroll(rememberScrollState()),
 				verticalArrangement = Arrangement.spacedBy(HdConflictFieldSpacing),
 			) {
+				RemoteRefusal(remoteError)
+				val highlighted = rememberRemoteDiffHighlight(c.serverEntity.content, contentDiff)
 				HdConflictField(
 					label = Res.string.sync_conflict_title_note_field_name.get(),
 					conflict = c.serverEntity.content != c.clientEntity.content,
 				) {
-					ReadOnlyBlock(c.serverEntity.content)
+					ReadOnlyBlock(highlighted)
 				}
 			}
 		},

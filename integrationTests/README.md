@@ -48,7 +48,15 @@ one of these:
 - `TwoDeviceSyncTest` (`independent edits…`) — two devices, disjoint edits, converge
 - `IndependentEditsTest`, `ClientDeletionTest`, `ClientUploadsEntityTest`, `ServerOriginatedEntitiesTest` — specific transitions
 - `ConflictPickClientTest`, `ConflictPickServerTest` — the conflict sub-case (both sides touch one entity)
+- `ImageReIdRewritesReferencesTest`: a re-IDed image takes the references to it along; deleting a used image removes it from the text on every device
+- `ReIdRefreshesCachesTest`: the saved statistics and reference index follow a re-IDed chapter, scene or entry, even if the sync is cancelled or a recount runs partway
+- `EntryReIdTest`: a re-IDed entry survives whether the server holds, deleted or never used its old id
+- `InterruptedReIdTest`: a scene re-IDed by a cancelled sync isn't overwritten when another device takes its new id
+- `RetryAfterFailedUploadTest`: a retry doesn't duplicate what the failed sync uploaded, and keeps both items if another device replaced one
+- `EntryImageUpgradeTest`: a migrated entry image uploads without conflict, with or without another device repairing the entry's server hash first
+- `ProjectCoverSyncTest`: a cover follows its image to another device and is cleared when the image is deleted
 - `SyncFuzzTest` — single-entity edit/rename fuzz (legacy; `MixedSyncFuzzTest` is the broader net)
+- `CoAuthoringSyncTest`: two accounts on one project: invite, edits, conflicts, park and resume, leave, owner delete, stats by author
 
 ## Adding tests
 
@@ -57,6 +65,9 @@ one of these:
 - **Two devices on one project**: `secondDeviceFor(primary, localName)`. The primary must have synced
   once. A second device that creates entities after adopting should re-open its editor
   (`initializeSceneEditor()`) first, mirroring a real session re-deriving its next id.
+- **Two accounts**: extend `CoAuthoringTestBase`. Each account's device is its own install
+  (`newDevice`); `on(device) { ... }` restarts the client as that install, closing every open client.
+  Membership goes through the server's `ProjectMemberRepository`.
 - **More fuzz coverage**: add seeds to `MixedSyncFuzzTest.SEEDS` (a failure prints the seed + iteration
   to replay).
 - **Scripted "other device" changes**: `seedServerEntity` / `mutateServerEntity` /

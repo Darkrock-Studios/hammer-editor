@@ -2,10 +2,11 @@ package synchronizer
 
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.data.*
 import com.darkrockstudios.apps.hammer.common.data.SceneItem.Companion.ROOT_ID
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
+import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.findById
@@ -13,22 +14,33 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.sceneme
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientSceneSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineEvent
+import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.data.tree.Tree
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.util.StrRes
+import PROJECT_1_NAME
+import createProject
 import getProject1Def
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import okio.fakefilesystem.FakeFileSystem
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import repositories.timeline.writeEventsToDisk
 import utils.BaseTest
 import utils.fromApiEntity
 import kotlin.test.assertEquals
@@ -54,12 +66,10 @@ class SceneSynchronizerTest : BaseTest() {
 	@MockK
 	private lateinit var serverProjectApi: ServerProjectApi
 
-	@MockK
-	private lateinit var projectMetadataDatasource: ProjectMetadataDatasource
-
 	private val strRes: StrRes = object : StrRes {
 		override suspend fun get(str: StringResource) = "test"
 		override suspend fun get(str: StringResource, vararg args: Any) = "test"
+		override suspend fun get(str: PluralStringResource, quantity: Int, vararg args: Any) = "test"
 	}
 
 	private lateinit var rootNode: TreeNode<SceneItem>
@@ -77,17 +87,20 @@ class SceneSynchronizerTest : BaseTest() {
 		// Default mocks for archived scenes - returns empty/null unless overridden
 		every { sceneEditorRepository.getArchivedScenes() } returns emptyList()
 		every { sceneEditorRepository.getArchivedSceneFromId(any()) } returns null
+		every { sceneEditorRepository.canWriteSyncedSceneName(any(), any(), any(), any(), any(), any()) } returns true
 
 		coEvery { sceneEditorService.loadSceneMetadata(any()) } returns SceneMetadata()
 	}
 
-	private fun defaultSceneSynchronizer() = ClientSceneSynchronizer(
+	private fun defaultSceneSynchronizer(
+		timeLineRepository: TimeLineRepository = mockk(relaxed = true),
+	) = ClientSceneSynchronizer(
 		projectDef = def,
 		sceneEditorRepository = sceneEditorRepository,
 		sceneEditorService = sceneEditorService,
 		draftRepository = draftRepository,
 		serverProjectApi = serverProjectApi,
-		projectMetadataDatasource = projectMetadataDatasource,
+		timelineReferenceRemapper = TimelineReferenceRemapper(timeLineRepository),
 		strRes = strRes,
 	)
 
@@ -114,11 +127,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -142,11 +156,12 @@ class SceneSynchronizerTest : BaseTest() {
 		////////////////////
 		// Verify
 		coVerify(exactly = 1) {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		}
 		coVerify(exactly = 1) { sceneEditorRepository.storeSceneMarkdownRaw(content, filePath) }
@@ -305,7 +320,7 @@ class SceneSynchronizerTest : BaseTest() {
 		////////////////////
 		// Verify
 		assertEquals(serverEntity.name, entityTreeNode.value.name)
-		coVerify(exactly = 0) { sceneEditorService.createGroup(any(), any(), any(), any()) }
+		coVerify(exactly = 0) { sceneEditorService.createSyncedSceneItem(any(), any(), true, any(), any()) }
 	}
 
 	@Test
@@ -329,11 +344,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createGroup(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				groupName = clientEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = clientEntity.name,
+				isGroup = true,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -357,7 +373,7 @@ class SceneSynchronizerTest : BaseTest() {
 		val newGroupNode = tree.findById(serverEntity.id)
 		assertNotNull(newGroupNode)
 
-		coVerify(exactly = 1) { sceneEditorService.createGroup(any(), any(), any(), any()) }
+		coVerify(exactly = 1) { sceneEditorService.createSyncedSceneItem(any(), any(), true, any(), any()) }
 	}
 
 	@Test
@@ -497,11 +513,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			val entityTreeNode = TreeNode(clientEntity)
@@ -549,11 +566,12 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.getSceneItemFromId(ROOT_ID) } returns rootSceneNode(def)
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		coEvery {
-			sceneEditorService.createScene(
+			sceneEditorService.createSyncedSceneItem(
 				parent = rootNode.value,
-				sceneName = serverEntity.name,
-				forceId = serverEntity.id,
-				forceOrder = serverEntity.order
+				name = serverEntity.name,
+				isGroup = false,
+				id = serverEntity.id,
+				order = serverEntity.order
 			)
 		} coAnswers {
 			rootNode.addChild(TreeNode(clientEntity))
@@ -787,6 +805,83 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeEntity - returns false when the active local copy fails to archive`() = runTest {
+		val sceneId = 6
+		val serverEntity = ApiProjectEntity.SceneEntity(
+			id = sceneId,
+			sceneType = ApiSceneType.Scene,
+			order = 0,
+			name = "Now Archived",
+			path = emptyList(),
+			content = "content",
+			outline = "",
+			notes = "",
+			archived = true,
+		)
+		val activeItem = SceneItem(
+			projectDef = def,
+			type = SceneItem.Type.Scene,
+			id = sceneId,
+			name = "Now Archived",
+			order = 0,
+		)
+		val activePath = HPath("/active.md", "active.md", false)
+
+		every { sceneEditorRepository.rawTree } returns tree
+		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns activeItem
+		coEvery { sceneEditorService.archiveScene(activeItem) } returns false
+		every {
+			sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(sceneId)
+		} returns activePath
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = defaultSceneSynchronizer().storeEntity(serverEntity, syncId = "syncId", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.ERROR, logs.last().level)
+	}
+
+	@Test
+	fun `storeEntity - returns false when an archived scene's content fails to store`() = runTest {
+		val sceneId = 7
+		val serverEntity = ApiProjectEntity.SceneEntity(
+			id = sceneId,
+			sceneType = ApiSceneType.Scene,
+			order = 0,
+			name = "Archived",
+			path = emptyList(),
+			content = "new content",
+			outline = "",
+			notes = "",
+			archived = true,
+		)
+		val archivedItem = SceneItem(
+			projectDef = def,
+			type = SceneItem.Type.Scene,
+			id = sceneId,
+			name = "Archived",
+			order = 0,
+			archived = true,
+		)
+		val filePath = HPath("/archived.md", "archived.md", false)
+
+		every { sceneEditorRepository.rawTree } returns tree
+		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
+		every {
+			sceneEditorRepository.resolveScenePathFromFilesystemIncludingArchived(sceneId)
+		} returns filePath
+		every { sceneEditorRepository.getArchivedSceneFromId(sceneId) } returns archivedItem
+		coEvery { sceneEditorRepository.storeSceneMarkdownRaw(any(), filePath) } returns false
+		val logs = mutableListOf<SyncLogMessage>()
+
+		val stored = defaultSceneSynchronizer().storeEntity(serverEntity, syncId = "syncId", onLog = { logs.add(it) })
+
+		assertFalse(stored)
+		assertEquals(SyncLogLevel.ERROR, logs.last().level)
+		coVerify(exactly = 0) { sceneEditorService.storeMetadata(any(), any(), any()) }
+	}
+
+	@Test
 	fun `deleteEntityLocal - deletes an active scene`() = runTest {
 		val sceneId = 1
 		val sceneItem = SceneItem(
@@ -798,12 +893,13 @@ class SceneSynchronizerTest : BaseTest() {
 		)
 
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns sceneItem
-		coEvery { sceneEditorService.deleteScene(sceneItem) } returns true
+		coEvery { sceneEditorService.deleteScene(sceneItem, detachTimeline = false) } returns true
 
 		val sync = defaultSceneSynchronizer()
 		sync.deleteEntityLocal(sceneId, onLog = {})
 
-		coVerify(exactly = 1) { sceneEditorService.deleteScene(sceneItem) }
+		// The deleting device already detached the timeline and uploaded the result.
+		coVerify(exactly = 1) { sceneEditorService.deleteScene(sceneItem, detachTimeline = false) }
 	}
 
 	@Test
@@ -820,12 +916,12 @@ class SceneSynchronizerTest : BaseTest() {
 
 		every { sceneEditorRepository.getSceneItemFromId(sceneId) } returns null
 		every { sceneEditorRepository.getArchivedSceneFromId(sceneId) } returns archivedItem
-		coEvery { sceneEditorService.deleteScene(archivedItem) } returns true
+		coEvery { sceneEditorService.deleteScene(archivedItem, detachTimeline = false) } returns true
 
 		val sync = defaultSceneSynchronizer()
 		sync.deleteEntityLocal(sceneId, onLog = {})
 
-		coVerify(exactly = 1) { sceneEditorService.deleteScene(archivedItem) }
+		coVerify(exactly = 1) { sceneEditorService.deleteScene(archivedItem, detachTimeline = false) }
 	}
 
 	@Test
@@ -839,7 +935,7 @@ class SceneSynchronizerTest : BaseTest() {
 		val sync = defaultSceneSynchronizer()
 		sync.deleteEntityLocal(sceneId, onLog = { logs.add(it) })
 
-		coVerify(exactly = 0) { sceneEditorService.deleteScene(any()) }
+		coVerify(exactly = 0) { sceneEditorService.deleteScene(any(), any()) }
 		assertEquals(SyncLogLevel.ERROR, logs.single().level)
 	}
 
@@ -921,6 +1017,34 @@ class SceneSynchronizerTest : BaseTest() {
 
 		assertTrue(stored)
 		coVerify(exactly = 1) { sceneEditorService.unarchiveScene(archivedItem) }
+	}
+
+	@Test
+	fun `reIdEntity - returns the timeline events that place or reference the scene`() = runTest {
+		setupKoin()
+		val ffs = FakeFileSystem()
+		val toml = createTomlSerializer()
+		createProject(ffs, PROJECT_1_NAME)
+		writeEventsToDisk(
+			def,
+			listOf(
+				TimeLineEvent(id = 20, order = 0, kind = TimelineKind.SCENE, subject = 4, cachedTitle = "Landfall"),
+				TimeLineEvent(id = 21, order = 1, title = "Storm", references = setOf(4, 7)),
+				TimeLineEvent(id = 22, order = 2, title = "Unrelated", references = setOf(7)),
+			),
+			ffs,
+			toml,
+		)
+		val timeline = TimeLineRepository(def, mockk(), TimeLineDatasource(ffs, toml)).initialize()
+		advanceUntilIdle()
+
+		val referrers = defaultSceneSynchronizer(timeline).reIdEntity(oldId = 4, newId = 9)
+
+		assertEquals(setOf(20, 21), referrers)
+		val events = timeline.loadTimeline().events.associateBy { it.id }
+		assertEquals(9, events.getValue(20).subject)
+		assertEquals(setOf(9, 7), events.getValue(21).references)
+		assertEquals(setOf(7), events.getValue(22).references)
 	}
 
 	@Test

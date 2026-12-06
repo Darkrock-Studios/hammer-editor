@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.data.notesrepository
 
+import com.darkrockstudios.apps.hammer.base.http.readToml
 import com.darkrockstudios.apps.hammer.base.http.readTomlOrNull
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
@@ -9,12 +10,13 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispat
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import org.koin.core.component.KoinComponent
 
@@ -42,52 +44,33 @@ class NotesDatasource(
 			Napier.e("Skipping malformed note file: ${path.toHPath().path}", e)
 		}
 
-	private fun loadNote(path: Path): NoteContainer {
-		val noteToml = fileSystem.read(path) {
-			readUtf8()
-		}
-
-		val note: NoteContainer = toml.decodeFromString(noteToml)
-		return note
-	}
-
 	suspend fun storeNote(newNote: NoteContainer) = withContext(ioDispatcher) {
 		val path = getNotePath(newNote.note.id).toOkioPath()
-		val noteToml = toml.encodeToString(newNote)
-		fileSystem.write(path, mustCreate = true) {
-			writeUtf8(noteToml)
-		}
+		if (fileSystem.exists(path)) throw IOException("Note file already exists: $path")
+		writeNote(path, newNote)
 	}
 
 	suspend fun deleteNote(id: Int) = withContext(ioDispatcher) {
-		val path = getNotePath(id).toOkioPath()
-		fileSystem.delete(path, true)
+		fileSystem.delete(findNotePath(id), true)
 	}
 
 	suspend fun updateNote(noteContent: NoteContent) = withContext(ioDispatcher) {
-		val noteContainer = NoteContainer(noteContent)
 		val path = getNotePath(noteContent.id).toOkioPath()
-
-		val noteToml = toml.encodeToString(noteContainer)
-
-		fileSystem.write(path, mustCreate = false) {
-			writeUtf8(noteToml)
-		}
+		writeNote(path, NoteContainer(noteContent), movingFrom = findNotePath(noteContent.id))
 	}
 
 	suspend fun reIdNote(oldId: Int, newId: Int): NoteContent = withContext(ioDispatcher) {
 		val oldPath = findNotePath(oldId)
-		val newPath = getNotePath(newId).toOkioPath()
-		fileSystem.atomicMove(oldPath, newPath)
-
-		// Rewrite the file because the ID is contained in there
-		val noteContainer = loadNote(newPath)
-		val newNote = noteContainer.note.copy(id = newId)
-		fileSystem.write(newPath, mustCreate = false) {
-			writeUtf8(toml.encodeToString(NoteContainer(newNote)))
-		}
-
+		val newNote = fileSystem.readToml<NoteContainer>(oldPath, toml).note.copy(id = newId)
+		writeNote(getNotePath(newId).toOkioPath(), NoteContainer(newNote), movingFrom = oldPath)
 		return@withContext newNote
+	}
+
+	private fun writeNote(path: Path, note: NoteContainer, movingFrom: Path? = null) {
+		val noteToml = toml.encodeToString(note)
+		fileSystem.writeAtomically(path, movingFrom) {
+			writeUtf8(noteToml)
+		}
 	}
 
 	// The loader reads every note file and takes the id from its content, so the file can sit elsewhere.

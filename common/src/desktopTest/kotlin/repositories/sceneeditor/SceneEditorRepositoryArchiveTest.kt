@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectstatistics.StatisticsR
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
@@ -31,6 +32,7 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -112,6 +114,7 @@ class SceneEditorRepositoryArchiveTest : BaseTest() {
 		projectPath = projectsRepo.getProjectsDirectory().toOkioPath().div(projectName).toHPath()
 
 		projectDef = ProjectDef(
+			id = testProjectId(projectName),
 			name = projectName,
 			path = projectPath
 		)
@@ -259,6 +262,46 @@ class SceneEditorRepositoryArchiveTest : BaseTest() {
 		assertFalse(archivedScenesAfter.any { it.id == sceneId }, "Scene should not be in archived list")
 	}
 
+	private suspend fun archivedSceneNamed(name: String): SceneItem = repo.createArchivedScene(
+		id = 50,
+		name = name,
+		order = 0,
+		type = SceneItem.Type.Scene,
+		content = "archived words",
+		metadata = SceneMetadata(),
+	)
+
+	@Test
+	fun `Unarchive Scene - a name whose active file name is past the limit is refused and nothing changes`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+		// "<name>~50.md" is exactly 255 bytes; restored after four root entries, "4~<name>~50.md" is 257.
+		val archived = archivedSceneNamed("n".repeat(255 - "~50.md".length))
+		val archivedPath = assertNotNull(repo.resolveScenePathFromFilesystemIncludingArchived(50))
+		val rootBefore = repo.rawTree.root().children().map { it.value.id }
+
+		val result = repo.unarchiveScene(archived)
+
+		assertNull(result)
+		assertTrue(ffs.exists(archivedPath.toOkioPath()))
+		assertEquals(rootBefore, repo.rawTree.root().children().map { it.value.id })
+		assertNull(repo.getSceneItemFromId(50))
+		assertTrue(repo.getArchivedScenes().any { it.id == 50 })
+	}
+
+	@Test
+	fun `Unarchive Scene - a name exactly filling its active file name is restored`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+		val name = "n".repeat(255 - "4~~50.md".length)
+		val archived = archivedSceneNamed(name)
+
+		val result = repo.unarchiveScene(archived)
+
+		assertNotNull(result)
+		assertEquals(name, repo.getSceneItemFromId(50)?.name)
+	}
+
 	@Test
 	fun `getArchivedScenes returns empty initially`() = runTest {
 		configure(PROJECT_1_NAME)
@@ -311,5 +354,40 @@ class SceneEditorRepositoryArchiveTest : BaseTest() {
 		// Including archived should find it
 		val includingArchivedPath = repo.resolveScenePathFromFilesystemIncludingArchived(sceneId)
 		assertNotNull(includingArchivedPath, "Including archived should find the scene")
+	}
+
+	@Test
+	fun `Rename archived scene moves its file and keeps its text`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+
+		val scene = repo.getSceneItemFromId(1)
+		assertNotNull(scene)
+		repo.archiveScene(scene)
+		val archived = repo.getArchivedScenes().first { it.id == 1 }
+		val oldText = repo.loadSceneMarkdownRaw(archived, repo.resolveScenePathFromFilesystemIncludingArchived(1)!!)
+
+		assertTrue(repo.renameArchivedScene(archived, "Renamed While Archived"))
+
+		val renamed = repo.getArchivedScenes().first { it.id == 1 }
+		assertEquals("Renamed While Archived", renamed.name)
+		assertEquals(oldText, repo.loadSceneMarkdownRaw(renamed, repo.resolveScenePathFromFilesystemIncludingArchived(1)!!))
+	}
+
+	@Test
+	fun `Rename archived scene rejects an invalid name and a live scene`() = runTest {
+		configure(PROJECT_1_NAME)
+		repo.initializeSceneEditor()
+
+		val live = repo.getSceneItemFromId(6)
+		assertNotNull(live)
+		assertFalse(repo.renameArchivedScene(live, "Anything"))
+
+		val scene = repo.getSceneItemFromId(1)
+		assertNotNull(scene)
+		repo.archiveScene(scene)
+		val archived = repo.getArchivedScenes().first { it.id == 1 }
+		assertFalse(repo.renameArchivedScene(archived, "Bad~Name"))
+		assertEquals(archived.name, repo.getArchivedScenes().first { it.id == 1 }.name)
 	}
 }

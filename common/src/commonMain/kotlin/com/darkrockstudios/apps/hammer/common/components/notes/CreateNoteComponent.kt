@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.notes
 
+import com.darkrockstudios.apps.hammer.common.components.images.ImagePickTarget
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -8,6 +9,11 @@ import com.arkivanov.decompose.value.subscribe
 import com.arkivanov.decompose.value.update
 import com.arkivanov.essenty.backhandler.BackCallback
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
+import com.darkrockstudios.apps.hammer.common.components.actions.ActionHandler
+import com.darkrockstudios.apps.hammer.common.components.actions.ActionLayer
+import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistrar
+import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
+import com.darkrockstudios.apps.hammer.common.components.actions.registerWhileStarted
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.InvalidNote
@@ -21,7 +27,8 @@ class CreateNoteComponent(
 	componentContext: ComponentContext,
 	projectDef: ProjectDef,
 	private val dismissCreate: () -> Unit,
-	private val updateShouldClose: () -> Unit
+	private val updateShouldClose: () -> Unit,
+	private val actions: ActionRegistrar,
 ) : ProjectComponentBase(projectDef, componentContext), CreateNote {
 
 	private val _state = MutableValue(CreateNote.State())
@@ -33,6 +40,7 @@ class CreateNoteComponent(
 	override val noteText: Value<String> = _noteText
 
 	private val notesRepository: NotesRepository by projectInject()
+	override val imageInsert = imageInsertSession(ImagePickTarget.NewNoteImage)
 
 	private val backButtonHandler = BackCallback(isEnabled = false) {
 		confirmDiscard()
@@ -42,6 +50,11 @@ class CreateNoteComponent(
 		stateKeeper.register(DRAFT_KEY, SavedDraft.serializer()) {
 			SavedDraft(noteText = _noteText.value)
 		}
+		actions.registerWhileStarted(
+			lifecycle,
+			ActionLayer.Item,
+			mapOf(HammerActions.ItemClose.id to ActionHandler { closeCreate() }),
+		)
 	}
 
 	override fun onCreate() {

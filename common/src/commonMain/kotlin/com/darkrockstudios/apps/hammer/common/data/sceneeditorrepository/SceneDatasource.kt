@@ -8,8 +8,10 @@ import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRe
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource.Companion.validateSceneFilename
 import com.darkrockstudios.apps.hammer.common.data.tree.TreeNode
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isLeftoverAtomicWrite
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import com.darkrockstudios.apps.hammer.common.util.ScanBuffers
 import com.darkrockstudios.apps.hammer.common.util.readUtf8Into
 import io.github.aakira.napier.Napier
@@ -71,7 +73,7 @@ class SceneDatasource(
 	}
 
 	private fun getSceneBufferTempPath(sceneItem: SceneItem): HPath {
-		val bufferPathSegment = getSceneBufferDirectory().toOkioPath()
+		val bufferPathSegment = sceneBufferDirectoryPath()
 		val fileName = getSceneTempFileName(sceneItem)
 		return bufferPathSegment.div(fileName).toHPath()
 	}
@@ -79,9 +81,11 @@ class SceneDatasource(
 	private fun getSceneIdFromBufferFilename(fileName: String): Int? =
 		SCENE_BUFFER_FILENAME_PATTERN.matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
 
+	fun hasTempScene(sceneItem: SceneItem): Boolean = fileSystem.exists(getSceneBufferTempPath(sceneItem).toOkioPath())
+
 	fun getSceneTempBufferContents(): List<SceneContent> {
-		val bufferDirectory = getSceneBufferDirectory().toOkioPath()
-		return fileSystem.list(bufferDirectory)
+		val bufferDirectory = sceneBufferDirectoryPath()
+		return (fileSystem.listOrNull(bufferDirectory) ?: return emptyList())
 			.filter { fileSystem.metadataOrNull(it)?.isRegularFile == true }
 			.mapNotNull { path ->
 				// File sync tools leave their own files here, such as Syncthing conflict copies.
@@ -205,14 +209,16 @@ class SceneDatasource(
 	}
 
 	fun getSceneBufferDirectory(): HPath {
-		val projOkPath = projectDef.path.toOkioPath()
-		val sceneDirPath = projOkPath.div(SCENE_DIRECTORY)
-		val bufferPathSegment = sceneDirPath.div(BUFFER_DIRECTORY)
+		val bufferPathSegment = sceneBufferDirectoryPath()
 		if (!fileSystem.exists(bufferPathSegment)) {
 			fileSystem.createDirectories(bufferPathSegment)
 		}
 		return bufferPathSegment.toHPath()
 	}
+
+	/** Reads leave the directory alone: creating it would bring back a project folder deleted while open. */
+	private fun sceneBufferDirectoryPath(): Path =
+		projectDef.path.toOkioPath().div(SCENE_DIRECTORY).div(BUFFER_DIRECTORY)
 
 	fun getSceneFromPath(path: HPath): SceneItem {
 		val sceneDef = getSceneFromFilename(path)
@@ -225,6 +231,31 @@ class SceneDatasource(
 		val bufferDir = getSceneBufferDirectory().toOkioPath()
 		val oldPath = bufferDir / "$oldId$SCENE_FILENAME_EXTENSION"
 		if (fileSystem.exists(oldPath)) fileSystem.atomicMove(oldPath, bufferDir / "$newId$SCENE_FILENAME_EXTENSION")
+	}
+
+	/** The text of the scene's temp buffer file, or null when it has none. */
+	fun loadTempSceneBuffer(sceneItem: SceneItem): String? {
+		val path = getSceneBufferTempPath(sceneItem).toOkioPath()
+		if (!fileSystem.exists(path)) return null
+		return fileSystem.read(path) { readUtf8() }
+	}
+
+	/**
+	 * Rewrites the scene's temp buffer file through [transform]. Returns true when the file existed
+	 * and its text changed; an unchanged result is not written.
+	 */
+	fun updateTempSceneBuffer(
+		sceneItem: SceneItem,
+		commit: (replace: () -> Unit) -> Unit = { it() },
+		transform: (String) -> String,
+	): Boolean {
+		val path = getSceneBufferTempPath(sceneItem).toOkioPath()
+		val current = loadTempSceneBuffer(sceneItem) ?: return false
+		val updated = transform(current)
+		if (updated == current) return false
+		var stored = false
+		fileSystem.writeAtomically(path, commit = { replace -> commit { replace(); stored = true } }) { writeUtf8(updated) }
+		return stored
 	}
 
 	fun clearTempScene(sceneItem: SceneItem) {
@@ -275,7 +306,7 @@ class SceneDatasource(
 		sceneItem.markdown ?: return false
 
 		return try {
-			fileSystem.write(scenePath.toOkioPath()) {
+			fileSystem.writeAtomically(scenePath.toOkioPath()) {
 				writeUtf8(sceneItem.markdown)
 			}
 
@@ -306,35 +337,46 @@ class SceneDatasource(
 	 */
 	fun countScenes(parentPath: HPath): Int = countScenePathsIn(parentPath) - 1
 
-	fun storeTempSceneBuffer(buffer: SceneBuffer): Boolean {
+	/** [commit] is passed to [writeAtomically]; returns false when it declines to replace the file. */
+	fun storeTempSceneBuffer(buffer: SceneBuffer, commit: (replace: () -> Unit) -> Unit = { it() }): Boolean {
 		val scenePath = getSceneBufferTempPath(buffer.content.scene).toOkioPath()
 
 		return try {
 			val markdown = buffer.content.coerceMarkdown()
+			getSceneBufferDirectory()
 
-			fileSystem.write(scenePath) {
+			var stored = false
+			fileSystem.writeAtomically(scenePath, commit = { replace -> commit { replace(); stored = true } }) {
 				writeUtf8(markdown)
 			}
 
-			Napier.d("Stored temp scene: (${buffer.content.scene.name})")
+			if (stored) Napier.d("Stored temp scene: (${buffer.content.scene.name})")
 
-			true
+			stored
 		} catch (e: IOException) {
 			Napier.e("Failed to store temp scene: (${buffer.content.scene.name}) with error: ${e.message}")
 			false
 		}
 	}
 
+	/** Saves over the scene's existing file; false, writing nothing, when the file is gone, so a deleted scene stays deleted. */
 	suspend fun storeSceneBuffer(buffer: SceneBuffer, scenePath: HPath): Boolean {
-
+		val path = scenePath.toOkioPath()
 		return try {
 			val markdown = buffer.content.coerceMarkdown()
 
-			fileSystem.write(scenePath.toOkioPath()) {
+			var stored = false
+			fileSystem.writeAtomically(path, commit = { replace ->
+				if (fileSystem.exists(path)) {
+					replace()
+					stored = true
+				}
+			}) {
 				writeUtf8(markdown)
 			}
 
-			true
+			if (!stored) Napier.w("Not saving scene ${buffer.content.scene.id}, its file is gone: $path")
+			stored
 		} catch (e: IOException) {
 			Napier.e("Failed to store scene: (${buffer.content.scene.name}) with error: ${e.message}")
 			false
@@ -383,10 +425,13 @@ class SceneDatasource(
 			} else if (!fileSystem.metadata(scenePath).isDirectory) {
 				Napier.e("Tried to delete Group, but file was not Directory")
 				false
-			} else if (fileSystem.list(scenePath).isNotEmpty()) {
+			} else if (fileSystem.list(scenePath).any { !isLeftoverAtomicWrite(it) }) {
 				Napier.w("Tried to delete Group, but was not empty")
 				false
 			} else {
+				// A write into the group still in progress loses its temp file and fails, as it would
+				// have anyway with the group gone. Anything else that arrived since keeps the group.
+				fileSystem.list(scenePath).filter(::isLeftoverAtomicWrite).forEach { fileSystem.delete(it) }
 				fileSystem.delete(scenePath)
 				invalidateScenePathCache()
 				true
@@ -455,6 +500,29 @@ class SceneDatasource(
 			return "$order~${ProjectsRepository.encodeForFilename(name)}~$id$extension"
 		}
 
+		// The shortest file name limit among ext4, APFS and NTFS, in UTF-8 bytes.
+		private const val MAX_FILENAME_BYTES = 255
+
+		/**
+		 * Whether a file can hold scene [id] named [name], input limits aside: its file name must
+		 * read back as this scene and be one file systems accept. [orderDigits] is the width the
+		 * order is zero-padded to in the destination directory.
+		 */
+		fun canWriteSceneName(name: String, id: Int, order: Int, orderDigits: Int, isGroup: Boolean = false): Boolean {
+			val filename = buildSceneFileName(order.toString().padStart(orderDigits, '0'), name, id, isGroup)
+			return name.none { it.isISOControl() } &&
+				SCENE_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
+
+		/** [canWriteSceneName] for scene [id] stored in the archive, whose file name has no order. */
+		fun canWriteArchivedSceneName(name: String, id: Int): Boolean {
+			val filename = buildArchivedSceneFileName(name, id)
+			return name.none { it.isISOControl() } &&
+				ARCHIVED_SCENE_FILENAME_PATTERN.matches(filename) &&
+				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
+		}
+
 		fun buildArchivedSceneFileName(name: String, id: Int): String {
 			return "${ProjectsRepository.encodeForFilename(name)}~$id$SCENE_FILENAME_EXTENSION"
 		}
@@ -492,6 +560,16 @@ class SceneDatasource(
 		return targetPath
 	}
 
+	fun renameArchivedScene(scene: SceneItem, newName: String): HPath {
+		val currentPath = resolveScenePathFromFilesystemIncludingArchived(scene.id)
+			?: error("Scene ${scene.id} not found in archive")
+
+		val targetPath = (getArchivedDirectory().toOkioPath() / buildArchivedSceneFileName(newName, scene.id)).toHPath()
+
+		moveScene(currentPath, targetPath)
+		return targetPath
+	}
+
 	fun unarchiveScene(scene: SceneItem, newOrder: Int): HPath {
 		val currentPath = resolveScenePathFromFilesystemIncludingArchived(scene.id)
 			?: error("Scene ${scene.id} not found in archive")
@@ -513,7 +591,7 @@ class SceneDatasource(
 		val fileName = buildArchivedSceneFileName(sceneItem.name, sceneItem.id)
 		val targetPath = archiveDir / fileName
 
-		fileSystem.write(targetPath) {
+		fileSystem.writeAtomically(targetPath) {
 			writeUtf8(content)
 		}
 

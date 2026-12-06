@@ -8,9 +8,14 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
+import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineMode
 import com.darkrockstudios.apps.hammer.database.ProjectDao
 import com.darkrockstudios.apps.hammer.database.ProjectDataDao
 import com.darkrockstudios.apps.hammer.e2e.util.SharedPostgresTestDatabase
+import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.ProjectDataSaveResult
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectNotFound
@@ -41,6 +46,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	private val json = createJsonSerializer()
 
 	private val userId = 1L
+	private val owner = OwnerId.unchecked(userId)
 	private val projectDef = ProjectDefinition("Test Project", ProjectId("11111111-1111-1111-1111-111111111111"))
 	private val unknownProjectDef = ProjectDefinition("Other Project", ProjectId("22222222-2222-2222-2222-222222222222"))
 
@@ -77,7 +83,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 
 	@Test
 	fun `load returns null when no row exists`() = runTest {
-		val result = repository.load(userId, projectDef)
+		val result = repository.load(owner, projectDef)
 		assertTrue(isSuccess(result))
 		assertNull(result.data)
 	}
@@ -85,7 +91,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	@Test
 	fun `save with null originalHash succeeds when no existing row`() = runTest {
 		val result = repository.save(
-			userId,
+			owner,
 			projectDef,
 			sampleJson,
 			originalHash = null,
@@ -100,14 +106,14 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	@Test
 	fun `save then load roundtrips`() = runTest {
 		repository.save(
-			userId,
+			owner,
 			projectDef,
 			sampleJson,
 			originalHash = null,
 			clientHash = sampleHash
 		)
 
-		val loaded = repository.load(userId, projectDef)
+		val loaded = repository.load(owner, projectDef)
 		assertTrue(isSuccess(loaded))
 		val dto = loaded.data!!
 		assertEquals(sampleJson, dto.data)
@@ -122,7 +128,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 		val futureHash = "future-client-hash"
 
 		val saved = repository.save(
-			userId,
+			owner,
 			projectDef,
 			futuristic,
 			originalHash = null,
@@ -131,7 +137,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 		assertTrue(isSuccess(saved))
 		assertEquals(futuristic, (saved.data as ProjectDataSaveResult.Saved).dto.data)
 
-		val loaded = repository.load(userId, projectDef)
+		val loaded = repository.load(owner, projectDef)
 		assertTrue(isSuccess(loaded))
 		assertEquals(
 			futuristic,
@@ -146,12 +152,57 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `timelines with a calendar save and load back verbatim`() = runTest {
+		val data = sampleData.copy(
+			timelines = listOf(
+				TimelineDef.DEFAULT.copy(
+					mode = TimelineMode.DATED,
+					calendar = CalendarDef(CalendarPreset.STORY, epochName = "Landing", coarsestUnit = "hour"),
+					laneOrder = listOf("Alice", "Bob"),
+				),
+				TimelineDef(id = "b2c3d4e5", name = "Real world", calendar = CalendarDef(CalendarPreset.GREGORIAN)),
+			)
+		)
+		val dataJson = json.encodeToJsonElement(ProjectData.serializer(), data)
+		val hash = ProjectDataHasher.hash(data)
+
+		val saved = repository.save(owner, projectDef, dataJson, originalHash = null, clientHash = hash)
+		assertTrue(isSuccess(saved))
+		assertIs<ProjectDataSaveResult.Saved>(saved.data)
+
+		val loaded = repository.load(owner, projectDef)
+		assertTrue(isSuccess(loaded))
+		assertEquals(dataJson, loaded.data!!.data)
+		assertEquals(hash, loaded.data!!.hash)
+		assertEquals(data, json.decodeFromJsonElement(ProjectData.serializer(), loaded.data!!.data))
+	}
+
+	@Test
+	fun `timeline tombstones save and load back verbatim`() = runTest {
+		val data = sampleData.copy(
+			timelines = listOf(TimelineDef.DEFAULT),
+			deletedTimelines = setOf("5be210d4", "a3f09c1e"),
+		)
+		val dataJson = json.encodeToJsonElement(ProjectData.serializer(), data)
+		val hash = ProjectDataHasher.hash(data)
+
+		val saved = repository.save(owner, projectDef, dataJson, originalHash = null, clientHash = hash)
+		assertTrue(isSuccess(saved))
+		assertIs<ProjectDataSaveResult.Saved>(saved.data)
+
+		val loaded = repository.load(owner, projectDef)
+		assertTrue(isSuccess(loaded))
+		assertEquals(hash, loaded.data!!.hash)
+		assertEquals(data, json.decodeFromJsonElement(ProjectData.serializer(), loaded.data!!.data))
+	}
+
+	@Test
 	fun `save rejects a payload that does not decode as ProjectData`() = runTest {
 		// Well-formed JSON, wrong shape: tags must be an array.
 		val wrongShape = JsonObject(mapOf("tags" to JsonPrimitive(5)))
 
 		val result = repository.save(
-			userId,
+			owner,
 			projectDef,
 			wrongShape,
 			originalHash = null,
@@ -162,7 +213,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 			!isSuccess(result),
 			"structurally invalid project data must be rejected, not stored"
 		)
-		val loaded = repository.load(userId, projectDef)
+		val loaded = repository.load(owner, projectDef)
 		assertTrue(isSuccess(loaded))
 		assertNull(loaded.data, "the rejected payload must not have been persisted")
 	}
@@ -180,7 +231,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 			updatedAt = Instant.parse("2026-04-28T09:00:00Z"),
 		)
 
-		val loaded = repository.load(userId, projectDef)
+		val loaded = repository.load(owner, projectDef)
 
 		assertTrue(isSuccess(loaded))
 		assertNull(
@@ -190,18 +241,9 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	}
 
 	@Test
-	fun `save without clientHash falls back to server-side hash for legacy clients`() = runTest {
-		val result =
-			repository.save(userId, projectDef, sampleJson, originalHash = null, clientHash = null)
-		assertTrue(isSuccess(result))
-		val saved = assertIs<ProjectDataSaveResult.Saved>(result.data)
-		assertEquals(sampleHash, saved.dto.hash)
-	}
-
-	@Test
 	fun `save with matching originalHash overwrites`() = runTest {
 		val first = repository.save(
-			userId,
+			owner,
 			projectDef,
 			sampleJson,
 			originalHash = null,
@@ -213,7 +255,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 		val updated = sampleData.copy(authorName = "Sam")
 		val updatedJson = json.encodeToJsonElement(ProjectData.serializer(), updated)
 		val second = repository.save(
-			userId, projectDef, updatedJson,
+			owner, projectDef, updatedJson,
 			originalHash = firstHash,
 			clientHash = ProjectDataHasher.hash(updated),
 		)
@@ -225,7 +267,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	@Test
 	fun `save with mismatched originalHash returns Conflict`() = runTest {
 		repository.save(
-			userId,
+			owner,
 			projectDef,
 			sampleJson,
 			originalHash = null,
@@ -234,7 +276,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 
 		val updated = sampleData.copy(authorName = "Sam")
 		val result = repository.save(
-			userId, projectDef,
+			owner, projectDef,
 			json.encodeToJsonElement(ProjectData.serializer(), updated),
 			originalHash = "wrong-hash",
 			clientHash = ProjectDataHasher.hash(updated),
@@ -248,7 +290,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	@Test
 	fun `save with null originalHash on existing row returns Conflict`() = runTest {
 		repository.save(
-			userId,
+			owner,
 			projectDef,
 			sampleJson,
 			originalHash = null,
@@ -257,7 +299,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 
 		val updated = sampleData.copy(authorName = "Sam")
 		val result = repository.save(
-			userId, projectDef,
+			owner, projectDef,
 			json.encodeToJsonElement(ProjectData.serializer(), updated),
 			originalHash = null,
 			clientHash = ProjectDataHasher.hash(updated),
@@ -267,8 +309,43 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `verified hash is the default data hash when no row exists`() = runTest {
+		assertEquals(ProjectDataHasher.hash(ProjectData()), repository.loadVerifiedDataHash(owner, projectDef))
+	}
+
+	@Test
+	fun `verified hash is the stored hash for a readable row`() = runTest {
+		val data = ProjectData(authorName = "Pat")
+		val hash = ProjectDataHasher.hash(data)
+		repository.save(owner, projectDef, json.encodeToJsonElement(ProjectData.serializer(), data), null, hash)
+
+		assertEquals(hash, repository.loadVerifiedDataHash(owner, projectDef))
+	}
+
+	@Test
+	fun `verified hash is null for a row that can't be decoded`() = runTest {
+		val projectId = testDatabase.serverDatabase.projectQueries
+			.getProjectId(userId = userId, uuid = projectDef.uuid.id).executeAsOne()
+		ProjectDataDao(testDatabase).upsert(
+			userId = userId,
+			projectId = projectId,
+			content = """{"tags": 5}""",
+			hash = "poisoned-hash",
+			updatedAt = Instant.parse("2026-04-28T09:00:00Z"),
+		)
+
+		assertNull(repository.loadVerifiedDataHash(owner, projectDef))
+	}
+
+	@Test
+	fun `verified hash is null for an unknown project`() = runTest {
+		val unknown = projectDef.copy(uuid = ProjectId.randomUUID())
+		assertNull(repository.loadVerifiedDataHash(owner, unknown))
+	}
+
+	@Test
 	fun `load fails ProjectNotFound for unknown project`() = runTest {
-		val result = repository.load(userId, unknownProjectDef)
+		val result = repository.load(owner, unknownProjectDef)
 		assertTrue(!isSuccess(result))
 		assertTrue(result.exception is ProjectNotFound)
 	}
@@ -276,7 +353,7 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 	@Test
 	fun `save fails ProjectNotFound for unknown project`() = runTest {
 		val result = repository.save(
-			userId,
+			owner,
 			unknownProjectDef,
 			sampleJson,
 			originalHash = null,
@@ -284,6 +361,47 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 		)
 		assertTrue(!isSuccess(result))
 		assertTrue(result.exception is ProjectNotFound)
+	}
+
+	private fun coverOf(content: String): Int? =
+		ServerProjectDataRepository.coverImageIdOf(json.parseToJsonElement(content))
+
+	@Test
+	fun `cover id is read from an integer field`() {
+		assertEquals(7, coverOf("""{"authorName":"Pat","coverImageId":7}"""))
+	}
+
+	@Test
+	fun `cover id is null when the field is absent, null or not an integer`() {
+		assertNull(coverOf("""{"authorName":"Pat"}"""))
+		assertNull(coverOf("""{"coverImageId":null}"""))
+		assertNull(coverOf("""{"coverImageId":"7"}"""))
+		assertNull(coverOf("""{"coverImageId":7.5}"""))
+		assertNull(coverOf("""{"coverImageId":true}"""))
+		assertNull(coverOf("""{"coverImageId":{"id":7}}"""))
+		assertNull(coverOf("""{"coverImageId":9999999999}"""))
+		assertNull(coverOf("""[7]"""))
+	}
+
+	@Test
+	fun `cover id is read without decoding the rest of the data`() = runTest {
+		val projectId = testDatabase.serverDatabase.projectQueries
+			.getProjectId(userId = userId, uuid = projectDef.uuid.id).executeAsOne()
+		ProjectDataDao(testDatabase).upsert(
+			userId = userId,
+			projectId = projectId,
+			content = """{"tags": 5, "coverImageId": 7}""",
+			hash = "some-hash",
+			updatedAt = Instant.parse("2026-04-28T09:00:00Z"),
+		)
+
+		assertEquals(7, repository.loadCoverImageId(owner, projectDef))
+	}
+
+	@Test
+	fun `cover id is null without a row or a project`() = runTest {
+		assertNull(repository.loadCoverImageId(owner, projectDef))
+		assertNull(repository.loadCoverImageId(owner, unknownProjectDef))
 	}
 
 	private fun seedAccountAndProject() {

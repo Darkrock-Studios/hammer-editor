@@ -5,14 +5,12 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.sync_log_client_data_computed
 
 class FetchLocalDataOperation(
 	projectDef: ProjectDef,
-	private val projectMetadataDatasource: ProjectMetadataDatasource,
 	private val entitySynchronizers: EntitySynchronizers,
 	private val syncJournal: SyncJournal,
 	private val strRes: StrRes,
@@ -30,12 +28,6 @@ class FetchLocalDataOperation(
 		return try {
 			state as InitialSyncOperationState
 
-			val metadata = projectMetadataDatasource.loadMetadata(projectDef)
-			val serverProjectId = metadata.info.serverProjectId
-			if (serverProjectId == null) {
-				return CResult.failure(MissingProjectIdException(projectDef.name))
-			}
-
 			val loadedSyncData = syncJournal.loadSyncData()
 			val entityState = if (state.onlyNew) {
 				null
@@ -47,9 +39,28 @@ class FetchLocalDataOperation(
 			// uploads as null, which the server lets overwrite a concurrent edit unchecked. An
 			// empty syncedHashes map (an upgraded client) leaves entities exposed until backfilled.
 			val clientSyncData = if (entityState != null) {
-				val backfilled = backfillSyncedHashes(loadedSyncData, entityState)
-				if (backfilled !== loadedSyncData) syncJournal.saveSyncData(backfilled)
-				backfilled
+				val verified = if (loadedSyncData.verifyAllEntities) {
+					markAllForVerification(loadedSyncData, entityState)
+				} else {
+					loadedSyncData
+				}
+				val backfilled = backfillSyncedHashes(verified, entityState)
+				val journaled = if (backfilled !== loadedSyncData) {
+					// Only what was added: the journal may have changed since it was loaded.
+					val addedDirty = backfilled.dirty - loadedSyncData.dirty.toSet()
+					val addedHashes = backfilled.syncedHashes - loadedSyncData.syncedHashes.keys
+					syncJournal.update { current ->
+						val dirtyIds = current.dirty.mapTo(HashSet()) { it.id }
+						current.copy(
+							dirty = current.dirty + addedDirty.filter { it.id !in dirtyIds },
+							syncedHashes = addedHashes + current.syncedHashes,
+						)
+					}
+				} else {
+					syncJournal.loadSyncData()
+				}
+				// An edit saved while the entities were hashed is uploaded by this sync, not downloaded over.
+				backfilled.copy(dirty = journaled.dirty)
 			} else {
 				loadedSyncData
 			}
@@ -58,7 +69,6 @@ class FetchLocalDataOperation(
 				state,
 				clientSyncData,
 				entityState,
-				serverProjectId,
 			)
 
 			onProgress(
@@ -79,6 +89,37 @@ class FetchLocalDataOperation(
 		}.toSet()
 
 		return ClientEntityState(entities)
+	}
+
+	/**
+	 * Every local entity becomes dirty, so the transfer uploads it instead of taking the server's
+	 * copy, and gets a baseline, so the server conflict-checks that upload. The baseline is the
+	 * server-confirmed hash when the journal has one, else the dirty entry's frozen one, else the
+	 * local hash, which conflicts whenever the server holds anything other than the restored copy. An
+	 * entity whose hash already matches the server's is left out of the transfer and its dirty
+	 * entry is dropped at finalize. New ids are not in [entityState]; they upload as new anyway.
+	 *
+	 * The flag stays set until [FinalizeSyncOperation] completes the sync, so an id adopted during
+	 * the sync keeps these baselines (see [clearProjectSyncBaseline]).
+	 */
+	private fun markAllForVerification(
+		syncData: ProjectSynchronizationData,
+		entityState: ClientEntityState,
+	): ProjectSynchronizationData {
+		val dirtyById = syncData.dirty.associateBy { it.id }
+		val addedDirty = mutableListOf<EntityOriginalState>()
+		val addedBaselines = HashMap<Int, String>()
+		for (entity in entityState.entities) {
+			val baseline = syncData.syncedHashes[entity.id]
+				?: dirtyById[entity.id]?.originalHash
+				?: entity.hash
+			if (!syncData.syncedHashes.containsKey(entity.id)) addedBaselines[entity.id] = baseline
+			if (entity.id !in dirtyById) addedDirty += EntityOriginalState(entity.id, baseline)
+		}
+		return syncData.copy(
+			dirty = syncData.dirty + addedDirty,
+			syncedHashes = syncData.syncedHashes + addedBaselines,
+		)
 	}
 
 	private fun backfillSyncedHashes(
@@ -108,5 +149,3 @@ class FetchLocalDataOperation(
 }
 
 open class SyncOperationException(message: String? = null, cause: Throwable? = null) : Exception(message, cause)
-class MissingProjectIdException(projectName: String) :
-	SyncOperationException("Server project ID missing for: $projectName")

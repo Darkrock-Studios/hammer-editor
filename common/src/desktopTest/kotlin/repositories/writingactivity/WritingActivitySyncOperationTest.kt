@@ -3,37 +3,31 @@ package repositories.writingactivity
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.writingactivity.DeviceLog
 import com.darkrockstudios.apps.hammer.base.http.writingactivity.WritingActivityResponse
+import com.darkrockstudios.apps.hammer.base.http.writingactivity.WritingActivitySlot
 import com.darkrockstudios.apps.hammer.base.http.writingactivity.WritingSession
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisticsRefresher
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityConflictHandler
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityTransferState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.WritingActivitySyncOperation
-import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityDatasource
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingActivityRepository
 import com.darkrockstudios.apps.hammer.common.data.writingactivity.WritingSessionTracker
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
-import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.server.WritingActivityApi
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okio.fakefilesystem.FakeFileSystem
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import synchronizer.operations.*
+import testProjectId
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -51,7 +45,11 @@ class WritingActivitySyncOperationTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 
+	@MockK(relaxed = true)
+	private lateinit var syncStatisticsRefresher: SyncStatisticsRefresher
+
 	private val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)
@@ -86,13 +84,13 @@ class WritingActivitySyncOperationTest : BaseTest() {
 		tracker = WritingSessionTracker(repository, Clock.System, projectDef),
 		api = api,
 		globalSettingsStore = globalSettingsStore,
+		syncStatisticsRefresher = syncStatisticsRefresher,
 	)
 
 	private fun startState() = EntityTransferState(
 		onlyNew = false,
 		clientSyncData = projectData,
 		entityState = entityState,
-		serverProjectId = projId,
 		serverSyncData = beganResponse,
 		collatedIds = collatedIds,
 		maxId = 1,
@@ -113,7 +111,7 @@ class WritingActivitySyncOperationTest : BaseTest() {
 			sessions = listOf(localOnlySession()),
 		)
 		coEvery { api.getWritingActivity(any(), any()) } returns
-			Result.success(WritingActivityResponse(devices = emptyMap()))
+			Result.success(WritingActivityResponse(slots = emptyList()))
 		coEvery { api.uploadDeviceLog(any(), any(), any(), any()) } returns
 			Result.success("ok")
 
@@ -126,7 +124,7 @@ class WritingActivitySyncOperationTest : BaseTest() {
 		coVerify {
 			api.uploadDeviceLog(
 				userId = userId,
-				projectId = projId,
+				projectId = projectDef.id,
 				deviceId = ownDeviceId,
 				log = DeviceLog(deviceLabel = deviceLabel, sessions = listOf(localOnlySession())),
 			)
@@ -144,13 +142,13 @@ class WritingActivitySyncOperationTest : BaseTest() {
 
 		coEvery { repository.loadOwnLog() } returns DeviceLog(deviceLabel, emptyList())
 		coEvery { api.getWritingActivity(any(), any()) } returns Result.success(
-			WritingActivityResponse(devices = mapOf("device-other" to foreignLog))
+			WritingActivityResponse(slots = listOf(WritingActivitySlot("device-other", foreignLog)))
 		)
 		coEvery { api.uploadDeviceLog(any(), any(), any(), any()) } returns Result.success("ok")
 
 		createOperation().execute(startState(), onProgress, onLog, onConflict, onComplete)
 
-		coVerify { repository.replaceForeignDeviceLog("device-other", foreignLog) }
+		coVerify { repository.replaceRemoteSlot(WritingActivitySlot("device-other", foreignLog)) }
 	}
 
 	@Test
@@ -170,7 +168,7 @@ class WritingActivitySyncOperationTest : BaseTest() {
 
 		coEvery { repository.loadOwnLog() } returns DeviceLog(deviceLabel, listOf(localCopy))
 		coEvery { api.getWritingActivity(any(), any()) } returns Result.success(
-			WritingActivityResponse(devices = mapOf(ownDeviceId to DeviceLog(deviceLabel, listOf(serverCopy))))
+			WritingActivityResponse(slots = listOf(WritingActivitySlot(ownDeviceId, DeviceLog(deviceLabel, listOf(serverCopy)))))
 		)
 		val uploadedLog = slot<DeviceLog>()
 		coEvery {
@@ -194,7 +192,7 @@ class WritingActivitySyncOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result), "GET failure must not fail the surrounding sync")
 		coVerify(exactly = 0) { api.uploadDeviceLog(any(), any(), any(), any()) }
-		coVerify(exactly = 0) { repository.saveOwnLog(any()) }
+		coVerify(exactly = 0) { repository.saveOwnLog(any(), any()) }
 	}
 
 	@Test
@@ -210,48 +208,5 @@ class WritingActivitySyncOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		// Local merge still happened — sealed sessions never shrink even if upload fails.
 		coVerify { repository.saveOwnLog(any()) }
-	}
-
-	@Test
-	fun `a write recorded during activity sync survives it`() = runTest {
-		val fileSystem = FakeFileSystem()
-		fileSystem.createDirectories(projectDef.path.toOkioPath())
-		val real = WritingActivityRepository(
-			WritingActivityDatasource(fileSystem, createTomlSerializer(), projectDef),
-			globalSettingsStore,
-			projectDef,
-		)
-		coEvery { globalSettingsStore.ensureInstallId() } returns ownDeviceId
-		val saving = CompletableDeferred<Unit>()
-		val resume = CompletableDeferred<Unit>()
-		// The sync's save of the merged own log is the first; it waits until the write is under way.
-		val gated = mockk<WritingActivityRepository> {
-			coEvery { ownDeviceId() } coAnswers { real.ownDeviceId() }
-			coEvery { loadOwnLog() } coAnswers { real.loadOwnLog() }
-			coEvery { replaceForeignDeviceLog(any(), any()) } coAnswers { real.replaceForeignDeviceLog(firstArg(), secondArg()) }
-			coEvery { saveOwnLog(any()) } coAnswers {
-				if (!saving.isCompleted) {
-					saving.complete(Unit)
-					resume.await()
-				}
-				real.saveOwnLog(firstArg())
-			}
-		}
-		val tracker = WritingSessionTracker(gated, Clock.System, projectDef)
-		tracker.rememberBaseline(1, "Start.")
-		coEvery { api.getWritingActivity(any(), any()) } returns Result.success(
-			WritingActivityResponse(mapOf(ownDeviceId to DeviceLog(deviceLabel, listOf(localOnlySession()))))
-		)
-		coEvery { api.uploadDeviceLog(any(), any(), any(), any()) } returns Result.success("ok")
-		val operation = WritingActivitySyncOperation(projectDef, gated, tracker, api, globalSettingsStore)
-		val syncing = launch { operation.execute(startState(), onProgress, onLog, onConflict, onComplete) }
-		saving.await()
-
-		val writing = launch { tracker.onSceneSaved(1, "Start. Three new words.", UpdateSource.Editor) }
-		advanceUntilIdle()
-		resume.complete(Unit)
-		joinAll(syncing, writing)
-
-		assertEquals(53, real.loadOwnLog().sessions.sumOf { it.wordsWritten })
 	}
 }

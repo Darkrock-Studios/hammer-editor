@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
@@ -22,7 +21,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
@@ -47,7 +45,6 @@ const val READER_MODE_EDIT_TAG = "reader-mode-edit"
 const val READER_MODE_HEADINGS_TOGGLE_TAG = "reader-mode-headings-toggle"
 const val READER_MODE_INCREASE_FONT_TAG = "reader-mode-increase-font"
 const val READER_MODE_DECREASE_FONT_TAG = "reader-mode-decrease-font"
-const val READER_MODE_SCENE_BREAK_TAG = "reader-mode-scene-break"
 const val READER_MODE_NEXT_CHAPTER_TAG = "reader-mode-next-chapter"
 const val READER_MODE_PREVIOUS_CHAPTER_TAG = "reader-mode-previous-chapter"
 
@@ -65,10 +62,6 @@ private sealed interface ReaderRow {
 
 	data class SceneHeading(override val scene: SceneItem, val number: Int) : ReaderRow {
 		override val key = "heading-${scene.id}"
-	}
-
-	data class SceneBreak(override val scene: SceneItem) : ReaderRow {
-		override val key = "break-${scene.id}"
 	}
 
 	data class Body(override val scene: SceneItem, val markdown: String) : ReaderRow {
@@ -94,8 +87,6 @@ private fun buildReaderRows(
 	scenes.forEachIndexed { index, scene ->
 		if (showSceneHeadings) {
 			add(ReaderRow.SceneHeading(scene.sceneItem, number = index + 1))
-		} else if (index > 0) {
-			add(ReaderRow.SceneBreak(scene.sceneItem))
 		}
 		add(ReaderRow.Body(scene.sceneItem, scene.markdown))
 	}
@@ -118,52 +109,46 @@ fun ReaderModeUi(component: ReaderMode, modifier: Modifier = Modifier) {
 	val chapterIndex = state.activeChapterIndex
 
 	Column(modifier = modifier.fillMaxSize()) {
-		HdMasthead(
-			section = Res.string.reader_mode_section.get(),
-			modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
-			leadingMeta = if (compact || chapterIndex < 0) {
-				emptyList()
-			} else {
-				listOf(Res.string.reader_mode_position.get(chapterIndex + 1, state.chapters.size))
-			},
-			trailing = {
-				if (!compact) {
-					ReaderTools(state = state, component = component)
-				}
-				if (chapterIndex >= 0) {
-					HdMastheadAction(
-						label = Res.string.reader_mode_edit.get(),
-						onClick = { component.editScene() },
-						modifier = Modifier.testTag(READER_MODE_EDIT_TAG),
-					)
-				}
-				if (screen.needsExplicitClose) {
-					HdMastheadAction(label = Res.string.reader_mode_close.get(), onClick = component::close)
-				}
-			},
-		)
-		HdFolioDivider()
-
 		if (compact) {
-			if (chapterIndex >= 0) {
-				val chapterRows = remember(state.chapters) {
-					state.chapters.map { HdChapterRow(title = it.chapter.name, sceneCount = it.sceneCount) }
-				}
-				HdChapterDropdown(
-					rows = chapterRows,
-					selectedIndex = chapterIndex,
-					onSelect = { component.showChapter(state.chapters[it].chapter.id) },
-				)
-			}
+			// One bar on phones: the text tools take the place of the section label.
 			Row(
 				modifier = Modifier
+					.windowInsetsPadding(WindowInsets.statusBars)
 					.fillMaxWidth()
 					.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.M),
-				horizontalArrangement = Arrangement.End,
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(Ui.Padding.L),
 			) {
 				ReaderTools(state = state, component = component)
+				Spacer(Modifier.weight(1f))
+				ReaderActions(state = state, component = component, showClose = screen.needsExplicitClose)
 			}
-			HorizontalDivider(thickness = Dp.Hairline, color = MaterialTheme.colorScheme.outlineVariant)
+		} else {
+			HdMasthead(
+				section = Res.string.reader_mode_section.get(),
+				modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+				leadingMeta = if (chapterIndex < 0) {
+					emptyList()
+				} else {
+					listOf(Res.string.reader_mode_list_position.get(chapterIndex + 1, state.chapters.size))
+				},
+				trailing = {
+					ReaderTools(state = state, component = component)
+					ReaderActions(state = state, component = component, showClose = screen.needsExplicitClose)
+				},
+			)
+		}
+		HdFolioDivider()
+
+		if (compact && chapterIndex >= 0) {
+			val chapterRows = remember(state.chapters) {
+				state.chapters.map { HdChapterRow(title = it.chapter.name, sceneCount = it.sceneCount) }
+			}
+			HdChapterDropdown(
+				rows = chapterRows,
+				selectedIndex = chapterIndex,
+				onSelect = { component.showChapter(state.chapters[it].chapter.id) },
+			)
 		}
 
 		if (chapterIndex < 0) {
@@ -177,6 +162,20 @@ fun ReaderModeUi(component: ReaderMode, modifier: Modifier = Modifier) {
 				modifier = Modifier.weight(1f).fillMaxWidth(),
 			)
 		}
+	}
+}
+
+@Composable
+private fun ReaderActions(state: ReaderMode.State, component: ReaderMode, showClose: Boolean) {
+	if (state.activeChapterIndex >= 0) {
+		HdMastheadAction(
+			label = Res.string.reader_mode_edit.get(),
+			onClick = { component.editScene() },
+			modifier = Modifier.testTag(READER_MODE_EDIT_TAG),
+		)
+	}
+	if (showClose) {
+		HdMastheadAction(label = Res.string.reader_mode_close.get(), onClick = component::close)
 	}
 }
 
@@ -349,7 +348,6 @@ private fun ReadingColumn(
 		items(rows, key = { it.key }, contentType = { it::class }) { row ->
 			when (row) {
 				is ReaderRow.ChapterHeader -> HdChapterHeader(
-					index = chapterIndex,
 					title = chapter.chapter.name,
 					sceneCount = chapter.sceneCount,
 					wide = wide,
@@ -357,16 +355,9 @@ private fun ReadingColumn(
 				)
 
 				is ReaderRow.SceneHeading -> SceneHeading(
-					chapterIndex = chapterIndex,
 					row = row,
 					wide = wide,
 					onClick = { component.editScene(row.scene) },
-				)
-
-				is ReaderRow.SceneBreak -> HdSceneBreak(
-					modifier = Modifier
-						.testTag(READER_MODE_SCENE_BREAK_TAG)
-						.padding(vertical = Ui.Padding.XL),
 				)
 
 				is ReaderRow.Body -> MarkdownView(
@@ -374,6 +365,7 @@ private fun ReadingColumn(
 					modifier = Modifier.fillMaxWidth().testTag(readerSceneBodyTag(row.scene.id)),
 					importDuringComposition = true,
 					isSelectable = true,
+					imageLayouts = true,
 				)
 
 				ReaderRow.EmptyChapter -> Text(
@@ -396,7 +388,6 @@ private fun ReadingColumn(
 
 @Composable
 private fun SceneHeading(
-	chapterIndex: Int,
 	row: ReaderRow.SceneHeading,
 	wide: Boolean,
 	onClick: () -> Unit,
@@ -410,7 +401,7 @@ private fun SceneHeading(
 		verticalAlignment = Alignment.Bottom,
 		horizontalArrangement = Arrangement.spacedBy(Ui.Padding.L),
 	) {
-		HdMonoLabel(text = "§ ${romanNumeral(chapterIndex + 1)}.${row.number}")
+		HdMonoLabel(text = "§ ${row.number}")
 		Text(
 			text = row.scene.name,
 			style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,

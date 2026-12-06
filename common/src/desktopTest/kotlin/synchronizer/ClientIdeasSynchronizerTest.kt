@@ -1,6 +1,7 @@
 package synchronizer
 
 import com.darkrockstudios.apps.hammer.base.IdeaId
+import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.storyideas.IdeaConflictDto
@@ -29,16 +30,23 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import utils.projectsDirectoryOf
 import utils.BaseTest
 import utils.TestStrRes
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 class ClientIdeasSynchronizerTest : BaseTest() {
@@ -46,6 +54,7 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 	private val syncId = "sync-1"
 
 	private lateinit var ffs: FakeFileSystem
+	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var ideasDatasource: IdeasDatasource
 	private lateinit var syncDatasource: IdeasSyncDatasource
 	private lateinit var ideasRepository: IdeasRepository
@@ -74,12 +83,13 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 	override fun setup() {
 		super.setup()
 		ffs = FakeFileSystem()
-		val globalSettingsStore = mockk<GlobalSettingsStore>()
+		globalSettingsStore = mockk<GlobalSettingsStore>()
 		every { globalSettingsStore.globalSettings } returns GlobalSettings(projectsDirectory = "/projects")
+		every { globalSettingsStore.globalSettingsUpdates } returns MutableSharedFlow()
 		setupKoin()
 
-		ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(createTomlSerializer()), globalSettingsStore)
-		syncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), ideasDatasource)
+		ideasDatasource = IdeasDatasource(ffs, StoryIdeaCodec(createTomlSerializer()), projectsDirectoryOf(globalSettingsStore))
+		syncDatasource = IdeasSyncDatasource(ffs, createJsonSerializer(), projectsDirectoryOf(globalSettingsStore))
 		ideasRepository = mockk(relaxed = true)
 		// Mirror the real content validation so the conflict-resolution guard behaves correctly.
 		every { ideasRepository.validateIdea(any(), any()) } answers {
@@ -114,6 +124,60 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		coVerify { api.uploadIdea(local, null, syncId) }
 		assertTrue(syncDatasource.hasSynced())
 		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `A dead session stops the pass and keeps what it settled`() = runTest {
+		val acked = IdeaId(uuid(3))
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData(pendingDeletes = setOf(acked)))
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
+
+		val thrown = assertFailsWith<HttpFailureException> { sync() }
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		coVerify(exactly = 0) { api.downloadIdea(any(), any()) }
+		assertTrue(syncDatasource.load().pendingDeletes.isEmpty())
+	}
+
+	@Test
+	fun `A dead session still shows the ideas the pass downloaded before it`() = runTest {
+		val downloaded = idea(uuid(4), content = "from another device")
+		val refused = idea(uuid(5), content = "never fetched")
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		advanceUntilIdle()
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(downloaded, refused)))
+		coEvery { api.downloadIdea(downloaded.id, syncId) } returns
+			Result.success(SavedIdeaDto(downloaded, IdeaHasher.hash(downloaded)))
+		coEvery { api.downloadIdea(refused.id, syncId) } returns Result.failure(
+			HttpFailureException(
+				HttpStatusCode.BadRequest,
+				HttpResponseError(error = "Invalid Sync ID", displayMessage = "nope", errorCode = ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+		)
+
+		val thrown = assertFailsWith<HttpFailureException> {
+			synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		}
+		advanceUntilIdle()
+
+		assertEquals(ApiErrorCode.SYNC_SESSION_INVALID, thrown.error.errorCode)
+		assertEquals(listOf(downloaded), repository.ideasFlow.first())
 	}
 
 	@Test
@@ -387,5 +451,132 @@ class ClientIdeasSynchronizerTest : BaseTest() {
 		coVerify(exactly = 0) { api.uploadIdea(any(), any(), any()) }
 		coVerify(exactly = 0) { api.downloadIdea(any(), any()) }
 		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `An idea deleted while the ideas phase runs stays deleted`() = runTest {
+		val doomed = idea(uuid(5), content = "delete me mid-sync")
+		val remote = idea(uuid(6), content = "from another device")
+		ideasDatasource.createIdea(doomed)
+		syncDatasource.save(
+			IdeasSynchronizationData(baselines = mapOf(doomed.id to IdeaHasher.hash(doomed)))
+		)
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		coEvery { api.getSyncState(syncId) } returns
+			Result.success(serverState(ideas = listOf(doomed, remote)))
+		var deleted = false
+		coEvery { api.downloadIdea(remote.id, syncId) } coAnswers {
+			if (!deleted) {
+				deleted = true
+				repository.deleteIdea(doomed.id)
+			}
+			Result.success(SavedIdeaDto(remote, IdeaHasher.hash(remote)))
+		}
+		coEvery { api.downloadIdea(doomed.id, syncId) } returns
+			Result.success(SavedIdeaDto(doomed, IdeaHasher.hash(doomed)))
+
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		val afterFirstSync = syncDatasource.load()
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+
+		assertEquals(setOf(doomed.id), afterFirstSync.pendingDeletes)
+		assertNull(afterFirstSync.baselines[doomed.id])
+		coVerify { api.deleteIdea(doomed.id, syncId) }
+		coVerify(exactly = 0) { api.downloadIdea(doomed.id, any()) }
+		assertFalse(ffs.exists(ideasDatasource.getIdeaPath(doomed.id).toOkioPath()))
+	}
+
+	@Test
+	fun `An idea deleted during the first ideas sync stays deleted`() = runTest {
+		val doomed = idea(uuid(5), content = "delete me mid-sync")
+		val remote = idea(uuid(6), content = "from another device")
+		ideasDatasource.createIdea(doomed)
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		coEvery { api.getSyncState(syncId) } returns
+			Result.success(serverState(ideas = listOf(doomed, remote)))
+		coEvery { api.downloadIdea(remote.id, syncId) } coAnswers {
+			repository.deleteIdea(doomed.id)
+			Result.success(SavedIdeaDto(remote, IdeaHasher.hash(remote)))
+		}
+
+		synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+
+		assertEquals(setOf(doomed.id), syncDatasource.load().pendingDeletes)
+	}
+
+	@Test
+	fun `A cancelled pass keeps the baselines it settled`() = runTest {
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData())
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns
+			Result.success(SavedIdeaDto(local, IdeaHasher.hash(local)))
+		coEvery { api.downloadIdea(serverOnly.id, syncId) } throws CancellationException("cancelled")
+
+		assertFailsWith<CancellationException> { sync() }
+
+		assertEquals(IdeaHasher.hash(local), syncDatasource.load().baselines[local.id])
+	}
+
+	@Test
+	fun `A cancelled pass still shows the ideas it downloaded before it`() = runTest {
+		val downloaded = idea(uuid(4), content = "from another device")
+		val cancelled = idea(uuid(5), content = "never fetched")
+		val repository = IdeasRepository(ideasDatasource, syncDatasource, globalSettingsStore, Clock.System)
+		val synchronizer = ClientIdeasSynchronizer(
+			ideasDatasource = ideasDatasource,
+			ideasSyncDatasource = syncDatasource,
+			ideasRepository = repository,
+			serverIdeasApi = api,
+			strRes = TestStrRes(),
+		)
+		advanceUntilIdle()
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(downloaded, cancelled)))
+		coEvery { api.downloadIdea(downloaded.id, syncId) } returns
+			Result.success(SavedIdeaDto(downloaded, IdeaHasher.hash(downloaded)))
+		coEvery { api.downloadIdea(cancelled.id, syncId) } throws CancellationException("cancelled")
+
+		assertFailsWith<CancellationException> {
+			synchronizer.syncIdeas(syncId, onLog = {}, resolveConflict = { null })
+		}
+		advanceUntilIdle()
+
+		assertEquals(listOf(downloaded), repository.ideasFlow.first())
+	}
+
+	@Test
+	fun `A cancelled pass whose progress can't be stored is still cancelled`() = runTest {
+		val local = idea()
+		val serverOnly = idea(uuid(4))
+		ideasDatasource.createIdea(local)
+		syncDatasource.save(IdeasSynchronizationData())
+		coEvery { api.getSyncState(syncId) } returns Result.success(serverState(ideas = listOf(serverOnly)))
+		coEvery { api.uploadIdea(local, null, syncId) } returns
+			Result.success(SavedIdeaDto(local, IdeaHasher.hash(local)))
+		coEvery { api.downloadIdea(serverOnly.id, syncId) } coAnswers {
+			// A directory where the sidecar was makes storing it fail.
+			val sidecar = syncDatasource.getSyncDataPath().toOkioPath()
+			ffs.delete(sidecar)
+			ffs.createDirectory(sidecar)
+			throw CancellationException("cancelled")
+		}
+
+		assertFailsWith<CancellationException> { sync() }
 	}
 }

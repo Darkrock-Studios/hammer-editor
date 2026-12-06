@@ -20,6 +20,7 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import repositories.writingactivity.SampleProse.Companion.paragraphs
+import testProjectId
 import utils.BaseTest
 import utils.TestClock
 import kotlin.test.assertEquals
@@ -34,6 +35,7 @@ class WritingActivityAccuracyTest : BaseTest() {
 	private lateinit var repository: WritingActivityRepository
 
 	private val projectDef = ProjectDef(
+		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),
 	)

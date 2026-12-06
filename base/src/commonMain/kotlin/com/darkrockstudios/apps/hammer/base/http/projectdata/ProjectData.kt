@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.base.http.projectdata
 
+import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -15,6 +16,12 @@ data class ProjectData(
 	val encyclopediaDictionary: Boolean = true,
 	/** User-added spell-check words. Unlike [tags], a conflict merges both sides by union. */
 	val dictionaryWords: Set<String> = emptySet(),
+	/** Image entity id of the book cover; null when unset. */
+	val coverImageId: Int? = null,
+	/** Timeline settings, merged by id during conflict resolution. */
+	val timelines: List<TimelineDef> = emptyList(),
+	/** Ids of deleted timelines, kept forever so a deletion wins over any merge. */
+	val deletedTimelines: Set<String> = emptySet(),
 )
 
 /** Picked as a unit during conflict resolution — one device's primary paired with another's secondary is undesigned. */
