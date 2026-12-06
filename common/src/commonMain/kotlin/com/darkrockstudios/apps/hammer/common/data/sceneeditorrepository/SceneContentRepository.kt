@@ -349,7 +349,10 @@ class SceneContentRepository(
 					val unchanged = revisions[sceneId] == snapshot.revision
 					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
 					if (unchanged || sceneBuffers[sceneId]?.dirty == false) {
-						retireTempScene(buffer.content.scene, buffer.content.coerceMarkdown())
+						// The buffer is clean here, so its text is what is on disk. A save that finished after this
+						// one may have committed newer text, which this snapshot must not put back in the file.
+						val saved = sceneBuffers[sceneId]?.content ?: buffer.content
+						retireTempScene(buffer.content.scene, saved.coerceMarkdown())
 					}
 				}
 			}

@@ -333,6 +333,37 @@ class SceneContentRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `A late finishing older save does not put its text back in the recovery file`() = runTest(mainTestDispatcher) {
+		val projDef = getProject1Def()
+		createProject(ffs, PROJECT_1_NAME)
+		var failDeletes = false
+		val failing = object : ForwardingFileSystem(ffs) {
+			override fun delete(path: Path, mustExist: Boolean) {
+				if (failDeletes && path.parent?.name == SceneDatasource.BUFFER_DIRECTORY) throw java.io.IOException("disk error")
+				super.delete(path, mustExist)
+			}
+		}
+		createStack(projDef, fileSystem = failing)
+		service.initialize()
+		val sceneItem = SceneItem(projDef, SceneItem.Type.Scene, 3, "Scene ID 3", 0)
+		service.loadSceneBuffer(sceneItem)
+		contentRepo.onContentChanged(SceneContent(sceneItem, "First text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val older = assertNotNull(contentRepo.snapshotBuffer(3))
+		contentRepo.onContentChanged(SceneContent(sceneItem, "Newer text"), UpdateSource.Editor)
+		advanceUntilIdle()
+		val newer = assertNotNull(contentRepo.snapshotBuffer(3))
+		sceneDatasource.updateTempSceneBuffer(sceneItem) { "Older recovery text" }
+		failDeletes = true
+
+		// The newer save's cleanup runs first, then the older save's.
+		assertTrue(contentRepo.persistBuffer(newer, repo.getSceneFilePath(3)))
+		assertTrue(contentRepo.persistBuffer(older, repo.getSceneFilePath(3)))
+
+		assertEquals("Newer text", sceneDatasource.loadTempSceneBuffer(sceneItem))
+	}
+
+	@Test
 	fun `A save fails visibly when its stale temp recovery file can neither be deleted nor overwritten`() = runTest(mainTestDispatcher) {
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)
