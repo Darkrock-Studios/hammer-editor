@@ -127,8 +127,7 @@ SSL cert is configured).
 ## Time zone
 
 The server stamps timestamps in the host's time zone, which on most containers and fresh installs
-is UTC. To use your local zone instead, set `timezone` to an IANA zone ID
-([full list of accepted IDs](SERVER-TIMEZONES.md)):
+is UTC. To use your local zone instead, set `timezone` to an [IANA zone ID](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
 
 ```toml
 timezone = "Europe/Paris"
