@@ -134,7 +134,10 @@ class ProjectSelectionComponent(
 		}
 	}
 
-	/** The project list may have loaded before the example was in place, so it is reloaded after. */
+	/**
+	 * The project list may have loaded before the example was in place, so it is reloaded after, even
+	 * a failed install, which may already have deleted the old copy.
+	 */
 	@Suppress("TooGenericExceptionCaught") // A missing example must not keep the screen from settling.
 	private suspend fun installExample() {
 		try {
@@ -145,7 +148,6 @@ class ProjectSelectionComponent(
 			throw e
 		} catch (e: Exception) {
 			Napier.e("Could not install the example project", e)
-			return
 		}
 		withContext(dispatcherMain) {
 			(stack.value.active.instance as? ProjectSelection.Destination.ProjectsListDestination)
