@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.UpdateSource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CancellationException
 
 /**
  * Runs the reference matcher against a scene's current buffer text and adds any
@@ -44,6 +45,26 @@ class AutoConfirmReferencesUseCase(
 		)
 		val newConfirmed = metadata.confirmedReferences + newRefs.map { it.entryId }
 		val newMetadata = metadata.copy(confirmedReferences = newConfirmed)
-		sceneEditor.storeMetadata(scrubInvalidReferences(newMetadata), sceneItem.id, UpdateSource.Repository)
+		try {
+			sceneEditor.storeMetadata(scrubInvalidReferences(newMetadata), sceneItem.id, UpdateSource.Repository)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			// storeMetadata writes the scene metadata and then the index, so a failure can leave the
+			// new references confirmed on the scene but missing from the index. They are already
+			// confirmed, so the matcher would never offer them again; a dirty index is recalculated.
+			markIndexDirtyBestEffort()
+			throw e
+		}
+	}
+
+	private suspend fun markIndexDirtyBestEffort() {
+		try {
+			referenceIndexService.markIndexDirty()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			Napier.e("AutoConfirm: could not flag the reference index for rebuild", e)
+		}
 	}
 }

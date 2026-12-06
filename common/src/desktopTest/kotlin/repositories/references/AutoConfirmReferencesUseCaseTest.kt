@@ -104,6 +104,22 @@ class AutoConfirmReferencesUseCaseTest : BaseTest() {
 	}
 
 	@Test
+	fun `Flags the index for rebuild and rethrows when storing the metadata fails`() = runTest(mainTestDispatcher) {
+		every { sceneEditor.getSceneBuffer(sceneItem) } returns bufferWith("Bob walked away.")
+		coEvery { sceneEditor.loadSceneMetadata(sceneItem.id) } returns SceneMetadata()
+		coEvery {
+			referenceIndexService.computeAutoReferencesForScene(any(), any(), any())
+		} returns listOf(EntrySuggestion(entryId = 42, matchedAlias = "Bob"))
+		coEvery { sceneEditor.storeMetadata(any(), sceneItem.id, any()) } throws IllegalStateException("index write failed")
+		coEvery { referenceIndexService.markIndexDirty() } returns Unit
+
+		val failure = runCatching { useCase(sceneItem) }.exceptionOrNull()
+
+		assertTrue(failure is IllegalStateException)
+		coVerify(exactly = 1) { referenceIndexService.markIndexDirty() }
+	}
+
+	@Test
 	fun `Does not write when matcher returns no new entries`() = runTest(mainTestDispatcher) {
 		// No-op fast path: no matches means no metadata write means no spurious sync churn.
 		every { sceneEditor.getSceneBuffer(sceneItem) } returns bufferWith("Quiet text.")
