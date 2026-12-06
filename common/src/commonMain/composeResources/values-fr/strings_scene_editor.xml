@@ -15,6 +15,7 @@
 	<string name="scene_editor_save_button">Enregistrer</string>
 	<string name="scene_editor_metadata_button">Scene info</string>
 	<string name="scene_editor_toast_save_successful">Enregistré</string>
+	<string name="scene_editor_toast_save_failed">Couldn't save this scene. Your text is still in the editor, so try again.</string>
 	<string name="scene_editor_menu_item_save_draft">Nouveau brouillon</string>
 	<string name="scene_editor_menu_item_view_drafts">Voir les brouillons</string>
 	<string name="scene_editor_menu_item_rename">Renommer</string>
