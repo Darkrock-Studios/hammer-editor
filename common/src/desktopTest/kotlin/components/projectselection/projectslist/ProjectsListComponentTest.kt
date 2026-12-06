@@ -198,7 +198,8 @@ class ProjectsListComponentTest : ComponentTest() {
 			single { reauthUseCase }
 			single { syncToggle }
 			single { dataMigrator }
-			factory { SyncAccountUseCase(get(), get(), AccountSyncLock(), get()) }
+			single { AccountSyncLock() }
+			factory { SyncAccountUseCase(get(), get(), get(), get()) }
 			single<FileSystem> { FakeFileSystem() }
 			single<Toml> { createTomlSerializer() }
 			single<StrRes> { TestStrRes() }

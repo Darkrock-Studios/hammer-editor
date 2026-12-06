@@ -727,6 +727,27 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `syncProjects does not let a server project claim a kept project that is not yet upgraded`() = runTest {
+		writeSyncData(emptySyncData())
+		val oldDef = projectDef("OldNovel", ProjectId.randomUUID())
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(
+				projects = setOf(ApiProjectDefinition("OldNovel", ProjectId.randomUUID())),
+				deletedProjects = setOf(oldDef.id),
+			)
+		)
+		stubLocalProjects(listOf(oldDef))
+		every { projectsRepository.findProject(oldDef.id) } returns oldDef
+		every { projectsRepository.isUpgraded(oldDef) } returns false
+
+		val result = createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.deleteProject(any()) }
+	}
+
+	@Test
 	fun `syncProjects does not recreate a project whose cached id the server still lists`() = runTest {
 		writeSyncData(emptySyncData())
 		val id = ProjectId.randomUUID()

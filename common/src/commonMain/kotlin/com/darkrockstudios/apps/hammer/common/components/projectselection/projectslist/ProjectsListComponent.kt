@@ -35,6 +35,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectstatistics.ProjectStat
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.AccountSyncLock
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncToggle
@@ -110,6 +111,7 @@ class ProjectsListComponent(
 	private val strRes: StrRes by inject()
 	private val clock: Clock by inject()
 	private val dataMigrator: DataMigrator by inject()
+	private val accountSyncLock: AccountSyncLock by inject()
 
 	private var loadProjectsJob: Job? = null
 	private var syncProjectsJob: Job? = null
@@ -486,7 +488,10 @@ class ProjectsListComponent(
 		if (retryJob?.isActive == true) return
 		retryJob = scope.launch {
 			try {
-				withContext(dispatcherIo) { dataMigrator.handleDataMigration() }
+				// The repair rewrites entries, so no account sync may download into them meanwhile.
+				accountSyncLock.mutex.withLock {
+					withContext(dispatcherIo) { dataMigrator.handleDataMigration() }
+				}
 			} catch (e: CancellationException) {
 				throw e
 			} catch (e: Exception) {
