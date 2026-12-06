@@ -210,20 +210,19 @@ class SceneEditorComponent(
 		// Auto-confirm reference matches before flushing the buffer. Running this
 		// first lets the resulting metadata write piggyback on the same dirty-mark
 		// that the buffer save will trigger, instead of fighting it for the hash.
-		// Reference confirmation is a convenience on top of the save, so a failure there is logged
-		// and must not stop the writer's text from being written.
+		// It is only a convenience, so a failure is logged and must not stop the text being saved.
 		try {
 			autoConfirmReferences(sceneDef)
 		} catch (e: CancellationException) {
 			throw e
-		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // A failed convenience step must not block the save
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
 			Napier.e("Failed to auto-confirm references for scene ${sceneDef.id}", e)
 		}
 		val saved = try {
 			sceneEditor.storeSceneBuffer(sceneDef)
 		} catch (e: CancellationException) {
 			throw e
-		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // Any storage failure is reported to the writer, never crashes the editor
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
 			Napier.e("Failed to save scene ${sceneDef.id}", e)
 			false
 		}

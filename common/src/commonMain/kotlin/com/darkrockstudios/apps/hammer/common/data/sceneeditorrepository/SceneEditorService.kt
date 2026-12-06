@@ -266,8 +266,7 @@ class SceneEditorService(
 
 		val buffer = snapshot.buffer
 		if (success) {
-			// The text is on disk by now, so a failure in this bookkeeping must not turn the save into
-			// a reported failure: the writer would be told to recover text that is already safe.
+			// The text is already on disk, so a bookkeeping failure must not be reported as a failed save.
 			try {
 				statisticsRepository.markDirty()
 				writingSessionTracker.onSceneSaved(

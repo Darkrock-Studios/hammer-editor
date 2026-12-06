@@ -349,8 +349,7 @@ class SceneContentRepository(
 					val unchanged = revisions[sceneId] == snapshot.revision
 					if (unchanged) updateSceneBuffer(buffer.copy(dirty = false), snapshot.revision)
 					if (unchanged || sceneBuffers[sceneId]?.dirty == false) {
-						// The text is already saved, so failing to delete its recovery file must not make
-						// this save look failed. A leftover temp file only holds text that is on disk too.
+						// The text is already saved; a leftover recovery file only holds text that is on disk too.
 						try {
 							clearTempScene(buffer.content.scene)
 						} catch (e: CancellationException) {

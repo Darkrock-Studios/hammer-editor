@@ -35,6 +35,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -404,44 +405,44 @@ class SceneEditorComponentTest : ComponentTest() {
 			}
 		}
 
-	@Test
-	fun `storeSceneContent tells the writer when the save fails`() = runTest(mainTestDispatcher) {
-		coEvery { sceneEditor.storeSceneBuffer(sceneItem) } returns false
+	/** Saves through a fresh component and returns its result with every toast it showed. */
+	private suspend fun TestScope.saveAndCollectToasts(): Pair<Boolean, List<ToastMessage>> {
 		val comp = newComponent()
 		val toasts = mutableListOf<ToastMessage>()
 		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { comp.toast.collect { toasts += it } }
-
 		val result = comp.storeSceneContent()
 		advanceUntilIdle()
+		return result to toasts
+	}
+
+	private val saveFailedToast = ToastMessage.Resource(Res.string.scene_editor_toast_save_failed)
+
+	@Test
+	fun `storeSceneContent tells the writer when the save fails`() = runTest(mainTestDispatcher) {
+		coEvery { sceneEditor.storeSceneBuffer(sceneItem) } returns false
+
+		val (result, toasts) = saveAndCollectToasts()
 
 		assertFalse(result)
-		assertEquals(listOf<ToastMessage>(ToastMessage.Resource(Res.string.scene_editor_toast_save_failed)), toasts)
+		assertEquals(listOf<ToastMessage>(saveFailedToast), toasts)
 	}
 
 	@Test
 	fun `storeSceneContent reports a save that throws as a failure instead of crashing`() = runTest(mainTestDispatcher) {
 		coEvery { sceneEditor.storeSceneBuffer(sceneItem) } throws IllegalStateException("disk gone")
-		val comp = newComponent()
-		val toasts = mutableListOf<ToastMessage>()
-		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { comp.toast.collect { toasts += it } }
 
-		val result = comp.storeSceneContent()
-		advanceUntilIdle()
+		val (result, toasts) = saveAndCollectToasts()
 
 		assertFalse(result)
-		assertEquals(listOf<ToastMessage>(ToastMessage.Resource(Res.string.scene_editor_toast_save_failed)), toasts)
+		assertEquals(listOf<ToastMessage>(saveFailedToast), toasts)
 	}
 
 	@Test
 	fun `storeSceneContent still saves the text when reference confirmation throws`() = runTest(mainTestDispatcher) {
 		coEvery { autoConfirm(sceneItem) } throws IllegalStateException("bad references")
 		coEvery { sceneEditor.storeSceneBuffer(sceneItem) } returns true
-		val comp = newComponent()
-		val toasts = mutableListOf<ToastMessage>()
-		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { comp.toast.collect { toasts += it } }
 
-		val result = comp.storeSceneContent()
-		advanceUntilIdle()
+		val (result, toasts) = saveAndCollectToasts()
 
 		assertTrue(result)
 		coVerify(exactly = 1) { sceneEditor.storeSceneBuffer(sceneItem) }
@@ -451,13 +452,10 @@ class SceneEditorComponentTest : ComponentTest() {
 	@Test
 	fun `storeSceneContent stays quiet when the save succeeds`() = runTest(mainTestDispatcher) {
 		coEvery { sceneEditor.storeSceneBuffer(sceneItem) } returns true
-		val comp = newComponent()
-		val toasts = mutableListOf<ToastMessage>()
-		backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { comp.toast.collect { toasts += it } }
 
-		assertTrue(comp.storeSceneContent())
-		advanceUntilIdle()
+		val (result, toasts) = saveAndCollectToasts()
 
+		assertTrue(result)
 		assertTrue(toasts.isEmpty())
 	}
 

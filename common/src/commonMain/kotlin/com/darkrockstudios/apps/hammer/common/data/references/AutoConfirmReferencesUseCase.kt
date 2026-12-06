@@ -50,9 +50,8 @@ class AutoConfirmReferencesUseCase(
 		} catch (e: CancellationException) {
 			throw e
 		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-			// storeMetadata writes the scene metadata and then the index, so a failure can leave the
-			// new references confirmed on the scene but missing from the index. They are already
-			// confirmed, so the matcher would never offer them again; a dirty index is recalculated.
+			// The index write follows the metadata write, so the references can be confirmed but missing
+			// from the index. The matcher skips confirmed ones, so only a dirty index repairs that.
 			markIndexDirtyBestEffort()
 			throw e
 		}
