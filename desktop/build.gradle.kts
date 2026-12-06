@@ -563,7 +563,7 @@ tasks.register("packageMsix") {
 		}
 
 		println("Packaging MSIX with makeappx...")
-		val result = project.providers.exec {
+		val pack = project.providers.exec {
 			commandLine(
 				makeappxPath,
 				"pack",
@@ -572,7 +572,8 @@ tasks.register("packageMsix") {
 				"/o"
 			)
 			isIgnoreExitValue = true
-		}.result.get()
+		}
+		val result = pack.result.get()
 
 		if (result.exitValue == 0) {
 			println("✓ MSIX package created successfully!")
@@ -580,7 +581,14 @@ tasks.register("packageMsix") {
 			println("  Size: ${String.format("%.2f MB", outputMsix.length() / 1024.0 / 1024.0)}")
 			println("\nReady for Microsoft Store submission!")
 		} else {
-			throw GradleException("Failed to create MSIX package")
+			// makeappx explains a rejection on stdout or stderr, and exits non-zero without saying more.
+			val topLevel = distributableDir.listFiles()?.map { it.name }?.sorted()?.joinToString(", ")
+			throw GradleException(
+				"Failed to create MSIX package (makeappx exited ${result.exitValue})\n" +
+					"stdout:\n${pack.standardOutput.asText.get().trim()}\n" +
+					"stderr:\n${pack.standardError.asText.get().trim()}\n" +
+					"Package root holds: $topLevel"
+			)
 		}
 	}
 }
