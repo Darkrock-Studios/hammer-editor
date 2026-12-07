@@ -45,10 +45,10 @@
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
     </Application>
-    <!-- The command line: hammer-cli.exe, the console twin of hammer.exe, run as `hammer` from any terminal. -->
+    <!-- The command line: hammer-cli.exe, the console twin of hammer.exe, run as `hammer` from any terminal.
+         It stays in the app list: the Store rejects an app with AppListEntry="none" as headless. -->
     <Application Id="HammerCli" Executable="hammer-cli.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
-        AppListEntry="none"
         DisplayName="Hammer command line"
         Description="Runs Hammer and its plugins from a terminal."
         BackgroundColor="transparent"
