@@ -29,7 +29,7 @@
 	<string name="discard_buffer_dialog_title">Discard changes to “%1$s”?</string>
 	<string name="discard_buffer_dialog_message">This drops your unsaved edits and reloads the last saved version.</string>
 	<string name="discard_buffer_dialog_confirm">Abandonner</string>
-	<string name="discard_buffer_dialog_cancel">Keep editing</string>
+	<string name="discard_buffer_dialog_cancel">Continuer à éditer</string>
 	<string name="archived_scenes_dialog_title">Archived scenes</string>
 	<string name="archived_scenes_empty">Aucune scène archivée</string>
 	<string name="archived_scenes_restore_button">Restaurer</string>
