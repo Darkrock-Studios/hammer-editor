@@ -497,8 +497,10 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 	}
 }
 
-// jpackage ignores --icon when it packages a deb or rpm from an app image and ships its default
-// Duke icon. A <launcher>.png in the resource dir is the one override it honors.
+// Workaround for https://bugs.openjdk.org/browse/JDK-8356048: jpackage 25 replaces the custom
+// icon with its default Duke icon when it builds a deb or rpm from an app image, even with --icon.
+// A <launcher>.png in the resource dir is the override it still honors.
+// TODO Remove this and prepareLinuxPackageIcon once the JDK we package with fixes that bug.
 val linuxPackageIconDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
 val prepareLinuxPackageIcon by tasks.registering(Sync::class) {
 	from(project.file("icons/linux.png")) { rename { "hammer.png" } }
