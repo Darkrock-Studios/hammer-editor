@@ -13,6 +13,8 @@ on:
 
 jobs:
   validate:
+    # Fork pull requests get no secrets, so the signing steps would only fail.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
