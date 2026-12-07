@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/macos-appstore-validate.yml"
       - "desktop/scripts/build-appstore.sh"
+      - "desktop/build.gradle.kts"
 
 jobs:
   validate:
@@ -67,33 +68,17 @@ jobs:
       - name: Build the App Store pkg
         run: ./desktop/scripts/build-appstore.sh 9999
 
-      - name: Validate the pkg as built
-        id: asbuilt
-        continue-on-error: true
-        run: |
-          pkg="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
-          xcrun altool --validate-app -f "$pkg" -t macos \
-            --apiKey F8BSZ7LC8Q --apiIssuer a49b927f-0f0e-4d4c-85c6-ffddfac9125a
-
       - name: Show the pkg's Distribution
-        if: always()
         run: |
           pkg="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
           rm -rf "$RUNNER_TEMP/expanded"
           pkgutil --expand "$pkg" "$RUNNER_TEMP/expanded"
           cat "$RUNNER_TEMP/expanded/Distribution"
 
-      - name: Validate the pkg with the minimum OS declared
-        if: always()
+      - name: Validate the pkg
         run: |
           pkg="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
-          dist="$RUNNER_TEMP/expanded/Distribution"
-          sed -i '' 's|<options |<allowed-os-versions><os-version min="12.0"/></allowed-os-versions><options |' "$dist"
-          cat "$dist"
-          pkgutil --flatten "$RUNNER_TEMP/expanded" "$RUNNER_TEMP/unsigned.pkg"
-          productsign --sign "3rd Party Mac Developer Installer: Adam Brown (8P3G3HT4J5)" \
-            "$RUNNER_TEMP/unsigned.pkg" "$RUNNER_TEMP/patched.pkg"
-          xcrun altool --validate-app -f "$RUNNER_TEMP/patched.pkg" -t macos \
+          xcrun altool --validate-app -f "$pkg" -t macos \
             --apiKey F8BSZ7LC8Q --apiIssuer a49b927f-0f0e-4d4c-85c6-ffddfac9125a
 
       - name: Clean up signing material
