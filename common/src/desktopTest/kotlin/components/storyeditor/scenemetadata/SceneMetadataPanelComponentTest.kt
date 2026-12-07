@@ -219,6 +219,33 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `Destroy without metadata edits does not write the scene`() = runTest(mainTestDispatcher) {
+		newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		context.destroy()
+		advanceUntilIdle()
+
+		// A write marks the scene for sync and restamps it, so an untouched scene would re-sync.
+		coVerify(exactly = 0) { sceneEditor.storeMetadata(any(), any()) }
+	}
+
+	@Test
+	fun `Destroy after a stored edit does not write the scene again`() = runTest(mainTestDispatcher) {
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateOutline("Stored edit")
+		advanceUntilIdle()
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify(exactly = 1) { sceneEditor.storeMetadata(any(), sceneItem.id) }
+	}
+
+	@Test
 	fun `Destroy flush IO failure does not propagate`() = runTest(mainTestDispatcher) {
 		coEvery { sceneEditor.storeMetadata(any(), any()) } throws IOException("volume gone")
 

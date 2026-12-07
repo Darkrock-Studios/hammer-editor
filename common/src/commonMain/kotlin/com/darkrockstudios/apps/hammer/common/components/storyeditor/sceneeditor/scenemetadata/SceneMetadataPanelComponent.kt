@@ -386,6 +386,10 @@ class SceneMetadataPanelComponent(
 		// flushing it would wipe the scene's stored metadata.
 		if (metadataLoaded.not()) return
 
+		// A write marks the scene for sync and restamps it, which re-syncs an untouched scene on the
+		// next launch, after the close-time sync has already run.
+		if (storePending.not()) return
+
 		// The scrub does filesystem walks, so it runs off the lifecycle thread.
 		val metadata = state.value.metadata
 		appScope.launch {
