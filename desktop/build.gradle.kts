@@ -499,6 +499,23 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 	}
 }
 
+// Workaround for https://bugs.openjdk.org/browse/JDK-8356048: jpackage 25 replaces the custom
+// icon with its default Duke icon when it builds a deb or rpm from an app image, even with --icon.
+// A <launcher>.png in the resource dir is the override it still honors.
+// TODO Remove this and prepareLinuxPackageIcon once the JDK we package with fixes that bug.
+val linuxPackageIconDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
+val prepareLinuxPackageIcon by tasks.registering(Sync::class) {
+	from(project.file("icons/linux.png")) { rename { "hammer.png" } }
+	into(linuxPackageIconDir)
+}
+
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().matching {
+	it.name.startsWith("package") && (it.name.endsWith("Deb") || it.name.endsWith("Rpm"))
+}.configureEach {
+	dependsOn(prepareLinuxPackageIcon)
+	freeArgs.addAll("--resource-dir", linuxPackageIconDir.get().asFile.absolutePath)
+}
+
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 	dependsOn(signMacAppResources)
 }
