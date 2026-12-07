@@ -1,0 +1,37 @@
+name: Build MSIX
+
+# The Microsoft Store job only builds the MSIX once a release is published, so nothing else
+# would notice a change that breaks it. This builds the package without submitting it.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ "develop" ]
+    paths:
+      - "desktop/**"
+      - "msix/**"
+      - "buildSrc/**"
+      - ".github/workflows/msix-build.yml"
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build MSIX package
+        run: ./gradlew :desktop:packageMsix -Pchannel=ms-store -Pformat=msix
+
+      - name: Upload Gradle problems report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-problems-report
+          path: build/reports/problems/problems-report.html
+          if-no-files-found: ignore
