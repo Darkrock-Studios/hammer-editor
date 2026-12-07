@@ -34,9 +34,9 @@ jobs:
     # once it exists.
     runs-on: xcode-27
     # Backstop against a hung publish holding an expensive macOS runner for the
-    # 6h default. A healthy release fits well within this; the fastlane build
-    # processing wait is bounded tighter still.
-    timeout-minutes: 120
+    # 6h default. The release archive alone took 62 minutes in 3.12.2 and passed
+    # 120 in 4.0.0; the fastlane build processing wait is bounded tighter still.
+    timeout-minutes: 240
 
     steps:
       - name: Checkout code
