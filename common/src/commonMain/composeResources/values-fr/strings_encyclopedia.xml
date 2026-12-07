@@ -42,13 +42,13 @@
 	<string name="encyclopedia_create_entry_discard_title">Discard this new entry?</string>
 	<string name="encyclopedia_create_entry_discard_message">Nothing you've entered will be kept.</string>
 	<string name="encyclopedia_create_entry_discard_confirm">Abandonner</string>
-	<string name="encyclopedia_create_entry_discard_keep">Keep editing</string>
+	<string name="encyclopedia_create_entry_discard_keep">Continuer à éditer</string>
 	<string name="encyclopedia_entry_load_error">Erreur : échec du chargement de l'entrée !</string>
 	<string name="encyclopedia_entry_body_empty_label">Cliquez pour saisir une description</string>
 	<string name="encyclopedia_entry_edit_cancel_button">Annuler</string>
 	<string name="encyclopedia_entry_edit_save_button">Enregistrer</string>
 	<string name="encyclopedia_entry_edit_save_toast">Entrée enregistrée</string>
-	<string name="encyclopedia_entry_discard_title">Discard your changes?</string>
+	<string name="encyclopedia_entry_discard_title">Annuler vos modifications ?</string>
 	<string name="encyclopedia_entry_discard_message">Your edits to this entry will be lost.</string>
 	<string name="encyclopedia_entry_delete_title">Delete “%1$s”?</string>
 	<string name="encyclopedia_entry_delete_message">It can't be recovered.</string>
@@ -56,7 +56,7 @@
 	<string name="encyclopedia_entry_remove_image_title">Remove this image?</string>
 	<string name="encyclopedia_entry_remove_image_message">The image is taken off this entry only. It stays in the project and can be added again.</string>
 	<string name="encyclopedia_entry_discard_confirm">Abandonner</string>
-	<string name="encyclopedia_entry_discard_keep">Keep editing</string>
+	<string name="encyclopedia_entry_discard_keep">Continuer à éditer</string>
 	<string name="encyclopedia_entry_delete_confirm">Supprimer</string>
 	<string name="encyclopedia_entry_remove_image_confirm">Supprimer</string>
 	<string name="encyclopedia_entry_confirm_cancel">Annuler</string>
@@ -84,7 +84,7 @@
 	<string name="encyclopedia_entry_rename_collision_label">Shared name</string>
 	<string name="encyclopedia_entry_rename_find_button">Find references</string>
 	<string name="encyclopedia_entry_rename_cancel_button">Annuler</string>
-	<string name="encyclopedia_entry_rename_back_button">Back</string>
+	<string name="encyclopedia_entry_rename_back_button">Précédent</string>
 	<string name="encyclopedia_entry_rename_done_button">Terminé</string>
 	<string name="encyclopedia_entry_rename_searching">Searching your story…</string>
 	<string name="encyclopedia_entry_rename_applying">Renaming…</string>
