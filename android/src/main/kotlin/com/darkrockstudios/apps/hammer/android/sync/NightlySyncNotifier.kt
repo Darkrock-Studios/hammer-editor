@@ -41,7 +41,6 @@ class NightlySyncNotifier(private val context: Context) {
 			.setOnlyAlertOnce(true)
 			.setSilent(true)
 			.setCategory(NotificationCompat.CATEGORY_PROGRESS)
-			.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 		if (progress is AccountSyncProgress.Projects && progress.total > 0) {
 			builder
 				.setContentText(
@@ -61,7 +60,7 @@ class NightlySyncNotifier(private val context: Context) {
 		return builder.build()
 	}
 
-	/** Posts [notification] itself, for a sync that could not run as a foreground service. */
+	/** Posts or updates the progress notification. */
 	fun post(notification: Notification) {
 		if (!canPost()) return
 		manager.notify(NOTIFICATION_ID, notification)

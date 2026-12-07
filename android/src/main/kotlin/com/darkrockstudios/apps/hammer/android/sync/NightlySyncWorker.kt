@@ -2,10 +2,7 @@ package com.darkrockstudios.apps.hammer.android.sync
 
 import android.app.Notification
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.work.CoroutineWorker
-import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
@@ -43,8 +40,6 @@ class NightlySyncWorker(
 	private val clock: Clock by inject()
 
 	private val notifier = NightlySyncNotifier(context)
-	private var foreground = true
-	private var postedDirectly = false
 
 	override suspend fun doWork(): Result {
 		// The scheduler cancels the chain when either goes false; this guards a run already in flight.
@@ -73,8 +68,7 @@ class NightlySyncWorker(
 			Napier.e("Nightly sync failed", e)
 			return Result.retry()
 		} finally {
-			// A foreground notification goes away with the service; one posted directly does not.
-			if (postedDirectly) notifier.cancel()
+			notifier.cancel()
 		}
 
 		return when {
@@ -104,32 +98,7 @@ class NightlySyncWorker(
 		}
 	}
 
-	private suspend fun show(notification: Notification) {
-		if (foreground) {
-			try {
-				setForeground(foregroundInfo(notification))
-				return
-			} catch (e: IllegalStateException) {
-				// Android refuses a foreground service started from the background unless the app is
-				// exempt from battery optimisation. The sync still runs, within the usual job time limit.
-				Napier.i { "Nightly sync running without a foreground service: ${e.message}" }
-				foreground = false
-			}
-		}
-		notifier.post(notification)
-		postedDirectly = true
-	}
-
-	private fun foregroundInfo(notification: Notification): ForegroundInfo =
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			ForegroundInfo(
-				NightlySyncNotifier.NOTIFICATION_ID,
-				notification,
-				ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-			)
-		} else {
-			ForegroundInfo(NightlySyncNotifier.NOTIFICATION_ID, notification)
-		}
+	private fun show(notification: Notification) = notifier.post(notification)
 
 	private class ProgressListener : SyncAccountListener {
 		val tracker = AccountSyncProgressTracker()
