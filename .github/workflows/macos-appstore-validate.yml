@@ -88,8 +88,7 @@ jobs:
         run: |
           pkg="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
           dist="$RUNNER_TEMP/expanded/Distribution"
-          sed -i '' 's|<options |<allowed-os-versions><os-version min="12.0"/></allowed-os-versions>\
-    <options |' "$dist"
+          sed -i '' 's|<options |<allowed-os-versions><os-version min="12.0"/></allowed-os-versions><options |' "$dist"
           cat "$dist"
           pkgutil --flatten "$RUNNER_TEMP/expanded" "$RUNNER_TEMP/unsigned.pkg"
           productsign --sign "3rd Party Mac Developer Installer: Adam Brown (8P3G3HT4J5)" \
