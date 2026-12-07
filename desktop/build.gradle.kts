@@ -4,6 +4,8 @@ import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
 	alias(libs.plugins.kotlin.multiplatform)
@@ -499,6 +501,52 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 	dependsOn(signMacAppResources)
+}
+
+// jpackage lists macOS 10.11 as an allowed OS version beside the configured minimum. App Store
+// Connect rejects that (90264): the lowest allowed version must equal LSMinimumSystemVersion.
+// The pkg is rewritten without that entry and signed again with the installer certificate.
+val fixMacPkgMinimumSystemVersion = tasks.register("fixMacPkgMinimumSystemVersion") {
+	group = "macOS"
+	description = "Remove jpackage's macOS 10.11 allowed-os-versions entry from the App Store pkg"
+	// A finalizer runs even when packaging failed, and the output directory may hold an older pkg.
+	onlyIf {
+		val packaging = tasks.named("packageReleasePkg").get().state
+		isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX &&
+			packaging.executed && packaging.failure == null
+	}
+	val pkgDir = layout.buildDirectory.dir("installers/main-release/pkg")
+	val workDir = layout.buildDirectory.dir("tmp/fixMacPkgMinimumSystemVersion")
+	val installerIdentity = "3rd Party Mac Developer Installer: Adam Brown (8P3G3HT4J5)"
+	val execOps = project.providers
+	doLast {
+		val pkg = pkgDir.get().asFile.listFiles { f -> f.name.endsWith(".pkg") }?.firstOrNull()
+			?: error("No .pkg found in ${pkgDir.get().asFile}")
+		val work = workDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+		val expanded = work.resolve("expanded")
+		execOps.exec { executable = "pkgutil"; args("--expand", pkg.absolutePath, expanded.absolutePath) }.result.get()
+		val distribution = expanded.resolve("Distribution")
+		val original = distribution.readText()
+		val fixed = original.lines().filterNot { it.contains("""<os-version min="10.11"""") }.joinToString("\n")
+		if (fixed == original) {
+			logger.lifecycle("${pkg.name} declares no macOS 10.11 entry, leaving it as built")
+			return@doLast
+		}
+		distribution.writeText(fixed)
+		val unsigned = work.resolve("unsigned.pkg")
+		val signed = work.resolve("signed.pkg")
+		execOps.exec { executable = "pkgutil"; args("--flatten", expanded.absolutePath, unsigned.absolutePath) }.result.get()
+		execOps.exec {
+			executable = "productsign"
+			args("--sign", installerIdentity, unsigned.absolutePath, signed.absolutePath)
+		}.result.get()
+		Files.move(signed.toPath(), pkg.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+		logger.lifecycle("Removed the macOS 10.11 entry from ${pkg.name}")
+	}
+}
+
+tasks.matching { it.name == "packageReleasePkg" }.configureEach {
+	finalizedBy(fixMacPkgMinimumSystemVersion)
 }
 
 // The Developer ID DMG is packaged from the same app image, whose resources jpackage leaves
