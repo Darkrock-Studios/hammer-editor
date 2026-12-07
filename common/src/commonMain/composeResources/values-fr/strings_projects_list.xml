@@ -42,7 +42,7 @@
 	<string name="account_sync_dialog_header">Account sync</string>
 	<string name="account_sync_log_title">Sync log</string>
 	<string name="account_sync_log_toggle">Show sync log</string>
-	<string name="account_sync_stop">Stop sync</string>
+	<string name="account_sync_stop">Arrêter la synchronisation</string>
 	<string name="account_sync_close">Fermer</string>
 	<string name="account_sync_log_filter_label">Projet</string>
 	<string name="account_sync_log_filter_all">Tous</string>
