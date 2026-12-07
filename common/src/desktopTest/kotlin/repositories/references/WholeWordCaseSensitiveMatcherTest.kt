@@ -350,4 +350,41 @@ class WholeWordCaseSensitiveMatcherTest {
 		val hits = matcher.findMatches("Anything goes here", emptyList())
 		assertEquals(0, hits.size)
 	}
+
+	@Test
+	fun `A form inside a rejected longer form still matches`() {
+		val hits = matcher.findMatches("xMr. Smith left.", listOf(entry(1, "Mr. Smith"), entry(2, "Smith")))
+		assertEquals(listOf(2 to 5..9), hits.map { it.entryId to it.range })
+	}
+
+	@Test
+	fun `Letter outside the basic plane before or after name blocks match`() {
+		// U+1D400 MATHEMATICAL BOLD CAPITAL A is a letter written as a surrogate pair.
+		assertEquals(0, matcher.findMatches("\uD835\uDC00Bob", listOf(entry(1, "Bob"))).size)
+		assertEquals(0, matcher.findMatches("Bob\uD835\uDC00", listOf(entry(1, "Bob"))).size)
+	}
+
+	@Test
+	fun `Emoji neighbors match`() {
+		val hits = matcher.findMatches("\uD83D\uDE00Bob\uD83D\uDE00", listOf(entry(1, "Bob")))
+		assertEquals(listOf(2..4), hits.map { it.range })
+	}
+
+	@Test
+	fun `Letter numbers and other numbers count as word characters`() {
+		// Roman numeral twelve (Nl) and superscript two (No).
+		assertEquals(0, matcher.findMatches("Bob\u216B", listOf(entry(1, "Bob"))).size)
+		assertEquals(0, matcher.findMatches("\u00B2Bob", listOf(entry(1, "Bob"))).size)
+	}
+
+	@Test
+	fun `Underscore neighbors block match`() {
+		assertEquals(0, matcher.findMatches("_Bob and Bob_", listOf(entry(1, "Bob"))).size)
+	}
+
+	@Test
+	fun `Name at the very end of the text matches`() {
+		val hits = matcher.findMatches("Then came Bob", listOf(entry(1, "Bob")))
+		assertEquals(listOf(10..12), hits.map { it.range })
+	}
 }

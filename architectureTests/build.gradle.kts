@@ -18,7 +18,16 @@ dependencies {
 
 // Konsist parses these sources from disk rather than depending on the modules,
 // so they have to be declared as inputs for the test task to rerun when they change.
-val scannedSources = listOf("common/src", "server/src/main")
+val scannedSources = listOf(
+	"base/src/commonMain",
+	"common/src",
+	"composeUi/src/commonMain",
+	"composeUi/src/iosMain",
+	"operations/src/commonMain",
+	"plugins/wasmhost/src/commonMain",
+	"plugins/wasmhost/src/iosMain",
+	"server/src/main",
+)
 
 tasks.withType<Test>().configureEach {
 	useJUnitPlatform()
