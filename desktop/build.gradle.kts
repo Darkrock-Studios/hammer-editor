@@ -4,6 +4,8 @@ import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
 	alias(libs.plugins.kotlin.multiplatform)
@@ -507,7 +509,12 @@ tasks.matching { it.name == "packageReleasePkg" }.configureEach {
 val fixMacPkgMinimumSystemVersion = tasks.register("fixMacPkgMinimumSystemVersion") {
 	group = "macOS"
 	description = "Remove jpackage's macOS 10.11 allowed-os-versions entry from the App Store pkg"
-	onlyIf { isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
+	// A finalizer runs even when packaging failed, and the output directory may hold an older pkg.
+	onlyIf {
+		val packaging = tasks.named("packageReleasePkg").get().state
+		isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX &&
+			packaging.executed && packaging.failure == null
+	}
 	val pkgDir = layout.buildDirectory.dir("installers/main-release/pkg")
 	val workDir = layout.buildDirectory.dir("tmp/fixMacPkgMinimumSystemVersion")
 	val installerIdentity = "3rd Party Mac Developer Installer: Adam Brown (8P3G3HT4J5)"
@@ -533,7 +540,7 @@ val fixMacPkgMinimumSystemVersion = tasks.register("fixMacPkgMinimumSystemVersio
 			executable = "productsign"
 			args("--sign", installerIdentity, unsigned.absolutePath, signed.absolutePath)
 		}.result.get()
-		signed.copyTo(pkg, overwrite = true)
+		Files.move(signed.toPath(), pkg.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 		logger.lifecycle("Removed the macOS 10.11 entry from ${pkg.name}")
 	}
 }
