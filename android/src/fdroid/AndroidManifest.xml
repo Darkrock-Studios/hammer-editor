@@ -20,8 +20,8 @@
 	<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 	<!-- Nightly sync progress. -->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-	<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+	<!-- WorkManager merges this in, but nothing here runs a foreground service, and Play asks for a declaration. -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
 
 	<!-- Public-storage projects (F-Droid only) -->
 	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
@@ -136,11 +136,6 @@
 					android:name="android.support.FILE_PROVIDER_PATHS"
 					android:resource="@xml/file_provider_paths"/>
 		</provider>
-		<!-- Nightly sync runs as a foreground service when Android allows it. -->
-		<service
-			android:name="androidx.work.impl.foreground.SystemForegroundService"
-			android:foregroundServiceType="dataSync"
-			tools:node="merge"/>
 	</application>
 
 </manifest>
