@@ -272,7 +272,6 @@ class SceneMetadataPanelComponent(
 	}
 
 	override fun updateOutline(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(outline = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -282,10 +281,10 @@ class SceneMetadataPanelComponent(
 				metadata = updated
 			)
 		}
+		storePending = true
 	}
 
 	override fun updateNotes(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(notes = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -295,10 +294,10 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(notes = text)
 			)
 		}
+		storePending = true
 	}
 
 	override fun updateDraftName(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(currentDraftName = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -308,6 +307,7 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(currentDraftName = text)
 			)
 		}
+		storePending = true
 	}
 
 	override fun validateDraftName(text: String): Boolean {
@@ -366,7 +366,6 @@ class SceneMetadataPanelComponent(
 	}
 
 	private fun mutateMetadata(transform: (SceneMetadata) -> SceneMetadata) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = transform(it.metadata)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -374,6 +373,7 @@ class SceneMetadataPanelComponent(
 			}
 			it.copy(metadata = updated)
 		}
+		storePending = true
 		scope.launch { refreshReferences() }
 	}
 
