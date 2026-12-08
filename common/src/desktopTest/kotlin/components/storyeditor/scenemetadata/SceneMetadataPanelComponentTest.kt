@@ -26,10 +26,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.IOException
+import kotlin.time.Duration.Companion.milliseconds
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.core.qualifier.named
@@ -243,6 +245,25 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 		advanceUntilIdle()
 
 		coVerify(exactly = 1) { sceneEditor.storeMetadata(any(), sceneItem.id) }
+	}
+
+	@Test
+	fun `An edit made while a store is writing is still flushed on destroy`() = runTest(mainTestDispatcher) {
+		lateinit var component: SceneMetadataPanelComponent
+		coEvery { sceneEditor.storeMetadata(match { it.outline == "first" }, any()) } coAnswers {
+			component.updateOutline("second")
+		}
+		component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateOutline("first")
+		advanceTimeBy(SceneMetadataPanelComponent.STORE_COOL_DOWN + 1.milliseconds)
+		runCurrent()
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify { sceneEditor.storeMetadata(match { it.outline == "second" }, sceneItem.id) }
 	}
 
 	@Test
