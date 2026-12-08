@@ -79,6 +79,40 @@ class HdIndicationTest {
 	}
 
 	@Test
+	fun `pressing a button draws the ripple`() = runComposeUiTest {
+		showButtons()
+		waitForIdle()
+		val before = centre("cancel")
+
+		onNodeWithTag("cancel").performMouseInput {
+			moveTo(center)
+			press()
+		}
+		mainClock.advanceTimeBy(300)
+		waitForIdle()
+
+		assertNotEquals(before, centre("cancel"))
+	}
+
+	@Test
+	fun `hovering a button highlights it`() = runComposeUiTest {
+		showButtons()
+		waitForIdle()
+		val before = centre("cancel")
+
+		onNodeWithTag("cancel").performMouseInput { moveTo(center) }
+		mainClock.advanceTimeBy(300)
+		waitForIdle()
+
+		assertNotEquals(before, centre("cancel"))
+	}
+
+	private fun SemanticsNodeInteractionsProvider.centre(tag: String): Color {
+		val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+		return pixels[pixels.width / 2, pixels.height / 2]
+	}
+
+	@Test
 	fun `a project colour theme keeps the focus frame`() = runComposeUiTest {
 		var indication: Any? = null
 		setContent {
