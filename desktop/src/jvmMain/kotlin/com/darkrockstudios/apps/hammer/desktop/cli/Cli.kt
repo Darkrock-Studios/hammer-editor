@@ -102,10 +102,15 @@ object Cli {
 	private fun runOperation(args: List<String>, plugins: PluginRegistry, io: CliIo): Int {
 		val registry = plugins.operationRegistry
 		val words = args.takeWhile { !it.startsWith("--") }
-		val op = registry.find(words.joinToString("."))
-			?: throw UsageException("Unknown command '${words.joinToString(" ")}'. See 'hammer help'.")
-
 		val options = parseOptions(args.drop(words.size))
+		val name = words.joinToString(" ")
+		val op = registry.find(words.joinToString("."))
+		if (op == null) {
+			val group = groupHelp(words, registry) ?: throw UsageException("Unknown command '$name'. See 'hammer help'.")
+			if (HELP !in options.flags) throw UsageException("'hammer $name' needs a command. See 'hammer $name --help'.")
+			io.stdout.writeUtf8(group)
+			return EXIT_OK
+		}
 		if (HELP in options.flags) {
 			io.stdout.writeUtf8(operationHelp(op))
 			return EXIT_OK
@@ -265,22 +270,35 @@ object Cli {
 
 	private fun help(args: List<String>, registry: OperationRegistry, commands: List<CliCommand>, io: CliIo): Int {
 		if (args.isNotEmpty()) {
-			val op = registry.find(args.joinToString(".")) ?: throw UsageException("Unknown command '${args.joinToString(" ")}'")
-			io.stdout.writeUtf8(operationHelp(op))
+			val op = registry.find(args.joinToString("."))
+			io.stdout.writeUtf8(
+				if (op != null) operationHelp(op)
+				else groupHelp(args, registry) ?: throw UsageException("Unknown command '${args.joinToString(" ")}'")
+			)
 			return EXIT_OK
 		}
 		val rows = registry.operations.map { it.name.replace('.', ' ') to it.description } +
 			commands.map { it.name to it.help }
-		val width = rows.maxOf { it.first.length }
-		io.stdout.writeUtf8(
-			buildString {
-				appendLine("Usage: hammer <command> [--option value]...")
-				appendLine("Output is JSON. 'hammer <command> --help' lists a command's options.")
-				appendLine()
-				rows.forEach { (name, description) -> appendLine("  ${name.padEnd(width)}  $description") }
-			}
-		)
+		io.stdout.writeUtf8(commandList(rows))
 		return EXIT_OK
+	}
+
+	private fun commandList(rows: List<Pair<String, String>>): String {
+		val width = rows.maxOf { it.first.length }
+		return buildString {
+			appendLine("Usage: hammer <command> [--option value]...")
+			appendLine("Output is JSON. 'hammer <command> --help' lists a command's options.")
+			appendLine()
+			rows.forEach { (name, description) -> appendLine("  ${name.padEnd(width)}  $description") }
+		}
+	}
+
+	/** The commands that start with [words], such as every `scene` command; null if there are none. */
+	private fun groupHelp(words: List<String>, registry: OperationRegistry): String? {
+		val prefix = words.joinToString(".") + "."
+		val rows = registry.operations.filter { it.name.startsWith(prefix) }
+			.map { it.name.replace('.', ' ') to it.description }
+		return rows.takeIf { it.isNotEmpty() }?.let(::commandList)
 	}
 
 	private fun operationHelp(op: Operation<*, *>): String {

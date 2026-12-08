@@ -39,6 +39,24 @@ class CliTest {
 	}
 
 	@Test
+	fun `a command group's help lists the commands in it`() {
+		assertEquals(Cli.EXIT_OK, run("scene", "--help"))
+		val help = stdout.readUtf8()
+		assertTrue("scene write" in help)
+		assertTrue("scene meta read" in help)
+		assertFalse("project export" in help)
+
+		assertEquals(Cli.EXIT_OK, run("help", "scene"))
+		assertTrue("scene write" in stdout.readUtf8())
+	}
+
+	@Test
+	fun `a command group without a subcommand points at its help`() {
+		assertEquals(Cli.EXIT_USAGE, run("scene"))
+		assertTrue("hammer scene --help" in stderr.readUtf8())
+	}
+
+	@Test
 	fun `an operation's help lists its options`() {
 		assertEquals(Cli.EXIT_OK, run("project", "export", "--help"))
 		val help = stdout.readUtf8()
