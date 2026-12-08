@@ -267,6 +267,26 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `Destroy flushes notes, draft name and tag edits`() = runTest(mainTestDispatcher) {
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateNotes("Final notes")
+		component.updateDraftName("Final draft")
+		component.addTags("alpha")
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify {
+			sceneEditor.storeMetadata(
+				match { it.notes == "Final notes" && it.currentDraftName == "Final draft" && "alpha" in it.tags },
+				sceneItem.id,
+			)
+		}
+	}
+
+	@Test
 	fun `Destroy flush IO failure does not propagate`() = runTest(mainTestDispatcher) {
 		coEvery { sceneEditor.storeMetadata(any(), any()) } throws IOException("volume gone")
 
