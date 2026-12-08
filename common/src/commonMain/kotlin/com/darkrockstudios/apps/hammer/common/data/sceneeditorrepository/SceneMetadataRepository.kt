@@ -62,14 +62,11 @@ class SceneMetadataRepository(
 		sceneMetadataDatasource.loadMetadata(sceneId)
 
 	suspend fun loadSceneMetadata(sceneId: Int): SceneMetadata {
-		val defaultName: String = strRes.get(Res.string.default_draft_name)
-		val metadata = sceneMetadataDatasource.loadMetadata(sceneId)
-			?: SceneMetadata(currentDraftName = defaultName)
-		return if (metadata.currentDraftName.isBlank()) {
-			metadata.copy(currentDraftName = defaultName)
-		} else {
-			metadata
-		}
+		val stored = sceneMetadataDatasource.loadMetadata(sceneId)
+		if (stored != null && stored.currentDraftName.isNotBlank()) return stored
+
+		return (stored ?: SceneMetadata())
+			.copy(currentDraftName = strRes.get(Res.string.default_draft_name))
 	}
 
 	/**
