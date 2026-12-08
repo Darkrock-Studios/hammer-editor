@@ -148,13 +148,16 @@ class SceneMetadataPanelComponent(
 						currentDraftName = pick { it.currentDraftName },
 					)
 					if (merged == current) return@collect
+					// Storage already holds an unchanged merge. The state and the pending count change
+					// together on the main dispatcher, so a destroy cannot see one without the other.
+					val needsStore = storePending || merged != external
 					withContext(dispatcherMain) {
 						_state.getAndUpdate { it.copy(metadata = merged) }
+						if (needsStore) editCount.incrementAndGet()
 					}
 					// Re-emit so a pending debounced write picks up the merged state instead of
-					// the stale value it had queued. Storage already holds an unchanged merge.
-					if (storePending || merged != external) {
-						editCount.incrementAndGet()
+					// the stale value it had queued.
+					if (needsStore) {
 						if (_metadataUpdateFlow.tryEmit(merged).not()) {
 							Napier.w { "Failed to re-emit merged metadata after external update" }
 						}

@@ -267,23 +267,36 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 	}
 
 	@Test
-	fun `Destroy flushes notes, draft name and tag edits`() = runTest(mainTestDispatcher) {
+	fun `Destroy flushes a notes edit`() = destroyFlushes(
+		edit = { it.updateNotes("Final notes") },
+		matches = { it.notes == "Final notes" },
+	)
+
+	@Test
+	fun `Destroy flushes a draft name edit`() = destroyFlushes(
+		edit = { it.updateDraftName("Final draft") },
+		matches = { it.currentDraftName == "Final draft" },
+	)
+
+	@Test
+	fun `Destroy flushes a tag edit`() = destroyFlushes(
+		edit = { it.addTags("alpha") },
+		matches = { "alpha" in it.tags },
+	)
+
+	private fun destroyFlushes(
+		edit: (SceneMetadataPanelComponent) -> Unit,
+		matches: (SceneMetadata) -> Boolean,
+	) = runTest(mainTestDispatcher) {
 		val component = newComponent()
 		context.resume()
 		advanceUntilIdle()
 
-		component.updateNotes("Final notes")
-		component.updateDraftName("Final draft")
-		component.addTags("alpha")
+		edit(component)
 		context.destroy()
 		advanceUntilIdle()
 
-		coVerify {
-			sceneEditor.storeMetadata(
-				match { it.notes == "Final notes" && it.currentDraftName == "Final draft" && "alpha" in it.tags },
-				sceneItem.id,
-			)
-		}
+		coVerify { sceneEditor.storeMetadata(match { matches(it) }, sceneItem.id) }
 	}
 
 	@Test
