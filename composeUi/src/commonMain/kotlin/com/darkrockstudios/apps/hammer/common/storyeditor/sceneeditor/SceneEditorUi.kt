@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -170,6 +171,7 @@ fun SceneEditorUi(
 
 	val tipAnchors = rememberHdCoachMarkAnchors()
 	val draftsAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorDrafts) }
+	val focusModeAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorFocusMode) }
 	val formatMenuAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorFormatMenu) }
 
 	BoxWithConstraints(modifier = modifier) {
@@ -214,7 +216,10 @@ fun SceneEditorUi(
 						.saveShortcutModifier { scope.launch { component.storeSceneContent() } }
 						.markdownFormatShortcuts(markdownExtension, onInsertImage)
 				) {
-					CompositionLocalProvider(LocalOverflowMenuAnchor provides draftsAnchor) {
+					CompositionLocalProvider(
+						LocalOverflowMenuAnchor provides draftsAnchor,
+						LocalFocusModeAnchor provides focusModeAnchor,
+					) {
 						EditorTopBar(
 							component = component,
 							rootSnackbar = rootSnackbar,
@@ -361,3 +366,6 @@ private fun SceneMetadataSidebar(component: SceneEditor, isWide: Boolean) {
 		}
 	}
 }
+
+/** Applied to the full-screen button that enters focus mode, for a coach mark to point at. */
+internal val LocalFocusModeAnchor = compositionLocalOf<Modifier> { Modifier }

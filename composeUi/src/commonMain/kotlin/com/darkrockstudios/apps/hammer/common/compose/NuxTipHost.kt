@@ -25,11 +25,19 @@ import com.darkrockstudios.apps.hammer.scene_list_tip_turned_off
 import com.darkrockstudios.apps.hammer.encyclopedia_tip_rename_body
 import com.darkrockstudios.apps.hammer.encyclopedia_tip_rename_title
 import com.darkrockstudios.apps.hammer.project_home_tip_export_body
+import com.darkrockstudios.apps.hammer.project_home_tip_help_body
+import com.darkrockstudios.apps.hammer.project_home_tip_help_title
+import com.darkrockstudios.apps.hammer.project_home_tip_images_body
+import com.darkrockstudios.apps.hammer.project_home_tip_images_title
+import com.darkrockstudios.apps.hammer.project_home_tip_settings_body
+import com.darkrockstudios.apps.hammer.project_home_tip_settings_title
 import com.darkrockstudios.apps.hammer.project_home_tip_export_title
 import com.darkrockstudios.apps.hammer.projects_list_tip_new_group_body
 import com.darkrockstudios.apps.hammer.projects_list_tip_new_group_title
 import com.darkrockstudios.apps.hammer.scene_editor_tip_drafts_body
 import com.darkrockstudios.apps.hammer.scene_editor_tip_drafts_title
+import com.darkrockstudios.apps.hammer.scene_editor_tip_focus_mode_body
+import com.darkrockstudios.apps.hammer.scene_editor_tip_focus_mode_title
 import com.darkrockstudios.apps.hammer.scene_editor_tip_format_menu_body
 import com.darkrockstudios.apps.hammer.scene_editor_tip_format_menu_title
 import com.darkrockstudios.apps.hammer.timeline_tip_hover_body
@@ -83,12 +91,16 @@ private val NuxHint.titleRes: StringResource
 		NuxHint.SceneListReorder -> Res.string.scene_list_tip_reorder_title
 		NuxHint.ProjectListNewGroup -> Res.string.projects_list_tip_new_group_title
 		NuxHint.SceneEditorDrafts -> Res.string.scene_editor_tip_drafts_title
+		NuxHint.SceneEditorFocusMode -> Res.string.scene_editor_tip_focus_mode_title
 		NuxHint.SceneEditorFormatMenu -> Res.string.scene_editor_tip_format_menu_title
 		NuxHint.EncyclopediaRenameEverywhere -> Res.string.encyclopedia_tip_rename_title
 		NuxHint.TimelineSwitcher -> Res.string.timeline_tip_switcher_title
 		NuxHint.TimelineEventPeek -> Res.string.timeline_tip_peek_title
 		NuxHint.TimelineEventHover -> Res.string.timeline_tip_hover_title
+		NuxHint.ProjectHomeHelp -> Res.string.project_home_tip_help_title
 		NuxHint.ProjectHomeExport -> Res.string.project_home_tip_export_title
+		NuxHint.ProjectHomeSettings -> Res.string.project_home_tip_settings_title
+		NuxHint.ProjectHomeImages -> Res.string.project_home_tip_images_title
 	}
 
 private val NuxHint.bodyRes: StringResource
@@ -98,10 +110,14 @@ private val NuxHint.bodyRes: StringResource
 		NuxHint.SceneListReorder -> Res.string.scene_list_tip_reorder_body
 		NuxHint.ProjectListNewGroup -> Res.string.projects_list_tip_new_group_body
 		NuxHint.SceneEditorDrafts -> Res.string.scene_editor_tip_drafts_body
+		NuxHint.SceneEditorFocusMode -> Res.string.scene_editor_tip_focus_mode_body
 		NuxHint.SceneEditorFormatMenu -> Res.string.scene_editor_tip_format_menu_body
 		NuxHint.EncyclopediaRenameEverywhere -> Res.string.encyclopedia_tip_rename_body
 		NuxHint.TimelineSwitcher -> Res.string.timeline_tip_switcher_body
 		NuxHint.TimelineEventPeek -> Res.string.timeline_tip_peek_body
 		NuxHint.TimelineEventHover -> Res.string.timeline_tip_hover_body
+		NuxHint.ProjectHomeHelp -> Res.string.project_home_tip_help_body
 		NuxHint.ProjectHomeExport -> Res.string.project_home_tip_export_body
+		NuxHint.ProjectHomeSettings -> Res.string.project_home_tip_settings_body
+		NuxHint.ProjectHomeImages -> Res.string.project_home_tip_images_body
 	}

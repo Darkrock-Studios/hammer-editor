@@ -205,7 +205,7 @@ private fun DashboardHeader(
 				}
 				IconButton(
 					onClick = { component.showImageGallery() },
-					modifier = Modifier.testTag(PROJECT_HOME_IMAGES_TAG),
+					modifier = Modifier.testTag(PROJECT_HOME_IMAGES_TAG).hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeImages),
 				) {
 					Icon(
 						Icons.Default.Image,
@@ -213,7 +213,10 @@ private fun DashboardHeader(
 						tint = MaterialTheme.colorScheme.primary,
 					)
 				}
-				IconButton(onClick = { component.showProjectSettings() }) {
+				IconButton(
+					onClick = { component.showProjectSettings() },
+					modifier = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeSettings),
+				) {
 					Icon(
 						Icons.Default.Settings,
 						contentDescription = Res.string.project_home_action_settings_button.get(),
@@ -1382,7 +1385,9 @@ private fun ProjectHomeMenu(
 	Box {
 		IconButton(
 			onClick = { expanded = true },
-			modifier = Modifier.testTag(PROJECT_HOME_MENU_TAG).hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeExport),
+			modifier = Modifier.testTag(PROJECT_HOME_MENU_TAG)
+				.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeHelp)
+				.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeExport),
 		) {
 			Icon(
 				Icons.Default.MoreVert,

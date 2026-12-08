@@ -601,4 +601,4 @@ class SceneEditorComponent(
 	}
 }
 
-private val TIPS = listOf(NuxHint.SceneEditorDrafts, NuxHint.SceneEditorFormatMenu)
+private val TIPS = listOf(NuxHint.SceneEditorDrafts, NuxHint.SceneEditorFocusMode, NuxHint.SceneEditorFormatMenu)

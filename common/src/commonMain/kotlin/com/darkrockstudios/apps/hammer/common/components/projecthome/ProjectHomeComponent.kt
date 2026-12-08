@@ -470,4 +470,9 @@ class ProjectHomeComponent(
 	override fun onBack() = contentRouter.onBack()
 }
 
-private val TIPS = listOf(NuxHint.ProjectHomeExport)
+private val TIPS = listOf(
+	NuxHint.ProjectHomeHelp,
+	NuxHint.ProjectHomeExport,
+	NuxHint.ProjectHomeSettings,
+	NuxHint.ProjectHomeImages,
+)
