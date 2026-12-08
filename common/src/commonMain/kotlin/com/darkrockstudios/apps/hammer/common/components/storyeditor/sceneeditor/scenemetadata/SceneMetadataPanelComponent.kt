@@ -150,10 +150,9 @@ class SceneMetadataPanelComponent(
 					if (merged == current) return@collect
 					// Storage already holds an unchanged merge. The state and the pending count change
 					// together on the main dispatcher, so a destroy cannot see one without the other.
-					val needsStore = storePending || merged != external
-					withContext(dispatcherMain) {
+					val needsStore = withContext(dispatcherMain) {
 						_state.getAndUpdate { it.copy(metadata = merged) }
-						if (needsStore) editCount.incrementAndGet()
+						(storePending || merged != external).also { if (it) editCount.incrementAndGet() }
 					}
 					// Re-emit so a pending debounced write picks up the merged state instead of
 					// the stale value it had queued.
