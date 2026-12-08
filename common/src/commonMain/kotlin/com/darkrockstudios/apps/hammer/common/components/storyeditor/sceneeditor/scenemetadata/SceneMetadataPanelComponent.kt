@@ -78,8 +78,8 @@ class SceneMetadataPanelComponent(
 	/** The metadata last known to be on disk; a text field that differs from it holds a local edit. */
 	private val persistedMetadata = atomic<SceneMetadata?>(null)
 
-	// Counts local changes, bumped after each commits to state. A store records the count it read before
-	// confirming the state matched what it wrote, so an edit landing mid-store stays pending.
+	// Bumped after each local edit commits to state. A store marks only the count it read before writing
+	// as stored, so an edit landing mid-store stays pending.
 	private val editCount = atomic(0)
 	private val storedEditCount = atomic(0)
 
@@ -148,11 +148,13 @@ class SceneMetadataPanelComponent(
 						currentDraftName = pick { it.currentDraftName },
 					)
 					if (merged == current) return@collect
-					// Storage already holds an unchanged merge. The state and the pending count change
-					// together on the main dispatcher, so a destroy cannot see one without the other.
+					// State and pending count change together on main, so a destroy never sees one without the other.
 					val needsStore = withContext(dispatcherMain) {
 						_state.getAndUpdate { it.copy(metadata = merged) }
-						(storePending || merged != external).also { if (it) editCount.incrementAndGet() }
+						// Storage already holds an unchanged merge.
+						val pending = storePending || merged != external
+						if (pending) editCount.incrementAndGet()
+						pending
 					}
 					// Re-emit so a pending debounced write picks up the merged state instead of
 					// the stale value it had queued.
@@ -246,7 +248,7 @@ class SceneMetadataPanelComponent(
 	private fun startMetadataStore() {
 		metadataStoreJob = scope.launch {
 			metadataStoreFlow.debounceUntilQuiescent(STORE_COOL_DOWN).collect { metadata ->
-				val editsSeen = editCount.value
+				val countAtStart = editCount.value
 				// Self-healing fail-safe: drop reference IDs whose entry no longer exists
 				val scrubbed = scrubInvalidReferences(metadata)
 				try {
@@ -256,7 +258,7 @@ class SceneMetadataPanelComponent(
 					return@collect
 				}
 				persistedMetadata.value = scrubbed
-				if (state.value.metadata == metadata) storedEditCount.value = editsSeen
+				if (state.value.metadata == metadata) storedEditCount.value = countAtStart
 			}
 		}
 	}
@@ -393,8 +395,7 @@ class SceneMetadataPanelComponent(
 		// flushing it would wipe the scene's stored metadata.
 		if (metadataLoaded.not()) return
 
-		// A write marks the scene for sync and restamps it, which re-syncs an untouched scene on the
-		// next launch, after the close-time sync has already run.
+		// A write restamps the scene and marks it for sync, so an untouched scene would re-sync next launch.
 		if (storePending.not()) return
 
 		// The scrub does filesystem walks, so it runs off the lifecycle thread.
