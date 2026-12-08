@@ -78,9 +78,13 @@ class SceneMetadataPanelComponent(
 	/** The metadata last known to be on disk; a text field that differs from it holds a local edit. */
 	private val persistedMetadata = atomic<SceneMetadata?>(null)
 
+	// Counts local changes, bumped after each commits to state. A store records the count it read before
+	// confirming the state matched what it wrote, so an edit landing mid-store stays pending.
+	private val editCount = atomic(0)
+	private val storedEditCount = atomic(0)
+
 	// True while any local change is waiting on the debounced store.
-	@Volatile
-	private var storePending = false
+	private val storePending: Boolean get() = editCount.value != storedEditCount.value
 
 	private val _metadataUpdateFlow = MutableSharedFlow<SceneMetadata>(
 		extraBufferCapacity = 1,
@@ -150,7 +154,7 @@ class SceneMetadataPanelComponent(
 					// Re-emit so a pending debounced write picks up the merged state instead of
 					// the stale value it had queued. Storage already holds an unchanged merge.
 					if (storePending || merged != external) {
-						storePending = true
+						editCount.incrementAndGet()
 						if (_metadataUpdateFlow.tryEmit(merged).not()) {
 							Napier.w { "Failed to re-emit merged metadata after external update" }
 						}
@@ -240,6 +244,7 @@ class SceneMetadataPanelComponent(
 	private fun startMetadataStore() {
 		metadataStoreJob = scope.launch {
 			metadataStoreFlow.debounceUntilQuiescent(STORE_COOL_DOWN).collect { metadata ->
+				val editsSeen = editCount.value
 				// Self-healing fail-safe: drop reference IDs whose entry no longer exists
 				val scrubbed = scrubInvalidReferences(metadata)
 				try {
@@ -249,7 +254,7 @@ class SceneMetadataPanelComponent(
 					return@collect
 				}
 				persistedMetadata.value = scrubbed
-				if (state.value.metadata == metadata) storePending = false
+				if (state.value.metadata == metadata) storedEditCount.value = editsSeen
 			}
 		}
 	}
@@ -281,7 +286,7 @@ class SceneMetadataPanelComponent(
 				metadata = updated
 			)
 		}
-		storePending = true
+		editCount.incrementAndGet()
 	}
 
 	override fun updateNotes(text: String) {
@@ -294,7 +299,7 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(notes = text)
 			)
 		}
-		storePending = true
+		editCount.incrementAndGet()
 	}
 
 	override fun updateDraftName(text: String) {
@@ -307,7 +312,7 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(currentDraftName = text)
 			)
 		}
-		storePending = true
+		editCount.incrementAndGet()
 	}
 
 	override fun validateDraftName(text: String): Boolean {
@@ -373,7 +378,7 @@ class SceneMetadataPanelComponent(
 			}
 			it.copy(metadata = updated)
 		}
-		storePending = true
+		editCount.incrementAndGet()
 		scope.launch { refreshReferences() }
 	}
 
