@@ -78,9 +78,13 @@ class SceneMetadataPanelComponent(
 	/** The metadata last known to be on disk; a text field that differs from it holds a local edit. */
 	private val persistedMetadata = atomic<SceneMetadata?>(null)
 
+	// Bumped after each local edit commits to state. A store marks only the count it read before writing
+	// as stored, so an edit landing mid-store stays pending.
+	private val editCount = atomic(0)
+	private val storedEditCount = atomic(0)
+
 	// True while any local change is waiting on the debounced store.
-	@Volatile
-	private var storePending = false
+	private val storePending: Boolean get() = editCount.value != storedEditCount.value
 
 	private val _metadataUpdateFlow = MutableSharedFlow<SceneMetadata>(
 		extraBufferCapacity = 1,
@@ -144,13 +148,17 @@ class SceneMetadataPanelComponent(
 						currentDraftName = pick { it.currentDraftName },
 					)
 					if (merged == current) return@collect
-					withContext(dispatcherMain) {
+					// State and pending count change together on main, so a destroy never sees one without the other.
+					val needsStore = withContext(dispatcherMain) {
 						_state.getAndUpdate { it.copy(metadata = merged) }
+						// Storage already holds an unchanged merge.
+						val pending = storePending || merged != external
+						if (pending) editCount.incrementAndGet()
+						pending
 					}
 					// Re-emit so a pending debounced write picks up the merged state instead of
-					// the stale value it had queued. Storage already holds an unchanged merge.
-					if (storePending || merged != external) {
-						storePending = true
+					// the stale value it had queued.
+					if (needsStore) {
 						if (_metadataUpdateFlow.tryEmit(merged).not()) {
 							Napier.w { "Failed to re-emit merged metadata after external update" }
 						}
@@ -240,6 +248,7 @@ class SceneMetadataPanelComponent(
 	private fun startMetadataStore() {
 		metadataStoreJob = scope.launch {
 			metadataStoreFlow.debounceUntilQuiescent(STORE_COOL_DOWN).collect { metadata ->
+				val countAtStart = editCount.value
 				// Self-healing fail-safe: drop reference IDs whose entry no longer exists
 				val scrubbed = scrubInvalidReferences(metadata)
 				try {
@@ -249,7 +258,7 @@ class SceneMetadataPanelComponent(
 					return@collect
 				}
 				persistedMetadata.value = scrubbed
-				if (state.value.metadata == metadata) storePending = false
+				if (state.value.metadata == metadata) storedEditCount.value = countAtStart
 			}
 		}
 	}
@@ -272,7 +281,6 @@ class SceneMetadataPanelComponent(
 	}
 
 	override fun updateOutline(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(outline = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -282,10 +290,10 @@ class SceneMetadataPanelComponent(
 				metadata = updated
 			)
 		}
+		editCount.incrementAndGet()
 	}
 
 	override fun updateNotes(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(notes = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -295,10 +303,10 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(notes = text)
 			)
 		}
+		editCount.incrementAndGet()
 	}
 
 	override fun updateDraftName(text: String) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = it.metadata.copy(currentDraftName = text)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -308,6 +316,7 @@ class SceneMetadataPanelComponent(
 				metadata = it.metadata.copy(currentDraftName = text)
 			)
 		}
+		editCount.incrementAndGet()
 	}
 
 	override fun validateDraftName(text: String): Boolean {
@@ -366,7 +375,6 @@ class SceneMetadataPanelComponent(
 	}
 
 	private fun mutateMetadata(transform: (SceneMetadata) -> SceneMetadata) {
-		storePending = true
 		_state.getAndUpdate {
 			val updated = transform(it.metadata)
 			if (_metadataUpdateFlow.tryEmit(updated).not()) {
@@ -374,6 +382,7 @@ class SceneMetadataPanelComponent(
 			}
 			it.copy(metadata = updated)
 		}
+		editCount.incrementAndGet()
 		scope.launch { refreshReferences() }
 	}
 
@@ -385,6 +394,9 @@ class SceneMetadataPanelComponent(
 		// If the load never completed, state still holds the default empty metadata;
 		// flushing it would wipe the scene's stored metadata.
 		if (metadataLoaded.not()) return
+
+		// A write restamps the scene and marks it for sync, so an untouched scene would re-sync next launch.
+		if (storePending.not()) return
 
 		// The scrub does filesystem walks, so it runs off the lifecycle thread.
 		val metadata = state.value.metadata
