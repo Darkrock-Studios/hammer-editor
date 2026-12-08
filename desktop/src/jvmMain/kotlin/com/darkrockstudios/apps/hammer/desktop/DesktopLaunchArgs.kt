@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.desktop
 import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectDeepLink
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
@@ -53,12 +54,17 @@ private class DesktopArgsCommand : CliktCommand(name = "hammer") {
 			.int().convert { ProjectDeepLink.TimelineEvent(it) },
 	).single()
 
+	override fun helpEpilog(context: Context): String =
+		"These options open the app. To run a command without it, such as 'hammer scene write', see 'hammer help'."
+
 	override fun run() {
 		if (deepLink != null && projectName == null) {
 			throw UsageError("--scene/--note/--entry/--timeline-event require --project")
 		}
 	}
 }
+
+internal fun launchHelp(): String = DesktopArgsCommand().getFormattedHelp().orEmpty()
 
 fun parseDesktopLaunchArgs(args: Array<String>): DesktopLaunchArgs {
 	val command = DesktopArgsCommand()
