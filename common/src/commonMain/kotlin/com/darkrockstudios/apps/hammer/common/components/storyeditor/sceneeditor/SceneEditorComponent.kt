@@ -1,5 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor
 
+import com.darkrockstudios.apps.hammer.common.components.nux.screenTips
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.childContext
 import com.arkivanov.decompose.value.MutableValue
@@ -58,6 +61,12 @@ class SceneEditorComponent(
 	private val sceneEditor: SceneEditorService by projectInject()
 	private val draftsRepository: SceneDraftRepository by projectInject()
 	private val autoConfirmReferences: AutoConfirmReferencesUseCase by projectInject()
+	private val nuxRepository: NuxRepository by inject()
+
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	override val offeredHints = tips.offeredHints
+	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
+	override fun turnOffTips() = tips.turnOffTips()
 
 	private val spellCheckService: ProjectSpellCheckService by projectInject()
 	private val projectDictionary: ProjectDictionaryUseCase by projectInject()
@@ -591,3 +600,6 @@ class SceneEditorComponent(
 		const val VIEW_DRAFTS_MENU_ITEM_ID = "scene-editor-view-drafts"
 	}
 }
+
+private val TIPS = listOf(NuxHint.SceneEditorDrafts, NuxHint.SceneEditorFormatMenu)
+private const val TIPS_KEY = "SceneEditorComponent.tips"

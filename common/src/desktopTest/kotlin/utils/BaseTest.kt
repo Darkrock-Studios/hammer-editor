@@ -1,6 +1,9 @@
 package utils
 
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxFilesystemDatasource
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_MAIN
@@ -8,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.*
+import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.koin.core.context.GlobalContext
@@ -65,6 +69,13 @@ open class BaseTest : KoinTest {
 						)
 					}
 					single { ProtocolMismatchRepository() }
+					// Components that offer tips look this up; a test that cares about tips registers its own.
+					single {
+						NuxRepository(
+							NuxFilesystemDatasource(FakeFileSystem(), createTomlSerializer()),
+							inMemoryGlobalSettingsStore(),
+						)
+					}
 				},
 				*modules
 			)

@@ -1,5 +1,12 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.darkrockstudios.apps.hammer.common.compose.LocalOverflowMenuAnchor
+import com.darkrockstudios.apps.hammer.common.compose.NuxTipHost
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdCoachMarkAnchor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.LocalFormatOverflowAnchor
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -161,6 +168,10 @@ fun SceneEditorUi(
 
 	Toaster(component, rootSnackbar)
 
+	val tipAnchors = rememberHdCoachMarkAnchors()
+	val draftsAnchor = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorDrafts)
+	val formatMenuAnchor = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorFormatMenu)
+
 	BoxWithConstraints(modifier = modifier) {
 		val boxWithConstraintsScope = this
 
@@ -190,84 +201,90 @@ fun SceneEditorUi(
 				if (isWide) component::toggleMetadataPanelVisible else component::toggleMetadataModal
 			}
 
-			Column(
-				modifier = Modifier
-					.fillMaxHeight()
-					.findShortcutModifier { showFindBar = true }
-					.textSizeShortcutModifier(
-						onIncrease = component::increaseTextSize,
-						onDecrease = component::decreaseTextSize,
-						onReset = component::resetTextSize,
-					)
-					.saveShortcutModifier { scope.launch { component.storeSceneContent() } }
-					.markdownFormatShortcuts(markdownExtension, onInsertImage)
-			) {
-				EditorTopBar(
-					component = component,
-					rootSnackbar = rootSnackbar,
-					onToggleMetadata = onToggleMetadata,
-				)
-
-				HorizontalDivider(
-					thickness = Dp.Hairline,
-					color = MaterialTheme.colorScheme.outlineVariant,
-				)
-
-				MarkdownFormatBar(
-					markdownState = markdownExtension,
-					decreaseTextSize = component::decreaseTextSize,
-					increaseTextSize = component::increaseTextSize,
-					resetTextSize = component::resetTextSize,
-					onFindReplace = { showFindBar = true },
-					onInsertImage = onInsertImage,
-					imageLayouts = true,
-				)
-
-				AnimatedVisibility(
-					visible = showFindBar,
-					enter = expandVertically(expandFrom = Alignment.Top),
-					exit = shrinkVertically(shrinkTowards = Alignment.Top)
+			NuxTipHost(tips = component, anchors = tipAnchors, rootSnackbar = rootSnackbar, modifier = Modifier.fillMaxSize()) {
+				Column(
+					modifier = Modifier
+						.fillMaxHeight()
+						.findShortcutModifier { showFindBar = true }
+						.textSizeShortcutModifier(
+							onIncrease = component::increaseTextSize,
+							onDecrease = component::decreaseTextSize,
+							onReset = component::resetTextSize,
+						)
+						.saveShortcutModifier { scope.launch { component.storeSceneContent() } }
+						.markdownFormatShortcuts(markdownExtension, onInsertImage)
 				) {
-					FindBar(
-						state = findState,
-						onClose = { showFindBar = false }
-					)
-				}
-
-				Row(
-					modifier = Modifier.fillMaxSize(),
-					horizontalArrangement = Arrangement.Center
-				) {
-					if (widthState.showHandle) {
-						HdResizeHandle(
-							onOutwardDrag = widthState::onOutwardDrag,
-							onDragEnd = widthState::onDragEnd,
-							onReset = widthState::reset,
+					CompositionLocalProvider(LocalOverflowMenuAnchor provides draftsAnchor) {
+						EditorTopBar(
+							component = component,
+							rootSnackbar = rootSnackbar,
+							onToggleMetadata = onToggleMetadata,
 						)
 					}
 
-					SpellCheckingTextEditor(
-						state = textEditorState,
-						contextMenuState = rememberOverlayContextMenuState(),
-						contentPadding = PaddingValues(Ui.Padding.XL),
-						enabled = hasReceivedInitialBuffer,
-						spellCheckMenuItems = spellCheckMenuItems,
-						diagnostics = textDiagnostics,
-						style = rememberHammerEditorStyle(
-							textStyle = LocalEditorTextStyle.current.withParagraphIndent(),
-							focusedBorderColor = Color.Transparent,
-							unfocusedBorderColor = Color.Transparent,
-						),
-						modifier = Modifier
-							.testTag(SCENE_EDITOR_TEXT_TAG)
-							.background(MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp))
-							.fillMaxHeight()
-							.widthIn(TextEditorDefaults.MIN_WIDTH, editorMaxWidth),
+					HorizontalDivider(
+						thickness = Dp.Hairline,
+						color = MaterialTheme.colorScheme.outlineVariant,
 					)
 
-					HorizontalDivider(modifier = Modifier.fillMaxHeight().width(1.dp))
+					CompositionLocalProvider(LocalFormatOverflowAnchor provides formatMenuAnchor) {
+						MarkdownFormatBar(
+							markdownState = markdownExtension,
+							decreaseTextSize = component::decreaseTextSize,
+							increaseTextSize = component::increaseTextSize,
+							resetTextSize = component::resetTextSize,
+							onFindReplace = { showFindBar = true },
+							onInsertImage = onInsertImage,
+							imageLayouts = true,
+						)
+					}
 
-					SceneMetadataSidebar(component, isWide)
+					AnimatedVisibility(
+						visible = showFindBar,
+						enter = expandVertically(expandFrom = Alignment.Top),
+						exit = shrinkVertically(shrinkTowards = Alignment.Top)
+					) {
+						FindBar(
+							state = findState,
+							onClose = { showFindBar = false }
+						)
+					}
+
+					Row(
+						modifier = Modifier.fillMaxSize(),
+						horizontalArrangement = Arrangement.Center
+					) {
+						if (widthState.showHandle) {
+							HdResizeHandle(
+								onOutwardDrag = widthState::onOutwardDrag,
+								onDragEnd = widthState::onDragEnd,
+								onReset = widthState::reset,
+							)
+						}
+
+						SpellCheckingTextEditor(
+							state = textEditorState,
+							contextMenuState = rememberOverlayContextMenuState(),
+							contentPadding = PaddingValues(Ui.Padding.XL),
+							enabled = hasReceivedInitialBuffer,
+							spellCheckMenuItems = spellCheckMenuItems,
+							diagnostics = textDiagnostics,
+							style = rememberHammerEditorStyle(
+								textStyle = LocalEditorTextStyle.current.withParagraphIndent(),
+								focusedBorderColor = Color.Transparent,
+								unfocusedBorderColor = Color.Transparent,
+							),
+							modifier = Modifier
+								.testTag(SCENE_EDITOR_TEXT_TAG)
+								.background(MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp))
+								.fillMaxHeight()
+								.widthIn(TextEditorDefaults.MIN_WIDTH, editorMaxWidth),
+						)
+
+						HorizontalDivider(modifier = Modifier.fillMaxHeight().width(1.dp))
+
+						SceneMetadataSidebar(component, isWide)
+					}
 				}
 			}
 		}

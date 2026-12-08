@@ -1,5 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.timeline
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.darkrockstudios.apps.hammer.common.compose.NuxTipHost
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdCoachMarkAnchor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.timeline.drawing.LocalFirstEventModifier
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -210,360 +216,368 @@ fun TimeLineOverviewUi(
 		onDispose { rootFab?.scrolledDown = false }
 	}
 
-	Column(
-		modifier = Modifier
-			.fillMaxSize()
-			.nestedScroll(scrollAway.nestedScrollConnection),
-	) {
-		// Title row — section header with entries/tags meta. Narrow widths
-		// swap the title for a search field on tap.
-		AnimatedContent(
-			// A kept search shows its field, so what narrows the results can be seen and cleared.
-			targetState = (showSearchBar || searchQuery.isNotBlank()) && !isWide,
+	val tipAnchors = rememberHdCoachMarkAnchors()
+	val firstEventAnchor = Modifier
+		.hdCoachMarkAnchor(tipAnchors, NuxHint.TimelineEventPeek)
+		.hdCoachMarkAnchor(tipAnchors, NuxHint.TimelineEventHover)
+	CompositionLocalProvider(LocalFirstEventModifier provides firstEventAnchor) {
+	NuxTipHost(tips = component, anchors = tipAnchors, modifier = Modifier.fillMaxSize()) {
+		Column(
 			modifier = Modifier
-				.fillMaxWidth()
-				.height(Ui.TOP_BAR_HEIGHT)
-				.padding(horizontal = Ui.Padding.XL),
-			transitionSpec = {
-				fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
-			},
-			label = "TimeLineTitleAnim",
-		) { searching ->
-			if (searching) {
-				HdSearchRow(
-					query = searchQuery,
-					onQueryChange = component::setSearchQuery,
-					placeholder = Res.string.timeline_search_placeholder.get(),
-					clearContentDescription = Res.string.timeline_search_clear.get(),
-					onCollapse = {
-						showSearchBar = false
-						component.setSearchQuery("")
-					},
-					collapseContentDescription = Res.string.timeline_search_close.get(),
-					modifier = Modifier.fillMaxSize(),
-					testTag = TIME_LINE_SEARCH_TAG,
-					onSearch = nextMatch,
-					status = matchCounter,
-					statusTestTag = TIME_LINE_SEARCH_MATCHES_TAG,
-				)
-			} else {
-				Row(
-					modifier = Modifier.fillMaxSize(),
-					verticalAlignment = Alignment.CenterVertically,
-				) {
-					TimelineSwitcherHeader(
-						state = state,
-						actions = switcher,
-						modifier = Modifier.weight(1f),
-						trailing = {
-							if (isWide) {
-								Row(
-									verticalAlignment = Alignment.CenterVertically,
-									horizontalArrangement = Arrangement.spacedBy(Ui.Padding.L),
-								) {
-									if (dated) {
-										HdMonoLabel(
-											text = (state.calendar ?: CalendarDef()).displayName(),
-											modifier = Modifier.testTag(TIME_LINE_CALENDAR_TAG),
-										)
+				.fillMaxSize()
+				.nestedScroll(scrollAway.nestedScrollConnection),
+		) {
+			// Title row — section header with entries/tags meta. Narrow widths
+			// swap the title for a search field on tap.
+			AnimatedContent(
+				// A kept search shows its field, so what narrows the results can be seen and cleared.
+				targetState = (showSearchBar || searchQuery.isNotBlank()) && !isWide,
+				modifier = Modifier
+					.fillMaxWidth()
+					.height(Ui.TOP_BAR_HEIGHT)
+					.padding(horizontal = Ui.Padding.XL),
+				transitionSpec = {
+					fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
+				},
+				label = "TimeLineTitleAnim",
+			) { searching ->
+				if (searching) {
+					HdSearchRow(
+						query = searchQuery,
+						onQueryChange = component::setSearchQuery,
+						placeholder = Res.string.timeline_search_placeholder.get(),
+						clearContentDescription = Res.string.timeline_search_clear.get(),
+						onCollapse = {
+							showSearchBar = false
+							component.setSearchQuery("")
+						},
+						collapseContentDescription = Res.string.timeline_search_close.get(),
+						modifier = Modifier.fillMaxSize(),
+						testTag = TIME_LINE_SEARCH_TAG,
+						onSearch = nextMatch,
+						status = matchCounter,
+						statusTestTag = TIME_LINE_SEARCH_MATCHES_TAG,
+					)
+				} else {
+					Row(
+						modifier = Modifier.fillMaxSize(),
+						verticalAlignment = Alignment.CenterVertically,
+					) {
+						TimelineSwitcherHeader(
+							state = state,
+							actions = switcher,
+							modifier = Modifier.weight(1f).hdCoachMarkAnchor(tipAnchors, NuxHint.TimelineSwitcher),
+							trailing = {
+								if (isWide) {
+									Row(
+										verticalAlignment = Alignment.CenterVertically,
+										horizontalArrangement = Arrangement.spacedBy(Ui.Padding.L),
+									) {
+										if (dated) {
+											HdMonoLabel(
+												text = (state.calendar ?: CalendarDef()).displayName(),
+												modifier = Modifier.testTag(TIME_LINE_CALENDAR_TAG),
+											)
+										}
 									}
 								}
+							},
+						)
+						if (!isWide) {
+							IconButton(onClick = { showSearchBar = true }) {
+								Icon(
+									imageVector = Icons.Default.Search,
+									contentDescription = Res.string.timeline_search_button.get(),
+									tint = MaterialTheme.colorScheme.onSurface,
+								)
 							}
-						},
-					)
-					if (!isWide) {
-						IconButton(onClick = { showSearchBar = true }) {
-							Icon(
-								imageVector = Icons.Default.Search,
-								contentDescription = Res.string.timeline_search_button.get(),
-								tint = MaterialTheme.colorScheme.onSurface,
-							)
+							if (dated) {
+								DrawingMenu(
+									state = state,
+									bandTitle = bandTitle,
+									onView = component::setView,
+									onFrame = component::setFrame,
+									compact = true,
+								)
+							}
 						}
-						if (dated) {
-							DrawingMenu(
-								state = state,
-								bandTitle = bandTitle,
-								onView = component::setView,
-								onFrame = component::setFrame,
-								compact = true,
-							)
-						}
+						HelpButton(screen = HelpScreen.Timeline)
 					}
-					HelpButton(screen = HelpScreen.Timeline)
 				}
 			}
-		}
 
-		HdFolioDivider()
+			HdFolioDivider()
 
-		HdScrollAwayStrip(
-			state = scrollStrip,
-			modifier = Modifier.weight(1f),
-			strip = {
-				val searchField: @Composable () -> Unit = {
-					Row(
-						modifier = if (isExpanded) Modifier else Modifier.fillMaxWidth(),
-						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M),
-					) {
-						HdSearchField(
-							value = searchQuery,
-							onValueChange = component::setSearchQuery,
-							modifier = if (isExpanded) Modifier.width(280.dp) else Modifier.weight(1f),
-							placeholder = Res.string.timeline_search_placeholder.get(),
-							onSearch = nextMatch,
-							onClear = { component.setSearchQuery("") },
-							clearContentDescription =
-								Res.string.timeline_search_clear.get(),
-						)
-						if (matchCounter != null) {
-							HdMonoLabel(text = matchCounter, modifier = Modifier.testTag(TIME_LINE_SEARCH_MATCHES_TAG))
+			HdScrollAwayStrip(
+				state = scrollStrip,
+				modifier = Modifier.weight(1f),
+				strip = {
+					val searchField: @Composable () -> Unit = {
+						Row(
+							modifier = if (isExpanded) Modifier else Modifier.fillMaxWidth(),
+							verticalAlignment = Alignment.CenterVertically,
+							horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M),
+						) {
+							HdSearchField(
+								value = searchQuery,
+								onValueChange = component::setSearchQuery,
+								modifier = if (isExpanded) Modifier.width(280.dp) else Modifier.weight(1f),
+								placeholder = Res.string.timeline_search_placeholder.get(),
+								onSearch = nextMatch,
+								onClear = { component.setSearchQuery("") },
+								clearContentDescription =
+									Res.string.timeline_search_clear.get(),
+							)
+							if (matchCounter != null) {
+								HdMonoLabel(text = matchCounter, modifier = Modifier.testTag(TIME_LINE_SEARCH_MATCHES_TAG))
+							}
 						}
 					}
-				}
 
-				if (isWide && !isExpanded) {
-					Row(
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.M),
-						verticalAlignment = Alignment.CenterVertically,
-					) {
-						searchField()
+					if (isWide && !isExpanded) {
+						Row(
+							modifier = Modifier
+								.fillMaxWidth()
+								.padding(horizontal = Ui.Padding.XL, vertical = Ui.Padding.M),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							searchField()
+						}
 					}
-				}
 
-				val laneChips: (@Composable () -> Unit)? = if (state.lanes.isEmpty()) {
-					null
-				} else {
-					{
-						LaneFilterChips(
-							lanes = state.lanes.map { it.lane to it.count },
-							active = laneFilter,
-							onToggle = component::toggleLane,
-						)
-					}
-				}
-				val leading: (@Composable () -> Unit)? = if (isExpanded) {
-					{ searchField() }
-				} else {
-					null
-				}
-
-				HdTagFilterBar(
-					tags = tagIndex,
-					allLabel = "${Res.string.timeline_filter_all.get()} · ${rows.size}",
-					activeTags = activeTags,
-					onToggle = toggleTag,
-					onClear = clearFilters,
-					leading = leading,
-					scrollingLeading = laneChips,
-					trailing = {
-						if (dated && isWide) {
-							DrawingMenu(
-								state = state,
-								bandTitle = bandTitle,
-								onView = component::setView,
-								onFrame = component::setFrame,
+					val laneChips: (@Composable () -> Unit)? = if (state.lanes.isEmpty()) {
+						null
+					} else {
+						{
+							LaneFilterChips(
+								lanes = state.lanes.map { it.lane to it.count },
+								active = laneFilter,
+								onToggle = component::toggleLane,
 							)
 						}
-					},
-				)
+					}
+					val leading: (@Composable () -> Unit)? = if (isExpanded) {
+						{ searchField() }
+					} else {
+						null
+					}
 
-				AnimatedVisibility(visible = anyFilter) {
-					HdActiveFiltersStrip(
+					HdTagFilterBar(
+						tags = tagIndex,
+						allLabel = "${Res.string.timeline_filter_all.get()} · ${rows.size}",
 						activeTags = activeTags,
-						filteredLabel = Res.string.timeline_filter_filtered.get(visibleRows.size, rows.size),
-						clearAllLabel = Res.string.timeline_filter_clear_all.get(),
 						onToggle = toggleTag,
 						onClear = clearFilters,
-					)
-				}
-
-				HorizontalDivider(
-					thickness = Dp.Hairline,
-					color = MaterialTheme.colorScheme.outlineVariant,
-				)
-
-				if (state.isOrphans) {
-					DeletedTimelineNotice(
-						state = state,
-						onMoveAll = { target ->
-							val before = state.orphanCount
-							scope.launch {
-								val moved = component.moveOrphansTo(target)
-								if (moved < before) onOrphansLeft(before - moved)
+						leading = leading,
+						scrollingLeading = laneChips,
+						trailing = {
+							if (dated && isWide) {
+								DrawingMenu(
+									state = state,
+									bandTitle = bandTitle,
+									onView = component::setView,
+									onFrame = component::setFrame,
+								)
 							}
 						},
-						onDeleteAll = { scope.launch { component.deleteOrphans() } },
 					)
-				}
 
-				val firstUndated = state.undatedIds.firstOrNull()
-				if (dated && firstUndated != null) {
-					HdNoticeStrip(
-						title = pluralStringResource(
-							Res.plurals.timeline_undated_title,
-							state.undatedIds.size,
-							state.undatedIds.size,
-						),
-						detail = Res.string.timeline_undated_detail.get(),
-						primaryLabel = Res.string.timeline_undated_open.get(),
-						onPrimary = { openEvent(firstUndated) },
-						modifier = Modifier.testTag(TIME_LINE_UNDATED_TAG),
-					)
-				}
-			},
-		) { topPadding ->
-			val listContentPadding = PaddingValues(
-				start = Ui.Padding.XL,
-				top = Ui.Padding.L + topPadding,
-				end = Ui.Padding.XL,
-				bottom = Ui.Padding.L,
-			)
-
-			// Judged on every row, not the filtered ones, so the list does not shift as filters change.
-			val whenColumn = isWide && (dated || rows.any { it.whenText.isNotBlank() })
-			val eventRow: @Composable (row: TimelineRow, draggable: Boolean) -> Unit =
-				{ row, draggable ->
-					val placed = row.event.kind.isPlacement
-					if (placed) {
-						LaunchedEffect(row) { component.requestPreview(row.event.id) }
-					}
-					Box(
-						modifier = Modifier
-							.fillMaxWidth()
-							.widthIn(max = 980.dp),
-					) {
-						TimelineRailRow(
-							row = row,
-							laneCount = state.lanes.size,
-							whenColumn = whenColumn,
-							onClick = { viewEvent(row.event.id) },
-							dated = dated,
-							isDraggable = draggable,
-							placementExcerpt = if (placed) previews[row.event.id]?.let { it.excerpt.orEmpty() } else null,
-							words = words,
-							sharedTransitionScope = sharedTransitionScope,
-							animatedVisibilityScope = animatedVisibilityScope,
+					AnimatedVisibility(visible = anyFilter) {
+						HdActiveFiltersStrip(
+							activeTags = activeTags,
+							filteredLabel = Res.string.timeline_filter_filtered.get(visibleRows.size, rows.size),
+							clearAllLabel = Res.string.timeline_filter_clear_all.get(),
+							onToggle = toggleTag,
+							onClear = clearFilters,
 						)
 					}
-				}
 
-			when {
-				branch == OverviewContent.Drawing -> {
-					val framed = state.frame != TimelineFrame.Everything
-					Box(modifier = Modifier.fillMaxSize()) {
-						DatedTimelinePane(
+					HorizontalDivider(
+						thickness = Dp.Hairline,
+						color = MaterialTheme.colorScheme.outlineVariant,
+					)
+
+					if (state.isOrphans) {
+						DeletedTimelineNotice(
 							state = state,
-							rows = state.filtered.drawingRows,
-							onTap = { target ->
-								when (target) {
-									is HitTarget.LaneHeader -> component.toggleLane(target.lane)
-									else -> target.eventId?.let(openEvent)
+							onMoveAll = { target ->
+								val before = state.orphanCount
+								scope.launch {
+									val moved = component.moveOrphansTo(target)
+									if (moved < before) onOrphansLeft(before - moved)
 								}
 							},
-							// The event's mark hands its bounds to the event opened from it, and takes them back.
-							eventSource = { id ->
-								if (dialogOpen != null) {
-									EventMarkSource(
-										eventId = id,
-										visible = openedEventId != id,
-										sharedTransitionScope = sharedTransitionScope,
-										modifier = Modifier.matchParentSize(),
-									)
-								} else {
-									FullScreenEventMarkSource(
-										eventId = id,
-										sharedTransitionScope = sharedTransitionScope,
-										animatedVisibilityScope = animatedVisibilityScope,
-										modifier = Modifier.matchParentSize(),
-									)
-								}
-							},
-							previews = component.previews,
-							requestPreview = component::requestPreview,
-							scrollState = drawingScroll,
-							topPadding = topPadding,
-							highlighted = highlighted,
-							focusedId = focusedMatch,
-							lastLayout = lastLayout,
+							onDeleteAll = { scope.launch { component.deleteOrphans() } },
 						)
-						if (framed) {
-							FramePill(
-								label = bandTitle?.truncateWithEllipsis(BAND_CELL_CHARS) ?: Res.string.timeline_frame_story.get(),
-								onClear = { component.setFrame(TimelineFrame.Everything) },
-								modifier = Modifier
-									.align(Alignment.TopEnd)
-									// Rides just under whatever part of the strip is showing.
-									.offset { IntOffset(0, scrollStrip.visibleHeight.roundToInt()) }
-									.padding(top = Ui.Padding.M, end = Ui.Padding.L + MpScrollBarGutter),
+					}
+
+					val firstUndated = state.undatedIds.firstOrNull()
+					if (dated && firstUndated != null) {
+						HdNoticeStrip(
+							title = pluralStringResource(
+								Res.plurals.timeline_undated_title,
+								state.undatedIds.size,
+								state.undatedIds.size,
+							),
+							detail = Res.string.timeline_undated_detail.get(),
+							primaryLabel = Res.string.timeline_undated_open.get(),
+							onPrimary = { openEvent(firstUndated) },
+							modifier = Modifier.testTag(TIME_LINE_UNDATED_TAG),
+						)
+					}
+				},
+			) { topPadding ->
+				val listContentPadding = PaddingValues(
+					start = Ui.Padding.XL,
+					top = Ui.Padding.L + topPadding,
+					end = Ui.Padding.XL,
+					bottom = Ui.Padding.L,
+				)
+
+				// Judged on every row, not the filtered ones, so the list does not shift as filters change.
+				val whenColumn = isWide && (dated || rows.any { it.whenText.isNotBlank() })
+				val eventRow: @Composable (row: TimelineRow, draggable: Boolean) -> Unit =
+					{ row, draggable ->
+						val placed = row.event.kind.isPlacement
+						if (placed) {
+							LaunchedEffect(row) { component.requestPreview(row.event.id) }
+						}
+						Box(
+							modifier = Modifier
+								.fillMaxWidth()
+								.widthIn(max = 980.dp),
+						) {
+							TimelineRailRow(
+								row = row,
+								laneCount = state.lanes.size,
+								whenColumn = whenColumn,
+								onClick = { viewEvent(row.event.id) },
+								dated = dated,
+								isDraggable = draggable,
+								placementExcerpt = if (placed) previews[row.event.id]?.let { it.excerpt.orEmpty() } else null,
+								words = words,
+								sharedTransitionScope = sharedTransitionScope,
+								animatedVisibilityScope = animatedVisibilityScope,
 							)
 						}
 					}
-				}
 
-				branch == OverviewContent.Empty -> {
-					Box(
-						modifier = Modifier
-							.fillMaxSize()
-							.testTag(TIME_LINE_LIST_TAG)
-							.padding(top = topPadding)
-							.padding(vertical = Ui.Padding.XXL),
-						contentAlignment = Alignment.Center,
-					) {
-						Text(
-							text = Res.string.timeline_no_events.get(),
-							style = MaterialTheme.typography.headlineSmall,
-							color = MaterialTheme.colorScheme.onSurfaceVariant,
-							textAlign = TextAlign.Center,
-						)
-					}
-				}
-				state.filtered.reorderable -> {
-					DragDropList(
-						items = visibleRows,
-						key = { _, item -> item.event.id },
-						onMove = { from, to ->
-							visibleRows.getOrNull(from)?.let { row ->
-								scope.launch { component.moveEvent(row.event, to, from < to) }
+				when {
+					branch == OverviewContent.Drawing -> {
+						val framed = state.frame != TimelineFrame.Everything
+						Box(modifier = Modifier.fillMaxSize()) {
+							DatedTimelinePane(
+								state = state,
+								rows = state.filtered.drawingRows,
+								onTap = { target ->
+									when (target) {
+										is HitTarget.LaneHeader -> component.toggleLane(target.lane)
+										else -> target.eventId?.let(openEvent)
+									}
+								},
+								// The event's mark hands its bounds to the event opened from it, and takes them back.
+								eventSource = { id ->
+									if (dialogOpen != null) {
+										EventMarkSource(
+											eventId = id,
+											visible = openedEventId != id,
+											sharedTransitionScope = sharedTransitionScope,
+											modifier = Modifier.matchParentSize(),
+										)
+									} else {
+										FullScreenEventMarkSource(
+											eventId = id,
+											sharedTransitionScope = sharedTransitionScope,
+											animatedVisibilityScope = animatedVisibilityScope,
+											modifier = Modifier.matchParentSize(),
+										)
+									}
+								},
+								previews = component.previews,
+								requestPreview = component::requestPreview,
+								scrollState = drawingScroll,
+								topPadding = topPadding,
+								highlighted = highlighted,
+								focusedId = focusedMatch,
+								lastLayout = lastLayout,
+							)
+							if (framed) {
+								FramePill(
+									label = bandTitle?.truncateWithEllipsis(BAND_CELL_CHARS) ?: Res.string.timeline_frame_story.get(),
+									onClear = { component.setFrame(TimelineFrame.Everything) },
+									modifier = Modifier
+										.align(Alignment.TopEnd)
+										// Rides just under whatever part of the strip is showing.
+										.offset { IntOffset(0, scrollStrip.visibleHeight.roundToInt()) }
+										.padding(top = Ui.Padding.M, end = Ui.Padding.L + MpScrollBarGutter),
+								)
 							}
-						},
-						modifier = Modifier
-							.fillMaxSize()
-							.testTag(TIME_LINE_LIST_TAG),
-						contentPadding = listContentPadding,
-						lazyListState = listState,
-					) { row, _ ->
-						eventRow(row, true)
+						}
 					}
-				}
 
-				else -> {
-					Box {
-						LazyColumn(
-							state = listState,
+					branch == OverviewContent.Empty -> {
+						Box(
+							modifier = Modifier
+								.fillMaxSize()
+								.testTag(TIME_LINE_LIST_TAG)
+								.padding(top = topPadding)
+								.padding(vertical = Ui.Padding.XXL),
+							contentAlignment = Alignment.Center,
+						) {
+							Text(
+								text = Res.string.timeline_no_events.get(),
+								style = MaterialTheme.typography.headlineSmall,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								textAlign = TextAlign.Center,
+							)
+						}
+					}
+					state.filtered.reorderable -> {
+						DragDropList(
+							items = visibleRows,
+							key = { _, item -> item.event.id },
+							onMove = { from, to ->
+								visibleRows.getOrNull(from)?.let { row ->
+									scope.launch { component.moveEvent(row.event, to, from < to) }
+								}
+							},
 							modifier = Modifier
 								.fillMaxSize()
 								.testTag(TIME_LINE_LIST_TAG),
 							contentPadding = listContentPadding,
-						) {
-							items(
-								items = visibleRows,
-								key = { row -> row.event.id },
-							) { row ->
-								eventRow(row, false)
-							}
+							lazyListState = listState,
+						) { row, _ ->
+							eventRow(row, true)
 						}
+					}
 
-						MpScrollBarList(
-							modifier = scrollBarOverlay(),
-							state = listState,
-						)
+					else -> {
+						Box {
+							LazyColumn(
+								state = listState,
+								modifier = Modifier
+									.fillMaxSize()
+									.testTag(TIME_LINE_LIST_TAG),
+								contentPadding = listContentPadding,
+							) {
+								items(
+									items = visibleRows,
+									key = { row -> row.event.id },
+								) { row ->
+									eventRow(row, false)
+								}
+							}
+
+							MpScrollBarList(
+								modifier = scrollBarOverlay(),
+								state = listState,
+							)
+						}
 					}
 				}
 			}
 		}
+	}
 	}
 }
 

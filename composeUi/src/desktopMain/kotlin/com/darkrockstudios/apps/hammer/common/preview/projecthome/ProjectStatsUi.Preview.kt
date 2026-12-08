@@ -1,5 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.preview.projecthome
 
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import com.darkrockstudios.apps.hammer.common.data.projectstatistics.AuthorWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,6 +173,9 @@ private val component = object : ProjectHome {
 	override suspend fun exportProject(path: String, options: ExportOptions): HPath = fakeProjectDef().path
 	override suspend fun exportProjectToFile(filePath: String, options: ExportOptions): HPath = fakeProjectDef().path
 	override fun beginProjectExport() {}
+	override val offeredHints: Value<ImmutableList<NuxHint>> = MutableValue(persistentListOf())
+	override fun dismissHint(hint: NuxHint) {}
+	override fun turnOffTips() {}
 	override fun cancelExportDialog() {}
 	override fun updateExportOptions(options: ExportOptions) {}
 	override fun updateManuscriptContact(contact: ManuscriptContact) {}

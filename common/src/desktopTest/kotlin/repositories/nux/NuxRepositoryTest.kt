@@ -283,8 +283,8 @@ class NuxRepositoryTest : BaseTest() {
 		desktop.markSeen(NuxHint.SceneListSwipeMenu)
 		desktop.markSeen(NuxHint.SceneListContextMenu)
 
-		assertEquals(NuxProgress(seen = 1, total = 2), desktop.progress().first())
-		assertEquals(NuxProgress(seen = 0, total = 1), createRepository(platform = NuxPlatform.Ios).progress().first())
+		assertEquals(NuxProgress(seen = 1, total = DESKTOP_HINTS), desktop.progress().first())
+		assertEquals(NuxProgress(seen = 0, total = IOS_HINTS), createRepository(platform = NuxPlatform.Ios).progress().first())
 	}
 
 	@Test
@@ -294,7 +294,7 @@ class NuxRepositoryTest : BaseTest() {
 
 		val progress = createRepository(platform = NuxPlatform.Android).progress().first()
 
-		assertEquals(NuxProgress(seen = 1, total = 2), progress)
+		assertEquals(NuxProgress(seen = 1, total = DESKTOP_HINTS), progress)
 	}
 
 	@Test
@@ -310,7 +310,7 @@ class NuxRepositoryTest : BaseTest() {
 		advanceUntilIdle()
 		collecting.cancel()
 
-		assertEquals(listOf(NuxProgress(0, 2), NuxProgress(1, 2), NuxProgress(0, 2)), updates)
+		assertEquals(listOf(NuxProgress(0, DESKTOP_HINTS), NuxProgress(1, DESKTOP_HINTS), NuxProgress(0, DESKTOP_HINTS)), updates)
 	}
 
 	@Test
@@ -320,7 +320,7 @@ class NuxRepositoryTest : BaseTest() {
 
 		globalSettingsStore.updateSettings { it.copy(tipsEnabled = false) }
 
-		assertEquals(NuxProgress(seen = 1, total = 2), repository.progress().first())
+		assertEquals(NuxProgress(seen = 1, total = DESKTOP_HINTS), repository.progress().first())
 	}
 
 	@Test
@@ -375,3 +375,7 @@ private class FailingFileSystem(
 		return super.sink(file, mustCreate)
 	}
 }
+
+/** Every hint the platform can show, so adding one does not break the counts. */
+private val DESKTOP_HINTS = NuxHint.entries.count { NuxPlatform.Desktop in it.platforms }
+private val IOS_HINTS = NuxHint.entries.count { NuxPlatform.Ios in it.platforms }

@@ -1,5 +1,9 @@
 package com.darkrockstudios.apps.hammer.common.components.encyclopedia
 
+import org.koin.core.component.inject
+import com.darkrockstudios.apps.hammer.common.components.nux.screenTips
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.router.slot.ChildSlot
 import com.arkivanov.decompose.router.slot.SlotNavigation
@@ -70,6 +74,12 @@ class ViewEntryComponent(
 	private val cleanupReferencesOnDelete: CleanupReferencesOnEntryDeleteUseCase by projectInject()
 	private val imagesService: ImagesService by projectInject()
 	private val timelineService: TimelineService by projectInject()
+	private val nuxRepository: NuxRepository by inject()
+
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	override val offeredHints = tips.offeredHints
+	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
+	override fun turnOffTips() = tips.turnOffTips()
 
 	private val libraryPick = ImagePickSession(
 		requests = projectInject(),
@@ -574,3 +584,6 @@ class ViewEntryComponent(
 data class RenameConfig(val entryId: Int)
 
 private const val LIBRARY_PICK_KEY = "view_entry_library_pick"
+
+private val TIPS = listOf(NuxHint.EncyclopediaRenameEverywhere)
+private const val TIPS_KEY = "ViewEntryComponent.tips"

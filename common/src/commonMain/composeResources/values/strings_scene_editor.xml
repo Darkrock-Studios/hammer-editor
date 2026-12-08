@@ -90,4 +90,9 @@
 	<string name="scene_editor_no_scene_selected">Pick a scene to start writing.</string>
 
 	<string name="default_draft_name">New Draft</string>
+
+	<string name="scene_editor_tip_drafts_title">Keep a draft</string>
+	<string name="scene_editor_tip_drafts_body">Choose New Draft here to save a version of this scene before a big rewrite. View Drafts compares them and restores an older one.</string>
+	<string name="scene_editor_tip_format_menu_title">Find and text size</string>
+	<string name="scene_editor_tip_format_menu_body">Find and replace and the text size controls are in this menu.</string>
 </resources>

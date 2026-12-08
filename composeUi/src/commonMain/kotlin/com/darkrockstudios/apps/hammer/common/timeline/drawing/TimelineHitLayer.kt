@@ -86,6 +86,7 @@ internal fun HitBox(
 	onTap: (HitTarget) -> Unit,
 	onPeek: (eventId: Int) -> Unit,
 	onHover: ((eventId: Int, hovered: Boolean) -> Unit)? = null,
+	modifier: Modifier = Modifier,
 ) {
 	val eventId = region.target.eventId
 	val currentOnHover by rememberUpdatedState(onHover)
@@ -104,7 +105,7 @@ internal fun HitBox(
 	} else {
 		Modifier
 	}
-	val target = Modifier
+	val target = modifier
 		.testTag(region.target.testTag())
 		.then(hover)
 		.semantics { contentDescription = description }

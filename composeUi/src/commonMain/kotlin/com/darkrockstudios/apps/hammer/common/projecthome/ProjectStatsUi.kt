@@ -1,5 +1,10 @@
 package com.darkrockstudios.apps.hammer.common.projecthome
 
+import com.darkrockstudios.apps.hammer.common.compose.NuxTipHost
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdCoachMarkAnchor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -78,60 +83,64 @@ fun ProjectStatsUi(
 	val isWide = LocalScreenCharacteristic.current.isWide
 
 	val scrollState = rememberScrollState()
-	Box(modifier = modifier.fillMaxSize()) {
-		Column(
-			modifier = Modifier
-				.testTag(PROJECT_STATS_TAG)
-				.fillMaxSize()
-				.verticalScroll(scrollState)
-				.padding(horizontal = 24.dp, vertical = 16.dp),
-			verticalArrangement = Arrangement.spacedBy(20.dp),
-		) {
-			DashboardHeader(
-				state = state,
-				component = component,
-			)
+	val tipAnchors = rememberHdCoachMarkAnchors()
+	NuxTipHost(tips = component, anchors = tipAnchors, modifier = modifier.fillMaxSize()) {
+		Box(modifier = Modifier.fillMaxSize()) {
+			Column(
+				modifier = Modifier
+					.testTag(PROJECT_STATS_TAG)
+					.fillMaxSize()
+					.verticalScroll(scrollState)
+					.padding(horizontal = 24.dp, vertical = 16.dp),
+				verticalArrangement = Arrangement.spacedBy(20.dp),
+			) {
+				DashboardHeader(
+					state = state,
+					component = component,
+					tipAnchors = tipAnchors,
+				)
 
-			if (state.isLoadingStats) {
-				LoadingRow()
-			}
+				if (state.isLoadingStats) {
+					LoadingRow()
+				}
 
-			StatsStrip(state = state, isWide = isWide)
+				StatsStrip(state = state, isWide = isWide)
 
-			StructureSection(
-				state = state,
-				isWide = isWide,
-				onShowLongestScene = component::showLongestScene,
-				onShowLastEditedScene = component::showLastEditedScene,
-			)
-
-			if (state.dailyWordTotals.isNotEmpty() || state.encyclopediaEntriesByType.isNotEmpty() || state.topAppearances.isNotEmpty()) {
-				InhabitantsSection(
+				StructureSection(
 					state = state,
 					isWide = isWide,
-					onShowEntry = component::showEntry,
+					onShowLongestScene = component::showLongestScene,
+					onShowLastEditedScene = component::showLastEditedScene,
 				)
+
+				if (state.dailyWordTotals.isNotEmpty() || state.encyclopediaEntriesByType.isNotEmpty() || state.topAppearances.isNotEmpty()) {
+					InhabitantsSection(
+						state = state,
+						isWide = isWide,
+						onShowEntry = component::showEntry,
+					)
+				}
+
+				if (state.tagBreakdowns.isNotEmpty()) {
+					ThemesSection(
+						state = state,
+						isWide = isWide,
+						onTagClick = component::showGlobalSearchForTag,
+					)
+				}
+
+				if (state.wordsPerAuthor.size >= 2) {
+					AuthorsSection(state = state)
+				} else if (state.wordsPerDevice.size >= 2) {
+					DevicesSection(state = state)
+				}
 			}
 
-			if (state.tagBreakdowns.isNotEmpty()) {
-				ThemesSection(
-					state = state,
-					isWide = isWide,
-					onTagClick = component::showGlobalSearchForTag,
-				)
-			}
-
-			if (state.wordsPerAuthor.size >= 2) {
-				AuthorsSection(state = state)
-			} else if (state.wordsPerDevice.size >= 2) {
-				DevicesSection(state = state)
-			}
+			MpScrollBarColumn(
+				modifier = scrollBarOverlay(),
+				state = scrollState,
+			)
 		}
-
-		MpScrollBarColumn(
-			modifier = scrollBarOverlay(),
-			state = scrollState,
-		)
 	}
 
 	ExportOptionsDialog(
@@ -156,6 +165,7 @@ fun ProjectStatsUi(
 private fun DashboardHeader(
 	state: ProjectHome.State,
 	component: ProjectHome,
+	tipAnchors: HdCoachMarkAnchors,
 ) {
 	var viewingCover by remember { mutableStateOf(false) }
 	val cover = state.coverImage
@@ -214,6 +224,7 @@ private fun DashboardHeader(
 					component = component,
 					canSync = state.hasServer && state.syncEnabled,
 					isLoadingStats = state.isLoadingStats,
+					tipAnchors = tipAnchors,
 				)
 			}
 		}
@@ -1363,12 +1374,16 @@ private fun ProjectHomeMenu(
 	component: ProjectHome,
 	canSync: Boolean,
 	isLoadingStats: Boolean,
+	tipAnchors: HdCoachMarkAnchors,
 ) {
 	var expanded by remember { mutableStateOf(false) }
 	var helpOpen by rememberSaveable { mutableStateOf(false) }
 
 	Box {
-		IconButton(onClick = { expanded = true }, modifier = Modifier.testTag(PROJECT_HOME_MENU_TAG)) {
+		IconButton(
+			onClick = { expanded = true },
+			modifier = Modifier.testTag(PROJECT_HOME_MENU_TAG).hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectHomeExport),
+		) {
 			Icon(
 				Icons.Default.MoreVert,
 				tint = MaterialTheme.colorScheme.onBackground,

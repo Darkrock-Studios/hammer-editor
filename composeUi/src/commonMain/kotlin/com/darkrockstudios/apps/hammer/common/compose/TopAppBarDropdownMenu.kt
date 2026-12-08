@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.compose
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -28,9 +29,10 @@ fun TopAppBarDropdownMenu(
 	var expanded by rememberSaveable { mutableStateOf(false) }
 
 	Box(modifier = modifier) {
-		IconButton(onClick = {
-			expanded = true
-		}) {
+		IconButton(
+			modifier = LocalOverflowMenuAnchor.current,
+			onClick = { expanded = true },
+		) {
 			Icon(
 				Icons.Filled.MoreVert,
 				contentDescription = Res.string.more_menu_button.get(),
@@ -57,3 +59,6 @@ fun TopAppBarDropdownMenu(
 		}
 	}
 }
+
+/** Applied to the overflow button, for a screen to point a coach mark at it. */
+val LocalOverflowMenuAnchor = compositionLocalOf<Modifier> { Modifier }

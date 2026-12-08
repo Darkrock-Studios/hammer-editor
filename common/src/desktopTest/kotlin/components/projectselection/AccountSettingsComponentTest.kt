@@ -326,7 +326,7 @@ class AccountSettingsComponentTest : BaseTest() {
 		val component = newComponent()
 		advanceUntilIdle()
 
-		assertEquals(NuxProgress(seen = 1, total = 2), component.state.value.tipsProgress)
+		assertEquals(NuxProgress(seen = 1, total = DESKTOP_HINTS), component.state.value.tipsProgress)
 	}
 
 	@Test
@@ -341,8 +341,8 @@ class AccountSettingsComponentTest : BaseTest() {
 		component.resetTips()
 		advanceUntilIdle()
 
-		assertEquals(NuxProgress(seen = 1, total = 2), afterDismissal)
-		assertEquals(NuxProgress(seen = 0, total = 2), component.state.value.tipsProgress)
+		assertEquals(NuxProgress(seen = 1, total = DESKTOP_HINTS), afterDismissal)
+		assertEquals(NuxProgress(seen = 0, total = DESKTOP_HINTS), component.state.value.tipsProgress)
 	}
 
 	@Test
@@ -996,3 +996,6 @@ private class FakeExampleProjectRepository(
 		fileSystem.write(dir / ProjectMetadata.FILENAME) { writeUtf8("") }
 	}
 }
+
+/** Every hint the platform can show, so adding one does not break the counts. */
+private val DESKTOP_HINTS = NuxHint.entries.count { NuxPlatform.Desktop in it.platforms }

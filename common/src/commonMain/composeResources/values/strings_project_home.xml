@@ -178,4 +178,7 @@
 		<item quantity="one">across %1$d chapter</item>
 		<item quantity="other">across %1$d chapters</item>
 	</plurals>
+
+	<string name="project_home_tip_export_title">Export your story</string>
+	<string name="project_home_tip_export_body">Choose Export Story in this menu to save the project as a manuscript or in another format.</string>
 </resources>

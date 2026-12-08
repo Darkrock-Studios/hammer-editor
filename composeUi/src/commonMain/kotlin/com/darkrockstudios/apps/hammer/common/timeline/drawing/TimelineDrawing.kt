@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.timeline.drawing
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -62,6 +63,9 @@ fun HitTarget.testTag(): String = when (this) {
 	is HitTarget.LaneHeader -> "$TIMELINE_HIT_TAG Lane $lane"
 }
 
+/** Applied to the first event's hit box, for a coach mark to point at. */
+internal val LocalFirstEventModifier = staticCompositionLocalOf<Modifier> { Modifier }
+
 /**
  * A dated timeline drawn from [layout]: one canvas for the ink plus a transparent hit layer with a
  * button per [HitRegion]. [laneColor] maps a layout lane index to its colour; [titles] names events
@@ -90,6 +94,7 @@ fun TimelineDrawing(
 	highlighted: Set<Int> = emptySet(),
 	focusedId: Int? = null,
 ) {
+	val firstEventModifier = LocalFirstEventModifier.current
 	val scheme = MaterialTheme.colorScheme
 	val ink = remember(scheme.surface, scheme.onSurface, scheme.onSurfaceVariant, scheme.outlineVariant, scheme.primary) {
 		TimelineInk(scheme.surface, scheme.onSurface, scheme.onSurfaceVariant, scheme.outlineVariant, scheme.primary)
@@ -132,6 +137,7 @@ fun TimelineDrawing(
 					onDrawBehind { with(painter) { draw(hoveredLedgerId) } }
 				},
 		)
+		val firstEventIndex = remember(layout) { layout.hitRegions.indexOfFirst { it.target.eventId != null } }
 		HitLayer(regions = layout.hitRegions, modifier = Modifier.matchParentSize()) { index, region ->
 			val target = region.target
 			HitBox(
@@ -147,6 +153,7 @@ fun TimelineDrawing(
 					else -> null
 				},
 				peeked = region == held,
+				modifier = if (index == firstEventIndex) firstEventModifier else Modifier,
 				onTap = onTap,
 				onPeek = { id ->
 					peeked = region
