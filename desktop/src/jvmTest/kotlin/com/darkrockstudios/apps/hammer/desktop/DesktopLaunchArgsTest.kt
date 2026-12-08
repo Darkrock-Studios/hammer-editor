@@ -11,12 +11,6 @@ import org.junit.jupiter.api.assertThrows
 class DesktopLaunchArgsTest {
 
 	@Test
-	fun `launch help points at the command line interface`() {
-		val help = launchHelp()
-		assertTrue("hammer help" in help)
-	}
-
-	@Test
 	fun `empty args yield defaults`() {
 		val args = parseDesktopLaunchArgs(emptyArray())
 		assertEquals(false, args.devMode)

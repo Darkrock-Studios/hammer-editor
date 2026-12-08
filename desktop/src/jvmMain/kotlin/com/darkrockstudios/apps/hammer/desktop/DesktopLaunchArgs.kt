@@ -64,8 +64,6 @@ private class DesktopArgsCommand : CliktCommand(name = "hammer") {
 	}
 }
 
-internal fun launchHelp(): String = DesktopArgsCommand().getFormattedHelp().orEmpty()
-
 fun parseDesktopLaunchArgs(args: Array<String>): DesktopLaunchArgs {
 	val command = DesktopArgsCommand()
 	try {

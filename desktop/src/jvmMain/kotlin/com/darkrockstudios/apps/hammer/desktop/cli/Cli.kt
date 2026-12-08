@@ -103,13 +103,11 @@ object Cli {
 		val registry = plugins.operationRegistry
 		val words = args.takeWhile { !it.startsWith("--") }
 		val options = parseOptions(args.drop(words.size))
+		val name = words.joinToString(" ")
 		val op = registry.find(words.joinToString("."))
 		if (op == null) {
-			val group = groupHelp(words, registry)
-				?: throw UsageException("Unknown command '${words.joinToString(" ")}'. See 'hammer help'.")
-			if (HELP !in options.flags) {
-				throw UsageException("'hammer ${words.joinToString(" ")}' needs a command. See 'hammer ${words.joinToString(" ")} --help'.")
-			}
+			val group = groupHelp(words, registry) ?: throw UsageException("Unknown command '$name'. See 'hammer help'.")
+			if (HELP !in options.flags) throw UsageException("'hammer $name' needs a command. See 'hammer $name --help'.")
 			io.stdout.writeUtf8(group)
 			return EXIT_OK
 		}
