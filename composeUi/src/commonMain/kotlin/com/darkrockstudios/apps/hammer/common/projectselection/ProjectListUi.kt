@@ -216,10 +216,9 @@ fun ProjectListUi(
 		!isWide && (!listState.canScrollForward || !createBarState.isHiddenByScroll)
 
 	val tipAnchors = rememberHdCoachMarkAnchors()
-	val newGroupAnchor = if (state.projects.isNotEmpty()) {
-		Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectListNewGroup)
-	} else {
-		Modifier
+	val hasProjects = state.projects.isNotEmpty()
+	val newGroupAnchor = remember(tipAnchors, hasProjects) {
+		if (hasProjects) Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectListNewGroup) else Modifier
 	}
 	NuxTipHost(tips = component, anchors = tipAnchors, rootSnackbar = rootSnackbar) {
 		CompositionLocalProvider(LocalNewGroupAnchor provides newGroupAnchor) {

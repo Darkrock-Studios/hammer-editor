@@ -169,8 +169,8 @@ fun SceneEditorUi(
 	Toaster(component, rootSnackbar)
 
 	val tipAnchors = rememberHdCoachMarkAnchors()
-	val draftsAnchor = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorDrafts)
-	val formatMenuAnchor = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorFormatMenu)
+	val draftsAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorDrafts) }
+	val formatMenuAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.SceneEditorFormatMenu) }
 
 	BoxWithConstraints(modifier = modifier) {
 		val boxWithConstraintsScope = this

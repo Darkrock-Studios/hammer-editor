@@ -66,7 +66,7 @@ class TimeLineOverviewComponent(
 	private val strRes: StrRes by inject()
 	private val nuxRepository: NuxRepository by inject()
 
-	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
 	override val offeredHints = tips.offeredHints
 	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
 	override fun turnOffTips() = tips.turnOffTips()
@@ -382,4 +382,3 @@ class TimeLineOverviewComponent(
 
 /** The switcher first: it is on screen whatever the timeline holds, where an event to point at may not be. */
 private val TIPS = listOf(NuxHint.TimelineSwitcher, NuxHint.TimelineEventPeek, NuxHint.TimelineEventHover)
-private const val TIPS_KEY = "TimeLineOverviewComponent.tips"

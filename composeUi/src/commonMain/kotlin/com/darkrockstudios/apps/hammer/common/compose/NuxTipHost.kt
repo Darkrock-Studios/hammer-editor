@@ -57,16 +57,16 @@ fun NuxTipHost(
 	val shown by remember(anchors) {
 		derivedStateOf { offered.firstOrNull { anchors.isAnchored(it) } }
 	}
-	val turnedOffMessage = Res.string.scene_list_tip_turned_off.get()
+	val turnedOffMessage = if (shown != null) Res.string.scene_list_tip_turned_off.get() else ""
 
 	HdCoachMarkHost(
 		anchors = anchors,
 		activeKey = shown,
 		title = shown?.titleRes?.get().orEmpty(),
 		body = shown?.bodyRes?.get().orEmpty(),
-		dismissLabel = Res.string.scene_list_tip_dismiss.get(),
+		dismissLabel = if (shown != null) Res.string.scene_list_tip_dismiss.get() else "",
 		onDismiss = { shown?.let(tips::dismissHint) },
-		secondaryLabel = Res.string.scene_list_tip_turn_off.get(),
+		secondaryLabel = if (shown != null) Res.string.scene_list_tip_turn_off.get() else null,
 		onSecondary = {
 			tips.turnOffTips()
 			rootSnackbar?.showSnackbar(turnedOffMessage)

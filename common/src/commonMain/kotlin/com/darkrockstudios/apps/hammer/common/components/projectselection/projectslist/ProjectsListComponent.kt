@@ -114,7 +114,7 @@ class ProjectsListComponent(
 	private val strRes: StrRes by inject()
 	private val nuxRepository: NuxRepository by inject()
 
-	private val tips = screenTips(nuxRepository, TIPS, scope, mainDispatcher, TIPS_KEY)
+	private val tips = screenTips(nuxRepository, TIPS, scope, mainDispatcher)
 	override val offeredHints = tips.offeredHints
 	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
 	override fun turnOffTips() = tips.turnOffTips()
@@ -976,4 +976,3 @@ class ProjectsListComponent(
 }
 
 private val TIPS = listOf(NuxHint.ProjectListNewGroup)
-private const val TIPS_KEY = "ProjectsListComponent.tips"

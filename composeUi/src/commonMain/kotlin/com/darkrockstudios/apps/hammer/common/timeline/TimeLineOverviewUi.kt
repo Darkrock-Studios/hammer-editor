@@ -217,9 +217,11 @@ fun TimeLineOverviewUi(
 	}
 
 	val tipAnchors = rememberHdCoachMarkAnchors()
-	val firstEventAnchor = Modifier
-		.hdCoachMarkAnchor(tipAnchors, NuxHint.TimelineEventPeek)
-		.hdCoachMarkAnchor(tipAnchors, NuxHint.TimelineEventHover)
+	val offeredTips by component.offeredHints.subscribeAsState()
+	val eventTip = offeredTips.firstOrNull { it == NuxHint.TimelineEventPeek || it == NuxHint.TimelineEventHover }
+	val firstEventAnchor = remember(tipAnchors, eventTip) {
+		if (eventTip != null) Modifier.hdCoachMarkAnchor(tipAnchors, eventTip) else Modifier
+	}
 	CompositionLocalProvider(LocalFirstEventModifier provides firstEventAnchor) {
 	NuxTipHost(tips = component, anchors = tipAnchors, modifier = Modifier.fillMaxSize()) {
 		Column(

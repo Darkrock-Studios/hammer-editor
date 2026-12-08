@@ -76,7 +76,7 @@ class ViewEntryComponent(
 	private val timelineService: TimelineService by projectInject()
 	private val nuxRepository: NuxRepository by inject()
 
-	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
 	override val offeredHints = tips.offeredHints
 	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
 	override fun turnOffTips() = tips.turnOffTips()
@@ -586,4 +586,3 @@ data class RenameConfig(val entryId: Int)
 private const val LIBRARY_PICK_KEY = "view_entry_library_pick"
 
 private val TIPS = listOf(NuxHint.EncyclopediaRenameEverywhere)
-private const val TIPS_KEY = "ViewEntryComponent.tips"

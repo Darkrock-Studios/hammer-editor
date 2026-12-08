@@ -63,7 +63,7 @@ class SceneEditorComponent(
 	private val autoConfirmReferences: AutoConfirmReferencesUseCase by projectInject()
 	private val nuxRepository: NuxRepository by inject()
 
-	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
 	override val offeredHints = tips.offeredHints
 	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
 	override fun turnOffTips() = tips.turnOffTips()
@@ -602,4 +602,3 @@ class SceneEditorComponent(
 }
 
 private val TIPS = listOf(NuxHint.SceneEditorDrafts, NuxHint.SceneEditorFormatMenu)
-private const val TIPS_KEY = "SceneEditorComponent.tips"

@@ -282,7 +282,7 @@ internal fun ViewEntryUi(
 	}
 	var viewerIndex by remember { mutableStateOf<Int?>(null) }
 	val tipAnchors = rememberHdCoachMarkAnchors()
-	val renameAnchor = Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.EncyclopediaRenameEverywhere)
+	val renameAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.EncyclopediaRenameEverywhere) }
 	val figure: @Composable (Modifier) -> Unit = { figureModifier ->
 		EntryImagePager(
 			entryName = state.entryDef.name,

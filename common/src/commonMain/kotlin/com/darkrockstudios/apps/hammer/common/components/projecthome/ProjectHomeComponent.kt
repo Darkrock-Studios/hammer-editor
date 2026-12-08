@@ -84,7 +84,7 @@ class ProjectHomeComponent(
 	private val imagesService: ImagesService by projectInject()
 	private val nuxRepository: NuxRepository by inject()
 
-	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain, TIPS_KEY)
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
 	override val offeredHints = tips.offeredHints
 	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
 	override fun turnOffTips() = tips.turnOffTips()
@@ -471,4 +471,3 @@ class ProjectHomeComponent(
 }
 
 private val TIPS = listOf(NuxHint.ProjectHomeExport)
-private const val TIPS_KEY = "ProjectHomeComponent.tips"

@@ -46,7 +46,6 @@ class ScreenTipsTest : ComponentTest() {
 		hints = hints,
 		scope = CoroutineScope(mainTestDispatcher),
 		mainContext = mainTestDispatcher,
-		key = "tips",
 		ready = ready,
 	)
 

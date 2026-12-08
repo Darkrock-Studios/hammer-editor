@@ -84,19 +84,20 @@ internal class TipsVisit(val nuxVisit: NuxVisit) : InstanceKeeper.Instance {
 
 /**
  * The tips for the screen this component backs. The visit is retained, so a configuration change
- * neither rolls again nor forgets a dismissal. [key] must be unique among the component's retained instances.
+ * neither rolls again nor forgets a dismissal. Call it once per component.
  */
 fun ComponentContext.screenTips(
 	repository: NuxRepository,
 	hints: List<NuxHint>,
 	scope: CoroutineScope,
 	mainContext: CoroutineContext,
-	key: String,
 	ready: Flow<Boolean> = flowOf(true),
 ): ScreenTips {
-	val visit = retainedInstance(key = key) { TipsVisit(repository.startVisit()) }
+	val visit = retainedInstance(key = TIPS_VISIT_KEY) { TipsVisit(repository.startVisit()) }
 	return ScreenTips(repository, hints, visit, scope, mainContext, ready)
 }
+
+private const val TIPS_VISIT_KEY = "ScreenTips.visit"
 
 /** For previews and fakes: offers nothing. */
 object NoScreenTips : ScreenTipsHost {
