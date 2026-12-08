@@ -1,5 +1,8 @@
 package com.darkrockstudios.apps.hammer.common.components.timeline
 
+import com.darkrockstudios.apps.hammer.common.components.nux.screenTips
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -61,6 +64,12 @@ class TimeLineOverviewComponent(
 	private val sceneRepository: SceneRepository by projectInject()
 	private val entityCatalog: EntityCatalog by projectInject()
 	private val strRes: StrRes by inject()
+	private val nuxRepository: NuxRepository by inject()
+
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
+	override val offeredHints = tips.offeredHints
+	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
+	override fun turnOffTips() = tips.turnOffTips()
 
 	private val selectionFlow = MutableStateFlow(selection.value)
 
@@ -370,3 +379,6 @@ class TimeLineOverviewComponent(
 		const val FILTERS_KEY = "timeline_overview_filters"
 	}
 }
+
+/** The switcher first: it is on screen whatever the timeline holds, where an event to point at may not be. */
+private val TIPS = listOf(NuxHint.TimelineSwitcher, NuxHint.TimelineEventPeek, NuxHint.TimelineEventHover)

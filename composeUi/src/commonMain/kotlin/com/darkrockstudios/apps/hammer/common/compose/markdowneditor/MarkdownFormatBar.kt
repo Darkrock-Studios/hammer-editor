@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.ScrollState
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionId
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
@@ -642,7 +643,7 @@ private fun HistoryAndOverflow(
 	if (!showOverflow) return
 
 	var menuExpanded by remember { mutableStateOf(false) }
-	Box {
+	Box(modifier = LocalFormatOverflowAnchor.current) {
 		EditorTooltip(Res.string.more_menu_button.get()) {
 			EditorAction(
 				icon = Icons.Default.MoreVert,
@@ -749,3 +750,6 @@ fun Modifier.markdownFormatShortcuts(
 		.strikethroughShortcutModifier { state.toggleSpanStyle(state.richTextStyles.strikethroughStyle) }
 		.then(if (onInsertImage != null) Modifier.insertImageShortcutModifier(onInsertImage) else Modifier)
 }
+
+/** Applied to the overflow button, for a screen to point a coach mark at it. */
+val LocalFormatOverflowAnchor = compositionLocalOf<Modifier> { Modifier }

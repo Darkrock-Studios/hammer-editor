@@ -122,7 +122,7 @@ actual fun EditorTopBar(
 		}
 
 		if (screen.windowWidthClass == WindowWidthSizeClass.Expanded) {
-			IconButton(onClick = component::enterFocusMode) {
+			IconButton(onClick = component::enterFocusMode, modifier = LocalFocusModeAnchor.current) {
 				Icon(
 					imageVector = Icons.Default.Fullscreen,
 					contentDescription = Res.string.scene_editor_focus_mode_button.get(),

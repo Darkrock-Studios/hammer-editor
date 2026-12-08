@@ -153,4 +153,7 @@
 	<string name="unreadable_projects_cloud_hint">This usually means the projects folder is on a cloud drive, such as Proton Drive, OneDrive or iCloud, whose app isn't running, or that the files are kept online only. Start the drive's app or make the folder available offline, then try again.</string>
 	<string name="unreadable_projects_retry_button">Try again</string>
 	<string name="unreadable_projects_close_button">Close</string>
+
+	<string name="projects_list_tip_new_group_title">Group your projects</string>
+	<string name="projects_list_tip_new_group_body">Open this arrow and choose New group. A project's menu then lets you move it into a group.</string>
 </resources>

@@ -1,5 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.encyclopedia
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.darkrockstudios.apps.hammer.common.compose.LocalOverflowMenuAnchor
+import com.darkrockstudios.apps.hammer.common.compose.NuxTipHost
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdCoachMarkAnchor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdPlaceholderColor
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdRegion
@@ -275,6 +281,8 @@ internal fun ViewEntryUi(
 		)
 	}
 	var viewerIndex by remember { mutableStateOf<Int?>(null) }
+	val tipAnchors = rememberHdCoachMarkAnchors()
+	val renameAnchor = remember(tipAnchors) { Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.EncyclopediaRenameEverywhere) }
 	val figure: @Composable (Modifier) -> Unit = { figureModifier ->
 		EntryImagePager(
 			entryName = state.entryDef.name,
@@ -298,140 +306,144 @@ internal fun ViewEntryUi(
 	} else {
 		Modifier.fillMaxSize().verticalScroll(outerScrollState)
 	}
-	Box {
-		Column(
-			modifier = outerModifier,
-			horizontalAlignment = Alignment.CenterHorizontally,
-		) {
-			with(sharedTransitionScope) {
+	CompositionLocalProvider(LocalOverflowMenuAnchor provides renameAnchor) {
+		NuxTipHost(tips = component, anchors = tipAnchors, rootSnackbar = rootSnackbar) {
+			Box {
 				Column(
-					modifier = modifier
-						.padding(
-							start = Ui.Padding.M,
-							end = Ui.Padding.M,
-						)
-						.widthIn(max = Ui.MaxWidth.CatalogueCard)
-						.fillMaxWidth()
-						.then(if (editing) Modifier.fillMaxHeight() else Modifier)
-						.background(MaterialTheme.colorScheme.surface)
-						.border(width = Dp.Hairline, color = ruleColor, shape = RectangleShape)
-						.sharedElement(
-							sharedContentState = rememberSharedContentState(
-								key = "encyclopedia-card-${state.entryDef.id}",
-							),
-							animatedVisibilityScope = animatedVisibilityScope,
-						),
+					modifier = outerModifier,
+					horizontalAlignment = Alignment.CenterHorizontally,
 				) {
-					CollapseWhileTyping(enabled = editing) {
-						Column {
-							CrumbRow(
-								menuSlot = { DetailViewDropdownMenu(state.menuItems, ActionPlace.Entry, state.entryDef.id) },
-								onClose = requestClose,
+					with(sharedTransitionScope) {
+						Column(
+							modifier = modifier
+								.padding(
+									start = Ui.Padding.M,
+									end = Ui.Padding.M,
+								)
+								.widthIn(max = Ui.MaxWidth.CatalogueCard)
+								.fillMaxWidth()
+								.then(if (editing) Modifier.fillMaxHeight() else Modifier)
+								.background(MaterialTheme.colorScheme.surface)
+								.border(width = Dp.Hairline, color = ruleColor, shape = RectangleShape)
+								.sharedElement(
+									sharedContentState = rememberSharedContentState(
+										key = "encyclopedia-card-${state.entryDef.id}",
+									),
+									animatedVisibilityScope = animatedVisibilityScope,
+								),
+						) {
+							CollapseWhileTyping(enabled = editing) {
+								Column {
+									CrumbRow(
+										menuSlot = { DetailViewDropdownMenu(state.menuItems, ActionPlace.Entry, state.entryDef.id) },
+										onClose = requestClose,
+									)
+
+									HorizontalDivider(thickness = Dp.Hairline, color = ruleColor)
+								}
+							}
+
+							StampRow(
+								entryDef = state.entryDef,
+								editing = editing,
+								onEdit = {
+									component.startNameEdit()
+									component.startTextEdit()
+								},
+								onSave = saveChanges,
+								onCancel = {
+									val isDirty = content != null &&
+										(entryNameText != content.name || entryText != content.text)
+									if (isDirty) {
+										discardConfirm = true
+									} else {
+										discardChanges()
+									}
+								},
 							)
 
-							HorizontalDivider(thickness = Dp.Hairline, color = ruleColor)
+							HorizontalDivider(thickness = 2.dp, color = ruleStrong)
+
+							// The big name collapses while the body editor has focus; kept visible while the name
+							// field itself holds focus so it stays reachable.
+							var nameFocused by remember { mutableStateOf(false) }
+							CollapseWhileTyping(keepVisible = nameFocused) {
+								NameZone(
+									entryNameText = entryNameText,
+									onNameChange = { entryNameText = it },
+									editName = state.editName,
+									onStartEdit = component::startNameEdit,
+									onFocusChanged = { nameFocused = it },
+									compact = isCompact,
+									sharedKey = "encyclopedia-title-${state.entryDef.id}",
+									sharedTransitionScope = sharedTransitionScope,
+									animatedVisibilityScope = animatedVisibilityScope,
+								)
+							}
+
+							val bodyOuterModifier = if (editing) Modifier.weight(1f) else Modifier
+							if (isCompact) {
+								CompactBody(
+									state = state,
+									entryText = entryText,
+									setEntryText = { entryText = it },
+									onStartTextEdit = component::startTextEdit,
+									figure = figure,
+									outerModifier = bodyOuterModifier,
+									sharedTransitionScope = sharedTransitionScope,
+									animatedVisibilityScope = animatedVisibilityScope,
+								)
+							} else {
+								WideBody(
+									state = state,
+									entryText = entryText,
+									setEntryText = { entryText = it },
+									onStartTextEdit = component::startTextEdit,
+									figure = figure,
+									outerModifier = bodyOuterModifier,
+									sharedTransitionScope = sharedTransitionScope,
+									animatedVisibilityScope = animatedVisibilityScope,
+								)
+							}
+
+							if (!editing) {
+								TagsAndAliasesZone(
+									state = state,
+									component = component,
+									compact = isCompact,
+								)
+
+								AppearsInZone(
+									state = state,
+									component = component,
+								)
+
+								TimelinesZone(
+									state = state,
+									component = component,
+								)
+
+								DictionaryToggleZone(
+									state = state,
+									component = component,
+									scope = scope,
+								)
+
+								Spacer(modifier = Modifier.height(Ui.Padding.XXL))
+							}
 						}
 					}
+				}
 
-					StampRow(
-						entryDef = state.entryDef,
-						editing = editing,
-						onEdit = {
-							component.startNameEdit()
-							component.startTextEdit()
-						},
-						onSave = saveChanges,
-						onCancel = {
-							val isDirty = content != null &&
-								(entryNameText != content.name || entryText != content.text)
-							if (isDirty) {
-								discardConfirm = true
-							} else {
-								discardChanges()
-							}
-						},
+				// Editing swaps in a non-scrolling layout, leaving outerScrollState detached but still
+				// reporting its last measured extent, so only the screen knows the bar is stale.
+				if (!editing) {
+					MpScrollBarColumn(
+						modifier = scrollBarOverlay(),
+						state = outerScrollState,
 					)
-
-					HorizontalDivider(thickness = 2.dp, color = ruleStrong)
-
-					// The big name collapses while the body editor has focus; kept visible while the name
-					// field itself holds focus so it stays reachable.
-					var nameFocused by remember { mutableStateOf(false) }
-					CollapseWhileTyping(keepVisible = nameFocused) {
-						NameZone(
-							entryNameText = entryNameText,
-							onNameChange = { entryNameText = it },
-							editName = state.editName,
-							onStartEdit = component::startNameEdit,
-							onFocusChanged = { nameFocused = it },
-							compact = isCompact,
-							sharedKey = "encyclopedia-title-${state.entryDef.id}",
-							sharedTransitionScope = sharedTransitionScope,
-							animatedVisibilityScope = animatedVisibilityScope,
-						)
-					}
-
-					val bodyOuterModifier = if (editing) Modifier.weight(1f) else Modifier
-					if (isCompact) {
-						CompactBody(
-							state = state,
-							entryText = entryText,
-							setEntryText = { entryText = it },
-							onStartTextEdit = component::startTextEdit,
-							figure = figure,
-							outerModifier = bodyOuterModifier,
-							sharedTransitionScope = sharedTransitionScope,
-							animatedVisibilityScope = animatedVisibilityScope,
-						)
-					} else {
-						WideBody(
-							state = state,
-							entryText = entryText,
-							setEntryText = { entryText = it },
-							onStartTextEdit = component::startTextEdit,
-							figure = figure,
-							outerModifier = bodyOuterModifier,
-							sharedTransitionScope = sharedTransitionScope,
-							animatedVisibilityScope = animatedVisibilityScope,
-						)
-					}
-
-					if (!editing) {
-						TagsAndAliasesZone(
-							state = state,
-							component = component,
-							compact = isCompact,
-						)
-
-						AppearsInZone(
-							state = state,
-							component = component,
-						)
-
-						TimelinesZone(
-							state = state,
-							component = component,
-						)
-
-						DictionaryToggleZone(
-							state = state,
-							component = component,
-							scope = scope,
-						)
-
-						Spacer(modifier = Modifier.height(Ui.Padding.XXL))
-					}
 				}
 			}
-		}
-
-		// Editing swaps in a non-scrolling layout, leaving outerScrollState detached but still
-		// reporting its last measured extent, so only the screen knows the bar is stale.
-		if (!editing) {
-			MpScrollBarColumn(
-				modifier = scrollBarOverlay(),
-				state = outerScrollState,
-			)
 		}
 	}
 

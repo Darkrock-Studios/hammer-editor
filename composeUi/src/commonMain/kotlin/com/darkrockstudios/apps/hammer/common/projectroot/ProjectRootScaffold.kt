@@ -9,6 +9,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import com.darkrockstudios.apps.hammer.common.compose.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdBottomBar
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdNavRail
 import com.darkrockstudios.apps.hammer.common.compose.fab
+import com.darkrockstudios.apps.hammer.common.compose.LocalRootSnackbar
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.compose.rememberWindowSizeClass
 import com.darkrockstudios.apps.hammer.common.compose.rootElement
@@ -53,13 +55,15 @@ fun ProjectRootScaffold(
 	val coroutineScope = rememberCoroutineScope()
 
 	ProjectThemeOverride(themeState.theme) {
-		ProvideRootFabState {
-			BoxWithConstraints {
-				val windowSizeClass = rememberWindowSizeClass(constraints)
-				when (windowSizeClass.widthSizeClass) {
-					WindowWidthSizeClass.Compact -> CompactNavigation(component, rootSnackbar)
-					WindowWidthSizeClass.Medium,
-					WindowWidthSizeClass.Expanded -> RailNavigation(component, rootSnackbar)
+		CompositionLocalProvider(LocalRootSnackbar provides rootSnackbar) {
+			ProvideRootFabState {
+				BoxWithConstraints {
+					val windowSizeClass = rememberWindowSizeClass(constraints)
+					when (windowSizeClass.widthSizeClass) {
+						WindowWidthSizeClass.Compact -> CompactNavigation(component, rootSnackbar)
+						WindowWidthSizeClass.Medium,
+						WindowWidthSizeClass.Expanded -> RailNavigation(component, rootSnackbar)
+					}
 				}
 			}
 		}

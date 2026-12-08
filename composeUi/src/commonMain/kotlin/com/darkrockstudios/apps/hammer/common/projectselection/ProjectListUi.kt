@@ -1,5 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.projectselection
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import com.darkrockstudios.apps.hammer.common.compose.NuxTipHost
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.hdCoachMarkAnchor
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.rememberHdCoachMarkAnchors
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,105 +215,114 @@ fun ProjectListUi(
 	val createBarVisible =
 		!isWide && (!listState.canScrollForward || !createBarState.isHiddenByScroll)
 
-	Column(
-		modifier = Modifier.fillMaxSize(),
-	) {
-		Masthead(
-			isServerSynced = state.isServerSynced,
-			onSync = component::showProjectsSync,
-			onCreate = { component.showCreate() },
-			onCreateGroup = { component.showGroupCreate(null) },
-			showCreate = isWide,
-			horizontalPadding = horizontalPadding,
-			sortMode = sortMode,
-			onSortChange = { sortMode = it },
-			showSort = isWide,
-			searchActive = showSearchBar,
-			syncing = state.syncState.projectsStatus.isNotEmpty() && !state.syncState.syncComplete,
-			onToggleSearch = {
-				if (showSearchBar) {
-					showSearchBar = false
-					query = ""
-				} else {
-					showSearchBar = true
-				}
-			},
-		)
-
-		HdFolioDivider()
-
-		notice(horizontalPadding)
-
-		AnimatedVisibility(visible = showSearchBar) {
-			SearchStrip(
-				query = query,
-				onQueryChange = { query = it },
-				parsedTags = parsed.tags,
-				onClose = {
-					showSearchBar = false
-					query = ""
-				},
-				horizontalPadding = horizontalPadding,
-				showSort = !isWide,
-				sortMode = sortMode,
-				onSortChange = { sortMode = it },
-			)
-		}
-
-		// Captured as plain values so sync progress ticks don't rebuild the list's items.
-		val isServerSynced = state.isServerSynced
-		val libraryEmpty = state.projects.isEmpty() && state.groups.isEmpty()
-		Box(modifier = Modifier.weight(1f).clipToBounds()) {
-			LazyColumn(
-				modifier = Modifier
-					.fillMaxSize()
-					.testTag(ProjectListTestTag)
-					.nestedScroll(createBarState.nestedScrollConnection),
-				state = listState,
-				contentPadding = PaddingValues(
-					end = MpScrollBarGutter,
-					bottom = if (isWide) 0.dp else createBarState.height,
-				),
+	val tipAnchors = rememberHdCoachMarkAnchors()
+	val hasProjects = state.projects.isNotEmpty()
+	val newGroupAnchor = remember(tipAnchors, hasProjects) {
+		if (hasProjects) Modifier.hdCoachMarkAnchor(tipAnchors, NuxHint.ProjectListNewGroup) else Modifier
+	}
+	NuxTipHost(tips = component, anchors = tipAnchors, rootSnackbar = rootSnackbar) {
+		CompositionLocalProvider(LocalNewGroupAnchor provides newGroupAnchor) {
+			Column(
+				modifier = Modifier.fillMaxSize(),
 			) {
-				items(count = rows.size, key = { index -> rows[index].key }) { index ->
-					when (val row = rows[index]) {
-						is ProjectListRow.Group -> ProjectGroupRow(row = row, actions = groupActions)
-						is ProjectListRow.Project -> ProjectIndexRow(
-							isWide = isWide,
-							projectData = row.data,
-							onProjectClick = component::selectProject,
-							onProjectAltClick = component::showProjectDelete,
-							onProjectRenameClick = component::showProjectRename,
-							onTagClick = onTagClick,
-							onProjectMoveClick = { component.showMoveToGroup(MoveTarget.Project(it)) },
-							onProjectSyncClick = component::setProjectSync,
-							depth = row.depth,
-							groupPath = row.groupPath,
-							isServerSynced = isServerSynced,
+				Masthead(
+					isServerSynced = state.isServerSynced,
+					onSync = component::showProjectsSync,
+					onCreate = { component.showCreate() },
+					onCreateGroup = { component.showGroupCreate(null) },
+					showCreate = isWide,
+					horizontalPadding = horizontalPadding,
+					sortMode = sortMode,
+					onSortChange = { sortMode = it },
+					showSort = isWide,
+					searchActive = showSearchBar,
+					syncing = state.syncState.projectsStatus.isNotEmpty() && !state.syncState.syncComplete,
+					onToggleSearch = {
+						if (showSearchBar) {
+							showSearchBar = false
+							query = ""
+						} else {
+							showSearchBar = true
+						}
+					},
+				)
+
+				HdFolioDivider()
+
+				notice(horizontalPadding)
+
+				AnimatedVisibility(visible = showSearchBar) {
+					SearchStrip(
+						query = query,
+						onQueryChange = { query = it },
+						parsedTags = parsed.tags,
+						onClose = {
+							showSearchBar = false
+							query = ""
+						},
+						horizontalPadding = horizontalPadding,
+						showSort = !isWide,
+						sortMode = sortMode,
+						onSortChange = { sortMode = it },
+					)
+				}
+
+				// Captured as plain values so sync progress ticks don't rebuild the list's items.
+				val isServerSynced = state.isServerSynced
+				val libraryEmpty = state.projects.isEmpty() && state.groups.isEmpty()
+				Box(modifier = Modifier.weight(1f).clipToBounds()) {
+					LazyColumn(
+						modifier = Modifier
+							.fillMaxSize()
+							.testTag(ProjectListTestTag)
+							.nestedScroll(createBarState.nestedScrollConnection),
+						state = listState,
+						contentPadding = PaddingValues(
+							end = MpScrollBarGutter,
+							bottom = if (isWide) 0.dp else createBarState.height,
+						),
+					) {
+						items(count = rows.size, key = { index -> rows[index].key }) { index ->
+							when (val row = rows[index]) {
+								is ProjectListRow.Group -> ProjectGroupRow(row = row, actions = groupActions)
+								is ProjectListRow.Project -> ProjectIndexRow(
+									isWide = isWide,
+									projectData = row.data,
+									onProjectClick = component::selectProject,
+									onProjectAltClick = component::showProjectDelete,
+									onProjectRenameClick = component::showProjectRename,
+									onTagClick = onTagClick,
+									onProjectMoveClick = { component.showMoveToGroup(MoveTarget.Project(it)) },
+									onProjectSyncClick = component::setProjectSync,
+									depth = row.depth,
+									groupPath = row.groupPath,
+									isServerSynced = isServerSynced,
+								)
+							}
+						}
+					}
+					if (rows.isEmpty()) {
+						// Centred in the space above the bottom create bar, not behind it.
+						HdPageEmpty(
+							text = (if (libraryEmpty) Res.string.project_select_project_list_empty
+								else Res.string.projects_list_no_matches).get(),
+							modifier = Modifier.padding(bottom = if (isWide) 0.dp else createBarState.height),
 						)
 					}
+					MpScrollBarList(
+						modifier = scrollBarOverlay(),
+						state = listState,
+					)
+
+					BottomCreateBar(
+						state = createBarState,
+						visible = createBarVisible,
+						onCreate = { component.showCreate() },
+						onCreateGroup = { component.showGroupCreate(null) },
+						horizontalPadding = horizontalPadding,
+					)
 				}
 			}
-			if (rows.isEmpty()) {
-				// Centred in the space above the bottom create bar, not behind it.
-				HdPageEmpty(
-					text = (if (libraryEmpty) Res.string.project_select_project_list_empty
-						else Res.string.projects_list_no_matches).get(),
-					modifier = Modifier.padding(bottom = if (isWide) 0.dp else createBarState.height),
-				)
-			}
-			MpScrollBarList(
-				modifier = scrollBarOverlay(),
-				state = listState,
-			)
-
-			BottomCreateBar(
-				state = createBarState,
-				visible = createBarVisible,
-				onCreate = { component.showCreate() },
-				onCreateGroup = { component.showGroupCreate(null) },
-				horizontalPadding = horizontalPadding,
-			)
 		}
 	}
 
@@ -480,6 +495,9 @@ private fun BoxScope.BottomCreateBar(
 	}
 }
 
+/** Marks the split button's arrow for the New group coach mark; plain when there is nothing to group. */
+private val LocalNewGroupAnchor = compositionLocalOf<Modifier> { Modifier }
+
 /** "+ New project ▾": the menu holds New group, which used to be a separate folder icon. */
 @Composable
 private fun NewProjectButton(
@@ -499,7 +517,7 @@ private fun NewProjectButton(
 		menuContentDescription = Res.string.projects_list_create_menu.get(),
 		modifier = modifier,
 		mainModifier = Modifier.testTag(CreateProjectButtonTestTag),
-		menuModifier = Modifier.testTag(CreateGroupButtonTestTag),
+		menuModifier = Modifier.testTag(CreateGroupButtonTestTag).then(LocalNewGroupAnchor.current),
 		stretch = stretch,
 		height = height,
 	)

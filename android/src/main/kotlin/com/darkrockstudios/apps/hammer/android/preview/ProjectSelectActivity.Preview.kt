@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.android.preview
 
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.arkivanov.decompose.Child.Created
@@ -30,7 +32,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import org.jetbrains.compose.resources.StringResource
 
 
-val projectListComponent = object : ProjectsList {
+val projectListComponent: ProjectsList = object : ProjectsList, ScreenTipsHost by NoScreenTips {
 	override val state: Value<ProjectsList.State> =
 		MutableValue(
 			ProjectsList.State(

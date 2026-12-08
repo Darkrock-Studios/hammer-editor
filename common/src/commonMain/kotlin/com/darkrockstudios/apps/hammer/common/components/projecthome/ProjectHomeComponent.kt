@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.ComponentToaster
 import com.darkrockstudios.apps.hammer.common.components.ComponentToasterImpl
 import com.darkrockstudios.apps.hammer.common.components.ProjectComponentBase
+import com.darkrockstudios.apps.hammer.common.components.nux.screenTips
 import com.darkrockstudios.apps.hammer.common.components.projectroot.CloseConfirm
 import com.darkrockstudios.apps.hammer.common.data.*
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
@@ -17,6 +18,8 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesService
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupDef
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
@@ -79,6 +82,12 @@ class ProjectHomeComponent(
 	private val projectDisabledPlugins: ProjectDisabledPluginsUseCase by projectInject()
 	private val projectDataRepository: ProjectDataRepository by projectInject()
 	private val imagesService: ImagesService by projectInject()
+	private val nuxRepository: NuxRepository by inject()
+
+	private val tips = screenTips(nuxRepository, TIPS, scope, dispatcherMain)
+	override val offeredHints = tips.offeredHints
+	override fun dismissHint(hint: NuxHint) = tips.dismissHint(hint)
+	override fun turnOffTips() = tips.turnOffTips()
 
 	// Read on export lookups, which cannot wait on a file.
 	private var disabledPlugins = emptySet<String>()
@@ -461,3 +470,9 @@ class ProjectHomeComponent(
 	override fun onBack() = contentRouter.onBack()
 }
 
+private val TIPS = listOf(
+	NuxHint.ProjectHomeHelp,
+	NuxHint.ProjectHomeExport,
+	NuxHint.ProjectHomeSettings,
+	NuxHint.ProjectHomeImages,
+)

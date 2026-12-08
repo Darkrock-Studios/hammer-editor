@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.projectselection.projectslist
 
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import com.arkivanov.decompose.router.slot.ChildSlot
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.base.GroupId
@@ -22,7 +23,7 @@ import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-interface ProjectsList : HammerComponent, ComponentToaster {
+interface ProjectsList : HammerComponent, ComponentToaster, ScreenTipsHost {
 	val state: Value<State>
 	val modalRouterState: Value<ChildSlot<ProjectListModalRouter.Config, ModalDestination>>
 

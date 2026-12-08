@@ -3,11 +3,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +45,7 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.Rule
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
@@ -275,6 +279,38 @@ class HdCoachMarkTest {
 
 		assertTrue(callout.bottom <= element.top || callout.top >= element.bottom)
 		assertTrue(callout.top >= host.top && callout.bottom <= host.bottom)
+	}
+
+	@Test
+	fun `a mark waits while its element is scrolled partly out of a scroll container`() {
+		lateinit var scroll: ScrollState
+		compose.setContent {
+			AppTheme(settings = GlobalSettings(projectsDirectory = "/projects"), useDarkTheme = false) {
+				val anchors = rememberHdCoachMarkAnchors()
+				scroll = rememberScrollState()
+				HdCoachMarkHost(
+					anchors = anchors,
+					activeKey = "row",
+					title = "Title",
+					body = "Body",
+					dismissLabel = "Got it",
+					onDismiss = {},
+					modifier = Modifier.size(width = 360.dp, height = 420.dp),
+				) {
+					Column(Modifier.size(width = 360.dp, height = 300.dp).verticalScroll(scroll)) {
+						Box(Modifier.size(width = 360.dp, height = 100.dp))
+						Box(Modifier.size(width = 360.dp, height = 48.dp).hdCoachMarkAnchor(anchors, "row"))
+						Box(Modifier.size(width = 360.dp, height = 600.dp))
+					}
+				}
+			}
+		}
+		compose.onNodeWithTag(HD_COACH_MARK_TAG).assertIsDisplayed()
+
+		compose.runOnIdle { runBlocking { scroll.scrollTo(with(compose.density) { 124.dp.roundToPx() }) } }
+		compose.waitForIdle()
+
+		compose.onNodeWithTag(HD_COACH_MARK_TAG).assertDoesNotExist()
 	}
 
 	@Test

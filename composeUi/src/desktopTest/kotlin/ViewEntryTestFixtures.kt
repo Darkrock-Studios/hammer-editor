@@ -1,3 +1,5 @@
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import com.arkivanov.decompose.router.slot.ChildSlot
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -11,7 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImageAddResult
 
-internal class FakeViewEntry(initial: ViewEntry.State) : ViewEntry {
+internal class FakeViewEntry(initial: ViewEntry.State) : ViewEntry, ScreenTipsHost by NoScreenTips {
 	private val _state = MutableValue(initial)
 	override val state: Value<ViewEntry.State> = _state
 	override val renameSlot: Value<ChildSlot<*, RenameEntry>> = MutableValue(ChildSlot<Any, RenameEntry>())

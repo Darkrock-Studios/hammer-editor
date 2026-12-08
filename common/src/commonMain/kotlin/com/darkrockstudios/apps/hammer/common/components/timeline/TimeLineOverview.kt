@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.components.timeline
 
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
@@ -14,7 +15,7 @@ import com.darkrockstudios.apps.hammer.common.timeline.layout.TimelineFrame
 import com.darkrockstudios.apps.hammer.common.timeline.layout.TimelineView
 
 /** The selected timeline's events, or those in the deleted-timeline bucket. */
-interface TimeLineOverview {
+interface TimeLineOverview : ScreenTipsHost {
 	val state: Value<State>
 
 	/** The selected timeline's tags, most used first. */
