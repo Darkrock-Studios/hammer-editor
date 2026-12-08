@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 const val HD_COACH_MARK_TAG = "HdCoachMark"
@@ -87,7 +88,14 @@ private class CoachMarkAnchorNode(
 
 	override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
 		val bounds = coordinates.boundsInRoot()
-		if (bounds != written) {
+		val full = Rect(coordinates.positionInRoot(), coordinates.size.toSize())
+		// boundsInRoot is clipped by ancestors, so a target scrolled partly out of view differs from its full rect.
+		val visible = bounds.isEmpty.not() &&
+			abs(bounds.left - full.left) <= 1f && abs(bounds.top - full.top) <= 1f &&
+			abs(bounds.right - full.right) <= 1f && abs(bounds.bottom - full.bottom) <= 1f
+		if (!visible) {
+			forget()
+		} else if (bounds != written) {
 			anchors.bounds[key] = bounds
 			written = bounds
 		}

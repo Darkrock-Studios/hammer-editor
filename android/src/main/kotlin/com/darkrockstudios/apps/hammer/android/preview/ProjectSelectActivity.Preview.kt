@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import org.jetbrains.compose.resources.StringResource
 
 
-val projectListComponent = object : ProjectsList, ScreenTipsHost by NoScreenTips {
+val projectListComponent: ProjectsList = object : ProjectsList, ScreenTipsHost by NoScreenTips {
 	override val state: Value<ProjectsList.State> =
 		MutableValue(
 			ProjectsList.State(
