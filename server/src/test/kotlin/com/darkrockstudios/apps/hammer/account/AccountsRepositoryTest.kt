@@ -248,8 +248,8 @@ class AccountsRepositoryTest : BaseTest() {
 		assertTrue(isFailure(wrongPassword))
 		assertTrue(isFailure(unknownAccount))
 		assertEquals(
-			(wrongPassword.displayMessage as? ServerMessage.Resource)?.r?.joinToString("|"),
-			(unknownAccount.displayMessage as? ServerMessage.Resource)?.r?.joinToString("|"),
+			(wrongPassword.displayMessage as? ServerMessage.Resource)?.r?.key,
+			(unknownAccount.displayMessage as? ServerMessage.Resource)?.r?.key,
 			"Login must not reveal whether the account exists",
 		)
 	}

@@ -73,7 +73,6 @@ koin_plugin = "1.2.3"
 
 ktor = "3.6.1"
 ktor_plugin = "3.6.1"
-ktor_i18n = "2.0.0"
 
 okio = "3.18.2"
 slf4jSimple = "2.0.20"
@@ -287,7 +286,6 @@ ktor_htmx = { group = "io.ktor", name = "ktor-htmx", version.ref = "ktor" }
 ktor_htmx_html = { group = "io.ktor", name = "ktor-htmx-html", version.ref = "ktor" }
 ktor_server_htmx = { group = "io.ktor", name = "ktor-server-htmx", version.ref = "ktor" }
 
-ktor_server_i18n = { group = "com.github.aymanizz", name = "ktor-i18n", version.ref = "ktor_i18n" }
 
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 
@@ -427,7 +425,6 @@ ktor_server = [
 	"ktor_server_jetty_jakarta",
 	"ktor_server_httpredirect",
 	"ktor_server_websockets",
-	"ktor_server_i18n",
 	"ktor_server_requestvalidation",
 ]
 essenty = [

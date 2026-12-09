@@ -1,37 +1,67 @@
 package com.darkrockstudios.apps.hammer.plugins
 
 import com.darkrockstudios.apps.hammer.utilities.ResUtils
-import com.github.aymanizz.ktori18n.I18n
-import com.github.aymanizz.ktori18n.KeyGenerator
-import com.github.aymanizz.ktori18n.MessageResolver
-import com.github.aymanizz.ktori18n.ResourceBundleMessageResolver
 import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.util.*
+import org.jetbrains.annotations.PropertyKey
+import java.text.MessageFormat
 import java.util.*
 
-fun Application.configureLocalization() {
-	install(I18n) {
-		supportedLocales = ResUtils.getTranslatedLocales()
-		defaultLocale = Locale.ENGLISH
-		messageResolver = EnglishFallbackMessageResolver()
-		//useOfCookie = true
-		//useOfRedirection = true
-		//excludePrefixes("/api")
+const val DEFAULT_RESOURCE_BUNDLE = "i18n.Messages"
+
+/** A key into the default message bundle. */
+class R(@PropertyKey(resourceBundle = DEFAULT_RESOURCE_BUNDLE) val key: String)
+
+class Localization(
+	private val supportedLocales: List<Locale>,
+	private val defaultLocale: Locale,
+	private val bundle: String = DEFAULT_RESOURCE_BUNDLE,
+) {
+	init {
+		require(defaultLocale in supportedLocales) { "default locale must be one of the supported locales" }
+	}
+
+	fun negotiate(acceptLanguage: String?): Locale {
+		val ranges = try {
+			acceptLanguage?.let { Locale.LanguageRange.parse(it) }
+		} catch (_: IllegalArgumentException) {
+			null
+		} ?: emptyList()
+
+		// Ranges are tried in priority order. Lookup matches a more specific range
+		// (de-DE) to a broader locale (de), filtering a broader range (pt) to a regional one (pt_BR).
+		for (range in ranges) {
+			if (range.weight <= 0.0 || range.range == "*") continue
+			val single = listOf(range)
+			val match = Locale.lookup(single, supportedLocales) ?: Locale.filter(single, supportedLocales).firstOrNull()
+			if (match != null) return match
+		}
+		return defaultLocale
+	}
+
+	/** A locale bundle has no parent to inherit from, so keys its translation lacks resolve against English. */
+	fun translate(locale: Locale, key: String, vararg args: Any): String {
+		val message = try {
+			ResourceBundle.getBundle(bundle, locale).getString(key)
+		} catch (e: MissingResourceException) {
+			if (locale.language == Locale.ENGLISH.language) throw e
+			ResourceBundle.getBundle(bundle, Locale.ENGLISH).getString(key)
+		}
+		return if (args.isEmpty()) message else MessageFormat(message, locale).format(args)
 	}
 }
 
-/**
- * A locale bundle has no parent bundle to inherit from, so a key its translation
- * doesn't carry yet resolves against English rather than throwing
- * MissingResourceException at the caller.
- */
-private class EnglishFallbackMessageResolver : MessageResolver {
-	private val delegate = ResourceBundleMessageResolver()
+private val LocalizationKey = AttributeKey<Localization>("Localization")
 
-	override fun t(locale: Locale, keyGenerator: KeyGenerator, vararg args: Any): String =
-		try {
-			delegate.t(locale, keyGenerator, *args)
-		} catch (e: MissingResourceException) {
-			if (locale.language == Locale.ENGLISH.language) throw e
-			delegate.t(Locale.ENGLISH, keyGenerator, *args)
-		}
+fun Application.configureLocalization() {
+	// ResourceBundle falls back to the JVM default locale for languages we don't ship.
+	Locale.setDefault(Locale.ENGLISH)
+	attributes.put(LocalizationKey, Localization(ResUtils.getTranslatedLocales(), Locale.ENGLISH))
 }
+
+val ApplicationCall.locale: Locale
+	get() = application.attributes[LocalizationKey].negotiate(request.acceptLanguage())
+
+fun ApplicationCall.t(r: R, vararg args: Any): String =
+	application.attributes[LocalizationKey].translate(locale, r.key, *args)
