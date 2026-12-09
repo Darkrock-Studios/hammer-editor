@@ -44,6 +44,16 @@ class LocalizationTest {
 	}
 
 	@Test
+	fun `excluding a sibling region keeps the broader locale`() {
+		assertEquals(Locale.GERMAN, localization.negotiate("de-DE, de-AT;q=0, en;q=0.5"))
+	}
+
+	@Test
+	fun `excluding the only regional locale does not select it`() {
+		assertEquals(Locale.ENGLISH, localization.negotiate("pt, pt-BR;q=0"))
+	}
+
+	@Test
 	fun `zero weight range for an unrelated language changes nothing`() {
 		assertEquals(brazilian, localization.negotiate("pt, fr;q=0"))
 	}

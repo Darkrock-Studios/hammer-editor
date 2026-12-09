@@ -29,18 +29,30 @@ class Localization(
 			null
 		} ?: emptyList()
 
-		// Ranges are tried in priority order. Lookup matches a more specific range
-		// (de-DE) to a broader locale (de), filtering a broader range (pt) to a regional one (pt_BR).
-		// Zero-weight ranges (q=0) are exclusions, so they take part in every match.
-		val exclusions = ranges.filter { it.weight <= 0.0 }
+		// Zero-weight ranges (q=0) exclude locales, they never select one. The JDK matchers
+		// mishandle them alongside other ranges, so matching is done here.
+		val exclusions = ranges.filter { it.weight <= 0.0 }.map { it.range }
+		val available = supportedLocales
+			.map { it to it.toLanguageTag().lowercase() }
+			.filter { (_, tag) -> exclusions.none { tag.isWithin(it) } }
+
+		// Ranges are tried in priority order. A specific range (de-DE) falls back to its
+		// parent (de), and a broad range (pt) matches a regional locale (pt_BR).
 		for (range in ranges) {
-			if (range.weight <= 0.0 || range.range == "*") continue
-			val candidates = listOf(range) + exclusions
-			val match = Locale.lookup(candidates, supportedLocales) ?: Locale.filter(candidates, supportedLocales).firstOrNull()
-			if (match != null) return match
+			if (range.weight <= 0.0 || "*" in range.range) continue
+			var prefix = range.range
+			while (true) {
+				available.firstOrNull { (_, tag) -> tag == prefix }?.let { return it.first }
+				val cut = prefix.lastIndexOf('-')
+				if (cut < 0) break
+				prefix = prefix.substring(0, cut)
+			}
+			available.firstOrNull { (_, tag) -> tag.isWithin(range.range) }?.let { return it.first }
 		}
 		return defaultLocale
 	}
+
+	private fun String.isWithin(range: String) = this == range || startsWith("$range-")
 
 	/** A locale bundle has no parent to inherit from, so keys its translation lacks resolve against English. */
 	fun translate(locale: Locale, key: String, args: List<Any>): String {
