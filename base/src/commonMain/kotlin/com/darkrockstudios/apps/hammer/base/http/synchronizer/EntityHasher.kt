@@ -146,7 +146,7 @@ object EntityHasher {
 		return d.digest().base64Url
 	}
 
-	private fun Digest<*>.updateStoryDate(date: StoryDate, buf: ByteArray) {
+	private fun Digest.updateStoryDate(date: StoryDate, buf: ByteArray) {
 		update(date.rungs.size, buf)
 		date.rungs.keys.sorted().forEach { unit ->
 			updateSized(unit, buf)
