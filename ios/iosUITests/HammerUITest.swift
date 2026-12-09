@@ -9,8 +9,7 @@
 //  Multiplatform, so we target Compose `testTag`s: Compose Multiplatform (1.8+) maps them to iOS
 //  `accessibilityIdentifier`s automatically, loading the accessibility tree lazily the first time
 //  the iOS accessibility engine queries it — which is exactly what XCUITest does. No app-side
-//  configuration is required. `--uitesting` makes the app turn coach-mark tips off at startup,
-//  since a tip's scrim swallows the first tap on the control it dims.
+//  configuration is required. `--uitesting` is passed as a marker for any future test-only hooks.
 //
 
 import XCTest
@@ -291,7 +290,8 @@ class HammerUITest: XCTestCase {
     func createAndOpenProject(baseName: String, file: StaticString = #file, line: UInt = #line) -> String {
         let name = uniqueProjectName(baseName)
 
-        tap(Tag.createProjectButton, file: file, line: line)
+        // On a fresh install the New group tip's scrim takes the first tap, dismissing the tip.
+        tap(Tag.createProjectButton, expecting: Tag.createProjectName, file: file, line: line)
         type(name, into: Tag.createProjectName, file: file, line: line)
         // FormField submits on the IME action; the keyboard return key triggers it.
         app.typeText("\n")
