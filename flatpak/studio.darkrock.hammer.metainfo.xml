@@ -32,6 +32,17 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+        <release version="4.0.3" date="2026-12-08">
+            <description>
+                <p>- Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren&apos;t edited in</p>
+                <p>- Fix the Linux snap hanging at startup or exit when it can&apos;t write Java preferences</p>
+                <p>- Fix the `hammer` command line tool and MCP server failing to read a scene when the default draft name couldn&apos;t be loaded</p>
+                <p>- Fix the press ripple not drawing on buttons and list items that use Hammer&apos;s focus frame</p>
+                <p>- First-visit tips on the project list, scene editor, encyclopedia, timeline and project home, pointing out New group, scene drafts, find and text size, Rename Everywhere, the timeline switcher, the event peek, export, focus mode, Help, Settings and Images</p>
+                <p>- Manage plugins links to the plugin site</p>
+                <p>- Command line help now points at the command list, and a group&apos;s commands are listed under it</p>
+            </description>
+        </release>
         <release version="4.0.0" date="2026-12-06">
             <description>
                 <p>New features</p>
