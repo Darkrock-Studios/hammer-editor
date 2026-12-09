@@ -26,10 +26,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.IOException
+import kotlin.time.Duration.Companion.milliseconds
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.core.qualifier.named
@@ -216,6 +218,85 @@ class SceneMetadataPanelComponentTest : ComponentTest() {
 				sceneItem.id,
 			)
 		}
+	}
+
+	@Test
+	fun `Destroy without metadata edits does not write the scene`() = runTest(mainTestDispatcher) {
+		newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		context.destroy()
+		advanceUntilIdle()
+
+		// A write marks the scene for sync and restamps it, so an untouched scene would re-sync.
+		coVerify(exactly = 0) { sceneEditor.storeMetadata(any(), any()) }
+	}
+
+	@Test
+	fun `Destroy after a stored edit does not write the scene again`() = runTest(mainTestDispatcher) {
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateOutline("Stored edit")
+		advanceUntilIdle()
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify(exactly = 1) { sceneEditor.storeMetadata(any(), sceneItem.id) }
+	}
+
+	@Test
+	fun `An edit made while a store is writing is still flushed on destroy`() = runTest(mainTestDispatcher) {
+		lateinit var component: SceneMetadataPanelComponent
+		coEvery { sceneEditor.storeMetadata(match { it.outline == "first" }, any()) } coAnswers {
+			component.updateOutline("second")
+		}
+		component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		component.updateOutline("first")
+		advanceTimeBy(SceneMetadataPanelComponent.STORE_COOL_DOWN + 1.milliseconds)
+		runCurrent()
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify { sceneEditor.storeMetadata(match { it.outline == "second" }, sceneItem.id) }
+	}
+
+	@Test
+	fun `Destroy flushes a notes edit`() = destroyFlushes(
+		edit = { it.updateNotes("Final notes") },
+		matches = { it.notes == "Final notes" },
+	)
+
+	@Test
+	fun `Destroy flushes a draft name edit`() = destroyFlushes(
+		edit = { it.updateDraftName("Final draft") },
+		matches = { it.currentDraftName == "Final draft" },
+	)
+
+	@Test
+	fun `Destroy flushes a tag edit`() = destroyFlushes(
+		edit = { it.addTags("alpha") },
+		matches = { "alpha" in it.tags },
+	)
+
+	private fun destroyFlushes(
+		edit: (SceneMetadataPanelComponent) -> Unit,
+		matches: (SceneMetadata) -> Boolean,
+	) = runTest(mainTestDispatcher) {
+		val component = newComponent()
+		context.resume()
+		advanceUntilIdle()
+
+		edit(component)
+		context.destroy()
+		advanceUntilIdle()
+
+		coVerify { sceneEditor.storeMetadata(match { matches(it) }, sceneItem.id) }
 	}
 
 	@Test

@@ -1,0 +1,7 @@
+- Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren't edited in
+- Fix the press ripple not drawing on buttons and list items that use Hammer's focus frame
+- First-visit tips on lots of screens
+- Manage plugins links to the plugin site
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v4.0.3

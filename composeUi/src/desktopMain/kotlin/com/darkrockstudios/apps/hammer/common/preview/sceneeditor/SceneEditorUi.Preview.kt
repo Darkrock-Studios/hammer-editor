@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.preview.sceneeditor
 
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.arkivanov.decompose.value.MutableValue
@@ -54,7 +56,7 @@ fun ScreenSceneEditorUiTabletPreview() {
 internal fun fakeSceneEditor(
 	markdown: String = "The keeper steps off the ferry into a town that already knows his name.",
 	spellChecker: PlatformSpellChecker? = null,
-) = object : SceneEditor {
+): SceneEditor = object : SceneEditor, ScreenTipsHost by NoScreenTips {
 	override val state: Value<SceneEditor.State>
 		get() = MutableValue(
 			SceneEditor.State(

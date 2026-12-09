@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -49,13 +50,16 @@ internal data class HdIndication(val frameColor: Color) : IndicationNodeFactory 
 
 private class HdIndicationNode(
 	private val interactionSource: InteractionSource,
-	private val frameColor: Color,
-) : DelegatingNode(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+	frameColor: Color,
+) : DelegatingNode() {
 
-	private var focused = false
+	// A DelegatingNode that is itself a DrawModifierNode never dispatches its delegates' draws, so
+	// the frame is a delegate of its own alongside the ripple. Delegated last, it draws over it.
+	private val frame: FocusFrameNode
 
 	init {
 		delegate(ripple().create(interactionSource))
+		frame = delegate(FocusFrameNode(frameColor))
 	}
 
 	override fun onAttach() {
@@ -68,12 +72,22 @@ private class HdIndicationNode(
 					is FocusInteraction.Focus -> focuses += interaction
 					is FocusInteraction.Unfocus -> focuses -= interaction.focus
 				}
-				val now = focuses.isNotEmpty()
-				if (now != focused) {
-					focused = now
-					invalidateDraw()
-				}
+				frame.setFocused(focuses.isNotEmpty())
 			}
+		}
+	}
+}
+
+private class FocusFrameNode(
+	private val frameColor: Color,
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+
+	private var focused = false
+
+	fun setFocused(now: Boolean) {
+		if (now != focused) {
+			focused = now
+			invalidateDraw()
 		}
 	}
 

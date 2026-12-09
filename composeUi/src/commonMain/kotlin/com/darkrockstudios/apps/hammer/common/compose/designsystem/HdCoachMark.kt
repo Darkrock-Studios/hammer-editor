@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -53,6 +55,9 @@ const val HD_COACH_MARK_TAG = "HdCoachMark"
 @Stable
 class HdCoachMarkAnchors {
 	internal val bounds = mutableStateMapOf<Any, Rect>()
+
+	/** Whether an element has been laid out under [key] and not left composition since. */
+	fun isAnchored(key: Any): Boolean = key in bounds
 }
 
 @Composable
@@ -82,7 +87,12 @@ private class CoachMarkAnchorNode(
 
 	override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
 		val bounds = coordinates.boundsInRoot()
-		if (bounds != written) {
+		// boundsInRoot is clipped by ancestors, so a target scrolled partly out of view is smaller than itself.
+		val visible = !bounds.isEmpty &&
+			bounds.width >= coordinates.size.width - 1f && bounds.height >= coordinates.size.height - 1f
+		if (!visible) {
+			forget()
+		} else if (bounds != written) {
 			anchors.bounds[key] = bounds
 			written = bounds
 		}
@@ -139,12 +149,21 @@ fun HdCoachMarkHost(
 	content: @Composable () -> Unit,
 ) {
 	var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+	var hostSize by remember { mutableStateOf(Size.Zero) }
 
-	Box(modifier = modifier.onGloballyPositioned { hostOrigin = it.positionInRoot() }) {
+	Box(
+		modifier = modifier.onGloballyPositioned {
+			hostOrigin = it.positionInRoot()
+			hostSize = it.size.toSize()
+		},
+	) {
 		content()
 
 		val target = activeKey?.let { anchors.bounds[it] }?.translate(-hostOrigin)
-		if (target != null && !target.isEmpty) {
+		// An element scrolled partly out of view has no sensible spotlight, so the mark waits for it.
+		if (target != null && !target.isEmpty && target.top >= -1f && target.left >= -1f &&
+			target.bottom <= hostSize.height + 1f && target.right <= hostSize.width + 1f
+		) {
 			val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)
 			val accent = MaterialTheme.colorScheme.primary
 

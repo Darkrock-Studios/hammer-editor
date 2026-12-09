@@ -145,6 +145,27 @@ class SceneMetadataRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `Load Scene Metadata with a named draft does not resolve string resources`() =
+		runTest(mainTestDispatcher) {
+			val projDef = getProject1Def()
+			createProject(ffs, PROJECT_1_NAME)
+			createStack(projDef)
+			val stored = SceneMetadata(notes = "kept", currentDraftName = "Second Pass")
+			sceneMetadataDatasource.storeMetadata(stored, 1)
+			val repository = SceneMetadataRepository(
+				projectDef = projDef,
+				sceneMetadataDatasource = sceneMetadataDatasource,
+				projectMetadataDatasource = projectMetadataDatasource,
+				strRes = mockk {
+					coEvery { get(any<StringResource>()) } throws IllegalStateException("resource missing")
+				},
+				clock = Clock.System,
+			)
+
+			assertEquals(stored, repository.loadSceneMetadata(1))
+		}
+
+	@Test
 	fun `Store Scene Metadata marks the entity for sync`() = runTest(mainTestDispatcher) {
 		val projectMetadata = ProjectMetadata(
 			info = Info(

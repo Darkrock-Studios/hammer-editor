@@ -7,7 +7,7 @@ name: hammer-editor
 # core26 would give more headroom, but the gnome extension has no 2604 content
 # snap yet.
 base: core24
-version: '4.0.2'
+version: '4.0.3'
 summary: A simple tool for building stories
 description: |
     Hammer is a multi-platform story editor application. It's designed for
@@ -36,7 +36,10 @@ apps:
         environment:
             # JNA asks for libhunspell-1.7.so; only the versioned .so.0 is staged, which
             # JNA matches only when searching an explicit library path.
-            JAVA_TOOL_OPTIONS: -Djna.library.path=$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+            #
+            # java.util.prefs defaults to ~/.java under the passwd home (the JVM ignores $HOME),
+            # which the home plug blocks, so its lock fails; userRoot moves it into the snap.
+            JAVA_TOOL_OPTIONS: -Djna.library.path=$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR -Djava.util.prefs.userRoot=$SNAP_USER_COMMON
             DICPATH: $SNAP/usr/share/hunspell
         plugs:
             - home

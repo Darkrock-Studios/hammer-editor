@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.preview.projectselection
 
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -234,7 +236,7 @@ fun fakeProjectsList(
 	isServerSynced: Boolean = false,
 	groups: List<GroupData> = emptyList(),
 	placement: Map<ProjectId, GroupId?> = emptyMap(),
-) = object : ProjectsList {
+): ProjectsList = object : ProjectsList, ScreenTipsHost by NoScreenTips {
 	override val state: Value<ProjectsList.State> = MutableValue(
 		ProjectsList.State(
 			projects = projects,

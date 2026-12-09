@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -35,3 +36,5 @@ fun rememberRootSnackbarHostState(): RootSnackbarHostState {
 	val snackbarHostState = remember { SnackbarHostState() }
 	return remember { RootSnackbarHostState(snackbarHostState, scope) }
 }
+/** The enclosing screen's snackbar for composables that are not handed one; null where none was provided. */
+val LocalRootSnackbar = staticCompositionLocalOf<RootSnackbarHostState?> { null }

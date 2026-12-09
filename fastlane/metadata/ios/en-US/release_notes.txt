@@ -1,1 +1,4 @@
-4.0!
+- Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren't edited in
+- Fix the press ripple not drawing on buttons and list items that use Hammer's focus frame
+- First-visit tips on the project list, scene editor, encyclopedia, timeline and project home, pointing out New group, scene drafts, find and text size, Rename Everywhere, the timeline switcher, the event peek, export, focus mode, Help, Settings and Images
+- Manage plugins links to the plugin site

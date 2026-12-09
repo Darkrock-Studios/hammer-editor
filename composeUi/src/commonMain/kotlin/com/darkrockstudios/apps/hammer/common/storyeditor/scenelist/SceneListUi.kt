@@ -685,6 +685,8 @@ private fun anchorableTip(
 				inView.firstOrNull { it.contentType == SceneItem.Type.Scene }
 
 			NuxHint.SceneListReorder -> inView.firstOrNull()
+
+			else -> null
 		}
 		(row?.key as? Int)?.let { ShownTip(hint, it) }
 	}

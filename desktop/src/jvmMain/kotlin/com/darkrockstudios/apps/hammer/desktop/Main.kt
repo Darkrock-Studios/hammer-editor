@@ -106,10 +106,14 @@ private fun setupLogging(appScope: CoroutineScope) {
 private fun installGlobalExceptionHandler() {
 	val previous = Thread.getDefaultUncaughtExceptionHandler()
 	Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+		if (isPrefsSyncFailure(throwable)) {
+			runCatching { Napier.w("Preferences could not sync on thread '${thread.name}'", throwable) }
+			return@setDefaultUncaughtExceptionHandler
+		}
 		runCatching { Napier.e("Uncaught exception on thread '${thread.name}', terminating", throwable) }
 		runCatching { writeCrashDump(thread, throwable) }
 		runCatching { previous?.uncaughtException(thread, throwable) }
-		exitProcess(1)
+		terminate(1)
 	}
 }
 

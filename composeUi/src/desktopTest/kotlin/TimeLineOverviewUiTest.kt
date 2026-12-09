@@ -1,3 +1,15 @@
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.common.data.nux.NuxHint
+import com.darkrockstudios.apps.hammer.scene_list_tip_dismiss
+import com.darkrockstudios.apps.hammer.timeline_tip_hover_title
+import com.darkrockstudios.apps.hammer.timeline_tip_switcher_title
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import androidx.compose.ui.test.performClick
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -96,7 +108,8 @@ class TimeLineOverviewUiTest : BaseTest() {
 		timelines: List<TimelineSummary> = emptyList(),
 		selection: TimelineSelection = TimelineSelection.Main,
 		orphanCount: Int = 0,
-	) : TimeLineOverview {
+		tips: ScreenTipsHost = NoScreenTips,
+	) : TimeLineOverview, ScreenTipsHost by tips {
 		private val _state = MutableValue(
 			TimeLineOverview.State(
 				rows = rows,
@@ -848,6 +861,48 @@ class TimeLineOverviewUiTest : BaseTest() {
 
 		assertEquals(before, besideTheSiege(), "the press is still held, but its peek ended")
 		compose.onNodeWithTag(HitTarget.Band(3).testTag()).performTouchInput { up() }
+	}
+
+	private class OfferedTips(vararg hints: NuxHint) : ScreenTipsHost {
+		override val offeredHints: Value<ImmutableList<NuxHint>> = MutableValue(persistentListOf(*hints))
+		val dismissed = mutableListOf<NuxHint>()
+		override fun dismissHint(hint: NuxHint) {
+			dismissed += hint
+		}
+
+		override fun turnOffTips() {}
+	}
+
+	@Test
+	fun `The switcher tip points at the title and dismisses as itself`() {
+		val tips = OfferedTips(NuxHint.TimelineSwitcher)
+		showOverview(FakeOverview(emptyList(), tips = tips))
+
+		compose.onNodeWithText(runBlocking { getString(Res.string.timeline_tip_switcher_title) }).assertIsDisplayed()
+		compose.onNodeWithText(runBlocking { getString(Res.string.scene_list_tip_dismiss) }).performClick()
+
+		assertEquals(listOf(NuxHint.TimelineSwitcher), tips.dismissed)
+	}
+
+	@Test
+	fun `The hover tip waits for a drawing with an event to point at`() {
+		val hoverTitle = runBlocking { getString(Res.string.timeline_tip_hover_title) }
+		showOverview(FakeOverview(emptyList(), tips = OfferedTips(NuxHint.TimelineEventHover)))
+		compose.onNodeWithText(hoverTitle).assertDoesNotExist()
+	}
+
+	@Test
+	fun `The hover tip points at an event in the drawing`() {
+		val rows = listOf(
+			datedRow(TimeLineEvent(id = 1, order = 0, title = "Siege"), year = 1),
+			datedRow(TimeLineEvent(id = 2, order = 1, title = "Croquet"), year = 2),
+		)
+		showOverview(
+			FakeOverview(rows, mode = TimelineMode.DATED, tips = OfferedTips(NuxHint.TimelineEventHover)),
+			screen = desktopScreen,
+		)
+
+		compose.onNodeWithText(runBlocking { getString(Res.string.timeline_tip_hover_title) }).assertIsDisplayed()
 	}
 
 	private val eightPeople = (1..8).map { CatalogItem(CatalogKind.Entry, 100 + it, "Person $it", entryType = EntryType.PERSON) }

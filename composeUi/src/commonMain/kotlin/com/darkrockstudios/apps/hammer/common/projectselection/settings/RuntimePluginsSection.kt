@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Output
 import androidx.compose.material.icons.outlined.Spellcheck
@@ -44,6 +45,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
@@ -55,6 +58,7 @@ import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectRoot
 import com.darkrockstudios.apps.hammer.common.compose.AnimatedDialog
 import com.darkrockstudios.apps.hammer.common.compose.LocalScreenCharacteristic
 import com.darkrockstudios.apps.hammer.common.compose.SimpleConfirm
+import com.darkrockstudios.apps.hammer.base.PLUGINS_URL
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.WindowWidthSizeClass
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdDropdownMenu
@@ -63,6 +67,7 @@ import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineDia
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineToggleRow
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMetaText
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdQuietButton
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdSettingGroup
 import com.darkrockstudios.apps.hammer.common.compose.lastOf
 import com.darkrockstudios.apps.hammer.common.compose.linkify
@@ -256,6 +261,14 @@ internal fun ColumnScope.RuntimePluginsList(
 
 	HdHairlineButton(label = Res.string.plugin_runtime_install.get(), onClick = onInstall)
 
+	val uriHandler = LocalUriHandler.current
+	HdQuietButton(
+		onClick = { uriHandler.openUri(PLUGINS_URL) },
+		label = Res.string.plugin_runtime_get.get(),
+		trailingIcon = Icons.Outlined.ArrowOutward,
+		modifier = Modifier.testTag(GET_PLUGINS_TAG),
+	)
+
 	failure?.let { message ->
 		Text(
 			text = Res.string.plugin_install_failed.get(message),
@@ -282,6 +295,8 @@ internal fun ColumnScope.RuntimePluginsList(
 
 /** [size] is the package's, which is what installing it keeps. */
 private class PendingInstall(val path: Path, val plugin: PluginPackage, val size: Long)
+
+internal const val GET_PLUGINS_TAG = "get-plugins"
 
 private const val BYTES_PER_KB = 1024L
 private const val BYTES_PER_MB = 1024L * 1024

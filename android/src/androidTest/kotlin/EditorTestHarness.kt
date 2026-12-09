@@ -18,7 +18,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.darkrockstudios.apps.hammer.android.ProjectRootActivity
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
+import kotlinx.coroutines.runBlocking
 import org.koin.java.KoinJavaComponent.getKoin
 import java.io.IOException
 
@@ -44,8 +46,11 @@ object EditorTestHarness {
 		return result.data
 	}
 
-	fun launchEditor(projectDef: ProjectDef): ActivityScenario<ProjectRootActivity> =
-		ActivityScenario.launch(ProjectRootActivity.createIntent(context(), projectDef))
+	/** Tips are turned off first: a coach mark's callout can sit over the control a test is about to tap. */
+	fun launchEditor(projectDef: ProjectDef): ActivityScenario<ProjectRootActivity> {
+		runBlocking { getKoin().get<GlobalSettingsStore>().updateSettings { it.copy(tipsEnabled = false) } }
+		return ActivityScenario.launch(ProjectRootActivity.createIntent(context(), projectDef))
+	}
 
 	/** Finish + idle before deleting: the project-scope close flushes scene buffers and racing it crashes. */
 	fun teardown(scenario: ActivityScenario<ProjectRootActivity>, projectDef: ProjectDef) {

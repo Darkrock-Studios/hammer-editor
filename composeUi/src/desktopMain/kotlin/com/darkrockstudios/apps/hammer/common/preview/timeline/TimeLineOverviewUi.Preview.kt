@@ -1,5 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.preview.timeline
 
+import com.darkrockstudios.apps.hammer.common.components.nux.NoScreenTips
+import com.darkrockstudios.apps.hammer.common.components.nux.ScreenTipsHost
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -252,7 +254,7 @@ fun ScreenTimeLineOverviewUiPhoneSwitcherPreview() {
 
 private val component = PreviewOverview(TimeLineOverview.State(rows = previewRows, lanes = previewLaneCounts))
 
-private class PreviewOverview(initial: TimeLineOverview.State) : TimeLineOverview {
+private class PreviewOverview(initial: TimeLineOverview.State) : TimeLineOverview, ScreenTipsHost by NoScreenTips {
 	override val state: Value<TimeLineOverview.State> = MutableValue(initial)
 	override val rankedTags: Value<List<TagCount>> = MutableValue(
 		listOf(
