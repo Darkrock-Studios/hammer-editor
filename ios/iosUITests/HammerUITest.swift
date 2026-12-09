@@ -9,7 +9,8 @@
 //  Multiplatform, so we target Compose `testTag`s: Compose Multiplatform (1.8+) maps them to iOS
 //  `accessibilityIdentifier`s automatically, loading the accessibility tree lazily the first time
 //  the iOS accessibility engine queries it — which is exactly what XCUITest does. No app-side
-//  configuration is required. `--uitesting` is passed as a marker for any future test-only hooks.
+//  configuration is required. `--uitesting` makes the app turn coach-mark tips off at startup,
+//  since a tip's scrim swallows the first tap on the control it dims.
 //
 
 import XCTest
