@@ -31,10 +31,12 @@ class Localization(
 
 		// Ranges are tried in priority order. Lookup matches a more specific range
 		// (de-DE) to a broader locale (de), filtering a broader range (pt) to a regional one (pt_BR).
+		// Zero-weight ranges (q=0) are exclusions, so they take part in every match.
+		val exclusions = ranges.filter { it.weight <= 0.0 }
 		for (range in ranges) {
 			if (range.weight <= 0.0 || range.range == "*") continue
-			val single = listOf(range)
-			val match = Locale.lookup(single, supportedLocales) ?: Locale.filter(single, supportedLocales).firstOrNull()
+			val candidates = listOf(range) + exclusions
+			val match = Locale.lookup(candidates, supportedLocales) ?: Locale.filter(candidates, supportedLocales).firstOrNull()
 			if (match != null) return match
 		}
 		return defaultLocale

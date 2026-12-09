@@ -34,8 +34,18 @@ class LocalizationTest {
 	}
 
 	@Test
-	fun `wildcard and zero weight ranges are ignored`() {
-		assertEquals(Locale.GERMAN, localization.negotiate("*, fr;q=0, de;q=0.5"))
+	fun `wildcard ranges are ignored`() {
+		assertEquals(Locale.GERMAN, localization.negotiate("*, de;q=0.5"))
+	}
+
+	@Test
+	fun `zero weight range excludes a locale from a broader match`() {
+		assertEquals(Locale.GERMAN, localization.negotiate("pt;q=1, pt-BR;q=0, de;q=0.5"))
+	}
+
+	@Test
+	fun `zero weight range for an unrelated language changes nothing`() {
+		assertEquals(brazilian, localization.negotiate("pt, fr;q=0"))
 	}
 
 	@Test
