@@ -41,15 +41,17 @@ class Localization(
 	}
 
 	/** A locale bundle has no parent to inherit from, so keys its translation lacks resolve against English. */
-	fun translate(locale: Locale, key: String, vararg args: Any): String {
+	fun translate(locale: Locale, key: String, args: List<Any>): String {
 		val message = try {
 			ResourceBundle.getBundle(bundle, locale).getString(key)
 		} catch (e: MissingResourceException) {
 			if (locale.language == Locale.ENGLISH.language) throw e
 			ResourceBundle.getBundle(bundle, Locale.ENGLISH).getString(key)
 		}
-		return if (args.isEmpty()) message else MessageFormat(message, locale).format(args)
+		return if (args.isEmpty()) message else MessageFormat(message, locale).format(args.toTypedArray())
 	}
+
+	fun translate(locale: Locale, key: String, vararg args: Any): String = translate(locale, key, args.asList())
 }
 
 private val LocalizationKey = AttributeKey<Localization>("Localization")
@@ -63,5 +65,7 @@ fun Application.configureLocalization() {
 val ApplicationCall.locale: Locale
 	get() = application.attributes[LocalizationKey].negotiate(request.acceptLanguage())
 
-fun ApplicationCall.t(r: R, vararg args: Any): String =
-	application.attributes[LocalizationKey].translate(locale, r.key, *args)
+fun ApplicationCall.t(r: R, args: List<Any>): String =
+	application.attributes[LocalizationKey].translate(locale, r.key, args)
+
+fun ApplicationCall.t(r: R, vararg args: Any): String = t(r, args.asList())

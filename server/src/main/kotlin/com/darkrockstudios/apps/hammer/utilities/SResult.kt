@@ -65,7 +65,7 @@ sealed class ServerMessage {
 		val r: R = res
 		val args: List<Any> = inArgs
 
-		override suspend fun text(call: ApplicationCall): String = call.t(r, *args.toTypedArray())
+		override suspend fun text(call: ApplicationCall): String = call.t(r, args)
 	}
 
 	/** Text already resolved by the caller, e.g. by a plugin from its own resource bundle. */
