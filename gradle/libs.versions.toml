@@ -10,10 +10,10 @@ jvm = "21"
 desktopRuntimeJvm = "25"
 kache = "2.1.1"
 kotlin = "2.4.21"
-serialization = "1.12.0"
+serialization = "1.13.0"
 
 # Android
-android_gradle_plugin = "9.5.1"
+android_gradle_plugin = "9.5.3"
 android_sdk_compile = "37"
 android_sdk_compileMinor = "1"
 android_sdk_target = "37"
@@ -29,19 +29,19 @@ appdirs = "1.5.0"
 cache4k = "0.14.0"
 core = "1.7.0"
 coreKtx = "1.19.1"
-cryptohash = "1.0.2"
+cryptohash = "2.0.0"
 androidx-security-crypto = "1.1.0"
 glance = "1.2.0"
 androix-junit = "1.3.0"
 junit = "6.1.3"
 asm = "9.11.1"
-clikt = "5.1.0"
+clikt = "5.2.1"
 kotlinx_atomicfu = "0.33.0"
 kotlinx_collections_immutable = "0.5.2"
 markdown = "0.7.18"
 rtfParserKmp = "1.1.0"
 epub4kmp = "1.0.0"
-pdfkmp = "1.3.1"
+pdfkmp = "1.3.2"
 xmlutil = "1.0.2.1"
 poi = "6.0.0"
 kotlinx_html = "0.12.0"
@@ -55,7 +55,7 @@ datetime = "0.8.0"
 napier = "2.7.1"
 jetbrains_compose = "1.13.0"
 compose_compiler_report_generator = "1.5.0"
-composeai_preview = "2.89.0"
+composeai_preview = "2.109.2"
 jetbrains_kover = "0.9.11"
 
 moko_permissions = "0.20.1"
@@ -63,59 +63,60 @@ moko_permissions = "0.20.1"
 decompose = "3.6.2"
 essenty = "2.7.1" # This should match whatever decompose is referncing internally
 
-filekit = "0.17.0"
+filekit = "0.17.1"
 coil = "3.6.3"
 telephoto = "0.19.0"
 kmpalette = "3.1.0"
 
 koin_bom = "4.2.2"
-koin_plugin = "1.2.3"
+koin_plugin = "1.2.4"
 
-ktor = "3.6.1"
-ktor_plugin = "3.6.1"
+ktor = "3.6.2"
+ktor_plugin = "3.6.2"
 
 okio = "3.18.2"
 slf4jSimple = "2.0.20"
 turbine = "1.2.1"
 work-runtime-ktx = "2.12.0"
-wear_compose = "1.7.1"
+wear_compose = "1.7.2"
 wear_input = "1.2.0"
 wear_tiles = "1.6.2"
 wear_protolayout = "1.4.2"
 wear_complications = "1.3.0"
 concurrent_futures = "1.3.0"
 play_services_wearable = "20.0.1"
-lifecycle_process = "2.11.0"
+lifecycle_process = "2.11.1"
 core_splashscreen = "1.2.0"
 
-mockk = "1.14.12"
+mockk = "1.14.13"
 konsist = "0.18.1"
 
 tomlkt = "0.5.0"
 chasm = "2.5.0"
 
 krypto = "4.0.10"
-owasp_html_sanitizer = "20261107.1"
+owasp_html_sanitizer = "20261110.1"
 zxing = "3.5.4"
+jakarta_mail = "2.0.5"
 
 sqldelight = "2.4.1"
-postgresql_jdbc = "42.7.14"
+postgresql_jdbc = "42.7.15"
 hikaricp = "7.1.0"
-embedded_postgres = "2.2.2"
-embedded_postgres_binaries = "18.6.0"
+embedded_postgres = "2.2.3"
+embedded_postgres_binaries = "18.7.0"
 testcontainers = "2.0.5"
 buildconfig = "6.1.2"
 resources = "1.1.0"
 aboutlibraries = "15.3.0"
-logback_classic = "1.6.6"
+logback_classic = "1.6.8"
 multiplatform_settings = "1.3.0"
 korge-core = "6.0.0"
-bouncycastle = "1.86"
+bouncycastle = "1.87"
 
 compose-texteditor = "3.7.1"
 kotlin-multiplatform-diff = "1.4.0"
-platform-spellcheckerkt = "1.4.0"
-nucleus = "3.0.2"
+platform-spellcheckerkt = "1.5.0"
+nucleus = "3.0.4"
 colorpicker-compose = "1.3.0"
 material-kolor = "5.0.1"
 cairn = "0.5.0"
@@ -142,7 +143,7 @@ cryptography-provider-jdk = { module = "dev.whyoleg.cryptography:cryptography-pr
 jetbrains_compose_runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "jetbrains_compose" }
 jetbrains_compose_foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "jetbrains_compose" }
 jetbrains_compose_material = { module = "org.jetbrains.compose.material:material", version.ref = "jetbrains_compose" }
-jetbrains_compose_material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.9.0" }
+jetbrains_compose_material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.13.0" }
 jetbrains_compose_material_icons_extended = { module = "org.jetbrains.compose.material:material-icons-extended", version = "1.7.3" }
 jetbrains_compose_animation = { module = "org.jetbrains.compose.animation:animation", version.ref = "jetbrains_compose" }
 jetbrains_compose_animation_graphics = { module = "org.jetbrains.compose.animation:animation-graphics", version.ref = "jetbrains_compose" }
@@ -166,7 +167,7 @@ kmpalette_extensions_file = { group = "com.kmpalette", name = "extensions-file",
 colorpicker_compose = { group = "com.github.skydoves", name = "colorpicker-compose", version.ref = "colorpicker-compose" }
 material_kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "material-kolor" }
 
-jakarta-mail = { module = "com.sun.mail:jakarta.mail", version = "2.0.2" }
+jakarta-mail = { module = "org.eclipse.angus:jakarta.mail", version.ref = "jakarta_mail" }
 androidx-junit = { module = "androidx.test.ext:junit", version.ref = "androix-junit" }
 androidx-junit-ktx = { module = "androidx.test.ext:junit-ktx", version.ref = "androix-junit" }
 

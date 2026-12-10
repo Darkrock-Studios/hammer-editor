@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.darkrockstudios.build.VerifyManifestPermissions
 import com.darkrockstudios.build.getWearVersionCode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -116,6 +118,25 @@ android {
 				"/META-INF/LICENSE-notice.md"
 			)
 		}
+	}
+}
+
+// Every permission the app ships must be declared in its own manifest, so a dependency can't
+// quietly add one through the manifest merge.
+androidComponents {
+	onVariants { variant ->
+		val verify = tasks.register<VerifyManifestPermissions>(
+			"verify${variant.name.replaceFirstChar { it.uppercase() }}ManifestPermissions"
+		) {
+			declaredManifest.set(layout.projectDirectory.file("src/main/AndroidManifest.xml"))
+			ownPermissionPrefix.set(variant.applicationId.map { "$it." })
+			variantName.set(variant.name)
+			mergerReport.set(layout.buildDirectory.file("outputs/logs/manifest-merger-${variant.name}-report.txt"))
+			rootDirectory.set(rootProject.layout.projectDirectory)
+		}
+		variant.artifacts.use(verify)
+			.wiredWithFiles(VerifyManifestPermissions::mergedManifest, VerifyManifestPermissions::verifiedManifest)
+			.toTransform(SingleArtifact.MERGED_MANIFEST)
 	}
 }
 

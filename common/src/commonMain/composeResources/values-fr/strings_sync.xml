@@ -62,7 +62,7 @@
 	<string name="project_settings_sync_off_unaffected">Only this device stops syncing it. Your other devices and the server keep their copies and go on syncing as before.</string>
 	<string name="project_settings_sync_off_delete">Deleting it on this device will not delete it on the server, and while the server still has it, the next sync brings it back here. When you delete it, you can choose to delete the server copy too.</string>
 	<string name="project_settings_sync_off_confirm">Stop syncing</string>
-	<string name="project_settings_sync_off_cancel">Keep syncing</string>
+	<string name="project_settings_sync_off_cancel">Continuer à synchroniser</string>
 	<string name="project_settings_sync_shared_syncing">It syncs while it is shared with you. To stop syncing it, leave it from the project list.</string>
 	<string name="project_settings_sync_shared_off">It is no longer shared with you, so this copy stays on this device and does not sync. It syncs again if you are invited back.</string>
 	<string name="project_settings_folio_caption">Paramètres du projet · %1$s</string>
@@ -276,13 +276,13 @@
 	<string name="protocol_mismatch_body_server">Le serveur de synchronisation utilise un protocole plus ancien que cette application. Le serveur doit être mis à jour pour que la synchronisation fonctionne à nouveau.</string>
 	<string name="protocol_mismatch_latest_version">Latest version: %1$s</string>
 	<string name="protocol_mismatch_current_version">You have: %1$s</string>
-	<string name="protocol_mismatch_open_release_button">Get the update</string>
+	<string name="protocol_mismatch_open_release_button">Obtenir la mise à jour</string>
 	<string name="protocol_mismatch_dismiss_button">Ignorer</string>
 	<string name="reauth_title">Sign in again</string>
 	<string name="reauth_explanation">Your sign-in to the sync server has expired. Enter your password to keep syncing.</string>
 	<string name="reauth_server_url">Adresse</string>
 	<string name="reauth_server_email">E-mail</string>
-	<string name="server_setup_help_title">About sync servers</string>
+	<string name="server_setup_help_title">À propos des serveurs de synchronisation</string>
 	<string name="server_setup_help_intro">A sync server keeps your projects in step across your devices. Run your own, or use the official one.</string>
 	<string name="server_setup_help_official_header">The official server</string>
 	<string name="server_setup_help_note_caption">NOTE</string>
@@ -295,9 +295,9 @@
 	<string name="server_setup_help_note_header">Syncing isn't live</string>
 	<string name="server_setup_help_note_body">Hammer syncs when you open and close it. Sync before you go offline for a while.</string>
 	<string name="project_settings_tab_project">Projet</string>
-	<string name="project_settings_tab_writing">Writing</string>
+	<string name="project_settings_tab_writing">Écrire</string>
 	<string name="project_settings_tab_timelines">Timelines</string>
-	<string name="project_settings_tab_plugins">Plugins</string>
+	<string name="project_settings_tab_plugins">Extensions</string>
 	<string name="project_settings_enter_to_add_tag">Press Enter to add a tag.</string>
 	<string name="project_settings_enter_to_add_word">Press Enter to add a word.</string>
 	<string name="project_settings_goal_row">Goal</string>

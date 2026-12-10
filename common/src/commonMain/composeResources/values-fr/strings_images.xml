@@ -19,7 +19,7 @@
 	<string name="images_gallery_sort_toggle_oldest">Show oldest first</string>
 	<string name="images_gallery_drop_hint">Drop images to add them</string>
 	<string name="images_gallery_use">USE</string>
-	<string name="images_gallery_view">View</string>
+	<string name="images_gallery_view">Voir</string>
 	<string name="images_gallery_detail_close">Close details</string>
 	<string name="images_gallery_rename">Renommer</string>
 	<string name="images_gallery_replace">Remplacer</string>
@@ -31,7 +31,7 @@
 	<string name="images_gallery_delete_title">Delete “%1$s”?</string>
 	<string name="images_gallery_delete_unused">Nothing in the project uses this image.</string>
 	<string name="images_gallery_delete_used">This image is used in %1$d places. Deleting it takes it out of each of them.</string>
-	<string name="images_gallery_delete_usage_line">%1$s: %2$s</string>
+	<string name="images_gallery_delete_usage_line">%1$s : %2$s</string>
 	<string name="images_usage_type_scene">Scènes</string>
 	<string name="images_usage_type_note">Notes</string>
 	<string name="images_usage_type_event">Timeline events</string>

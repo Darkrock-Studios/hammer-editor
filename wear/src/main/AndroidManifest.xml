@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools">
 
 	<uses-feature android:name="android.hardware.type.watch" />
 
+	<!--
+		Every permission the app ships must be declared in this file. The build fails when a dependency
+		merges in one that isn't (see VerifyManifestPermissions in buildSrc).
+	-->
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+	<!-- WorkManager: wake locks while syncing, and rescheduling work after a reboot. -->
+	<uses-permission android:name="android.permission.WAKE_LOCK"/>
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+	<!-- WorkManager merges this in, but nothing here runs a foreground service, and Play asks for a declaration. -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
 
 	<application
 		android:name=".HammerWearApplication"
