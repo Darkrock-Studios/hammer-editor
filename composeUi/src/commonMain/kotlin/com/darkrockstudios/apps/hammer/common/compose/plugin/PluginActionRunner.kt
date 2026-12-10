@@ -726,9 +726,10 @@ class PluginActionRunner(
 		fields: List<ActionField>,
 		values: JsonObject,
 		items: List<CatalogItem>? = _catalog.value,
-	): Map<String, ActionAnswer> = fields.associate { field ->
+	): Map<String, ActionAnswer> = fields.mapNotNull { field ->
 		val value = values[field.key] ?: field.default
 		val answer = when (field) {
+			is ActionField.Markdown -> return@mapNotNull null
 			is ActionField.Text -> JsonPrimitive((value as? JsonPrimitive)?.contentOrNull.orEmpty())
 			is ActionField.Scenes -> {
 				val scenes = _scenes.value.orEmpty()
@@ -750,7 +751,7 @@ class PluginActionRunner(
 			}
 		}
 		field.answerKey to ActionAnswer(field.label, answer)
-	}
+	}.toMap()
 
 	/** The first page's values: the last ones given it, where its fields still accept them, otherwise the defaults. */
 	private fun firstValues(action: PluginAction): JsonObject {
@@ -890,6 +891,7 @@ internal fun hostErrors(
 	val value = values[field.key]
 	val error = when (field) {
 		is ActionField.Text -> FieldError.Required.takeIf { field.required && (value as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
+		is ActionField.Markdown -> null
 		is ActionField.Scenes -> FieldError.Required.takeIf { field.required && sceneIds(value).isEmpty() }
 		is ActionField.Entity -> {
 			val refs = entityRefs(value)
@@ -943,6 +945,7 @@ internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>
 private fun ActionField.accepts(value: JsonElement?): Boolean = when (this) {
 	is ActionField.Setting -> (value as? JsonPrimitive)?.let(declaration::accept) != null
 	is ActionField.Text -> (value as? JsonPrimitive)?.isString == true
+	is ActionField.Markdown -> true
 	is ActionField.Scenes -> if (multiple) value is JsonArray else value is JsonPrimitive
 	is ActionField.Entity -> if (multiple) value is JsonArray && value.all { it.toCatalogRef() != null } else value == JsonNull || value?.toCatalogRef() != null
 	is ActionField.File -> value == JsonNull || value?.toPickedFile() != null

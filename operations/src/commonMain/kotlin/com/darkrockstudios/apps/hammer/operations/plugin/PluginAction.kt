@@ -33,8 +33,17 @@ sealed interface ActionField {
 	/** The value the field starts with on its page. */
 	val default: JsonElement
 
-	/** A `bool`, `int`, or `choice`, rendered and checked as a setting of the same type is. */
-	class Setting(val declaration: SettingDeclaration) : ActionField {
+	/** Whether a change to its value calls the action, with [ActionCall.changed] set to [key]. */
+	val onChange: Boolean get() = false
+
+	/** A `bool`, `int`, or `choice`, rendered and checked as a setting of the same type is. Only a `bool` or `choice` may set [onChange]. */
+	class Setting(val declaration: SettingDeclaration, override val onChange: Boolean = false) : ActionField {
+		init {
+			require(!onChange || declaration is SettingDeclaration.Toggle || declaration is SettingDeclaration.Choice) {
+				"Field '${declaration.key}' cannot have on_change"
+			}
+		}
+
 		override val key get() = declaration.key
 		override val label get() = declaration.label
 		override val hint get() = declaration.hint
@@ -67,6 +76,7 @@ sealed interface ActionField {
 		val required: Boolean = false,
 		/** The ids picked to begin with. */
 		val defaultIds: List<Int> = emptyList(),
+		override val onChange: Boolean = false,
 	) : ActionField {
 		override val default: JsonElement
 			get() = if (multiple) JsonArray(defaultIds.map(::JsonPrimitive)) else defaultIds.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull
@@ -85,6 +95,7 @@ sealed interface ActionField {
 		val required: Boolean = false,
 		/** The items picked to begin with. */
 		val defaultRefs: List<CatalogRef> = emptyList(),
+		override val onChange: Boolean = false,
 	) : ActionField {
 		override val default: JsonElement get() = valueOf(defaultRefs)
 
@@ -124,7 +135,20 @@ sealed interface ActionField {
 			val EXTENSION = Regex("[a-z0-9]{1,16}")
 		}
 	}
+
+	/** Text shown among the fields, taking no input. */
+	class Markdown(override val key: String, val markdown: String) : ActionField {
+		override val label: String get() = ""
+		override val hint: String? get() = null
+		override val default: JsonElement get() = JsonNull
+	}
 }
+
+/** Whether the field has a value in [ActionCall.input]. */
+val ActionField.takesInput: Boolean get() = this !is ActionField.Markdown
+
+/** The fields' starting values, by key, for those that take input. */
+fun List<ActionField>.defaultValues(): JsonObject = JsonObject(filter { it.takesInput }.associate { it.key to it.default })
 
 /** A file field's value: the field's [key], the file's [name] without its directory, its [extension], and its [size] in bytes. */
 class PickedFile(val key: String, val name: String, val extension: String, val size: Long) {

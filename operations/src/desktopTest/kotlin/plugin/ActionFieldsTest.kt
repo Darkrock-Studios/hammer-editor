@@ -11,9 +11,11 @@ import com.darkrockstudios.apps.hammer.operations.plugin.PageTable
 import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
+import com.darkrockstudios.apps.hammer.operations.plugin.defaultValues
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
 import com.darkrockstudios.apps.hammer.operations.plugin.parseSettingDeclarations
 import com.darkrockstudios.apps.hammer.operations.plugin.toActionFields
+import com.darkrockstudios.apps.hammer.operations.plugin.toFieldTable
 import com.darkrockstudios.apps.hammer.operations.plugin.toPageTable
 import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.withoutFiles
@@ -156,6 +158,13 @@ class ActionFieldsTest {
 		refused("""{"key": "a", "type": "bool", "label": "A", "default": "true"}""")
 		refused("""{"key": "a", "type": "choice", "label": "A", "default": 1, "options": [{"value": "1", "label": "One"}]}""")
 		assertThrows<IllegalArgumentException> { fromToml("[[field]]\nkey = \"a\"\ntype = \"int\"\nlabel = \"A\"\ndefault = 3.0") }
+		refused("""{"key": "a", "type": "markdown"}""")
+		refused("""{"key": "a", "type": "markdown", "markdown": "  "}""")
+		refused("""{"key": "a", "type": "text", "label": "A", "on_change": true}""")
+		refused("""{"key": "a", "type": "int", "label": "A", "on_change": true}""")
+		refused("""{"key": "a", "type": "file", "label": "A", "on_change": true}""")
+		refused("""{"key": "a", "type": "markdown", "markdown": "x", "on_change": true}""")
+		refused("""{"key": "a", "type": "bool"}""")
 		refused("""{"key": "", "type": "bool", "label": "A"}""")
 		refused("""{"key": "a", "type": "bool", "label": "A"}, {"key": "a", "type": "text", "label": "B"}""")
 	}
@@ -392,5 +401,50 @@ class ActionFieldsTest {
 			""".trimIndent()
 		)
 		assertEquals("Mara", assertIs<SettingDeclaration.Text>(settings.single()).defaultValue)
+	}
+
+	@Test
+	fun `a markdown field reads the same from TOML as JSON, and takes no input`() {
+		val toml = fromToml(
+			"""
+			[[field]]
+			key = "intro"
+			type = "markdown"
+			markdown = "## Grammar"
+
+			[[field]]
+			key = "flag"
+			type = "bool"
+			label = "Flag"
+			"""
+		)
+		val json = fromJson("""{"field": [{"key": "intro", "type": "markdown", "markdown": "## Grammar"}, {"key": "flag", "type": "bool", "label": "Flag"}]}""")
+
+		for (fields in listOf(toml, json)) {
+			val intro = assertIs<ActionField.Markdown>(fields.first())
+			assertEquals("intro", intro.key)
+			assertEquals("## Grammar", intro.markdown)
+			assertEquals(JsonObject(mapOf("flag" to JsonPrimitive(false))), fields.defaultValues())
+		}
+	}
+
+	@Test
+	fun `on_change reads on bool, choice, scenes and entity, and is written back`() {
+		val fields = fromJson(
+			"""{"field": [
+				{"key": "b", "type": "bool", "label": "B", "on_change": true},
+				{"key": "c", "type": "choice", "label": "C", "on_change": true, "options": [{"value": "x", "label": "X"}]},
+				{"key": "s", "type": "scenes", "label": "S", "on_change": true},
+				{"key": "e", "type": "entity", "label": "E", "on_change": true},
+				{"key": "plain", "type": "bool", "label": "P"},
+				{"key": "intro", "type": "markdown", "markdown": "Hi"}
+			]}"""
+		)
+
+		assertEquals(listOf(true, true, true, true, false, false), fields.map { it.onChange })
+		val back = fields.map { it.toFieldTable() }.toActionFields()
+		assertEquals(fields.map { it.onChange }, back.map { it.onChange })
+		assertEquals("Hi", assertIs<ActionField.Markdown>(back.last()).markdown)
+		assertThrows<IllegalArgumentException> { ActionField.Setting(SettingDeclaration.Number("n", "N", 1), onChange = true) }
 	}
 }

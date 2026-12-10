@@ -543,6 +543,7 @@ private fun PageField(
 			}
 
 			is ActionField.Text -> TextField(field, (value as? JsonPrimitive)?.contentOrNull.orEmpty(), error, onChange)
+			is ActionField.Markdown -> Unit
 			is ActionField.File -> FileField(field, value, error, maxFileBytes, onChange, onPick, onRefused)
 		}
 	}
