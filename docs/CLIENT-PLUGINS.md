@@ -1667,8 +1667,8 @@ A manifest's `[[actions]]` add items to the overflow menus of the screens in
 their `places`. An action shows **pages** in a dialog, one at a time. A module
 cannot supply Compose UI, so a page says what to ask and what to show, and the
 host decides how it looks. Pages leave out, on purpose, rows, columns, and
-nesting; colors and styling; a call per keystroke; and fields that appear
-without a call.
+nesting; colors and styling; and a call per keystroke. A page's fields change
+only by a call, which an [`on_change`](#changes) field can make.
 
 ```toml
 [[actions]]
@@ -1720,7 +1720,7 @@ module's `action` export. Every key is always present:
 | `context` | The screen it was run from as `place`, and the id of the item shown there as `id`: null on Project Home |
 | `input` | The values of the page the user was on, a key for each of its fields; `{}` for a page without fields, or when the action has none |
 | `button` | The id of the button pressed; null on the first call, when the action opened without fields or Run was pressed on its first page |
-| `changed` | Always null; reserved for fields that call the action when they change |
+| `changed` | The key of the `on_change` field whose change made the call; otherwise null. See [Changes](#changes) |
 | `state` | The `state` of the page the user was on, handed back untouched; null on the first call |
 | `resumed` | True on the first call from a page restored from a [session](#sessions) |
 
@@ -1769,7 +1769,7 @@ three ends the run and closes the dialog, without a word unless it has a
 
 Fields take the same keys in a manifest's `[[actions.field]]` and in a page's
 `fields`: `key`, `type`, `label`, and optionally `hint`, `default`, and
-`required`.
+`required`. A `markdown` field takes only `key` and `markdown`.
 
 | `type` | Shown as | Value in `input` | Extra keys | Without a `default` |
 | --- | --- | --- | --- | --- |
@@ -1779,6 +1779,7 @@ Fields take the same keys in a manifest's `[[actions.field]]` and in a page's
 | `text` | The editor its `format` picks | A string, markdown for the rich formats | `format`, `multiline` | `""` |
 | `scenes` | A button opening the scene tree to pick from, the pick shown in brief beside it | A list of scene ids, or with `multiple = false`, one id or null | `multiple`, true by default | Nothing picked |
 | `entity` | The pick as chips, and a button opening a search by name; see Entities below | `{"kind", "id"}`, or null; with `multiple = true`, a list of them | `kinds`, `entry_types`, `tags`, `multiple`, false by default | Nothing picked |
+| `markdown` | Its `markdown`, in place among the fields, as a page's `markdown` is shown | None: it is not in `input` | `markdown`, required | |
 | `file` | A button opening the platform's file picker, naming the file picked and its size, and Clear; see Files below | `{"key", "name", "extension", "size"}`, or null; the bytes come from `action.file` | `extensions`, `max_mib` | Nothing picked; it takes no `default` |
 
 | `format` | Editor |
@@ -1795,8 +1796,11 @@ Fields take the same keys in a manifest's `[[actions.field]]` and in a page's
   `entity`, and `file`, which must not be empty. The other types ignore it.
 - **`string`**, a settings type, is refused: an action asks for text with
   `text`.
-- **Words.** The labels, hints, and option labels of the manifest's fields are
-  translated in `locales/`, as declared words are. A page's are the plugin's
+- **`on_change`**, on a `bool`, `choice`, `scenes`, or `entity`, calls the
+  action when its value changes; see Changes below. On any other type it is
+  refused as an unknown `type` is.
+- **Words.** The labels, hints, option labels, and `markdown` of the manifest's
+  fields are translated in `locales/`, as declared words are. A page's are the plugin's
   own, written for the call's `locale`.
 
 **Entities.** An `entity` field picks items of the project by name, as the
@@ -1899,6 +1903,28 @@ are both refused), or with `max_mib` outside 1 to 32.
   has a `file` field, saying `Action 'x': Field 'y' has unknown type 'file'`.
   The field leaves `api` at 1, so a plugin that does not use it installs on 4.0
   as before.
+
+#### Changes
+
+A field with `on_change = true` calls the action when its value changes: a
+toggle flipped, an option picked, a scene or entity pick made or removed. It
+is not called for a value set to what it already was. This needs Hammer 4.1.
+
+- The call has `changed` set to the field's key, `button` null, `input` the
+  whole page as it stands, and the page's `state`. The host's checks, such as
+  `required`, are not made first.
+- While it runs, the page shows but takes no edits.
+- A `page` in reply takes the page's place, starting from its defaults as any
+  page does, so a plugin passes back what was entered. A page that replaces the
+  first page keeps its Run button.
+- A reply with none of `page`, `errors`, and `open` leaves the page as it was,
+  rather than ending the run. `errors`, `open`, and `message` work as for any
+  call.
+- A change call that fails, or that the user stops, goes back to the page.
+- **Older Hammer.** Hammer before 4.1 refuses a package whose action has a
+  `markdown` field (`unknown type 'markdown'`), fails a reply with one, and
+  ignores `on_change`, so the action is never called on a change. Neither
+  needs `api` past 1.
 
 #### Buttons
 
