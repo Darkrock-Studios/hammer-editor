@@ -25,8 +25,8 @@ import com.darkrockstudios.apps.hammer.utilities.requireProjectAccess
 import com.darkrockstudios.apps.hammer.utilities.requireSyncId
 import com.darkrockstudios.apps.hammer.utilities.respondMissingParameter
 import com.darkrockstudios.apps.hammer.utilities.respondSyncSessionInvalid
-import com.github.aymanizz.ktori18n.R
-import com.github.aymanizz.ktori18n.t
+import com.darkrockstudios.apps.hammer.plugins.R
+import com.darkrockstudios.apps.hammer.plugins.t
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.log
