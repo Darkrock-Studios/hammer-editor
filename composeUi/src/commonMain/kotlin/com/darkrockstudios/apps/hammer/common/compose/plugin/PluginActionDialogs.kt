@@ -331,6 +331,7 @@ private fun PageDialog(
 								maxFileBytes = current.run.action.maxFileBytes,
 								onChooseScenes = { choosing = field as? ActionField.Scenes },
 								onChooseEntity = { choosingEntity = field as? ActionField.Entity },
+								enabled = working?.changed == null,
 							)
 						}
 					}
@@ -504,7 +505,7 @@ private fun Progress(working: ActionRunState.Working) {
 
 /** One field of a page, in the widget its type calls for, with its error under it. */
 @Composable
-private fun PageField(
+internal fun PageField(
 	field: ActionField,
 	value: JsonElement?,
 	error: FieldError?,
@@ -516,41 +517,43 @@ private fun PageField(
 	maxFileBytes: Long?,
 	onChooseScenes: () -> Unit,
 	onChooseEntity: () -> Unit,
+	enabled: Boolean,
 ) {
 	Column(verticalArrangement = Arrangement.spacedBy(Ui.Padding.S)) {
 		when (field) {
 			is ActionField.Setting -> when (val declaration = field.declaration) {
-				is SettingDeclaration.Number -> NumberField(declaration, value, error, onChange)
+				is SettingDeclaration.Number -> NumberField(declaration, value, error, enabled, onChange)
 				else -> {
 					DeclaredSettingsForm(
 						declarations = listOf(declaration),
 						values = JsonObject(mapOf(field.key to (value ?: field.default))),
 						onChange = { _, changed -> onChange(changed) },
+						enabled = enabled,
 					)
 					error?.let { FieldErrorText(it) }
 				}
 			}
 
 			is ActionField.Scenes -> {
-				ScenesField(field, sceneIds(value), scenes, onChooseScenes)
+				ScenesField(field, sceneIds(value), scenes, enabled, onChooseScenes)
 				error?.let { FieldErrorText(it) }
 			}
 
 			is ActionField.Entity -> {
 				val picked = entityRefs(value)
-				EntityField(field, picked, catalog, onRemove = { ref -> onChange(field.valueOf(picked - ref)) }, onChoose = onChooseEntity)
+				EntityField(field, picked, catalog, enabled, onRemove = { ref -> onChange(field.valueOf(picked - ref)) }, onChoose = onChooseEntity)
 				error?.let { FieldErrorText(it) }
 			}
 
-			is ActionField.Text -> TextField(field, (value as? JsonPrimitive)?.contentOrNull.orEmpty(), error, onChange)
-			is ActionField.Markdown -> Unit
-			is ActionField.File -> FileField(field, value, error, maxFileBytes, onChange, onPick, onRefused)
+			is ActionField.Text -> TextField(field, (value as? JsonPrimitive)?.contentOrNull.orEmpty(), error, enabled, onChange)
+			is ActionField.Markdown -> MarkdownView(markdown = field.markdown, modifier = Modifier.fillMaxWidth(), isSelectable = true, paragraphIndent = false)
+			is ActionField.File -> FileField(field, value, error, maxFileBytes, enabled, onChange, onPick, onRefused)
 		}
 	}
 }
 
 @Composable
-private fun TextField(field: ActionField.Text, value: String, error: FieldError?, onChange: (JsonElement) -> Unit) {
+private fun TextField(field: ActionField.Text, value: String, error: FieldError?, enabled: Boolean, onChange: (JsonElement) -> Unit) {
 	val errorText = error?.let { fieldErrorText(it) }
 	// A field for more than a line is often a whole question, so its label is in sentence case as a
 	// toggle row's is, not a mono caption.
@@ -564,6 +567,7 @@ private fun TextField(field: ActionField.Text, value: String, error: FieldError?
 			singleLine = !field.multiline,
 			minLines = if (field.multiline) MULTILINE_MIN_LINES else 1,
 			error = errorText,
+			enabled = enabled,
 		)
 	} else {
 		MarkdownEditField(
@@ -573,6 +577,7 @@ private fun TextField(field: ActionField.Text, value: String, error: FieldError?
 			extendedFormatBar = field.format == TextFormat.RichExtended,
 			// Grows with the text: the dialog scrolls, so the editor cannot take the height left.
 			lineLimits = EditorLineLimits.MultiLine(minLines = RICH_MIN_LINES, maxLines = RICH_MAX_LINES),
+			enabled = enabled,
 		)
 		HorizontalDivider(
 			thickness = Dp.Hairline,
@@ -588,7 +593,7 @@ private fun TextField(field: ActionField.Text, value: String, error: FieldError?
  * check before a call sees what the user sees; until it is one, the value stays as it was.
  */
 @Composable
-private fun NumberField(declaration: SettingDeclaration.Number, value: JsonElement?, error: FieldError?, onChange: (JsonElement) -> Unit) {
+private fun NumberField(declaration: SettingDeclaration.Number, value: JsonElement?, error: FieldError?, enabled: Boolean, onChange: (JsonElement) -> Unit) {
 	var typed by remember { mutableStateOf((value as? JsonPrimitive)?.content ?: declaration.defaultValue.toString()) }
 	val number = typed.trim().toLongOrNull()
 	val outOfRange = FieldError.OutOfRange(declaration.min, declaration.max).takeIf { number?.let { declaration.accept(JsonPrimitive(it)) } == null }
@@ -601,6 +606,7 @@ private fun NumberField(declaration: SettingDeclaration.Number, value: JsonEleme
 		},
 		error = (error ?: outOfRange)?.let { fieldErrorText(it) },
 		keyboardType = KeyboardType.Number,
+		enabled = enabled,
 	)
 	FieldHint(declaration.hint)
 }
@@ -636,7 +642,7 @@ private fun fieldErrorText(error: FieldError): String = when (error) {
 
 /** A scenes field: its label, what is chosen in brief, and a button opening the tree. */
 @Composable
-private fun ScenesField(field: ActionField.Scenes, selected: Set<Int>, scenes: List<ExportableScene>?, onChoose: () -> Unit) {
+private fun ScenesField(field: ActionField.Scenes, selected: Set<Int>, scenes: List<ExportableScene>?, enabled: Boolean, onChoose: () -> Unit) {
 	Column(verticalArrangement = Arrangement.spacedBy(Ui.Padding.S)) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M)) {
 			HdMonoLabel(text = field.label)
@@ -645,7 +651,7 @@ private fun ScenesField(field: ActionField.Scenes, selected: Set<Int>, scenes: L
 				style = MaterialTheme.typography.bodyMedium,
 				modifier = Modifier.weight(1f),
 			)
-			HdHairlineButton(label = Res.string.plugin_action_scenes_choose.get(), onClick = onChoose, enabled = scenes != null)
+			HdHairlineButton(label = Res.string.plugin_action_scenes_choose.get(), onClick = onChoose, enabled = enabled && scenes != null)
 		}
 		FieldHint(field.hint)
 	}
@@ -660,6 +666,7 @@ private fun EntityField(
 	field: ActionField.Entity,
 	picked: List<CatalogRef>,
 	catalog: List<CatalogItem>?,
+	enabled: Boolean,
 	onRemove: (CatalogRef) -> Unit,
 	onChoose: () -> Unit,
 ) {
@@ -677,11 +684,11 @@ private fun EntityField(
 					catalog != null -> picked.forEach { ref ->
 						// Only a pick made since the items loaded can be missing from them.
 						val item = catalog.find(ref) ?: CatalogItem(ref.kind, ref.id, "#${ref.id}")
-						EntityChip(item = item, onClick = onChoose, onRemove = { onRemove(ref) })
+						EntityChip(item = item, onClick = { if (enabled) onChoose() }, onRemove = { if (enabled) onRemove(ref) })
 					}
 				}
 			}
-			HdHairlineButton(label = Res.string.plugin_action_scenes_choose.get(), onClick = onChoose, enabled = catalog != null)
+			HdHairlineButton(label = Res.string.plugin_action_scenes_choose.get(), onClick = onChoose, enabled = enabled && catalog != null)
 		}
 		FieldHint(field.hint)
 	}
@@ -698,6 +705,7 @@ private fun FileField(
 	value: JsonElement?,
 	error: FieldError?,
 	maxFileBytes: Long?,
+	enabled: Boolean,
 	onChange: (JsonElement) -> Unit,
 	onPick: (name: String, bytes: ByteArray) -> Unit,
 	onRefused: (FieldError) -> Unit,
@@ -732,10 +740,10 @@ private fun FileField(
 					}
 				},
 				modifier = Modifier.weight(1f, fill = false),
-				enabled = !reading,
+				enabled = enabled && !reading,
 			)
 			if (picked != null && !reading) {
-				HdHairlineButton(label = Res.string.plugin_action_file_clear.get(), onClick = { onChange(JsonNull) })
+				HdHairlineButton(label = Res.string.plugin_action_file_clear.get(), onClick = { onChange(JsonNull) }, enabled = enabled)
 			}
 		}
 		error?.let { FieldErrorText(it) }

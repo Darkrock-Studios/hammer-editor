@@ -55,6 +55,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.koin.dsl.module
 import java.util.Collections
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -284,5 +287,47 @@ class PluginActionDialogsTest {
 	private object NoProjects : ProjectResolver {
 		override fun resolve(project: String): ProjectDef = error("unused")
 		override suspend fun <T> withProject(project: String, block: suspend (OpenProject) -> T): T = error("unused")
+	}
+
+	@Test
+	fun `a markdown field shows its text in place among the fields`() {
+		val action = PluginAction(
+			"words", "add", "Add word", setOf(ActionPlace.Project),
+			listOf(
+				ActionField.Text("lemma", "Lemma"),
+				ActionField.Markdown("intro", "## Grammar notes"),
+				ActionField.Text("gloss", "Gloss"),
+			),
+		) { ActionReply() }
+		compose.setContent { Host(action) }
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Grammar notes", substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+		val lemma = compose.onNodeWithText("Lemma", ignoreCase = true).getBoundsInRoot()
+		val notes = compose.onNodeWithText("Grammar notes", substring = true).getBoundsInRoot()
+		val gloss = compose.onNodeWithText("Gloss", ignoreCase = true).getBoundsInRoot()
+		assertTrue(lemma.bottom <= notes.top && notes.bottom <= gloss.top, "$lemma $notes $gloss")
+	}
+
+	@Test
+	fun `fields are disabled while a change call runs`() {
+		val never = CompletableDeferred<ActionReply>()
+		val pos = ActionField.Setting(
+			SettingDeclaration.Choice("pos", "Part of speech", "noun", listOf("noun", "verb").map { SettingDeclaration.Choice.Option(it, it) }),
+			onChange = true,
+		)
+		val action = PluginAction("words", "add", "Add word", setOf(ActionPlace.Project), listOf(ActionField.Text("lemma", "Lemma"), pos)) {
+			never.await()
+		}
+		var runner: PluginActionRunner? = null
+		compose.setContent { Host(action) { runner = it } }
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+
+		compose.runOnIdle { runner!!.change("pos", JsonPrimitive("verb")) }
+		compose.waitForIdle()
+
+		compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().indices.forEach { i ->
+			compose.onAllNodes(hasSetTextAction())[i].assertIsNotEnabled()
+		}
+		never.cancel()
 	}
 }
