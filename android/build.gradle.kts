@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.darkrockstudios.build.VerifyManifestPermissions
 import com.darkrockstudios.build.getVersionCode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -6,6 +8,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // extra permissions live in src/fdroid/AndroidManifest.xml and are only used here.
 val isFDroidBuild = project.findProperty("fdroid")?.toString()?.isNotEmpty() == true ||
 	System.getenv("FDROID_BUILD") != null
+val appManifest = if (isFDroidBuild) "src/fdroid/AndroidManifest.xml" else "src/main/AndroidManifest.xml"
 
 val RELEASE_STORE_FILE = System.getenv("RELEASE_STORE_FILE") ?: "/"
 val RELEASE_STORE_PASSWORD = System.getenv("RELEASE_STORE_PASSWORD") ?: ""
@@ -94,7 +97,7 @@ android {
 	}
 	if (isFDroidBuild) {
 		// Swap in the manifest that also declares the public-storage permissions.
-		sourceSets.getByName("main").manifest.srcFile("src/fdroid/AndroidManifest.xml")
+		sourceSets.getByName("main").manifest.srcFile(appManifest)
 		// The dependency metadata blob is encrypted with a Google-only key, so it
 		// can't be verified by F-Droid/IzzyOnDroid. Strip it from F-Droid outputs.
 		dependenciesInfo {
@@ -147,6 +150,25 @@ android {
 				"/META-INF/LICENSE-notice.md"
 			)
 		}
+	}
+}
+
+// Every permission the app ships must be declared in its own manifest, so a dependency can't
+// quietly add one through the manifest merge.
+androidComponents {
+	onVariants { variant ->
+		val verify = tasks.register<VerifyManifestPermissions>(
+			"verify${variant.name.replaceFirstChar { it.uppercase() }}ManifestPermissions"
+		) {
+			declaredManifest.set(layout.projectDirectory.file(appManifest))
+			ownPermissionPrefix.set(variant.applicationId.map { "$it." })
+			variantName.set(variant.name)
+			mergerReport.set(layout.buildDirectory.file("outputs/logs/manifest-merger-${variant.name}-report.txt"))
+			rootDirectory.set(rootProject.layout.projectDirectory)
+		}
+		variant.artifacts.use(verify)
+			.wiredWithFiles(VerifyManifestPermissions::mergedManifest, VerifyManifestPermissions::verifiedManifest)
+			.toTransform(SingleArtifact.MERGED_MANIFEST)
 	}
 }
 
