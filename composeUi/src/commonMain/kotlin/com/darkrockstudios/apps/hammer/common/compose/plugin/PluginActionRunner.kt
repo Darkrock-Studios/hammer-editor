@@ -334,11 +334,11 @@ class PluginActionRunner(
 	/**
 	 * Sets a field of the page showing, clearing any error on it, and calls the action when the field is
 	 * `on_change` and its value changed. A page stays editable while a call made from it by a button
-	 * runs, and what is typed then is kept if the call answers with errors.
+	 * runs, but for its `on_change` fields, and what is typed then is kept if the call answers with errors.
 	 */
 	fun change(key: String, value: JsonElement) {
 		val before = _state.value
-		if (before is ActionRunState.Working && before.changed != null) return
+		if (before is ActionRunState.Working && (before.changed != null || before.from?.page?.fields?.any { it.key == key && it.onChange } == true)) return
 		_state.update { state ->
 			when (state) {
 				is ActionRunState.Page -> state.changed(key, value)
@@ -680,9 +680,10 @@ class PluginActionRunner(
 		val page = shownPage() ?: return
 		val run = page.run
 		if (!run.action.keep) return
-		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume.
+		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume;
+		// one a change call replaced holds its reply.
 		val untouched = page.first && !page.resumed && run.answers.isEmpty() &&
-			page.page.fields.all { page.values[it.key] == it.default }
+			page.page.fields == run.action.fields && page.values == page.page.fields.defaultValues()
 		if (untouched) return writer.remove(run, key(run))
 		writer.save(run, key(run), ActionSession(run.action.pluginVersion, page.page, page.values, page.first, run.answers))
 	}
@@ -774,12 +775,15 @@ class PluginActionRunner(
 		field.answerKey to ActionAnswer(field.label, answer)
 	}.toMap()
 
-	/** The first page's values: the last ones given it, where its fields still accept them, otherwise the defaults. */
+	/**
+	 * The first page's values: the last ones given it, where its fields still accept them, otherwise the
+	 * defaults. An `on_change` field starts from its default, since the page its value led to is not kept.
+	 */
 	private fun firstValues(action: PluginAction): JsonObject {
 		val last = remembered[action.key]?.takeUnless { action.keep }?.values
 		return JsonObject(
 			action.fields.filter { it.takesInput }.associate { field ->
-				field.key to (last?.get(field.key)?.takeIf { field.accepts(it) } ?: field.default)
+				field.key to (last?.get(field.key)?.takeIf { !field.onChange && field.accepts(it) } ?: field.default)
 			}
 		)
 	}
@@ -955,7 +959,7 @@ internal fun fileRefusal(field: ActionField.File, name: String, size: Long, maxF
 
 /** A plugin's [errors] about a page of [fields]: those not about one of them are put together under "". */
 internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>): Map<String, FieldError> {
-	val keys = fields.mapTo(HashSet()) { it.key }
+	val keys = fields.filter { it.takesInput }.mapTo(HashSet()) { it.key }
 	val (onFields, onPage) = errors.entries.partition { it.key.isNotEmpty() && it.key in keys }
 	val page = onPage.map { it.value }.filter { it.isNotBlank() }.joinToString("\n")
 	return onFields.associate { it.key to FieldError.Plugin(it.value) } +

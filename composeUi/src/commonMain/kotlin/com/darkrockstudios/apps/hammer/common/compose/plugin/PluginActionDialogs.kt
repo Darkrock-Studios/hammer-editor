@@ -284,6 +284,8 @@ private fun PageDialog(
 	// Keyed on the page, so a chooser left open never outlives it.
 	var choosing by remember(page?.page) { mutableStateOf<ActionField.Scenes?>(null) }
 	var choosingEntity by remember(page?.page) { mutableStateOf<ActionField.Entity?>(null) }
+	// A multi-pick on_change field's picks, held until its chooser is done so it calls once.
+	var pending by remember(page?.page) { mutableStateOf<JsonElement?>(null) }
 	var copied by remember(shown?.page) { mutableStateOf(false) }
 	var confirmingStartOver by remember(page?.run) { mutableStateOf(false) }
 	val copy = rememberClipboardCopier()
@@ -331,7 +333,7 @@ private fun PageDialog(
 								maxFileBytes = current.run.action.maxFileBytes,
 								onChooseScenes = { choosing = field as? ActionField.Scenes },
 								onChooseEntity = { choosingEntity = field as? ActionField.Entity },
-								enabled = working?.changed == null,
+								enabled = working == null || (working.changed == null && !field.onChange),
 							)
 						}
 					}
@@ -375,15 +377,18 @@ private fun PageDialog(
 	SceneChooser(
 		field = field?.takeIf { page != null && working == null },
 		entries = scenes.orEmpty(),
-		selected = field?.let { sceneIds(values?.get(it.key)) }.orEmpty(),
+		selected = field?.let { sceneIds(pending ?: values?.get(it.key)) }.orEmpty(),
 		onChange = { ids ->
 			val chosen = field ?: return@SceneChooser
-			runner.change(
-				chosen.key,
-				if (chosen.multiple) JsonArray(ids.map(::JsonPrimitive)) else ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull,
-			)
+			val value = if (chosen.multiple) JsonArray(ids.map(::JsonPrimitive)) else ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull
+			if (chosen.onChange && chosen.multiple) pending = value else runner.change(chosen.key, value)
 		},
-		onDone = { choosing = null },
+		onDone = {
+			val chosen = choosing
+			pending?.let { value -> chosen?.let { runner.change(it.key, value) } }
+			pending = null
+			choosing = null
+		},
 	)
 
 	val entityField = choosingEntity?.takeIf { page != null && working == null && catalog != null }
@@ -395,12 +400,17 @@ private fun PageDialog(
 			items = catalog.orEmpty(),
 			filter = shownEntityField.filter,
 			multiple = shownEntityField.multiple,
-			selected = entityRefs(values?.get(shownEntityField.key)),
+			selected = entityRefs(pending ?: values?.get(shownEntityField.key)),
 			onSelectedChange = { refs ->
 				val chosen = choosingEntity ?: return@EntityPickerDialog
-				runner.change(chosen.key, chosen.valueOf(refs))
+				if (chosen.onChange && chosen.multiple) pending = chosen.valueOf(refs) else runner.change(chosen.key, chosen.valueOf(refs))
 			},
-			onDismiss = { choosingEntity = null },
+			onDismiss = {
+				val chosen = choosingEntity
+				pending?.let { value -> chosen?.let { runner.change(it.key, value) } }
+				pending = null
+				choosingEntity = null
+			},
 		)
 	}
 }

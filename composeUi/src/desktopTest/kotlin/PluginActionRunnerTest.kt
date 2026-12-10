@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionRunner
 import com.darkrockstudios.apps.hammer.common.compose.plugin.answersMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.plugin.fileRefusal
 import com.darkrockstudios.apps.hammer.common.compose.plugin.hostErrors
+import com.darkrockstudios.apps.hammer.common.compose.plugin.pluginErrors
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityIdChange
@@ -1674,5 +1675,83 @@ class PluginActionRunnerTest {
 		advanceUntilIdle()
 		assertTrue(calls.last().input.keys == setOf("name"))
 		assertTrue(hostErrors(listOf(intro), JsonObject(emptyMap()), emptyMap()).isEmpty())
+	}
+
+	@Test
+	fun `a kept first page with a markdown field, closed as it opened, leaves nothing to resume`() = runTest {
+		val action = action(listOf(intro, name), keep = true) { ActionReply() }
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+		assertNull(saved)
+	}
+
+	@Test
+	fun `a kept first page replaced by a change reply is saved, and resumes as replaced`() = runTest {
+		val action = action(listOf(pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(pos.withDefault("verb"), gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+		assertNotNull(saved)
+
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		assertEquals(listOf("pos", "gender"), runner.page.page.fields.map { it.key })
+		assertEquals(JsonPrimitive("verb"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `an on_change field's value is not remembered for the next run, since its page may differ`() = runTest {
+		val make = action(listOf(name, pos)) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(name, pos.withDefault("verb"), gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(make, ActionPlace.Project, null)
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.press(null)
+		advanceUntilIdle()
+
+		runner.start(make, ActionPlace.Project, null)
+		assertEquals(JsonPrimitive("noun"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `errors about a markdown field are the page's`() {
+		assertEquals(mapOf("" to FieldError.Plugin("Too short")), pluginErrors(listOf(intro, name), mapOf("intro" to "Too short")))
+	}
+
+	@Test
+	fun `an on_change field takes no edits while a button's call runs`() = runTest {
+		val runner = runner()
+		val reply = CompletableDeferred<ActionReply>()
+		runner.start(action(listOf(name, pos)) { reply.await() }, ActionPlace.Project, null)
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.press(null)
+		runCurrent()
+
+		runner.change("pos", JsonPrimitive("verb"))
+		runner.change("name", JsonPrimitive("Maria"))
+		reply.complete(ActionReply(errors = mapOf("name" to "Taken")))
+		advanceUntilIdle()
+
+		assertEquals(JsonPrimitive("noun"), runner.page.values["pos"])
+		assertEquals(JsonPrimitive("Maria"), runner.page.values["name"])
+		assertEquals(1, calls.size)
+	}
+
+	private fun ActionField.Setting.withDefault(value: String): ActionField.Setting {
+		val choice = declaration as SettingDeclaration.Choice
+		return ActionField.Setting(SettingDeclaration.Choice(choice.key, choice.label, value, choice.options), onChange = onChange)
 	}
 }

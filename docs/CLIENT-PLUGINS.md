@@ -1907,13 +1907,18 @@ are both refused), or with `max_mib` outside 1 to 32.
 #### Changes
 
 A field with `on_change = true` calls the action when its value changes: a
-toggle flipped, an option picked, a scene or entity pick made or removed. It
-is not called for a value set to what it already was. This needs Hammer 4.1.
+toggle flipped, an option picked, a scene or entity pick made or removed; for a
+field of several picks, once its picker is closed. It is not called for a value
+set to what it already was. This needs Hammer 4.1.
 
 - The call has `changed` set to the field's key, `button` null, `input` the
   whole page as it stands, and the page's `state`. The host's checks, such as
   `required`, are not made first.
-- While it runs, the page shows but takes no edits.
+- While it runs, the page shows but takes no edits. While a button's call
+  runs, the page's `on_change` fields take none either.
+- A first page remembers its values for the next run but for its `on_change`
+  fields, which start from their defaults.
+- An `errors` key naming a `markdown` field is a message for the whole page.
 - A `page` in reply takes the page's place, starting from its defaults as any
   page does, so a plugin passes back what was entered. A page that replaces the
   first page keeps its Run button.
@@ -1922,7 +1927,7 @@ is not called for a value set to what it already was. This needs Hammer 4.1.
   call.
 - A change call that fails, or that the user stops, goes back to the page.
 - **Older Hammer.** Hammer before 4.1 refuses a package whose action has a
-  `markdown` field (`unknown type 'markdown'`), fails a reply with one, and
+  `markdown` field, fails a reply with one, and
   ignores `on_change`, so the action is never called on a change. Neither
   needs `api` past 1.
 

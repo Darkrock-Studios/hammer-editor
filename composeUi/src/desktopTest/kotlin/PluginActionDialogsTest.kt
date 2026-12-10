@@ -284,6 +284,39 @@ class PluginActionDialogsTest {
 		assertEquals(JsonArray(listOf(alice.ref.toJson())), calls.single().input["pov"])
 	}
 
+	@Test
+	fun `a multi-pick on_change field calls once, when its picker is done`() {
+		val pov = PluginAction(
+			"people", "pov", "Points of view", setOf(ActionPlace.Project),
+			listOf(
+				ActionField.Entity(
+					"pov", "Points of view", filter = CatalogFilter(setOf(CatalogKind.Entry, CatalogKind.Scene), tags = setOf("pov")),
+					multiple = true, onChange = true,
+				),
+			),
+		) { call ->
+			calls += call
+			ActionReply()
+		}
+		compose.setContent { Host(pov) }
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Choose", ignoreCase = true) and isEnabled()).fetchSemanticsNodes().size == 1 }
+
+		compose.onNodeWithText("Choose", ignoreCase = true).performClick()
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(isToggleable() and hasText("The Garden", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+		compose.onNode(isToggleable() and hasText("The Garden", substring = true)).performClick()
+		compose.onNodeWithText("Encyclopedia").performClick()
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(isToggleable() and hasText("Alice", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+		compose.onNode(isToggleable() and hasText("Alice", substring = true)).performClick()
+		compose.waitForIdle()
+		assertTrue(calls.isEmpty())
+
+		compose.onNodeWithText("Done", ignoreCase = true).performClick()
+		compose.waitUntil(timeoutMillis = 10_000) { calls.isNotEmpty() }
+		compose.waitForIdle()
+		assertEquals("pov", calls.single().changed)
+		assertEquals(2, (calls.single().input["pov"] as JsonArray).size)
+	}
+
 	private object NoProjects : ProjectResolver {
 		override fun resolve(project: String): ProjectDef = error("unused")
 		override suspend fun <T> withProject(project: String, block: suspend (OpenProject) -> T): T = error("unused")
