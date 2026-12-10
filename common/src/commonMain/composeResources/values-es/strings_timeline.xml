@@ -239,4 +239,10 @@
 		<item quantity="one">%1$d event stayed behind: it is already on that timeline or would give it a sixth lane</item>
 		<item quantity="other">%1$d events stayed behind: each is already on that timeline or would give it a sixth lane</item>
 	</plurals>
+	<string name="timeline_tip_switcher_title">More than one timeline</string>
+	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
+	<string name="timeline_tip_peek_title">Press and hold an event</string>
+	<string name="timeline_tip_peek_body">Press and hold an event to peek at it without opening it.</string>
+	<string name="timeline_tip_hover_title">Hover over an event</string>
+	<string name="timeline_tip_hover_body">Hover over an event to peek at it without opening it.</string>
 </resources>

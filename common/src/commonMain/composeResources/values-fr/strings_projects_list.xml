@@ -42,7 +42,7 @@
 	<string name="account_sync_dialog_header">Account sync</string>
 	<string name="account_sync_log_title">Sync log</string>
 	<string name="account_sync_log_toggle">Show sync log</string>
-	<string name="account_sync_stop">Stop sync</string>
+	<string name="account_sync_stop">Arrêter la synchronisation</string>
 	<string name="account_sync_close">Fermer</string>
 	<string name="account_sync_log_filter_label">Projet</string>
 	<string name="account_sync_log_filter_all">Tous</string>
@@ -153,4 +153,6 @@
 	<string name="unreadable_projects_cloud_hint">This usually means the projects folder is on a cloud drive, such as Proton Drive, OneDrive or iCloud, whose app isn't running, or that the files are kept online only. Start the drive's app or make the folder available offline, then try again.</string>
 	<string name="unreadable_projects_retry_button">Try again</string>
 	<string name="unreadable_projects_close_button">Fermer</string>
+	<string name="projects_list_tip_new_group_title">Group your projects</string>
+	<string name="projects_list_tip_new_group_body">Open this arrow and choose New group. A project's menu then lets you move it into a group.</string>
 </resources>

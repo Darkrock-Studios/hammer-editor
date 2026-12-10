@@ -13,7 +13,7 @@
 	<string name="intro_example_title">Take a look around</string>
 	<string name="intro_example_body">We set up Alice in Wonderland as an example project. Poke around in it to see how everything fits together, then start one of your own.</string>
 	<string name="intro_skip">Skip</string>
-	<string name="intro_back">Back</string>
+	<string name="intro_back">Précédent</string>
 	<string name="intro_next">Suivant</string>
 	<string name="intro_get_started">Get started</string>
 	<string name="intro_slide_position">Slide %1$d of %2$d</string>
