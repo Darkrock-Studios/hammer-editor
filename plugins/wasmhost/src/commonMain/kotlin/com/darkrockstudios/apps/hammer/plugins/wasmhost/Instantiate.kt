@@ -14,8 +14,11 @@ fun interface ModuleCompiler {
 sealed interface CompiledLoad {
 	class Loaded(val module: Module, val store: Store) : CompiledLoad
 
-	/** The compiler could not compile or load the module, which should run interpreted. */
-	class Refused(val reason: String) : CompiledLoad
+	/**
+	 * The compiler could not compile or load the module, which should run interpreted. A module that breaks
+	 * the host's limits is not [unexpected]: the interpreter refuses it too, and says why.
+	 */
+	class Refused(val reason: String, val unexpected: Boolean = true) : CompiledLoad
 }
 
 /**

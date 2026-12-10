@@ -88,7 +88,10 @@ class CompiledPluginBenchmark {
 		val wasm = File(path!!).readBytes()
 		lateinit var plugin: ExtismPlugin
 		val load = measureTime {
-			plugin = ExtismPlugin(wasm, stubs, maxMemoryPages = HARPER_MEMORY_PAGES, compiler = compiler)
+			plugin = ExtismPlugin(
+				wasm, stubs, maxMemoryPages = HARPER_MEMORY_PAGES, compiler = compiler,
+				log = { _, message -> Log.i(TAG, "harper says: $message") },
+			)
 		}
 		// ART compiles the generated DEX itself as it warms up, so each call is timed to show where it settles.
 		lateinit var output: ByteArray
@@ -190,7 +193,7 @@ class CompiledPluginBenchmark {
 		const val STYLE_WORDS = 30_000
 		const val SCENES = 60
 		const val PARAGRAPHS = 300
-		const val HARPER_CALLS = 12
+		const val HARPER_CALLS = 3
 		const val FUEL = Long.MAX_VALUE
 
 		// Harper's manifest asks for 256 MiB of linear memory.

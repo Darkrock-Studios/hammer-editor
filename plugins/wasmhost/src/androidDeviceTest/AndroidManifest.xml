@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Harper's shipped module holds over 100 MB of data, past an emulator's default app heap. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<application android:largeHeap="true" />
+</manifest>

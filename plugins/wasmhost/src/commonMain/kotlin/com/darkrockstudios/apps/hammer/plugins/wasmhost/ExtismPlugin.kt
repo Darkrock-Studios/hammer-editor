@@ -163,7 +163,7 @@ class ExtismPlugin(
 	@Suppress("TooGenericExceptionCaught")
 	private fun startCompiled(compiler: ModuleCompiler, wasm: ByteArray, userFunctions: List<UserFunction>): Instance? {
 		val refusal = when (val load = compiler.compile(wasm, runtimeConfig)) {
-			is CompiledLoad.Refused -> load.reason
+			is CompiledLoad.Refused -> if (load.unexpected) load.reason else return null
 			is CompiledLoad.Loaded -> try {
 				store = load.store
 				return initialized(load.module, userFunctions).also { compiled = true }

@@ -15,12 +15,15 @@ import java.nio.file.Path
 /** One of chasm's compilers, with the runtime-compiled loader for what it writes. */
 internal interface CompilerBackend {
 	/** A refusal, or null once [jar] holds the module. */
-	suspend fun compileToJar(wasm: ByteArray, jar: Path, className: String, config: RuntimeConfig): String?
+	suspend fun compileToJar(wasm: ByteArray, jar: Path, className: String, config: RuntimeConfig): Refusal?
 
 	fun loadJar(jar: Path, className: String): ChasmResult<Module, ModuleError>
 
-	suspend fun compileInMemory(wasm: ByteArray, className: String, config: RuntimeConfig): ChasmResult<Module, String>
+	suspend fun compileInMemory(wasm: ByteArray, className: String, config: RuntimeConfig): ChasmResult<Module, Refusal>
 }
+
+/** Why a module was not compiled; [limits] when it breaks the host's limits, which the interpreter also refuses. */
+internal class Refusal(val reason: String, val limits: Boolean = false)
 
 /**
  * Compiles with [backend], keeping each module's code in [cacheDirectory] under a name taken from its bytes and
@@ -36,7 +39,7 @@ internal class CachingCompiler(
 		val className = "$CLASS_PACKAGE.M$key"
 		when (val loaded = runBlocking { load(wasm, key, className, config) }) {
 			is ChasmResult.Success -> CompiledLoad.Loaded(loaded.result, store(loaded.result))
-			is ChasmResult.Error -> CompiledLoad.Refused(loaded.error)
+			is ChasmResult.Error -> CompiledLoad.Refused(loaded.error.reason, unexpected = !loaded.error.limits)
 		}
 	} catch (e: OutOfMemoryError) {
 		CompiledLoad.Refused(e.toString())
@@ -44,7 +47,7 @@ internal class CachingCompiler(
 		CompiledLoad.Refused(e.toString())
 	}
 
-	private suspend fun load(wasm: ByteArray, key: String, className: String, config: RuntimeConfig): ChasmResult<Module, String> {
+	private suspend fun load(wasm: ByteArray, key: String, className: String, config: RuntimeConfig): ChasmResult<Module, Refusal> {
 		val directory = cacheDirectory ?: return backend.compileInMemory(wasm, className, config)
 		return try {
 			loadCached(wasm, directory.resolve("$key.jar"), className, config)
@@ -53,7 +56,7 @@ internal class CachingCompiler(
 		}
 	}
 
-	private suspend fun loadCached(wasm: ByteArray, jar: Path, className: String, config: RuntimeConfig): ChasmResult<Module, String> {
+	private suspend fun loadCached(wasm: ByteArray, jar: Path, className: String, config: RuntimeConfig): ChasmResult<Module, Refusal> {
 		val directory = jar.parent
 		if (Files.exists(jar)) {
 			when (val cached = backend.loadJar(jar, className)) {
@@ -66,7 +69,7 @@ internal class CachingCompiler(
 		backend.compileToJar(wasm, jar, className, config)?.let { return ChasmResult.Error(it) }
 		return when (val compiled = backend.loadJar(jar, className)) {
 			is ChasmResult.Success -> compiled
-			is ChasmResult.Error -> ChasmResult.Error(compiled.error.toString())
+			is ChasmResult.Error -> ChasmResult.Error(Refusal(compiled.error.toString()))
 		}
 	}
 

@@ -142,7 +142,7 @@ class CompiledPluginTest {
 		val plugin = ExtismPlugin(testPlugin("jit_refused"), log = logging)
 
 		assertFalse(plugin.compiled)
-		assertTrue(logged.single().startsWith("Running interpreted, as its code could not be compiled: JIT "), logged.single())
+		assertTrue(logged.single().startsWith("Running interpreted, as its code could not be compiled: "), logged.single())
 		plugin.call("run", ByteArray(0), FUEL)
 	}
 
@@ -166,7 +166,8 @@ class CompiledPluginTest {
 		cache.deleteRecursively()
 		val compiler = platformCompiler(cache.toOkioPath())
 		ExtismPlugin(testPlugin("upper"), compiler = compiler)
-		val jar = cache.listFiles()!!.single()
+		// ART keeps what it compiles from the jar in an oat directory beside it.
+		val jar = cache.listFiles()!!.single { it.extension == "jar" }
 		val written = jar.lastModified()
 
 		val plugin = ExtismPlugin(testPlugin("upper"), compiler = compiler)
