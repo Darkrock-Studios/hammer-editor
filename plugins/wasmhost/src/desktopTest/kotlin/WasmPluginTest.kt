@@ -15,6 +15,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import kotlin.concurrent.thread
 import com.darkrockstudios.apps.hammer.operations.Access
+import com.darkrockstudios.apps.hammer.operations.Base64Bytes
+import com.darkrockstudios.apps.hammer.operations.OperationBytes
 import com.darkrockstudios.apps.hammer.operations.OpenProject
 import com.darkrockstudios.apps.hammer.operations.OperationRegistry
 import com.darkrockstudios.apps.hammer.operations.OperationScope
@@ -26,6 +28,7 @@ import com.darkrockstudios.apps.hammer.operations.core.coreOperations
 import com.darkrockstudios.apps.hammer.operations.core.descriptor
 import com.darkrockstudios.apps.hammer.operations.notFound
 import com.darkrockstudios.apps.hammer.operations.operation
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.DEFAULT_MAX_KERNEL_BYTES
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginCache
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginManifest
@@ -47,7 +50,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.koin.core.context.GlobalContext
 import org.koin.dsl.module
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WasmPluginTest {
@@ -64,12 +69,39 @@ class WasmPluginTest {
 	}
 	private val wave = operation<Greeting, Reply>("wave", "", Access.Read, OperationScope.Content) { Reply("~") }
 
+	@Serializable
+	class Upload(val name: String, @Serializable(with = Base64Bytes::class) val content: ByteArray)
+
+	@Serializable
+	class Download(val name: String, @Serializable(with = Base64Bytes::class) val content: ByteArray)
+
+	private val upload = operation<Upload, Reply>(
+		"upload",
+		"",
+		Access.Write,
+		OperationScope.Content,
+		bytes = OperationBytes.Input { input, bytes -> Upload(input.name, bytes) },
+	) { Reply("${it.name}: ${it.content.joinToString(",")}") }
+
+	// Gives as many bytes as the name is long, times 1024 when it starts with "k".
+	private val download = operation<Greeting, Download>(
+		"download",
+		"",
+		Access.Read,
+		OperationScope.Content,
+		bytes = OperationBytes.Output(of = { it.content }, without = { Download(it.name, ByteArray(0)) }),
+	) {
+		if (it.name.isBlank()) notFound("Nothing to download")
+		val size = if (it.name.startsWith("k")) it.name.length * 1024 else it.name.length
+		Download(it.name, ByteArray(size) { i -> (i % 3).toByte() })
+	}
+
 	@BeforeEach
 	fun setUp() {
 		GlobalContext.startKoin {
 			modules(
 				module {
-					single { OperationRegistry(listOf(greet, wave), NoProjects, ::ProjectSyncGateRepository) }
+					single { OperationRegistry(listOf(greet, wave, upload, download) + coreOperations().filter { it.name == OPS_LIST }, NoProjects, ::ProjectSyncGateRepository) }
 					single<CoroutineContext>(named(DISPATCHER_IO)) { Dispatchers.IO }
 				}
 			)
@@ -421,6 +453,110 @@ class WasmPluginTest {
 			private fun descriptor(name: String, access: Access, scope: OperationScope = OperationScope.Content) =
 				OperationDescriptor(name, "", access, scope, JsonObject(emptyMap()), JsonObject(emptyMap()))
 		}
+	}
+
+	private fun bytesPlugin(maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES) = WasmPlugin(
+		PluginManifest.parse("id = \"echo\"\nname = \"Echo\"\nversion = \"1\"\napi = 1\n[permissions]\noperations = [\"content:read\", \"upload\"]"),
+		{ testPlugin("dispatch_echo") },
+		maxKernelBytes = maxKernelBytes,
+	)
+
+	/** A reply split at its first 0 byte: its JSON, and its body if it has one. */
+	private class Split(val json: JsonObject, val body: ByteArray?)
+
+	private fun send(plugin: WasmPlugin, request: String, body: ByteArray? = null, route: WasmPlugin.Route? = null): Split {
+		val message = request.encodeToByteArray() + (body?.let { byteArrayOf(0) + it } ?: ByteArray(0))
+		val reply = plugin.callBlocking("run", message, route)
+		val end = reply.indexOf(0)
+		val json = Json.parseToJsonElement(reply.decodeToString(0, if (end < 0) reply.size else end)).jsonObject
+		return Split(json, if (end < 0) null else reply.copyOfRange(end + 1, reply.size))
+	}
+
+	// The registry's own, and a front end's that only knows JSON, which converts through base64.
+	private fun routes(): List<WasmPlugin.Route?> {
+		val registry = GlobalContext.get().get<OperationRegistry>()
+		val jsonOnly = object : Dispatcher {
+			override suspend fun dispatch(operation: String, input: JsonElement) = registry.dispatch(operation, input)
+			override suspend fun operations() = registry.operations.map { it.descriptor() }
+		}
+		return listOf(null, WasmPlugin.Route(jsonOnly))
+	}
+
+	@Test
+	fun `bytes after a request's 0 byte are the content of an operation that takes bytes`() {
+		routes().forEach { route ->
+			val reply = send(bytesPlugin(), """{"operation":"upload","input":{"name":"a"}}""", byteArrayOf(0, 123, 0, 7), route)
+			assertEquals("a: 0,123,0,7", reply.json["output"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+			assertNull(reply.body)
+
+			val empty = send(bytesPlugin(), """{"operation":"upload","input":{"name":"a"}}""", ByteArray(0), route)
+			assertEquals("a: ", empty.json["output"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+
+			val base64 = send(bytesPlugin(), """{"operation":"upload","input":{"name":"a","content":"AHsABw=="}}""", route = route)
+			assertEquals("a: 0,123,0,7", base64.json["output"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+		}
+	}
+
+	@Test
+	fun `an operation that gives bytes replies with them after its output, which leaves them out`() {
+		routes().forEach { route ->
+			val reply = send(bytesPlugin(), """{"operation":"download","input":{"name":"abcd"}}""", route = route)
+			assertEquals(Json.parseToJsonElement("""{"output":{"name":"abcd"}}"""), reply.json)
+			assertContentEquals(byteArrayOf(0, 1, 2, 0), reply.body)
+		}
+	}
+
+	@Test
+	fun `bytes both ways, neither, or to an operation that takes none are invalid input, and no error has a body`() {
+		routes().forEach { route ->
+			fun refused(request: String, body: ByteArray?): String {
+				val reply = send(bytesPlugin(), request, body, route)
+				assertNull(reply.body, request)
+				assertEquals("InvalidInput", reply.json.errorKind(), request)
+				return reply.json["error"]!!.jsonObject["message"]!!.jsonPrimitive.content
+			}
+			assertEquals(
+				"upload takes its content as base64 or as bytes after the request, not both",
+				refused("""{"operation":"upload","input":{"name":"a","content":"AA=="}}""", byteArrayOf(1)),
+			)
+			assertTrue("content" in refused("""{"operation":"upload","input":{"name":"a"}}""", null))
+			assertEquals("greet takes no bytes", refused("""{"operation":"greet","input":{"name":"a"}}""", byteArrayOf(1)))
+			assertEquals("download takes no bytes", refused("""{"operation":"download","input":{"name":"a"}}""", ByteArray(0)))
+			assertEquals("ops.list takes no bytes", refused("""{"operation":"ops.list"}""", byteArrayOf(1)))
+			assertTrue("Malformed dispatch request" in refused("""{"operation":"upload","input":{"name":"a"}} x""", byteArrayOf(1)))
+
+			val missing = send(bytesPlugin(), """{"operation":"download","input":{"name":""}}""", route = route)
+			assertEquals("NotFound", missing.json.errorKind())
+			assertNull(missing.body)
+		}
+	}
+
+	@Test
+	fun `a request's JSON ends at its first 0 byte, and every byte after is the body`() {
+		val body = byteArrayOf(0) + """{"operation":"greet"}""".encodeToByteArray() + byteArrayOf(0)
+		val reply = send(bytesPlugin(), """{"operation":"upload","input":{"name":"a"}}""", body)
+		assertEquals("a: ${body.joinToString(",")}", reply.json["output"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+	}
+
+	@Test
+	fun `bytes too large for the plugin's kernel come back as a failure, not a trap`() {
+		val plugin = bytesPlugin(maxKernelBytes = 16 * 1024)
+		val fits = send(plugin, """{"operation":"download","input":{"name":"kb"}}""")
+		assertEquals(2048, fits.body?.size)
+
+		val reply = send(plugin, """{"operation":"download","input":{"name":"kkkkkkkkkkkkkkkkk"}}""")
+		assertNull(reply.body)
+		assertEquals(WasmPlugin.FAILED, reply.json.errorKind())
+		assertTrue("too large for this device" in reply.json["error"]!!.jsonObject["message"]!!.jsonPrimitive.content)
+		assertEquals(2048, send(plugin, """{"operation":"download","input":{"name":"kb"}}""").body?.size)
+	}
+
+	@Test
+	fun `ops list names the side carrying bytes, and leaves the key out for other operations`() {
+		val listed = send(bytesPlugin(), """{"operation":"ops.list"}""").json["output"]!!.jsonObject["operations"]!!.jsonArray.map { it.jsonObject }
+		val sides = listed.associate { it["name"]!!.jsonPrimitive.content to it["bytes"]?.jsonPrimitive?.content }
+		assertEquals(mapOf("greet" to null, "wave" to null, "upload" to "input", "download" to "output"), sides - "ops.list")
+		assertTrue(listed.none { "bytes" in it && it["bytes"]!!.jsonPrimitive.content !in setOf("input", "output") })
 	}
 
 	private fun JsonObject.errorKind() = this["error"]!!.jsonObject["kind"]!!.jsonPrimitive.content

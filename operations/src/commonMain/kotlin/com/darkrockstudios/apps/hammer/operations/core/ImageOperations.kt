@@ -11,6 +11,8 @@ import com.darkrockstudios.apps.hammer.operations.Access
 import com.darkrockstudios.apps.hammer.operations.Base64Bytes
 import com.darkrockstudios.apps.hammer.operations.OpenProject
 import com.darkrockstudios.apps.hammer.operations.Operation
+import com.darkrockstudios.apps.hammer.operations.OperationBytes
+import com.darkrockstudios.apps.hammer.operations.OperationContext
 import com.darkrockstudios.apps.hammer.operations.OperationScope
 import com.darkrockstudios.apps.hammer.operations.invalidInput
 import com.darkrockstudios.apps.hammer.operations.notFound
@@ -43,8 +45,18 @@ internal fun imageOperations(): List<Operation<*, *>> = listOf(
 	) { input ->
 		projects.withProject(input.project) { project ->
 			val def = project.requireImage(input.id)
-			val bytes = project.scope.get<ImagesService>().loadImageBytes(def) ?: error("Could not read image ${def.id}")
-			ImageContent(def.id, def.name, def.fileExtension, bytes)
+			ImageContent(def.id, def.name, def.fileExtension, project.imageBytes(def))
+		}
+	},
+	operation<ProjectItemInput, ImageBytes>(
+		name = "image.bytes",
+		description = "One image's bytes. A plugin gets them raw after the reply.",
+		access = Access.Read,
+		scope = OperationScope.Content,
+		bytes = OperationBytes.Output(of = { it.content }, without = { ImageBytes(ByteArray(0)) }),
+	) { input ->
+		projects.withProject(input.project) { project ->
+			ImageBytes(project.imageBytes(project.requireImage(input.id)))
 		}
 	},
 	operation<ImageAddInput, ImageSummary>(
@@ -52,26 +64,33 @@ internal fun imageOperations(): List<Operation<*, *>> = listOf(
 		description = "Add an image to a project. $IMAGE_FORMAT_RULES",
 		access = Access.Write,
 		scope = OperationScope.Content,
-	) { input ->
-		projects.withProject(input.project) { project ->
-			val outcome = project.scope.get<ImagesService>().add(input.name, input.extension, input.content)
-			ImageSummary(outcome.requireImage(), inUse = false)
-		}
-	},
+		run = OperationContext::addImage,
+	),
+	operation<ImageAddInput, ImageSummary>(
+		name = "image.add.bytes",
+		description = "Add an image to a project, a plugin sending its bytes raw after the request. $IMAGE_FORMAT_RULES",
+		access = Access.Write,
+		scope = OperationScope.Content,
+		bytes = OperationBytes.Input { input, bytes -> ImageAddInput(input.project, input.name, input.extension, bytes) },
+		run = OperationContext::addImage,
+	),
 	operation<ImageReplaceInput, ImageSummary>(
 		name = "image.replace",
 		description = "Replace an image's bytes, keeping its id, so everything that uses it shows the new image. " +
 			IMAGE_FORMAT_RULES,
 		access = Access.Write,
 		scope = OperationScope.Content,
-	) { input ->
-		projects.withProject(input.project) { project ->
-			project.requireImage(input.id)
-			val images = project.scope.get<ImagesService>()
-			val replaced = images.replace(input.id, input.extension, input.content).requireImage()
-			ImageSummary(replaced, inUse = images.isUsed(input.id))
-		}
-	},
+		run = OperationContext::replaceImage,
+	),
+	operation<ImageReplaceInput, ImageSummary>(
+		name = "image.replace.bytes",
+		description = "Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything " +
+			"that uses it shows the new image. $IMAGE_FORMAT_RULES",
+		access = Access.Write,
+		scope = OperationScope.Content,
+		bytes = OperationBytes.Input { input, bytes -> ImageReplaceInput(input.project, input.id, input.extension, bytes) },
+		run = OperationContext::replaceImage,
+	),
 	operation<ImageRenameInput, ImageSummary>(
 		name = "image.rename",
 		description = "Rename an image.",
@@ -106,6 +125,23 @@ internal fun imageOperations(): List<Operation<*, *>> = listOf(
 		}
 	},
 )
+
+private suspend fun OperationContext.addImage(input: ImageAddInput): ImageSummary =
+	projects.withProject(input.project) { project ->
+		val outcome = project.scope.get<ImagesService>().add(input.name, input.extension, input.content)
+		ImageSummary(outcome.requireImage(), inUse = false)
+	}
+
+private suspend fun OperationContext.replaceImage(input: ImageReplaceInput): ImageSummary =
+	projects.withProject(input.project) { project ->
+		project.requireImage(input.id)
+		val images = project.scope.get<ImagesService>()
+		val replaced = images.replace(input.id, input.extension, input.content).requireImage()
+		ImageSummary(replaced, inUse = images.isUsed(input.id))
+	}
+
+private suspend fun OpenProject.imageBytes(def: ImageDef): ByteArray =
+	scope.get<ImagesService>().loadImageBytes(def) ?: error("Could not read image ${def.id}")
 
 internal val IMAGE_FORMAT_RULES: String = ImageFormat.ALLOWED_EXTENSIONS.toList().let { extensions ->
 	"The extension is ${extensions.dropLast(1).joinToString(", ")}, or ${extensions.last()}, and must match the image."
@@ -153,6 +189,13 @@ class ImageContent(
 	val id: Int,
 	val name: String,
 	val extension: String,
+	@Serializable(with = Base64Bytes::class)
+	val content: ByteArray,
+)
+
+/** An image's bytes alone. */
+@Serializable
+class ImageBytes(
 	@Serializable(with = Base64Bytes::class)
 	val content: ByteArray,
 )

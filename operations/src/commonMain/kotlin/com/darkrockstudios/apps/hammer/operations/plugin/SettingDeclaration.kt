@@ -172,8 +172,8 @@ private class SettingsFile(val setting: List<FieldTable> = emptyList())
 /**
  * A field as a plugin declares it: a `[[setting]]` in `settings.toml`, an action's
  * `[[actions.field]]`, or a field of a page an action replies with in JSON. Action fields may also be
- * `text`, with `format`; `scenes`, with `multiple`; and `entity`, with `kinds`, `entry_types`, `tags`,
- * and `multiple`. `required` applies to those three.
+ * `text`, with `format`; `scenes`, with `multiple`; `entity`, with `kinds`, `entry_types`, `tags`,
+ * and `multiple`; and `file`, with `extensions` and `max_mib`. `required` applies to those four.
  */
 @Serializable
 class FieldTable(
@@ -201,6 +201,11 @@ class FieldTable(
 	val entryTypes: List<String> = emptyList(),
 	/** For `entity`: only items carrying one of these may be picked; any when empty. */
 	val tags: List<String> = emptyList(),
+	/** For `file`: the extensions it takes, lowercase without the dot; any when empty. */
+	val extensions: List<String> = emptyList(),
+	/** For `file`: the largest file it takes, in MiB. */
+	@SerialName("max_mib")
+	val maxMib: Long? = null,
 ) {
 	/** Throws [IllegalArgumentException] for a type an action cannot have. */
 	fun toActionField(): ActionField = when (type) {
@@ -221,6 +226,7 @@ class FieldTable(
 			)
 		}
 		ENTITY -> toEntityField()
+		FILE -> toFileField()
 		TEXT -> ActionField.Text(
 			key = key,
 			label = label,
@@ -291,6 +297,18 @@ class FieldTable(
 		)
 	}
 
+	private fun toFileField(): ActionField.File {
+		require(default == null || default == JsonNull) { "Field '$key' is a file, which cannot have a default" }
+		// Refused rather than passed over, so a later Hammer can take several without older ones sending one.
+		require(multiple != true) { "Field '$key' is a file, which takes only one" }
+		extensions.firstOrNull { !ActionField.File.EXTENSION.matches(it) }?.let {
+			throw IllegalArgumentException("Field '$key' has extension '$it', which must be 1 to 16 lowercase letters and digits, without the dot")
+		}
+		val maxMib = maxMib ?: ActionField.File.DEFAULT_MAX_MIB.toLong()
+		require(maxMib in 1L..ActionField.File.MAX_MIB) { "Field '$key' has max_mib $maxMib, which must be from 1 to ${ActionField.File.MAX_MIB}" }
+		return ActionField.File(key, label, hint, extensions.toSet(), maxMib.toInt(), required)
+	}
+
 	private fun JsonElement.entityRef(): CatalogRef = toCatalogRef() ?: throw IllegalArgumentException("Field '$key' has an invalid default")
 
 	private fun JsonElement.sceneId(): Int =
@@ -336,6 +354,15 @@ fun ActionField.toFieldTable(): FieldTable = when (this) {
 		kinds = filter.kinds.map { it.id },
 		entryTypes = filter.entryTypes.map { it.text },
 		tags = filter.tags.toList(),
+	)
+	is ActionField.File -> FieldTable(
+		key = key,
+		type = FILE,
+		label = label,
+		hint = hint,
+		required = required,
+		extensions = extensions.toList(),
+		maxMib = maxMib.toLong(),
 	)
 	is ActionField.Setting -> when (val declaration = declaration) {
 		is SettingDeclaration.Toggle -> FieldTable(key, BOOL, label, declaration.default, hint, danger = declaration.danger)
@@ -402,5 +429,6 @@ private const val CHOICE = "choice"
 private const val SCENES = "scenes"
 private const val ENTITY = "entity"
 private const val TEXT = "text"
+private const val FILE = "file"
 private const val STRING = "string"
 private const val SECRET = "secret"
