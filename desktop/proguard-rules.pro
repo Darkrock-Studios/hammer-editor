@@ -53,6 +53,9 @@
 }
 -keep class dev.nucleusframework.**Bridge { *; }
 -keep class dev.nucleusframework.**Jni { *; }
+-keep class dev.nucleusframework.core.runtime.JniExceptionReporter {
+    public static void report(java.lang.Throwable);
+}
 -keep interface dev.nucleusframework.launcher.windows.ThumbBarClickListener {
     void onThumbButtonClick(int);
 }
