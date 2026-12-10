@@ -42,6 +42,12 @@ allprojects {
 		google()
 		mavenCentral()
 		maven("https://jitpack.io")
+		maven("https://central.sonatype.com/repository/maven-snapshots/") {
+			mavenContent {
+				snapshotsOnly()
+				includeGroup("io.github.charlietap.chasm")
+			}
+		}
 	}
 
 	tasks.withType<Test> {

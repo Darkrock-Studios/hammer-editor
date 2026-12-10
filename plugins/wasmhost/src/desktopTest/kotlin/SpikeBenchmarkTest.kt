@@ -1,5 +1,6 @@
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformCompiler
 import io.github.charlietap.chasm.embedding.dsl.imports
 import io.github.charlietap.chasm.embedding.instance
 import io.github.charlietap.chasm.embedding.invoke
@@ -8,6 +9,7 @@ import io.github.charlietap.chasm.embedding.shapes.expect
 import io.github.charlietap.chasm.embedding.store
 import io.github.charlietap.chasm.host.HostFunction
 import io.github.charlietap.chasm.host.writeI64
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.io.File
@@ -29,14 +31,15 @@ class SpikeBenchmarkTest {
 	@Test
 	fun `interpreter speed with and without fuel checks`() {
 		val iterations = 20_000_000L
-		val instrumented = ExtismPlugin(testPlugin("count"))
+		val instrumented = ExtismPlugin(testPlugin("count"), compiler = null)
 		instrumented.call("run", iterations.toLittleEndian(), Long.MAX_VALUE)
 		val fuelled = measureTime { instrumented.call("run", iterations.toLittleEndian(), Long.MAX_VALUE) }
 
 		val store = store()
-		val raw = instance(
-			store,
-			module(testPlugin("count")).expect("decode"),
+		val raw = runBlocking {
+			instance(
+				store,
+				module(testPlugin("count")).expect("decode"),
 			imports(store) {
 				function {
 					moduleName = "extism:host/env"
@@ -48,21 +51,24 @@ class SpikeBenchmarkTest {
 					reference(HostFunction { _, results -> results.writeI64(0, iterations) })
 				}
 			},
-		).expect("instantiate")
-		invoke(store, raw, "run")
-		val bare = measureTime { invoke(store, raw, "run") }
+			)
+		}.expect("instantiate")
+		invoke(raw, "run")
+		val bare = measureTime { invoke(raw, "run") }
 
 		println("count to $iterations: bare $bare, with fuel $fuelled")
 	}
 
 	@Test
 	fun `a novel through a WAT plugin a byte at a time`() {
-		val plugin = ExtismPlugin(testPlugin("upper"))
-		val input = novel.encodeToByteArray()
-		plugin.call("run", "warm up".encodeToByteArray(), FUEL)
+		listOf(false, true).forEach { compile ->
+			val plugin = ExtismPlugin(testPlugin("upper"), compiler = platformCompiler().takeIf { compile })
+			val input = novel.encodeToByteArray()
+			plugin.call("run", "warm up".encodeToByteArray(), FUEL)
 
-		val time = measureTime { plugin.call("run", input, FUEL) }
-		println("upper.wat on ${input.size} bytes: $time")
+			val time = measureTime { plugin.call("run", input, FUEL) }
+			println("upper.wat ${engine(plugin)} on ${input.size} bytes: $time")
+		}
 	}
 
 	@Test
@@ -150,17 +156,24 @@ class SpikeBenchmarkTest {
 	) {
 		builds.forEach { build ->
 			val wasm = build.takeIf { it.exists() } ?: return@forEach println("$build not built; skipped")
-			lateinit var plugin: ExtismPlugin
-			val load = measureTime { plugin = ExtismPlugin(wasm.readBytes(), userFunctions) }
-			val best = try {
-				plugin.call(function, input, FUEL)
-				(1..3).minOf { measureTime { plugin.call(function, input, FUEL) } }
-			} catch (e: PluginException) {
-				return@forEach println("$task, $build failed: ${e.message}")
+			listOf(false, true).forEach { compile ->
+				lateinit var plugin: ExtismPlugin
+				val load = measureTime {
+					plugin = ExtismPlugin(wasm.readBytes(), userFunctions, compiler = platformCompiler().takeIf { compile })
+				}
+				val first: kotlin.time.Duration
+				val best = try {
+					first = measureTime { plugin.call(function, input, FUEL) }
+					(1..3).minOf { measureTime { plugin.call(function, input, FUEL) } }
+				} catch (e: PluginException) {
+					return@forEach println("$task, $build ${engine(plugin)} failed: ${e.message}")
+				}
+				println("$task, $build (${wasm.length() / 1024} KB) ${engine(plugin)}: load $load, first $first, best $best on ${size / 1024} KB")
 			}
-			println("$task, $build (${wasm.length() / 1024} KB): load $load, run $best on ${size / 1024} KB")
 		}
 	}
+
+	private fun engine(plugin: ExtismPlugin) = if (plugin.compiled) "compiled" else "interpreted"
 
 	/** Builds in hammer-plugin-development, none when HAMMER_PLUGINS is not set. */
 	private fun dev(vararg paths: String): List<File> = development?.let { root -> paths.map(root::resolve) }.orEmpty()

@@ -255,7 +255,14 @@ class RuntimePlugins(
 		cache = cache(manifest.id),
 		readResource = ::readResource,
 		locale = locale,
+		compiler = compiler,
 	)
+
+	// chasm writes compiled code to the real disk, whatever fileSystem is. A plugin id cannot start with a dot,
+	// so this cannot collide with a plugin's own cache.
+	private val compiler by lazy {
+		platformCompiler(cacheDirectory.takeIf { fileSystem == FileSystem.SYSTEM }?.let { it / ".compiled" })
+	}
 
 	private fun cache(id: String) = PluginCache(fileSystem, cacheDirectory / id)
 

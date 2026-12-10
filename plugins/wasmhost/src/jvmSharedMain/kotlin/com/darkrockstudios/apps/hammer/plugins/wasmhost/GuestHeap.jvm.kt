@@ -1,17 +1,20 @@
 package com.darkrockstudios.apps.hammer.plugins.wasmhost
 
-import io.github.charlietap.chasm.config.StoreConfig
+import io.github.charlietap.chasm.InternalChasmApi
 import io.github.charlietap.chasm.embedding.shapes.Store
-import io.github.charlietap.chasm.gc.GarbageCollectedHeap
-import io.github.charlietap.chasm.runtime.heap.WasmHeap
-import io.github.charlietap.chasm.runtime.store.Store as RuntimeStore
+import io.github.charlietap.chasm.embedding.shapes._engine
 
 internal actual val hostHeapBytes: Long? = Runtime.getRuntime().maxMemory().takeIf { it != Long.MAX_VALUE }
 
 internal actual fun Throwable.isOutOfMemory(): Boolean = this is OutOfMemoryError
 
-// chasm keeps the constructors that take a heap internal to Kotlin; on the JVM they are public.
-internal actual fun storeWith(heap: GarbageCollectedHeap, config: StoreConfig): Store? {
-	val wasmHeap = WasmHeap::class.java.getConstructor(GarbageCollectedHeap::class.java).newInstance(heap)
-	return Store::class.java.getConstructor(RuntimeStore::class.java).newInstance(RuntimeStore(config = config, heap = wasmHeap))
+// chasm exposes no measure of the interpreter's heap: its engine keeps it, inside the runtime store, in a private field.
+@OptIn(InternalChasmApi::class)
+internal actual fun interpretedHeapBytes(store: Store): Long {
+	val engine = store._engine()
+	val field = engine.javaClass.declaredFields.firstOrNull { it.name == "storeRuntime" } ?: return 0
+	field.isAccessible = true
+	val runtimeStore = field.get(engine).let { it.javaClass.getMethod("getStore").invoke(it) }
+	val heap = runtimeStore.javaClass.getMethod("getHeap").invoke(runtimeStore)
+	return heap.javaClass.getMethod("getAllocatedBytes").invoke(heap) as Long
 }

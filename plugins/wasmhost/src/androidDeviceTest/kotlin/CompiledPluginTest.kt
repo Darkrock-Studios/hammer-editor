@@ -1,15 +1,19 @@
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformCompiler
+import okio.Path.Companion.toOkioPath
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The host's limits hold in code chasm-jit compiles, and a module it refuses runs interpreted. */
+/** The host's limits hold in code chasm compiles to DEX, and a module it refuses runs interpreted. */
 @RunWith(AndroidJUnit4::class)
 class CompiledPluginTest {
 
@@ -154,6 +158,22 @@ class CompiledPluginTest {
 		assertTrue(error.message!!.startsWith("Plugin's compiled code failed to load in run"), error.message)
 		assertTrue(plugin.compiledCodeFailed)
 		assertTrue(plugin.stoppedPartway)
+	}
+
+	@Test
+	fun aCachedModuleLoadsFromItsJarWithoutCompilingAgain() {
+		val cache = File(InstrumentationRegistry.getInstrumentation().targetContext.codeCacheDir, "chasm-test")
+		cache.deleteRecursively()
+		val compiler = platformCompiler(cache.toOkioPath())
+		ExtismPlugin(testPlugin("upper"), compiler = compiler)
+		val jar = cache.listFiles()!!.single()
+		val written = jar.lastModified()
+
+		val plugin = ExtismPlugin(testPlugin("upper"), compiler = compiler)
+
+		assertTrue(plugin.compiled)
+		assertEquals(written, jar.lastModified())
+		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
 	}
 
 	@Test

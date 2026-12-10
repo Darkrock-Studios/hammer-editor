@@ -1,12 +1,18 @@
 package com.darkrockstudios.apps.hammer.plugins.wasmhost
 
-import io.github.charlietap.chasm.config.GCStrategy
-import io.github.charlietap.chasm.config.StoreConfig
-import io.github.charlietap.chasm.config.StoreLimits
+import io.github.charlietap.chasm.config.Bytes
+import io.github.charlietap.chasm.config.CpuLimits
+import io.github.charlietap.chasm.config.Limits
+import io.github.charlietap.chasm.config.MemoryLimits
+import io.github.charlietap.chasm.config.RuntimeConfig
+
+import io.github.charlietap.chasm.config.fuel
+import io.github.charlietap.chasm.config.pages
 import io.github.charlietap.chasm.embedding.addFuel
 import io.github.charlietap.chasm.embedding.dsl.FunctionTypeBuilder
 import io.github.charlietap.chasm.embedding.dsl.ValueTypeListBuilder
-import io.github.charlietap.chasm.embedding.error.ChasmError
+import io.github.charlietap.chasm.embedding.error.ExecutionError
+import io.github.charlietap.chasm.embedding.error.TrapReason
 import io.github.charlietap.chasm.embedding.function
 import io.github.charlietap.chasm.embedding.instance
 import io.github.charlietap.chasm.embedding.interrupt as interruptStore
@@ -18,18 +24,24 @@ import io.github.charlietap.chasm.embedding.shapes.ChasmResult
 import io.github.charlietap.chasm.embedding.shapes.Import
 import io.github.charlietap.chasm.embedding.shapes.Instance
 import io.github.charlietap.chasm.embedding.shapes.Module
+import io.github.charlietap.chasm.embedding.shapes.Store
+import io.github.charlietap.chasm.embedding.store as interpreterStore
+import io.github.charlietap.chasm.embedding.value.NumberValue
 import io.github.charlietap.chasm.host.HostFunction
 import io.github.charlietap.chasm.host.HostFunctionException
 import io.github.charlietap.chasm.host.HostModuleInstance
 import io.github.charlietap.chasm.host.HostParameters
+import io.github.charlietap.chasm.host.HostReferenceStack
 import io.github.charlietap.chasm.host.HostResources
 import io.github.charlietap.chasm.host.HostResults
 import io.github.charlietap.chasm.host.HostStack
 import io.github.charlietap.chasm.host.readI32
 import io.github.charlietap.chasm.host.withMemory
 import io.github.charlietap.chasm.host.writeI32
-import io.github.charlietap.chasm.runtime.value.NumberValue
+import io.github.charlietap.chasm.host.writeI64
+import io.github.charlietap.chasm.host.writeI8
 import io.github.charlietap.chasm.type.FunctionType
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
@@ -48,8 +60,8 @@ import kotlin.time.TimeSource
  * at [maxGuestHeapBytes], both lower on a small host heap, a call's stack at [maxStackBytes], and its
  * variables and log output at fixed sizes.
  *
- * With a [compiler], by default chasm's own where it has one (Android alone), the module is compiled to
- * the platform's own code, and interpreted when the compiler refuses it; [compiled] says which.
+ * With a [compiler], by default chasm's own where it has one (Android and the desktop JVM), the module is
+ * compiled to the platform's own code, and interpreted when the compiler refuses it; [compiled] says which.
  */
 class ExtismPlugin(
 	/**
@@ -67,7 +79,7 @@ class ExtismPlugin(
 	private val http: PluginHttp? = null,
 	maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES,
 	maxStackBytes: Long? = DEFAULT_MAX_STACK_BYTES,
-	compiler: ModuleCompiler? = platformCompiler,
+	compiler: ModuleCompiler? = platformCompiler(),
 ) {
 	constructor(
 		wasm: ByteArray,
@@ -80,7 +92,7 @@ class ExtismPlugin(
 		http: PluginHttp? = null,
 		maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES,
 		maxStackBytes: Long? = DEFAULT_MAX_STACK_BYTES,
-		compiler: ModuleCompiler? = platformCompiler,
+		compiler: ModuleCompiler? = platformCompiler(),
 	) : this(
 		{ wasm }, userFunctions, config, log, maxMemoryPages, maxTableElements, maxGuestHeapBytes, http, maxKernelBytes,
 		maxStackBytes, compiler,
@@ -114,13 +126,22 @@ class ExtismPlugin(
 	internal var compiledCodeFailed = false
 		private set
 
-	private val storeConfig = STORE_CONFIG.copy(
-		limits = StoreLimits(memoryPages = maxMemoryPages, tableElements = maxTableElements, stackBytes = maxStackBytes),
+	// A module using Wasm GC keeps its objects in chasm's heap, not its capped linear memory: half the host's
+	// heap at most, so a plugin running it out fails the plugin, not the app.
+	private val runtimeConfig = RuntimeConfig(
+		interrupts = true,
+		limits = Limits(
+			cpu = CpuLimits.Metered(INSTANTIATION_FUEL.fuel),
+			memory = MemoryLimits(
+				linearMemory = maxMemoryPages.pages,
+				tables = Bytes(maxTableElements.toLong() * TABLE_ELEMENT_BYTES),
+				gcHeap = Bytes(hostHeapShare(maxGuestHeapBytes, HOST_HEAP_SHARE)),
+				stack = maxStackBytes?.let { Bytes(it) },
+			),
+		),
 	)
 
-	// A module using Wasm GC keeps its objects in chasm's heap, not its capped linear memory.
-	private var guestHeap = GuestHeap(maxGuestHeapBytes, storeConfig)
-	private var store = guestHeap.store
+	private lateinit var store: Store
 
 	/** Whether the module's code was compiled rather than interpreted. */
 	internal var compiled = false
@@ -131,33 +152,34 @@ class ExtismPlugin(
 	private var calling = false
 
 	private fun start(loadWasm: () -> ByteArray, userFunctions: List<UserFunction>, compiler: ModuleCompiler?): Instance {
-		val module = module(loadWasm()).orThrow("Invalid plugin module")
-		if (compiler != null) startCompiled(compiler, module, userFunctions)?.let { return it }
-		return initialized(module, instantiated(module, userFunctions) { imports -> instance(store, module, imports) })
+		val wasm = loadWasm()
+		if (compiler != null) startCompiled(compiler, wasm, userFunctions)?.let { return it }
+		val module = runBlocking { module(wasm) }.orThrow("Invalid plugin module")
+		store = interpreterStore(runtimeConfig)
+		return initialized(module, userFunctions)
 	}
 
-	/** The module started with compiled code, or null when chasm-jit refused it, leaving a fresh store to interpret it in. */
+	/** The module started with compiled code, or null when it could not be compiled or loaded, to be interpreted. */
 	@Suppress("TooGenericExceptionCaught")
-	private fun startCompiled(compiler: ModuleCompiler, module: Module, userFunctions: List<UserFunction>): Instance? {
-		val refusal = when (val start = instantiated(module, userFunctions) { imports -> compiler.instantiate(store, module, imports) }) {
-			is CompiledStart.Refused -> start.reason
-			is CompiledStart.Started -> try {
-				return initialized(module, start.result).also { compiled = true }
+	private fun startCompiled(compiler: ModuleCompiler, wasm: ByteArray, userFunctions: List<UserFunction>): Instance? {
+		val refusal = when (val load = compiler.compile(wasm, runtimeConfig)) {
+			is CompiledLoad.Refused -> load.reason
+			is CompiledLoad.Loaded -> try {
+				store = load.store
+				return initialized(load.module, userFunctions).also { compiled = true }
 			} catch (e: Throwable) {
 				if (!e.isCodeLoadFailure() && !e.isOutOfMemory()) throw e
 				e.toString()
 			}
 		}
 		log(LogLevel.Warn, "Running interpreted, as its code could not be compiled: $refusal")
-		// The refused attempt may have allocated the module in the store and run some of it.
+		// A refused start may have run some of the module.
 		releaseGuestState()
-		guestHeap = GuestHeap(maxGuestHeapBytes, storeConfig)
-		store = guestHeap.store
 		return null
 	}
 
 	// The start function, data initialization, and the initializer share this fuel, as Extism hosts do for reactor modules.
-	private inline fun <T> instantiated(module: Module, userFunctions: List<UserFunction>, instantiate: (List<Import>) -> T): T {
+	private fun initialized(module: Module, userFunctions: List<UserFunction>): Instance {
 		val provided = (envFunctions() + userFunctions.map { it.toHost(kernel) } + RandomGet + ClockTimeGet)
 			.associateBy { it.module to it.name }
 		val imports = module.imports.map { import ->
@@ -166,13 +188,9 @@ class ExtismPlugin(
 			Import(import.moduleName, import.entityName, function(store, host.type, host))
 		}
 		setFuel(INSTANTIATION_FUEL)
-		return instantiate(imports)
-	}
-
-	private fun initialized(module: Module, started: ChasmResult<Instance, ChasmError.ExecutionError>): Instance {
-		val instance = started.orThrowStarting("Plugin failed to start")
+		val instance = runBlocking { instance(store, module, imports) }.orThrowStarting("Plugin failed to start")
 		INITIALIZERS.firstOrNull { name -> module.exports.any { it.name == name } }?.let { initializer ->
-			invoke(store, instance, initializer).orThrowStarting("Plugin failed to initialize")
+			invoke(instance, initializer).orThrowStarting("Plugin failed to initialize")
 		}
 		return instance
 	}
@@ -242,9 +260,14 @@ class ExtismPlugin(
 		setFuel(fuel)
 
 		stoppedPartway = true
-		val result = invoke(store, instance, function)
+		val result = invoke(instance, function)
 		stoppedPartway = result is ChasmResult.Error
 		if (result is ChasmResult.Error) {
+			// Compiled code reports the host running out of memory mid-call as this trap, not an error it throws.
+			if (compiled && trapReason(result.error) == TrapReason.GUEST_HEAP_EXHAUSTED) {
+				outOfMemory = true
+				releaseGuestState()
+			}
 			if (outOfFuel(result.error)) throw PluginException("Plugin ran out of fuel in $function")
 			stopReason(result.error)?.let { throw PluginException("Plugin $it in $function") }
 			// A module may set an error and then trap, as AssemblyScript's abort does.
@@ -259,45 +282,43 @@ class ExtismPlugin(
 	private fun reportedError(): String? = kernel.error.takeIf { it != 0L }?.let { kernel.read(it).decodeToString() }
 
 	/**
-	 * What the module's Wasm GC objects hold from the host, at the most any call has needed so far: chasm
-	 * keeps the pages for reuse. 0 where the heap is not the host's to measure.
+	 * What the module's Wasm GC objects hold from the host in chasm's interpreter. 0 for compiled code, whose
+	 * objects the host's own collector frees, and where the heap is not the host's to measure.
 	 */
 	val guestHeapBytes: Long
-		get() = guestHeap.committedBytes
+		get() = if (compiled) 0 else interpretedHeapBytes(store)
 
-	fun remainingFuel(): Long = remainingFuel(store).orThrow("Could not read fuel")
+	fun remainingFuel(): Long = remainingFuel(store)
 
 	/**
 	 * Stops the call running now, from any thread: it fails at its next function entry or loop iteration,
 	 * or, inside a host function, once that returns. False when no call was running to stop.
 	 */
-	fun interrupt(): Boolean = interruptStore(store).orThrow("Could not interrupt")
+	fun interrupt(): Boolean = interruptStore(store)
 
-	private fun outOfFuel(error: ChasmError): Boolean =
-		(error as? ChasmError.ExecutionError)?.error == FUEL_EXHAUSTED || remainingFuel() == 0L
+	private fun trapReason(error: Any): TrapReason? = (error as? ExecutionError.Trapped)?.trap?.reason
+
+	private fun outOfFuel(error: Any): Boolean = trapReason(error) == TrapReason.FUEL_EXHAUSTED || remainingFuel() == 0L
 
 	/** Why chasm stopped the module, when a limit or [interrupt] did, or null when the module failed. */
-	private fun stopReason(error: ChasmError): String? = when ((error as? ChasmError.ExecutionError)?.error) {
-		INTERRUPTED -> "was interrupted"
-		GUEST_HEAP_EXHAUSTED -> "ran out of memory"
-		STACK_EXHAUSTED -> "ran out of stack"
+	private fun stopReason(error: Any): String? = when (trapReason(error)) {
+		TrapReason.INTERRUPTED -> "was interrupted"
+		TrapReason.GUEST_HEAP_EXHAUSTED -> "ran out of memory"
+		TrapReason.CALL_STACK_EXHAUSTED -> "ran out of stack"
 		else -> null
 	}
 
 	/** Why chasm refused to instantiate the module, when a memory or table starts larger than its cap. */
-	private fun limitReason(error: ChasmError): String? {
-		val name = (error as? ChasmError.ExecutionError)?.error ?: return null
-		return when {
-			name.startsWith(MEMORY_LIMIT_EXCEEDED) -> "needs more memory than its limit of ${memoryLimitText()}"
-			name.startsWith(TABLE_LIMIT_EXCEEDED) -> "needs a table larger than its limit of $maxTableElements elements"
-			else -> null
-		}
+	private fun limitReason(error: Any): String? = when (trapReason(error)) {
+		TrapReason.MEMORY_LIMIT_EXCEEDED -> "needs more memory than its limit of ${memoryLimitText()}"
+		TrapReason.TABLE_LIMIT_EXCEEDED -> "needs a table larger than its limit of $maxTableElements elements"
+		else -> null
 	}
 
 	private fun memoryLimitText(): String =
 		if (maxMemoryPages % PAGES_PER_MIB == 0) "${maxMemoryPages / PAGES_PER_MIB} MiB" else "$maxMemoryPages pages"
 
-	private fun <S> ChasmResult<S, ChasmError>.orThrowStarting(context: String): S {
+	private fun <S> ChasmResult<S, ExecutionError>.orThrowStarting(context: String): S {
 		if (this is ChasmResult.Error) {
 			limitReason(error)?.let { throw PluginException("Plugin $it") }
 			if (outOfFuel(error)) throw PluginException("Plugin ran out of fuel starting up")
@@ -307,8 +328,8 @@ class ExtismPlugin(
 	}
 
 	private fun setFuel(fuel: Long) {
-		resetFuel(store).orThrow("Could not set fuel")
-		addFuel(store, fuel).orThrow("Could not set fuel")
+		resetFuel(store)
+		addFuel(store, fuel)
 	}
 
 	private fun envFunctions(): List<Host> {
@@ -472,7 +493,7 @@ class ExtismPlugin(
 		private val returnsValue = results.isNotEmpty()
 		private val args = Args()
 
-		context(stack: HostStack, module: HostModuleInstance, resources: HostResources)
+		context(stack: HostStack, references: HostReferenceStack, module: HostModuleInstance, resources: HostResources)
 		override fun invoke(parameters: HostParameters, results: HostResults) {
 			args.stack = stack
 			args.base = parameters
@@ -489,7 +510,7 @@ class ExtismPlugin(
 
 	/** WASI's randomness, which Kotlin/Wasm's standard library needs. */
 	private object RandomGet : Provided("wasi_snapshot_preview1", "random_get", "ii", "i") {
-		context(stack: HostStack, module: HostModuleInstance, resources: HostResources)
+		context(stack: HostStack, references: HostReferenceStack, module: HostModuleInstance, resources: HostResources)
 		override fun invoke(parameters: HostParameters, results: HostResults) {
 			val pointer = parameters.readI32(0)
 			val length = parameters.readI32(1)
@@ -517,7 +538,7 @@ class ExtismPlugin(
 	private object ClockTimeGet : Provided("wasi_snapshot_preview1", "clock_time_get", "iIi", "i") {
 		private val start = TimeSource.Monotonic.markNow()
 
-		context(stack: HostStack, module: HostModuleInstance, resources: HostResources)
+		context(stack: HostStack, references: HostReferenceStack, module: HostModuleInstance, resources: HostResources)
 		override fun invoke(parameters: HostParameters, results: HostResults) {
 			val nanos = if (parameters.readI32(0) == REALTIME) {
 				Clock.System.now().let { it.epochSeconds * NANOS_PER_SECOND + it.nanosecondsOfSecond }
@@ -539,25 +560,10 @@ class ExtismPlugin(
 		val INITIALIZERS = listOf("_initialize", "__wasm_call_ctors")
 		val HttpJson = Json { ignoreUnknownKeys = true }
 
-		// ARENA frees a call's garbage when the call returns. chasm 2.0.0's TRADITIONAL, which collects while
-		// a call runs, corrupts live Kotlin/Wasm objects.
-		val STORE_CONFIG = StoreConfig(meterFuel = true, interruptible = true, gcStrategy = GCStrategy.ARENA)
+		const val HOST_HEAP_SHARE = 2
 
-		/** chasm's error when a module's guest heap is at its cap and collecting frees too little. */
-		const val GUEST_HEAP_EXHAUSTED = "GuestHeapOutOfMemory"
-
-		/** chasm's error when a call's stack reaches its cap. */
-		const val STACK_EXHAUSTED = "CallStackExhausted"
-
-		/** chasm's error when a metered store's fuel runs out. */
-		const val FUEL_EXHAUSTED = "FuelExhausted"
-
-		/** chasm's error when [interrupt] stops a call. */
-		const val INTERRUPTED = "Interrupted"
-
-		/** How chasm's errors start when a module's memory or table starts larger than the store's cap. */
-		const val MEMORY_LIMIT_EXCEEDED = "MemoryLimitExceeded("
-		const val TABLE_LIMIT_EXCEEDED = "TableLimitExceeded("
+		/** chasm counts a table element as eight bytes against its table cap. */
+		const val TABLE_ELEMENT_BYTES = 8
 
 		const val INSTANTIATION_FUEL = 10_000_000L
 
@@ -595,8 +601,8 @@ const val DEFAULT_MAX_GUEST_HEAP_BYTES = 1024L * 1024 * 1024
  */
 const val DEFAULT_MAX_KERNEL_BYTES = 256L * 1024 * 1024
 
-/** How much a call's stack may take: chasm's own default, 16 MiB on Android and its 256 MiB ceiling elsewhere. */
-val DEFAULT_MAX_STACK_BYTES: Long? = StoreLimits().stackBytes
+/** How much a call's stack may take: null is chasm's own default, 16 MiB on Android and its 256 MiB ceiling elsewhere. */
+val DEFAULT_MAX_STACK_BYTES: Long? = null
 
 private fun <S> ChasmResult<S, *>.orThrow(context: String): S = when (this) {
 	is ChasmResult.Success -> result

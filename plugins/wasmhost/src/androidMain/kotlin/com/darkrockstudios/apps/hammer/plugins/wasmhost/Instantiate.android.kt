@@ -1,34 +1,37 @@
 package com.darkrockstudios.apps.hammer.plugins.wasmhost
 
-import io.github.charlietap.chasm.ExperimentalChasmApi
+import io.github.charlietap.chasm.compiled.DexInput
+import io.github.charlietap.chasm.compiled.module
+import io.github.charlietap.chasm.config.RuntimeConfig
+import io.github.charlietap.chasm.dex.CompileConfig
+import io.github.charlietap.chasm.dex.DexOutput
+import io.github.charlietap.chasm.dex.compile
+import io.github.charlietap.chasm.embedding.error.ModuleError
 import io.github.charlietap.chasm.embedding.shapes.ChasmResult
-import io.github.charlietap.chasm.embedding.shapes.Import
 import io.github.charlietap.chasm.embedding.shapes.Module
-import io.github.charlietap.chasm.embedding.shapes.Store
-import kotlinx.coroutines.runBlocking
-import io.github.charlietap.chasm.jit.instance as jitInstance
+import okio.Path
+import java.nio.file.Path as NioPath
 
-internal actual val platformCompiler: ModuleCompiler? = ModuleCompiler(::compiled)
+internal actual fun platformCompiler(cacheDirectory: Path?): ModuleCompiler? =
+	CachingCompiler(DexBackend, cacheDirectory?.toNioPath())
 
-// chasm-jit compiles the module to DEX. It refuses the whole module when it cannot compile one function,
-// such as one with more locals than a DEX method has registers, failing before anything is instantiated;
-// a DEX that ART will not load fails after the module is allocated. chasm-jit spreads compiling across
-// cores but runs a share on the calling thread, so blocking that thread cannot starve it.
-@OptIn(ExperimentalChasmApi::class)
-private fun compiled(store: Store, module: Module, imports: List<Import>): CompiledStart = try {
-	val result = runBlocking { jitInstance(store, module, imports) }
-	if (result is ChasmResult.Error && result.error.error.startsWith(JIT_FAILURE)) {
-		CompiledStart.Refused(result.error.error)
-	} else {
-		CompiledStart.Started(result)
+// ART verifies, optimizes and caches DEX it loads from a file, but not from memory.
+private object DexBackend : CompilerBackend {
+	override suspend fun compileToJar(wasm: ByteArray, jar: NioPath, className: String, config: RuntimeConfig): String? =
+		when (val result = compile(wasm, DexOutput.jar(jar), CompileConfig(className, config))) {
+			is ChasmResult.Success -> null
+			is ChasmResult.Error -> result.error.toString()
+		}
+
+	override fun loadJar(jar: NioPath, className: String): ChasmResult<Module, ModuleError> = module(DexInput.jar(jar), className)
+
+	override suspend fun compileInMemory(wasm: ByteArray, className: String, config: RuntimeConfig): ChasmResult<Module, String> {
+		val output = DexOutput.memory()
+		val compiled = compile(wasm, output, CompileConfig(className, config))
+		if (compiled is ChasmResult.Error) return ChasmResult.Error(compiled.error.toString())
+		return when (val loaded = module(DexInput.memory(output.dexFiles, output.resources), className)) {
+			is ChasmResult.Success -> loaded
+			is ChasmResult.Error -> ChasmResult.Error(loaded.error.toString())
+		}
 	}
-} catch (e: OutOfMemoryError) {
-	CompiledStart.Refused(e.toString())
-} catch (e: LinkageError) {
-	CompiledStart.Refused(e.toString())
 }
-
-internal actual fun Throwable.isCodeLoadFailure(): Boolean = this is LinkageError
-
-/** How chasm-jit's own compile and load failures begin, as against the module failing to start. */
-private const val JIT_FAILURE = "JIT "

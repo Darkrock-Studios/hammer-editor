@@ -97,6 +97,8 @@ class WasmPlugin(
 	private val hammerServer: HammerServiceClient? = null,
 	/** What the module's kernel may hold, which a small host heap lowers; see [kernelCapacity]. */
 	private val maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES,
+	/** Compiles the module to the platform's own code; null interprets it. */
+	private val compiler: ModuleCompiler? = platformCompiler(),
 ) : ClientPlugin, KoinComponent {
 
 	override val id: String = manifest.id
@@ -127,7 +129,7 @@ class WasmPlugin(
 		maxMemoryPages = manifest.limits.memory * PAGES_PER_MIB,
 		http = pluginHttp(),
 		maxKernelBytes = maxKernelBytes,
-		compiler = platformCompiler.takeIf { compileModule },
+		compiler = compiler.takeIf { compileModule },
 	).also {
 		loaded = it
 		compileModule = it.compiled

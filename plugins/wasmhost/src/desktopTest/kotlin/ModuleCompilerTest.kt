@@ -1,25 +1,34 @@
-import com.darkrockstudios.apps.hammer.plugins.wasmhost.CompiledStart
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.CompiledLoad
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ModuleCompiler
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
-import io.github.charlietap.chasm.embedding.instance
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformCompiler
+import io.github.charlietap.chasm.embedding.module
+import io.github.charlietap.chasm.embedding.shapes.expect
+import io.github.charlietap.chasm.embedding.store
+import kotlinx.coroutines.runBlocking
+import okio.Path.Companion.toOkioPath
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** How ExtismPlugin uses a compiler, with the interpreter standing in for chasm-jit, which runs only on Android. */
+/** How ExtismPlugin uses a compiler, with the interpreter standing in for one, and chasm's own on the JVM. */
 class ModuleCompilerTest {
 
 	private val logged = mutableListOf<String>()
 	private val logging: (ExtismPlugin.LogLevel, String) -> Unit = { _, message -> logged += message }
 
-	private val compiling = ModuleCompiler { store, module, imports -> CompiledStart.Started(instance(store, module, imports)) }
+	private val interpreting = ModuleCompiler { wasm, config ->
+		CompiledLoad.Loaded(runBlocking { module(wasm) }.expect("decodes"), store(config))
+	}
 
 	@Test
-	fun `a module the compiler starts runs as compiled`() {
-		val plugin = ExtismPlugin(testPlugin("upper"), log = logging, compiler = compiling)
+	fun `a module the compiler loads runs as compiled`() {
+		val plugin = ExtismPlugin(testPlugin("upper"), log = logging, compiler = interpreting)
 
 		assertTrue(plugin.compiled)
 		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
@@ -28,21 +37,17 @@ class ModuleCompilerTest {
 
 	@Test
 	fun `a module the compiler refuses runs interpreted, with a warning`() {
-		// Refused after allocating the module and running its start, as a DEX that ART will not load is.
-		val refusing = ModuleCompiler { store, module, imports ->
-			instance(store, module, imports)
-			CompiledStart.Refused("JIT loading failed: test")
-		}
+		val refusing = ModuleCompiler { _, _ -> CompiledLoad.Refused("test") }
 		val plugin = ExtismPlugin(testPlugin("upper"), log = logging, compiler = refusing)
 
 		assertFalse(plugin.compiled)
-		assertEquals(listOf("Running interpreted, as its code could not be compiled: JIT loading failed: test"), logged)
+		assertEquals(listOf("Running interpreted, as its code could not be compiled: test"), logged)
 		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
 	}
 
 	@Test
 	fun `a compiled module failing to start for its own reasons is not retried interpreted`() {
-		val error = assertThrows<PluginException> { ExtismPlugin(testPlugin("start_spin"), log = logging, compiler = compiling) }
+		val error = assertThrows<PluginException> { ExtismPlugin(testPlugin("start_spin"), log = logging, compiler = interpreting) }
 
 		assertEquals("Plugin ran out of fuel starting up", error.message)
 		assertEquals(emptyList(), logged)
@@ -51,6 +56,28 @@ class ModuleCompilerTest {
 	@Test
 	fun `without a compiler a module is interpreted`() {
 		assertFalse(ExtismPlugin(testPlugin("upper"), compiler = null).compiled)
+	}
+
+	@Test
+	fun `the JVM compiler runs a module as class files`() {
+		val plugin = ExtismPlugin(testPlugin("upper"), log = logging, compiler = platformCompiler())
+
+		assertTrue(plugin.compiled, logged.joinToString())
+		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
+	}
+
+	@Test
+	fun `a cached module loads from its jar without compiling again`(@TempDir cache: File) {
+		val compiler = platformCompiler(cache.toOkioPath())
+		ExtismPlugin(testPlugin("upper"), log = logging, compiler = compiler)
+		val jars = cache.listFiles()!!.filter { it.extension == "jar" }
+		val written = jars.single().lastModified()
+
+		val plugin = ExtismPlugin(testPlugin("upper"), log = logging, compiler = compiler)
+
+		assertTrue(plugin.compiled, logged.joinToString())
+		assertEquals(written, jars.single().lastModified())
+		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
 	}
 
 	private companion object {

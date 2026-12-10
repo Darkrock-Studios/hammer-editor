@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PAGES_PER_MIB
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformCompiler
+import okio.Path.Companion.toOkioPath
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,17 +77,23 @@ class CompiledPluginBenchmark {
 	fun harper() {
 		val path = InstrumentationRegistry.getArguments().getString("module")
 		assumeTrue("No module argument", path != null)
-		val compile = InstrumentationRegistry.getArguments().getString("compile") == "1"
+		// 0 interprets, 1 compiles in memory, cached compiles into the code cache, or loads what an earlier run left there.
+		val compile = InstrumentationRegistry.getArguments().getString("compile")
+		val compiler = when (compile) {
+			"1" -> platformCompiler()
+			"cached" -> platformCompiler(File(InstrumentationRegistry.getInstrumentation().targetContext.codeCacheDir, "chasm").toOkioPath())
+			else -> null
+		}
 		val request = grammarRequest()
 		val wasm = File(path!!).readBytes()
 		lateinit var plugin: ExtismPlugin
 		val load = measureTime {
-			plugin = ExtismPlugin(wasm, stubs, maxMemoryPages = HARPER_MEMORY_PAGES, compiler = platformCompiler.takeIf { compile })
+			plugin = ExtismPlugin(wasm, stubs, maxMemoryPages = HARPER_MEMORY_PAGES, compiler = compiler)
 		}
 		// ART compiles the generated DEX itself as it warms up, so each call is timed to show where it settles.
 		lateinit var output: ByteArray
 		val calls = List(HARPER_CALLS) { measureTime { output = plugin.call("diagnose", request, FUEL) } }
-		val mode = if (plugin.compiled) "compiled" else "interpreted"
+		val mode = if (plugin.compiled) "compiled ($compile)" else "interpreted"
 		Log.i(TAG, "harper ${File(path).name} (${wasm.size / 1024} KB) $mode: load ${load.ms()}, calls ${calls.joinToString { it.ms() }} on $PARAGRAPHS paragraphs, output ${output.size} bytes, hash ${output.contentHashCode()}")
 	}
 
@@ -94,7 +101,7 @@ class CompiledPluginBenchmark {
 	fun countingSpeed() {
 		val iterations = 20_000_000L
 		val (interpreted, compiled) = listOf(false, true).map { compile ->
-			val plugin = ExtismPlugin(testPlugin("count"), compiler = platformCompiler.takeIf { compile })
+			val plugin = ExtismPlugin(testPlugin("count"), compiler = platformCompiler().takeIf { compile })
 			plugin.call("run", 1_000L.toLittleEndian(), FUEL)
 			measureTime { plugin.call("run", iterations.toLittleEndian(), FUEL) }
 		}
@@ -105,7 +112,7 @@ class CompiledPluginBenchmark {
 	fun upperCasingSpeed() {
 		val input = buildString { while (length < 1_000_000) append("It was the best of times, it was the worst of times. ") }.encodeToByteArray()
 		val (interpreted, compiled) = listOf(false, true).map { compile ->
-			val plugin = ExtismPlugin(testPlugin("upper"), compiler = platformCompiler.takeIf { compile })
+			val plugin = ExtismPlugin(testPlugin("upper"), compiler = platformCompiler().takeIf { compile })
 			plugin.call("run", "warm up".encodeToByteArray(), FUEL)
 			measureTime { plugin.call("run", input, FUEL) }
 		}
@@ -134,7 +141,7 @@ class CompiledPluginBenchmark {
 				val mode = if (compile) "compiled" else "interpreted"
 				try {
 					lateinit var plugin: ExtismPlugin
-					val load = measureTime { plugin = ExtismPlugin(wasm, userFunctions, maxMemoryPages = maxMemoryPages, compiler = platformCompiler.takeIf { compile }) }
+					val load = measureTime { plugin = ExtismPlugin(wasm, userFunctions, maxMemoryPages = maxMemoryPages, compiler = platformCompiler().takeIf { compile }) }
 					plugin.call(function, input, FUEL)
 					val best = (1..3).minOf { measureTime { plugin.call(function, input, FUEL) } }
 					val ran = if (plugin.compiled == compile) mode else "interpreted (could not compile)"

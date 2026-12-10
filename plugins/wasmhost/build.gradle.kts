@@ -54,19 +54,23 @@ kotlin {
 			dependencies {
 				api(project(":operations"))
 				implementation(libs.chasm)
-				// The runtime store and guest heap, to cap the memory GC-language plugins allocate.
-				implementation(libs.chasm.core)
-				implementation(libs.chasm.gc)
+				implementation(libs.coroutines.core)
 				implementation(libs.tomlkt)
 			}
 		}
 		// One file for both JVM targets, which the default hierarchy gives no source set of their own.
-		getByName("desktopMain") { kotlin.srcDir("src/jvmSharedMain/kotlin") }
+		getByName("desktopMain") {
+			kotlin.srcDir("src/jvmSharedMain/kotlin")
+			dependencies {
+				implementation(libs.chasm.runtime.compiled)
+				implementation(libs.chasm.jvm.compiler)
+			}
+		}
 		getByName("androidMain") {
 			kotlin.srcDir("src/jvmSharedMain/kotlin")
 			dependencies {
-				implementation(libs.chasm.jit)
-				implementation(libs.coroutines.core)
+				implementation(libs.chasm.runtime.compiled)
+				implementation(libs.chasm.dex.compiler)
 			}
 		}
 		getByName("androidDeviceTest") {
@@ -113,4 +117,6 @@ powerAssert {
 // the heap: the whole-book plugin tests and benchmarks need room.
 tasks.withType<Test>().configureEach {
 	maxHeapSize = "2g"
+	// -PwasmInterpret=true runs every plugin interpreted on the desktop.
+	providers.gradleProperty("wasmInterpret").orNull?.let { systemProperty("hammer.wasm.interpret", it) }
 }

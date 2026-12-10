@@ -339,6 +339,8 @@ class WasmPluginTest {
 			PluginManifest.parse("id = \"heap\"\nname = \"Heap\"\nversion = \"1\"\napi = 1"),
 			{ loads++; testPlugin("gc_heap") },
 			releaseGuestHeapAbove = releaseAbove,
+			// Compiled code keeps its objects on the host's heap, which chasm gives no measure of.
+			compiler = null,
 		)
 
 		// churn leaves about 10 MiB of pages behind.

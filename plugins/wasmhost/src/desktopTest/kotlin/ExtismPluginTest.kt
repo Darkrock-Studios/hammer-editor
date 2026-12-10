@@ -128,7 +128,7 @@ class ExtismPluginTest {
 
 	@Test
 	fun `GC objects a plugin keeps cannot grow past the cap`() {
-		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = 4L * 1024 * 1024)
+		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = 4L * 1024 * 1024, compiler = null)
 
 		val error = assertThrows<PluginException> { plugin.call("hoard", ByteArray(0), FUEL) }
 		assertEquals("Plugin ran out of memory in hoard", error.message)
@@ -138,7 +138,7 @@ class ExtismPluginTest {
 	fun `GC objects a plugin keeps may take up to half the host heap`() {
 		// The reading level report on a 100,000-word novel needs 192 MiB, half a 384 MB phone heap.
 		val host = Runtime.getRuntime().maxMemory()
-		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = host)
+		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = host, compiler = null)
 
 		assertThrows<PluginException> { plugin.call("hoard", ByteArray(0), FUEL) }
 		assertTrue(plugin.guestHeapBytes > host * 2 / 5, "${plugin.guestHeapBytes / MIB} MiB of ${host / MIB}")
@@ -147,7 +147,7 @@ class ExtismPluginTest {
 	@Test
 	fun `GC objects a call leaves behind are freed when it returns`() {
 		// Each call allocates about 10 MiB and keeps none of it: twenty calls far outrun the cap.
-		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = 16L * 1024 * 1024)
+		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = 16L * 1024 * 1024, compiler = null)
 
 		repeat(20) { plugin.call("churn", ByteArray(0), FUEL) }
 	}
