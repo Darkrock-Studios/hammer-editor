@@ -321,6 +321,20 @@ class RuntimePluginsTest {
 		assertEquals(null, plugins.installed().single().manifest)
 	}
 
+	@Test
+	fun `a package damaged after install can be turned on, and stays skipped`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+		plugins.install(pack("echo"))
+		plugins.setEnabled("echo", false)
+		fileSystem.write(directory / "packages" / "echo.hammerplugin") { writeUtf8("damaged") }
+
+		plugins.setEnabled("echo", true)
+
+		assertTrue(plugins.installed().single().enabled)
+		assertNull(plugins.installed().single().hostHeapMib)
+		assertTrue(plugins.load().isEmpty())
+	}
+
 	/** Reading any of [failing] throws what it maps to. */
 	private class FailingFileSystem(delegate: FileSystem, private val failing: Map<Path, () -> Throwable>) : ForwardingFileSystem(delegate) {
 		override fun source(file: Path): Source = failing[file]?.let { throw it() } ?: super.source(file)
