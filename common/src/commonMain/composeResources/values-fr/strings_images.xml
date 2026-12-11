@@ -28,14 +28,14 @@
 	<string name="images_gallery_rename_title">Rename image</string>
 	<string name="images_gallery_rename_label">Nom</string>
 	<string name="images_gallery_rename_button">Renommer</string>
-	<string name="images_gallery_delete_title">Delete “%1$s”?</string>
+	<string name="images_gallery_delete_title">Supprimer « %1$s » ?</string>
 	<string name="images_gallery_delete_unused">Nothing in the project uses this image.</string>
 	<string name="images_gallery_delete_used">This image is used in %1$d places. Deleting it takes it out of each of them.</string>
 	<string name="images_gallery_delete_usage_line">%1$s : %2$s</string>
 	<string name="images_usage_type_scene">Scènes</string>
 	<string name="images_usage_type_note">Notes</string>
-	<string name="images_usage_type_event">Timeline events</string>
-	<string name="images_usage_type_entry">Encyclopedia entries</string>
+	<string name="images_usage_type_event">Chronologie des événements</string>
+	<string name="images_usage_type_entry">Entrées de l'encyclopédie</string>
 	<string name="images_usage_type_draft">Drafts</string>
 	<string name="images_usage_type_image">Images</string>
 	<string name="images_usage_type_cover">Project cover</string>
