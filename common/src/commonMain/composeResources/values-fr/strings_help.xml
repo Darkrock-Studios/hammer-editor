@@ -24,7 +24,7 @@
 	<string name="help_topic_story_ideas_blurb">A place outside any project to jot down ideas. Find it in the main navigation. When you're ready, you can turn an existing idea into a new project with one click.</string>
 	<string name="help_topic_writing_scenes_title">Écrire une scène</string>
 	<string name="help_topic_writing_scenes_blurb">Scenes are the building blocks of your story, and they live in chapters on the Scenes screen. Add one with the + at the bottom of the list, and just start writing. You can group scenes together, and re-order them at any time.</string>
-	<string name="help_topic_outlining_title">Outlining your book</string>
+	<string name="help_topic_outlining_title">Résumé de votre livre</string>
 	<string name="help_topic_outlining_blurb">Chaque scène peut avoir un court résumé dans ses infos. Cliquez sur « Résumé » en bas de la liste de scène pour tous les lire dans l'ordre. C'est un excellent moyen de voir en un coup d'œil la forme de votre livre.</string>
 	<string name="help_topic_scene_drafts_title">Brouillons de scène</string>
 	<string name="help_topic_scene_drafts_blurb">About to tear a scene apart? Save a draft from the scene's menu first. You can always go back to it, or put it side by side with the current text and copy back the bits you miss.</string>
@@ -48,11 +48,11 @@
 	<string name="help_topic_syncing_blurb">Want your projects on your laptop and your phone? Connect to a sync server in Settings, on the Sync tab. Use hammer.ink or run your own. Syncing is completely optional.</string>
 	<string name="help_topic_sync_conflicts_title">Sync conflicts</string>
 	<string name="help_topic_sync_conflicts_blurb">If you change the same thing on two devices, Hammer won't guess which one you meant. It shows you both versions and lets you pick one, or edit it first. Nothing is lost until you decide.</string>
-	<string name="help_topic_sharing_stories_title">Sharing your stories</string>
+	<string name="help_topic_sharing_stories_title">Partagez vos histoires</string>
 	<string name="help_topic_sharing_stories_blurb">Once a project syncs, you can share it from its page on the sync server's website. Send a private link to a few readers, or publish it for everyone.</string>
 	<string name="help_topic_requesting_editor_title">Requesting an editor</string>
 	<string name="help_topic_requesting_editor_blurb">Want a second pair of eyes? Invite an editor by email from the story's page on the sync server. They mark up your scenes right in their browser, no account needed, and you accept or reject each suggestion.</string>
-	<string name="help_topic_coauthoring_title">Co-authoring</string>
+	<string name="help_topic_coauthoring_title">Corédaction</string>
 	<string name="help_topic_coauthoring_blurb">Writing with a partner? Invite them from the story's page on the sync server, as long as they have an account on the same server. Once they accept, the project syncs to their devices as well.</string>
 	<string name="help_topic_plugins_title">Extensions</string>
 	<string name="help_topic_plugins_blurb">Plugins add extra tools to Hammer, like grammar checks and new export formats. Find and install them in Settings, on the Plugins tab.</string>
