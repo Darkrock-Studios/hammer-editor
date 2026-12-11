@@ -21,7 +21,7 @@
 	<string name="timeline_view_word_count_short">%1$d M</string>
 	<string name="timeline_view_toast_save_success">Enregistré</string>
 	<string name="timeline_view_toast_save_failure">Échec de l'enregistrement</string>
-	<string name="timeline_create_header">Create event</string>
+	<string name="timeline_create_header">Créer un événement</string>
 	<string name="timeline_create_body_label">Description</string>
 	<string name="timeline_create_word_count">%1$d M · %2$d C</string>
 	<string name="timeline_create_cancel_button">Annuler</string>
@@ -48,7 +48,7 @@
 	<string name="timeline_kind_event">Événement</string>
 	<string name="timeline_kind_scene">Scène</string>
 	<string name="timeline_kind_entry">Encyclopedia event</string>
-	<string name="timeline_when_label">When</string>
+	<string name="timeline_when_label">Quand</string>
 	<string name="timeline_title_label">Titre</string>
 	<string name="timeline_title_placeholder">e.g. The ship runs aground</string>
 	<string name="timeline_lane_label">Lane</string>
@@ -100,8 +100,8 @@
 	<string name="timeline_date_before_epoch">%1$s before %2$s</string>
 	<string name="timeline_date_bce">%1$d BCE</string>
 	<string name="timeline_date_shows_as">Afficher comme</string>
-	<string name="timeline_unit_year">Year</string>
-	<string name="timeline_unit_month">Month</string>
+	<string name="timeline_unit_year">Année</string>
+	<string name="timeline_unit_month">Mois</string>
 	<string name="timeline_unit_day">Jour</string>
 	<string name="timeline_unit_hour">Hour</string>
 	<string name="timeline_unit_minute">Minute</string>
@@ -163,7 +163,7 @@
 	<string name="timeline_frame_band_description">Framed on %1$s</string>
 	<string name="timeline_frame_back_to_everything">Back to everything</string>
 	<string name="timeline_event_frame">Frame</string>
-	<string name="timeline_preview_more">+%1$d </string>
+	<string name="timeline_preview_more">+%1$d</string>
 	<string name="timeline_drawing_menu">Voir</string>
 	<string name="timeline_drawing_menu_view">Drawing</string>
 	<string name="timeline_drawing_menu_frame">Frame</string>
