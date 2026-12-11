@@ -23,7 +23,7 @@
 	<string name="action_story_next_group">Next group</string>
 	<string name="action_story_prev_group">Previous group</string>
 	<string name="action_story_toggle_outline">Outline overview</string>
-	<string name="action_story_toggle_scene_info">Scene info</string>
+	<string name="action_story_toggle_scene_info">Infos scène</string>
 	<string name="action_story_focus_mode">Focus mode</string>
 	<string name="action_story_reading_mode">Reading mode</string>
 	<string name="action_story_new_draft">Save as draft</string>
@@ -50,5 +50,5 @@
 	<string name="palette_empty">No matching commands</string>
 	<string name="cheat_sheet_title">Keyboard shortcuts</string>
 	<string name="cheat_sheet_editor_hint">While editing text</string>
-	<string name="cheat_sheet_show_all">Show all</string>
+	<string name="cheat_sheet_show_all">Tout afficher</string>
 </resources>
