@@ -96,7 +96,7 @@
 	<string name="plugin_action_changed_nothing">Nothing was entered.</string>
 	<string name="plugin_action_start_afresh">Start afresh</string>
 	<string name="plugin_action_start_afresh_title">Start afresh?</string>
-	<string name="plugin_action_start_afresh_message">This clears what you entered. Copy it or save it as a note first to keep it.</string>
+	<string name="plugin_action_start_afresh_message">Cela supprime ce que vous avez entré. Copiez-le ou sauvegardez-le en tant que note pour le garder.</string>
 	<string name="plugin_action_yes">Oui</string>
 	<string name="plugin_action_no">Non</string>
 </resources>
