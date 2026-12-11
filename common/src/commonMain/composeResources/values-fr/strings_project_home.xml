@@ -41,7 +41,7 @@
 	<string name="project_home_stat_words_per_author">Mots par auteur</string>
 	<string name="project_home_stat_unknown_author">Auteur inconnu</string>
 	<string name="project_home_stat_activity">Activité · %1$d semaines</string>
-	<string name="project_home_stat_activity_empty">No writing recorded yet.</string>
+	<string name="project_home_stat_activity_empty">Aucune écriture enregistrée pour le moment.</string>
 	<string name="project_home_stat_activity_tooltip">%1$s · %2$s mots</string>
 	<string name="project_home_stat_activity_tooltip_empty">%1$s · aucune écriture</string>
 	<string name="project_home_stat_avg_weekday">Moy. en semaine</string>
@@ -73,7 +73,7 @@
 	<string name="project_home_action_backup_toast_failure">Échec de la sauvegarde</string>
 	<string name="project_home_action_export_toast_success">Histoire exportée</string>
 	<string name="project_home_action_export_toast_failure">Échec de l'exportation</string>
-	<string name="project_home_action_export_toast_contact_failure">Contact details could not be saved</string>
+	<string name="project_home_action_export_toast_contact_failure">Les informations de contact n'ont pas pu être sauvegardées</string>
 	<string name="project_home_export_dialog_title">Exporter l'histoire</string>
 	<string name="project_home_export_chapter_breaks_label">Séparez l'histoire en chapitres</string>
 	<string name="project_home_export_chapter_breaks_hint">Each top-level scene or group becomes a titled chapter. Turn off for one continuous text.</string>
@@ -100,7 +100,7 @@
 	<string name="project_home_export_contact_phone">Téléphone</string>
 	<string name="project_home_export_contact_email">E-mail</string>
 	<string name="project_home_export_limit_scenes_label">Limiter aux scènes spécifiques</string>
-	<string name="project_home_export_limit_scenes_hint">Export only the scenes you pick.</string>
+	<string name="project_home_export_limit_scenes_hint">Exporter uniquement les scènes que vous avez choisies.</string>
 	<string name="project_home_export_scenes_label">Scènes</string>
 	<string name="project_home_export_scenes_selected">%1$d sur %2$d sélectionnés</string>
 	<string name="project_home_export_scenes_select_all">Tout sélectionner</string>
@@ -109,21 +109,21 @@
 	<string name="project_home_export_help_title">Choisir un format d'export</string>
 	<string name="project_home_export_help_close">Fermer</string>
 	<string name="project_home_export_help_format_markdown">Plain text with light formatting, zipped with its images. Good for version control and other writing tools.</string>
-	<string name="project_home_export_help_format_epub">The e-book format. Best for beta readers on e-readers and phones.</string>
-	<string name="project_home_export_help_format_pdf">A fixed layout that looks the same everywhere. Best for printing or a final, read-only copy.</string>
-	<string name="project_home_export_help_format_docx">Standard Manuscript Format, for agents, editors and publishers: contact details and word count up front, double spacing, and a running header.</string>
+	<string name="project_home_export_help_format_epub">Format e-book. L'idéal pour les lecteurs tests sur liseuses électroniques et téléphones.</string>
+	<string name="project_home_export_help_format_pdf">Mise en page fixe, identique partout. Idéal pour l'impression ou le partage d'une copie finale en lecture seule.</string>
+	<string name="project_home_export_help_format_docx">Format standard de manuscrit, pour les agents, les éditeurs et les éditeurs : coordonnées et comptage de mots à l'avant, double espacement et en-tête.</string>
 	<string name="project_home_export_help_format_rtf">Ouvre dans presque n'importe quel traitement de texte, un choix sûr quand vous ne savez pas ce que le lecteur utilise.</string>
 	<string name="project_home_export_contents_title">Sommaire</string>
 	<string name="project_home_export_byline">par %1$s</string>
 	<plurals name="project_home_export_word_count_about">
-		<item quantity="one">about %1$s word</item>
-		<item quantity="other">about %1$s words</item>
+		<item quantity="one">environ %1$s mot</item>
+		<item quantity="other">environ %1$s mots</item>
 	</plurals>
 	<plurals name="project_home_export_word_count_exact">
-		<item quantity="one">%1$s word</item>
-		<item quantity="other">%1$s words</item>
+		<item quantity="one">%1$s mot</item>
+		<item quantity="other">%1$s mots</item>
 	</plurals>
-	<string name="project_home_export_end_marker">END</string>
+	<string name="project_home_export_end_marker">FIN</string>
 	<string name="project_home_action_import_toast_success">Histoire importée</string>
 	<string name="project_home_action_import_toast_failure">Échec de l'importation</string>
 	<string name="project_home_import_dialog_title">Importer une histoire</string>
@@ -141,8 +141,8 @@
 	<string name="project_home_import_preview_empty">Rien à importer</string>
 	<string name="project_home_import_preview_reading">Lecture de votre manuscrit</string>
 	<plurals name="project_home_import_preview_scenes">
-		<item quantity="one">%1$d scene</item>
-		<item quantity="other">%1$d scenes</item>
+		<item quantity="one">%1$d scène</item>
+		<item quantity="other">%1$d scènes</item>
 	</plurals>
 	<string name="project_home_import_large_scene_label">Scène large</string>
 	<string name="project_home_import_large_scene_one">Une scène contient %1$s mots, donc la détection de chapitre a probablement manqué les titres de votre chapitre. Essayez un autre paramètre de détection</string>
@@ -156,8 +156,8 @@
 	<string name="project_home_stat_structure_title">Structure</string>
 	<string name="project_home_stat_inhabitants_title">Inhabitants</string>
 	<plurals name="project_home_stat_scenes_across_chapters">
-		<item quantity="one">across %1$d chapter</item>
-		<item quantity="other">across %1$d chapters</item>
+		<item quantity="one">dans %1$d chapitre</item>
+		<item quantity="other">dans %1$d chapitres</item>
 	</plurals>
 	<string name="project_home_tip_export_title">Exporter votre histoire</string>
 	<string name="project_home_tip_help_title">Aide dans ce menu</string>
