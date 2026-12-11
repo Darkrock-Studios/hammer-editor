@@ -94,7 +94,7 @@
 	<string name="encyclopedia_entry_rename_place_scene_text">Scènes</string>
 	<string name="encyclopedia_entry_rename_place_archived">Scènes archivées</string>
 	<string name="encyclopedia_entry_rename_place_scene_title">Titres de la scène</string>
-	<string name="encyclopedia_entry_rename_place_scene_outline">Contours de la scène</string>
+	<string name="encyclopedia_entry_rename_place_scene_outline">Résumé de la scène</string>
 	<string name="encyclopedia_entry_rename_place_scene_notes">Notes de la scène</string>
 	<string name="encyclopedia_entry_rename_place_note">Notes</string>
 	<string name="encyclopedia_entry_rename_place_timeline">Chronologie des événements</string>
