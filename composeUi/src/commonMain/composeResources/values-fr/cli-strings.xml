@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="cli_path_title">Command line</string>
+	<string name="cli_path_title">Ligne de commande</string>
 	<string name="cli_path_absent">Add a hammer command for running Hammer and its plugins' commands from a terminal. It goes in %1$s.</string>
 	<string name="cli_path_installed">The hammer command is at %1$s.</string>
 	<string name="cli_path_stale">The hammer command at %1$s runs an older copy of Hammer. Update it to run this one.</string>
