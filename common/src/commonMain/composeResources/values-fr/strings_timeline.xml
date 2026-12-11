@@ -181,15 +181,15 @@
 	<string name="sync_conflict_timeline_field_timeline">Chronologie</string>
 	<string name="timeline_deleted_bucket">Chronologie supprimée</string>
 	<string name="timeline_switcher_new">Nouvelle chronologie...</string>
-	<string name="timeline_view_menu_move">Move to timeline…</string>
+	<string name="timeline_view_menu_move">Aller à la chronologie...</string>
 	<string name="timeline_switcher_section">Chronologie</string>
 	<string name="timeline_switcher_rename">Renommer «%1$s»…</string>
 	<string name="timeline_switcher_delete">Supprimer «%1$s»…</string>
 	<string name="timeline_switcher_settings">Paramètres de la chronologie…</string>
 	<string name="timeline_switcher_cancel">Annuler</string>
 	<plurals name="timeline_deleted_notice_title">
-		<item quantity="one">%1$d event was added on another device to a timeline that has since been deleted.</item>
-		<item quantity="other">%1$d events were added on another device to a timeline that has since been deleted.</item>
+		<item quantity="one">%1$d événement a été ajouté sur un autre appareil à une chronologie qui a depuis été supprimée.</item>
+		<item quantity="other">%1$d événements ont été ajoutés sur un autre appareil à une chronologie qui a depuis été supprimée.</item>
 	</plurals>
 	<string name="timeline_deleted_notice_detail">Déplacez-les dans une chronologie pour les conserver ou supprimé les.</string>
 	<string name="timeline_deleted_move_all">Tout déplacer vers…</string>
@@ -198,7 +198,7 @@
 		<item quantity="one">Supprimer %1$d événement ?</item>
 		<item quantity="other">Supprimer %1$d événements ?</item>
 	</plurals>
-	<string name="timeline_deleted_delete_detail">They are deleted on every synced device.</string>
+	<string name="timeline_deleted_delete_detail">Supprimés sur tous les appareils synchronisés.</string>
 	<string name="timeline_new_title">Nouvelle chronologie</string>
 	<string name="timeline_new_confirm">Créer</string>
 	<string name="timeline_name_label">Nom</string>
