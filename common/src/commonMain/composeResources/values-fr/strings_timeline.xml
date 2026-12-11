@@ -34,8 +34,8 @@
 	<string name="timeline_view_discard_keep">Continuer à éditer</string>
 	<string name="timeline_view_confirm_delete_button">Supprimer</string>
 	<string name="timeline_view_confirm_cancel">Annuler</string>
-	<string name="timeline_view_confirm_delete_title">Delete this event?</string>
-	<string name="timeline_view_confirm_delete_message">It can't be recovered.</string>
+	<string name="timeline_view_confirm_delete_title">Supprimer cet événement ?</string>
+	<string name="timeline_view_confirm_delete_message">Il ne pourra être récupéré.</string>
 	<string name="timeline_header">Chronologie</string>
 	<string name="timeline_search_button">Rechercher dans la chronologie</string>
 	<string name="timeline_search_placeholder">Rechercher dans la chronologie</string>
@@ -99,7 +99,7 @@
 	<string name="timeline_date_before">Before %1$s</string>
 	<string name="timeline_date_before_epoch">%1$s before %2$s</string>
 	<string name="timeline_date_bce">%1$d BCE</string>
-	<string name="timeline_date_shows_as">Shows as</string>
+	<string name="timeline_date_shows_as">Afficher comme</string>
 	<string name="timeline_unit_year">Year</string>
 	<string name="timeline_unit_month">Month</string>
 	<string name="timeline_unit_day">Jour</string>
@@ -163,11 +163,11 @@
 	<string name="timeline_frame_band_description">Framed on %1$s</string>
 	<string name="timeline_frame_back_to_everything">Back to everything</string>
 	<string name="timeline_event_frame">Frame</string>
-	<string name="timeline_preview_more">+%1$d</string>
+	<string name="timeline_preview_more">+%1$d </string>
 	<string name="timeline_drawing_menu">Voir</string>
 	<string name="timeline_drawing_menu_view">Drawing</string>
 	<string name="timeline_drawing_menu_frame">Frame</string>
-	<string name="timeline_search_matches">%1$d of %2$d</string>
+	<string name="timeline_search_matches">%1$d sur %2$d</string>
 	<string name="timeline_error_too_many_lanes">A timeline can have at most %1$d lanes</string>
 	<string name="timeline_error_timeline_not_found">That timeline is no longer in the project</string>
 	<string name="sync_conflict_timeline_rule_timeline_invalid">The timeline id is not valid.</string>
@@ -199,12 +199,12 @@
 		<item quantity="other">Delete %1$d events?</item>
 	</plurals>
 	<string name="timeline_deleted_delete_detail">They are deleted on every synced device.</string>
-	<string name="timeline_new_title">New timeline</string>
+	<string name="timeline_new_title">Nouvelle chronologie</string>
 	<string name="timeline_new_confirm">Créer</string>
 	<string name="timeline_name_label">Nom</string>
 	<string name="timeline_rename_title">Rename “%1$s”</string>
 	<string name="timeline_rename_confirm">Renommer</string>
-	<string name="timeline_delete_title">Delete “%1$s”?</string>
+	<string name="timeline_delete_title">Supprimer « %1$s » ?</string>
 	<plurals name="timeline_delete_detail">
 		<item quantity="one">Its %1$d event is deleted with it, on every synced device.</item>
 		<item quantity="other">Its %1$d events are deleted with it, on every synced device.</item>
