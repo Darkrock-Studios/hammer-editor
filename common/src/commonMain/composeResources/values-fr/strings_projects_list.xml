@@ -53,7 +53,7 @@
 	<string name="account_sync_dialog_status_canceled">Annulé</string>
 	<string name="delete_project_title">Supprimer le projet</string>
 	<string name="delete_project_warning">Cette action est irréversible. Toutes les données du projet seront définitivement supprimées.</string>
-	<string name="delete_project_coauthors">If you shared this project, co-authors keep their copies but stop syncing.</string>
+	<string name="delete_project_coauthors">Si partagé ce projet, les coauteurs conservent leurs copies mais arrêtent de synchroniser.</string>
 	<string name="delete_project_confirm">Supprimer</string>
 	<string name="delete_project_confirm_label">Nom du projet</string>
 	<string name="delete_project_confirm_prompt">Saisissez ce nom pour confirmer :</string>
