@@ -350,6 +350,8 @@ class PluginActionRunner(
 		if (before is ActionRunState.Page && page != null && page.page.fields.any { it.key == key && it.onChange } && before.values[key] != value) {
 			// The reply's page may drop fields, and a later plugin version cannot read their values from its state.
 			if (page.run.action.keep) page.run.answers += answersOf(page.page.fields, page.values)
+			// A press still checking picks was made on the page as it was before.
+			checking?.cancel()
 			call(page.run, from = page, button = null, changed = key)
 			keep()
 		} else if (shownPage()?.run?.action?.keep == true) {

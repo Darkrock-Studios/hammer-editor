@@ -1801,6 +1801,36 @@ class PluginActionRunnerTest {
 		assertEquals(emptyMap(), runner.page.errors)
 	}
 
+	@Test
+	fun `a change call stops a press still checking its picks`() = runTest {
+		var release = CompletableDeferred<Unit>()
+		val slow = object : EntityCatalog {
+			override suspend fun items(kinds: Set<CatalogKind>): List<CatalogItem> {
+				release.await()
+				return catalogItems.filter { it.kind in kinds }
+			}
+		}
+		val dispatcher = StandardTestDispatcher(testScheduler)
+		val runner = PluginActionRunner(
+			project, this, operations, slow, strings, showMessage = { messages += it }, navigate = { _, _ -> true },
+			sessions = store, workDispatcher = dispatcher, sessionDispatcher = dispatcher,
+		)
+		runner.start(action(listOf(who, pos)) { call -> ActionReply(errors = if (call.changed != null) mapOf("" to "Not yet") else emptyMap()) }, ActionPlace.Project, null)
+		release.complete(Unit)
+		advanceUntilIdle()
+		runner.change("who", alice.ref.toJson())
+
+		release = CompletableDeferred()
+		runner.press(null)
+		runCurrent()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		release.complete(Unit)
+		advanceUntilIdle()
+
+		assertEquals(listOf("pos"), calls.map { it.changed })
+	}
+
 	private fun ActionField.Setting.withDefault(value: String): ActionField.Setting {
 		val choice = declaration as SettingDeclaration.Choice
 		return ActionField.Setting(SettingDeclaration.Choice(choice.key, choice.label, value, choice.options), onChange = onChange)
