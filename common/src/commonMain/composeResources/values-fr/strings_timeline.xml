@@ -3,7 +3,7 @@
 	<string name="timeline_no_events">Aucun événement</string>
 	<string name="timeline_create_event_button">Créer un événement</string>
 	<string name="timeline_create_toast_success">Événement créé</string>
-	<string name="timeline_create_toast_tag_too_long">Le tag était trop long (max %1$d)</string>
+	<string name="timeline_create_toast_tag_too_long">L'étiquette est trop long (max %1$d)</string>
 	<string name="timeline_create_tags_label">Étiquettes</string>
 	<string name="timeline_create_tags_hint">↵ pour ajouter</string>
 	<string name="timeline_create_tags_placeholder">arc, préfiguration, conflit…</string>
@@ -92,8 +92,8 @@
 	<string name="timeline_error_end_before_start">The end comes before the start</string>
 	<string name="timeline_error_event_not_found">The event is no longer on the timeline</string>
 	<string name="timeline_error_not_allowed">That change cannot be made to this kind of entry</string>
-	<string name="timeline_date_start">Start</string>
-	<string name="timeline_date_end">End</string>
+	<string name="timeline_date_start">Début</string>
+	<string name="timeline_date_end">Fin</string>
 	<string name="timeline_date_add_end">+ end</string>
 	<string name="timeline_date_remove_end">Remove end</string>
 	<string name="timeline_date_before">Before %1$s</string>
@@ -182,7 +182,7 @@
 	<string name="timeline_deleted_bucket">Deleted timeline</string>
 	<string name="timeline_switcher_new">New timeline…</string>
 	<string name="timeline_view_menu_move">Move to timeline…</string>
-	<string name="timeline_switcher_section">Timelines</string>
+	<string name="timeline_switcher_section">Chronologie</string>
 	<string name="timeline_switcher_rename">Rename “%1$s”…</string>
 	<string name="timeline_switcher_delete">Delete “%1$s”…</string>
 	<string name="timeline_switcher_settings">Timeline settings…</string>
@@ -230,7 +230,7 @@
 		<item quantity="other">%1$d entries</item>
 	</plurals>
 	<string name="timeline_preset_warning_label_named">Some dates on “%1$s” do not fit</string>
-	<string name="timeline_subject_timelines_label">Timelines</string>
+	<string name="timeline_subject_timelines_label">Chronologie</string>
 	<string name="timeline_settings_edit">Modifier</string>
 	<string name="timeline_settings_editor_title">Edit “%1$s”</string>
 	<string name="timeline_settings_editor_close">Fermer</string>
