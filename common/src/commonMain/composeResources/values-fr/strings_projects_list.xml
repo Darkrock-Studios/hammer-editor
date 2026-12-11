@@ -11,8 +11,8 @@
 	<string name="projects_list_card_words">%1$s mots</string>
 	<string name="projects_list_card_sync_off">Not synced on this device</string>
 	<string name="projects_list_card_by_author">par %1$s</string>
-	<string name="projects_list_card_shared_by">Shared by %1$s</string>
-	<string name="projects_list_card_shared">Shared with you</string>
+	<string name="projects_list_card_shared_by">Partagé par %1$s</string>
+	<string name="projects_list_card_shared">Partagé avec vous</string>
 	<string name="projects_list_card_content_description">Projet %1$s</string>
 	<string name="projects_list_search_button">Rechercher des projets</string>
 	<string name="projects_list_search_close">Fermer la recherche</string>
@@ -111,13 +111,13 @@
 	<string name="projects_list_group_project_count_one">1 projet</string>
 	<string name="projects_list_group_project_count_other">%1$d projets</string>
 	<string name="projects_list_group_menu_new_project">New project here</string>
-	<string name="projects_list_group_menu_new_subgroup">New subgroup</string>
+	<string name="projects_list_group_menu_new_subgroup">Nouveau sous‐groupe</string>
 	<string name="projects_list_group_menu_rename">Renommer</string>
 	<string name="projects_list_group_menu_move">Déplacer vers…</string>
 	<string name="projects_list_group_menu_edit_description">Modifier la description</string>
 	<string name="projects_list_group_menu_delete">Supprimer le groupe</string>
 	<string name="project_select_card_move_button">Déplacer vers…</string>
-	<string name="project_select_card_sync_button">Sync this project</string>
+	<string name="project_select_card_sync_button">Synchroniser le projet</string>
 	<string name="create_project_meta_in_group">In %1$s</string>
 	<string name="create_group_title">Nouveau groupe</string>
 	<string name="create_group_name_heading">Nom</string>
@@ -129,7 +129,7 @@
 	<string name="rename_group_cancel_button">Annuler</string>
 	<string name="group_description_title">Description du groupe</string>
 	<string name="group_description_heading">Description</string>
-	<string name="group_description_helper">Leave it blank to remove the description.</string>
+	<string name="group_description_helper">Laissez vide pour supprimer la description.</string>
 	<string name="group_description_too_long">A description can be at most %1$d characters</string>
 	<string name="group_description_save_button">Enregistrer</string>
 	<string name="group_description_cancel_button">Annuler</string>
