@@ -15,7 +15,7 @@
 	<string name="help_section_sharing">Partage</string>
 	<string name="help_section_extending">Extending Hammer</string>
 	<string name="help_topic_what_is_hammer_title">Qu'est-ce que Hammer ?</string>
-	<string name="help_topic_what_is_hammer_blurb">Hammer is a tool for writing stories and the worlds they live in. There are many like it, but this one is yours. Open source, local first. All data is simple text files you can open and look at yourself.</string>
+	<string name="help_topic_what_is_hammer_blurb">Hammer est un outil pour écrire des histoires et les mondes dans lesquels elles vivent. Il en existe beaucoup, mais celui-ci est le vôtre. Open source, 100% local. Toutes les données sont de simples fichiers texte que vous pouvez ouvrir et regarder vous-même.</string>
 	<string name="help_topic_first_project_title">Votre premier projet</string>
 	<string name="help_topic_first_project_blurb">You can start by exploring the example Alice in Wonderland project. When you're ready to start your own, click the "New project" button on the Projects List screen. Here you can create a new empty project, or import an existing manuscript.</string>
 	<string name="help_topic_project_groups_title">Project groups</string>
@@ -55,5 +55,5 @@
 	<string name="help_topic_coauthoring_title">Corédaction</string>
 	<string name="help_topic_coauthoring_blurb">Writing with a partner? Invite them from the story's page on the sync server, as long as they have an account on the same server. Once they accept, the project syncs to their devices as well.</string>
 	<string name="help_topic_plugins_title">Extensions</string>
-	<string name="help_topic_plugins_blurb">Plugins add extra tools to Hammer, like grammar checks and new export formats. Find and install them in Settings, on the Plugins tab.</string>
+	<string name="help_topic_plugins_blurb">Les extensions ajoutent des outils supplémentaires à Hammer, comme la vérification de grammaire et les nouveaux formats d'exportation. Trouvez et installez-les dans Paramètres, dans l'onglet Extensions.</string>
 </resources>
