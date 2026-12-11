@@ -51,11 +51,11 @@
 	<string name="timeline_when_label">Quand</string>
 	<string name="timeline_title_label">Titre</string>
 	<string name="timeline_title_placeholder">e.g. The ship runs aground</string>
-	<string name="timeline_lane_label">Lane</string>
-	<string name="timeline_lane_placeholder">e.g. Alice</string>
-	<string name="timeline_milestone_label">Milestone</string>
-	<string name="timeline_milestone_hint">A turning point of the story, marked with a diamond</string>
-	<string name="timeline_milestone_description">Milestone</string>
+	<string name="timeline_lane_label">Piste</string>
+	<string name="timeline_lane_placeholder">par ex. Alice</string>
+	<string name="timeline_milestone_label">Étape clé</string>
+	<string name="timeline_milestone_hint">Un tournant de l'histoire, marqué par un losange</string>
+	<string name="timeline_milestone_description">Étape clé</string>
 	<string name="timeline_subject_label">Placed</string>
 	<string name="timeline_choose_scene">Choose scene</string>
 	<string name="timeline_choose_entry">Choose entry</string>
@@ -75,10 +75,10 @@
 	<string name="timeline_subject_missing_message">What this placed is no longer in the project. It keeps the last title it had, and can still be deleted.</string>
 	<string name="timeline_subject_archived">Archivées</string>
 	<string name="timeline_subject_archived_message">This scene is in the archive, so it is not drawn on the timeline. Unarchive the scene to restore it.</string>
-	<string name="timeline_lane_filter_description">Show only lane %1$s</string>
-	<string name="timeline_lane_swatch_description">Lane %1$s</string>
+	<string name="timeline_lane_filter_description">Afficher uniquement la voie %1$s</string>
+	<string name="timeline_lane_swatch_description">Voie %1$s</string>
 	<string name="timeline_error_tag_too_long">L'étiquette est trop longue (max %1$d)</string>
-	<string name="timeline_error_lane_invalid">Lane is too long (max %1$d)</string>
+	<string name="timeline_error_lane_invalid">La voie est trop longue (max %1$d)</string>
 	<string name="timeline_error_title_too_long">Title is too long (max %1$d)</string>
 	<string name="timeline_error_label_too_long">When is too long (max %1$d)</string>
 	<string name="timeline_error_subject_required">Choose what to place first</string>
@@ -141,9 +141,9 @@
 	<string name="timeline_settings_epoch_label">Epoch</string>
 	<string name="timeline_settings_epoch_placeholder">e.g. The Landing</string>
 	<string name="timeline_settings_coarsest_label">Told in</string>
-	<string name="timeline_settings_lanes_label">Lane order</string>
-	<string name="timeline_settings_lanes_caption">Drag to reorder. A lane takes its colour from its place in this list.</string>
-	<string name="timeline_settings_lanes_empty">No lanes yet. Give an entry a lane to add one.</string>
+	<string name="timeline_settings_lanes_label">Ordre de la voie</string>
+	<string name="timeline_settings_lanes_caption">Faites glisser pour réorganiser. Une voie prend sa couleur en fonction de sa place dans cette liste.</string>
+	<string name="timeline_settings_lanes_empty">Aucune voie pour le moment. Donnez à une entrée une voie pour en ajouter une.</string>
 	<string name="timeline_mode_dialog_dated_title">Switch to a dated timeline</string>
 	<string name="timeline_mode_dialog_dated_message">Every entry on a dated timeline needs a date. Entries without one get dates in their current order.</string>
 	<string name="timeline_mode_dialog_space_evenly">Space evenly by</string>
@@ -168,7 +168,7 @@
 	<string name="timeline_drawing_menu_view">Drawing</string>
 	<string name="timeline_drawing_menu_frame">Frame</string>
 	<string name="timeline_search_matches">%1$d sur %2$d</string>
-	<string name="timeline_error_too_many_lanes">A timeline can have at most %1$d lanes</string>
+	<string name="timeline_error_too_many_lanes">Une chronologie ne peut avoir au plus de %1$d voies</string>
 	<string name="timeline_error_timeline_not_found">That timeline is no longer in the project</string>
 	<string name="sync_conflict_timeline_rule_timeline_invalid">The timeline id is not valid.</string>
 	<plurals name="sync_conflict_project_data_timelines_deleted">
@@ -236,8 +236,8 @@
 	<string name="timeline_settings_editor_close">Fermer</string>
 	<string name="sync_conflict_timeline_rule_placement_taken">This scene or entry is already placed on that timeline; keep it on the other one.</string>
 	<plurals name="timeline_deleted_left_behind">
-		<item quantity="one">%1$d event stayed behind: it is already on that timeline or would give it a sixth lane</item>
-		<item quantity="other">%1$d events stayed behind: each is already on that timeline or would give it a sixth lane</item>
+		<item quantity="one">%1$d événement a été ignoré : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
+		<item quantity="other">%1$d événements ont été ignorés : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
 	</plurals>
 	<string name="timeline_tip_switcher_title">More than one timeline</string>
 	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
