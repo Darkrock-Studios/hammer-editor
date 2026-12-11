@@ -112,7 +112,7 @@
 	<string name="project_home_export_help_format_epub">The e-book format. Best for beta readers on e-readers and phones.</string>
 	<string name="project_home_export_help_format_pdf">A fixed layout that looks the same everywhere. Best for printing or a final, read-only copy.</string>
 	<string name="project_home_export_help_format_docx">Standard Manuscript Format, for agents, editors and publishers: contact details and word count up front, double spacing, and a running header.</string>
-	<string name="project_home_export_help_format_rtf">Opens in almost any word processor. A safe choice when you don't know what the reader uses.</string>
+	<string name="project_home_export_help_format_rtf">Ouvre dans presque n'importe quel traitement de texte, un choix sûr quand vous ne savez pas ce que le lecteur utilise.</string>
 	<string name="project_home_export_contents_title">Sommaire</string>
 	<string name="project_home_export_byline">par %1$s</string>
 	<plurals name="project_home_export_word_count_about">
