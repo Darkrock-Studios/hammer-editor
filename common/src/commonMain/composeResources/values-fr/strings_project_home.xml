@@ -106,7 +106,7 @@
 	<string name="project_home_export_scenes_select_all">Tout sélectionner</string>
 	<string name="project_home_export_scenes_clear_all">Tout effacer</string>
 	<string name="project_home_export_help_icon_description">En savoir plus sur les formats d'exportation</string>
-	<string name="project_home_export_help_title">Choosing an export format</string>
+	<string name="project_home_export_help_title">Choisir un format d'export</string>
 	<string name="project_home_export_help_close">Fermer</string>
 	<string name="project_home_export_help_format_markdown">Plain text with light formatting, zipped with its images. Good for version control and other writing tools.</string>
 	<string name="project_home_export_help_format_epub">The e-book format. Best for beta readers on e-readers and phones.</string>
