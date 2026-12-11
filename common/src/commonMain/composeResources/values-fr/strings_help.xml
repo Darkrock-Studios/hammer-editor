@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="about_help_button">Help and tutorials</string>
-	<string name="help_title">Help</string>
-	<string name="help_button">Help</string>
+	<string name="help_title">Aide</string>
+	<string name="help_button">Aide</string>
 	<string name="help_close">Close help</string>
 	<string name="help_watch_video">Watch the video</string>
 	<string name="help_watch_all">Watch all tutorials</string>
@@ -32,7 +32,7 @@
 	<string name="help_topic_focus_reader_blurb">Focus mode hides everything but the scene you're working on. Reader mode, from "Read" on the scene list, lets you read your whole book in an e-reader style.</string>
 	<string name="help_topic_encyclopedia_title">Encyclopédie</string>
 	<string name="help_topic_encyclopedia_blurb">Your story bible. Keep an entry for every character, place and thing in your world, with a picture and a description. Scenes know when you mention an encyclopedia entry and keep track.</string>
-	<string name="help_topic_rename_everywhere_title">Rename everywhere</string>
+	<string name="help_topic_rename_everywhere_title">Renommer partout</string>
 	<string name="help_topic_rename_everywhere_blurb">Decided your villain needs a better name? Rename everywhere changes it across your whole story in one go. Find it in the entry's menu. Hammer saves a draft of every scene it touches, just in case.</string>
 	<string name="help_topic_notes_title">Notes</string>
 	<string name="help_topic_notes_blurb">For everything that isn't the story itself: research, reminders, half-baked plans. Tag them so you can find them again later.</string>
