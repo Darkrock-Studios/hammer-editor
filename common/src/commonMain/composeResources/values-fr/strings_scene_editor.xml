@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="save_draft_dialog_title">Commencer un nouveau brouillon</string>
-	<string name="save_draft_dialog_save_button">Start draft</string>
+	<string name="save_draft_dialog_save_button">Commencer un brouillon</string>
 	<string name="save_draft_dialog_cancel_button">Annuler</string>
 	<string name="save_draft_dialog_toast_success">Brouillon enregistré</string>
-	<string name="save_draft_dialog_current_draft_named">The current draft is kept as “%1$s”.</string>
-	<string name="save_draft_dialog_name_label">New draft name</string>
-	<string name="save_draft_dialog_name_error">That name can't be used for a draft</string>
-	<string name="save_draft_dialog_error">The current draft's name isn't valid. Change it in Scene Info.</string>
+	<string name="save_draft_dialog_current_draft_named">Le brouillon actuel est conservé comme «%1$s».</string>
+	<string name="save_draft_dialog_name_label">Nouveau nom du brouillon</string>
+	<string name="save_draft_dialog_name_error">Ce nom ne peut pas être utilisé pour un brouillon</string>
+	<string name="save_draft_dialog_error">Le nom du brouillon actuel n'est pas valide. Changez-le dans les infos de scène.</string>
 	<string name="scene_editor_name_hint">Nom de la scène</string>
 	<string name="scene_editor_rename_button">Renommer</string>
 	<string name="scene_editor_cancel_button">Annuler</string>
@@ -15,7 +15,7 @@
 	<string name="scene_editor_save_button">Enregistrer</string>
 	<string name="scene_editor_metadata_button">Infos scène</string>
 	<string name="scene_editor_toast_save_successful">Enregistré</string>
-	<string name="scene_editor_toast_save_failed">Couldn't save this scene. Your text is still in the editor, so try again.</string>
+	<string name="scene_editor_toast_save_failed">Impossible d'enregistrer cette scène. Votre texte est toujours dans l'éditeur, veuillez réessayer.</string>
 	<string name="scene_editor_menu_item_save_draft">Nouveau brouillon</string>
 	<string name="scene_editor_menu_item_view_drafts">Voir les brouillons</string>
 	<string name="scene_editor_menu_item_rename">Renommer</string>
@@ -26,15 +26,15 @@
 	<string name="scene_editor_menu_item_close">Fermer</string>
 	<string name="scene_editor_menu_item_read">Lire</string>
 	<string name="scene_editor_add_to_dictionary">Ajouter au dictionnaire</string>
-	<string name="discard_buffer_dialog_title">Discard changes to “%1$s”?</string>
-	<string name="discard_buffer_dialog_message">This drops your unsaved edits and reloads the last saved version.</string>
+	<string name="discard_buffer_dialog_title">Annuler les modifications à «%1$s» ?</string>
+	<string name="discard_buffer_dialog_message">Ceci supprimera vos modifications non enregistrées et recharge la dernière version enregistrée.</string>
 	<string name="discard_buffer_dialog_confirm">Abandonner</string>
 	<string name="discard_buffer_dialog_cancel">Continuer à éditer</string>
 	<string name="archived_scenes_dialog_title">Scènes archivées</string>
 	<string name="archived_scenes_empty">Aucune scène archivée</string>
 	<string name="archived_scenes_restore_button">Restaurer</string>
 	<string name="archived_scenes_restored_snackbar">« %1$s » a été restaurée</string>
-	<string name="archived_scenes_restore_failed_snackbar">"%1$s" could not be restored. Its name may be too long for a scene file.</string>
+	<string name="archived_scenes_restore_failed_snackbar">«%1$s» n'a pas pu être restauré. Son nom peut être trop long pour un fichier de scène.</string>
 	<string name="scene_archived_snackbar">« %1$s » a été archivée</string>
 	<string name="view_archived_scenes_button">Voir les archives</string>
 	<string name="scene_editor_focus_mode_button">Mode Focus</string>
@@ -48,7 +48,7 @@
 	<string name="scene_editor_metadata_created_label">Créé</string>
 	<string name="scene_editor_metadata_edited_label">Modifié</string>
 	<string name="scene_editor_metadata_timestamp_unset">—</string>
-	<string name="scene_editor_metadata_outline_label">Plan</string>
+	<string name="scene_editor_metadata_outline_label">Résumé</string>
 	<string name="scene_editor_metadata_outline_placeholder">Une brève description de ce qui se passe dans la scène.</string>
 	<string name="scene_editor_metadata_notes_label">Notes</string>
 	<string name="scene_editor_metadata_notes_placeholder">Notes personnelles.</string>
