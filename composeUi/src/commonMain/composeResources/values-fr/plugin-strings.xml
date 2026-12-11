@@ -53,13 +53,13 @@
 	<string name="plugins_manage_close">Close plugins</string>
 	<string name="plugin_command_run">%1$s Run it with:</string>
 	<string name="plugin_install_actions">Actions</string>
-	<string name="plugin_install_commands">Commands</string>
+	<string name="plugin_install_commands">Commandes</string>
 	<string name="plugin_install_diagnostics">Checks as you write</string>
 	<string name="plugin_install_scope_content_read">everything in your projects</string>
 	<string name="plugin_install_scope_content_write">anything in your projects but the text of your scenes, and never delete</string>
 	<string name="plugin_install_scope_account_read">which sync server and account you use, and each project's sync status</string>
 	<string name="plugin_install_scope_plugins_read">which plugins are installed</string>
-	<string name="plugin_install_scope_plugins_write">your plugins</string>
+	<string name="plugin_install_scope_plugins_write">vos extensions</string>
 	<string name="plugin_install_failed">The plugin change failed: %1$s</string>
 	<string name="plugin_document_copy">Copier</string>
 	<string name="plugin_document_copied">Copié</string>
