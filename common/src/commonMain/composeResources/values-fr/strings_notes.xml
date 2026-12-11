@@ -20,7 +20,7 @@
 	<string name="notes_create_tags_hint">↵ ajouter</string>
 	<string name="notes_create_tags_placeholder">idée, à faire, suivi…</string>
 	<string name="notes_delete_title">Delete this note?</string>
-	<string name="notes_delete_message">It can't be recovered.</string>
+	<string name="notes_delete_message">Il ne pourra être récupéré.</string>
 	<string name="notes_delete_confirm">Supprimer</string>
 	<string name="notes_delete_cancel">Annuler</string>
 	<string name="notes_delete_toast_success">Note deleted</string>
