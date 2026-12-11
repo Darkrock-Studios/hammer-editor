@@ -7,7 +7,7 @@
 	<string name="project_select_nav_account_settings_short">PARA</string>
 	<string name="project_select_nav_about_app_short">À PROPOS</string>
 	<string name="project_libraries_dialog_title">Bibliothèques</string>
-	<string name="project_libraries_count">%1$s open source libraries</string>
+	<string name="project_libraries_count">%1$s bibliothèques open source</string>
 	<string name="project_libraries_website">Site internet</string>
 	<string name="project_libraries_license">Licence</string>
 </resources>
