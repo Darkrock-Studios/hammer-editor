@@ -22,7 +22,7 @@
 	<string name="action_story_new_group">Nouveau groupe</string>
 	<string name="action_story_next_group">Groupe suivant</string>
 	<string name="action_story_prev_group">Groupe précédent</string>
-	<string name="action_story_toggle_outline">Aperçu du plan</string>
+	<string name="action_story_toggle_outline">Aperçu du résumé</string>
 	<string name="action_story_toggle_scene_info">Infos scène</string>
 	<string name="action_story_focus_mode">Mode Focus</string>
 	<string name="action_story_reading_mode">Mode lecture</string>
