@@ -158,7 +158,7 @@
 	<string name="sync_conflict_image_description">%1$s image, %2$s</string>
 	<string name="sync_conflict_image_unreadable">Cette image ne peut pas être affichée</string>
 	<string name="sync_status_in_progress">Synchronisation...</string>
-	<string name="sync_status_waiting_elsewhere">En attente d'un autre appareil ou co-auteur pour terminer la synchronisation…</string>
+	<string name="sync_status_waiting_elsewhere">En attente d'un autre appareil ou coauteur pour terminer la synchronisation…</string>
 	<string name="sync_status_failed">Échec de la synchronisation</string>
 	<string name="sync_status_success">Synchronisation terminée</string>
 	<string name="sync_toast_success">Synchronisation du projet terminée</string>
@@ -225,7 +225,7 @@
 	<string name="sync_log_project_conflict">Il y a un conflit dans le projet : %1$s. Ouvrez ce projet et synchronisez pour le résoudre.</string>
 	<string name="sync_log_client_data_computed">Données d'entité client calculées</string>
 	<string name="sync_log_server_data_loaded">Données du serveur reçues</string>
-	<string name="sync_log_project_sync_busy_waiting">%1$s is being synced by another device or a co-author; waiting for it to finish</string>
+	<string name="sync_log_project_sync_busy_waiting">%1$s est en cours de synchronisation par un autre appareil ou un coauteur ; en attente de la fin</string>
 	<string name="sync_log_project_sync_busy_gave_up">%1$s is still being synced elsewhere; your changes are kept and will sync next time</string>
 	<string name="sync_log_client_data_loaded">Données client chargées</string>
 	<string name="sync_log_backup_made">Sauvegarde locale effectuée : %1$s</string>
@@ -308,6 +308,6 @@
 	<string name="project_settings_dictionary_title">Dictionnaire du projet</string>
 	<string name="project_settings_plugins_empty_title">Aucune extension installée</string>
 	<string name="project_settings_plugins_empty_body">Plugins add actions, spelling and grammar checks, and export formats. Install them in Settings, on the Plugins tab, from the project list. Then you can turn each one on or off for this project here.</string>
-	<string name="project_settings_plugins_empty_body_here">Plugins add actions, spelling and grammar checks, and export formats. Install them here or in Settings, on the Plugins tab. Then you can turn each one on or off for this project.</string>
+	<string name="project_settings_plugins_empty_body_here">Les extensions ajoutent des actions, des vérifications d'orthographe et de grammaire ainsi que des formats d'exportation. Installez-les ici ou dans les paramètres, dans l'onglet Extensions. Ensuite, vous pouvez activer ou désactiver chacune pour ce projet.</string>
 	<string name="sync_conflict_field_changed">CHANGED</string>
 </resources>
