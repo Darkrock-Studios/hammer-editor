@@ -1,4 +1,6 @@
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.DEFAULT_MAX_MEMORY_PAGES
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.PAGES_PER_MIB
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformCompiler
 import io.github.charlietap.chasm.embedding.dsl.imports
@@ -142,6 +144,18 @@ class SpikeBenchmarkTest {
 		)
 	}
 
+	@Test
+	fun `a grammar check of a chapter`() {
+		val paragraphs = novel.split("\n\n").take(PARAGRAPHS).joinToString(",") { "\"${it.trim()}\"" }
+		val request = """{"diagnostics":"grammar","paragraphs":[$paragraphs],"language":"en","project":"Novel","settings":{},"locale":null}"""
+		compare(
+			"grammar", request.encodeToByteArray(), "diagnose",
+			listOfNotNull(official?.resolve("harper-grammar/build/package/plugin.wasm")),
+			userFunctions = listOf(noDispatch, noCacheGet, noCacheSet, noProgress, noResource),
+			maxMemoryPages = HARPER_MEMORY_PAGES,
+		)
+	}
+
 	/**
 	 * Loads each built plugin, warms it up, and prints its load time and best of three runs, or how it
 	 * failed.
@@ -153,13 +167,17 @@ class SpikeBenchmarkTest {
 		builds: List<File>,
 		userFunctions: List<ExtismPlugin.UserFunction> = listOf(noDispatch, noCacheGet, noCacheSet),
 		size: Int = input.size,
+		maxMemoryPages: Int = DEFAULT_MAX_MEMORY_PAGES,
 	) {
 		builds.forEach { build ->
 			val wasm = build.takeIf { it.exists() } ?: return@forEach println("$build not built; skipped")
 			listOf(false, true).forEach { compile ->
 				lateinit var plugin: ExtismPlugin
 				val load = measureTime {
-					plugin = ExtismPlugin(wasm.readBytes(), userFunctions, compiler = platformCompiler().takeIf { compile })
+					plugin = ExtismPlugin(
+						wasm.readBytes(), userFunctions, maxMemoryPages = maxMemoryPages, compiler = platformCompiler().takeIf { compile },
+						log = { _, message -> println("  $build says: $message") },
+					)
 				}
 				val first: kotlin.time.Duration
 				val best = try {
@@ -190,6 +208,7 @@ class SpikeBenchmarkTest {
 	}
 
 	private val noProgress = ExtismPlugin.UserFunction("hammer_progress", params = 1, returnsValue = false) { 0 }
+	private val noResource = ExtismPlugin.UserFunction("hammer_resource", params = 1, returnsValue = true) { 0 }
 
 	private val noCacheGet = ExtismPlugin.UserFunction("hammer_cache_get", params = 1, returnsValue = true) { 0 }
 	private val noCacheSet = ExtismPlugin.UserFunction("hammer_cache_set", params = 2, returnsValue = false) { 0 }
@@ -212,5 +231,9 @@ class SpikeBenchmarkTest {
 		const val NOVEL_WORDS = 100_000
 		const val SCENES = 60
 		const val FUEL = 5_000_000_000L
+		const val PARAGRAPHS = 300
+
+		// Harper's manifest asks for 256 MiB of linear memory.
+		const val HARPER_MEMORY_PAGES = 256 * PAGES_PER_MIB
 	}
 }

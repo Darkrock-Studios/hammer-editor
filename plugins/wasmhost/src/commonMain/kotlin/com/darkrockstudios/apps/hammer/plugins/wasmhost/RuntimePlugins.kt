@@ -229,6 +229,13 @@ class RuntimePlugins(
 		updateState { it - id }
 		fileSystem.delete(packagePath(id), mustExist = false)
 		cache(id).clear()
+		compiledDirectory(id)?.let { directory ->
+			try {
+				fileSystem.deleteRecursively(directory)
+			} catch (e: IOException) {
+				Napier.w(e) { "Compiled code of $id could not be deleted" }
+			}
+		}
 		settingsDatasource().removeSecrets(id)
 	}
 
@@ -255,14 +262,13 @@ class RuntimePlugins(
 		cache = cache(manifest.id),
 		readResource = ::readResource,
 		locale = locale,
-		compiler = compiler,
+		compiler = platformCompiler(compiledDirectory(manifest.id)),
 	)
 
 	// chasm writes compiled code to the real disk, whatever fileSystem is. A plugin id cannot start with a dot,
 	// so this cannot collide with a plugin's own cache.
-	private val compiler by lazy {
-		platformCompiler(cacheDirectory.takeIf { fileSystem == FileSystem.SYSTEM }?.let { it / ".compiled" })
-	}
+	private fun compiledDirectory(id: String): Path? =
+		cacheDirectory.takeIf { fileSystem == FileSystem.SYSTEM }?.let { it / COMPILED_DIRECTORY / id }
 
 	private fun cache(id: String) = PluginCache(fileSystem, cacheDirectory / id)
 
@@ -329,6 +335,7 @@ class RuntimePlugins(
 		private const val LOADING_MARK = "_runtime-plugins.loading"
 		private const val UNREADABLE = "unreadable"
 		private const val STAGING_EXTENSION = "partial"
+		private const val COMPILED_DIRECTORY = ".compiled"
 		private val toml = Toml { ignoreUnknownKeys = true }
 
 		/** The app's runtime plugins, kept beside plugin settings files in the config directory. */

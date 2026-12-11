@@ -9,8 +9,12 @@ import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
 
 /** One of chasm's compilers, with the runtime-compiled loader for what it writes. */
 internal interface CompilerBackend {
@@ -27,7 +31,9 @@ internal class Refusal(val reason: String, val limits: Boolean = false)
 
 /**
  * Compiles with [backend], keeping each module's code in [cacheDirectory] under a name taken from its bytes and
- * settings, so a later load of the same module skips compiling.
+ * settings, so a later load of the same module skips compiling. The directory holds one plugin's code: compiling
+ * anew removes what its earlier versions left, once it is [STALE_AFTER] old. Until then it may be another process's,
+ * whose heap, and so the module's limits, differ.
  */
 internal class CachingCompiler(
 	private val backend: CompilerBackend,
@@ -68,8 +74,30 @@ internal class CachingCompiler(
 		Files.createDirectories(directory)
 		backend.compileToJar(wasm, jar, className, config)?.let { return ChasmResult.Error(it) }
 		return when (val compiled = backend.loadJar(jar, className)) {
-			is ChasmResult.Success -> compiled
+			is ChasmResult.Success -> compiled.also { pruneStale(directory, keep = jar.fileName.toString().substringBefore('.')) }
 			is ChasmResult.Error -> ChasmResult.Error(Refusal(compiled.error.toString()))
+		}
+	}
+
+	/** Deletes the old code of every other module in [directory], with what ART made of it; a file in use stays until next time. */
+	private fun pruneStale(directory: Path, keep: String) {
+		val before = FileTime.from(Instant.now().minus(STALE_AFTER))
+		val stale = try {
+			Files.walk(directory).use { paths ->
+				paths.filter {
+					Files.isRegularFile(it) && !it.fileName.toString().startsWith(keep) && Files.getLastModifiedTime(it) < before
+				}.toList()
+			}
+		} catch (_: IOException) {
+			return
+		} catch (_: UncheckedIOException) {
+			return
+		}
+		for (file in stale) {
+			try {
+				Files.deleteIfExists(file)
+			} catch (_: IOException) {
+			}
 		}
 	}
 
@@ -79,6 +107,7 @@ internal class CachingCompiler(
 	private companion object {
 		const val CLASS_PACKAGE = "com.darkrockstudios.apps.hammer.plugins.compiled"
 		const val KEY_CHARS = 32
+		val STALE_AFTER: Duration = Duration.ofDays(7)
 
 		/** Changes with the chasm version, whose compiled code another version may not load. */
 		const val CHASM_BUILD = "3.0.0-20261208.182016-2"

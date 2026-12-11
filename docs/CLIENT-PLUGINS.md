@@ -1203,9 +1203,10 @@ WebAssembly in a sandbox. `WasmPlugin` presents each as a `ClientPlugin`.
 [chasm](https://github.com/CharlieTap/chasm), a WebAssembly interpreter written
 in Kotlin Multiplatform, MIT and Apache licensed. It is published for JVM,
 Android, iOS, macOS, Linux, and Windows, so one host in `commonMain` covers
-every target with no native libraries to package. It interprets everywhere but
-Android, generating no code at runtime, which iOS forbids; on Android its
-`chasm-jit` compiles each module to DEX (see [Host](#host)). It supports Wasm 3.0 plus GC, exception handling,
+every target with no native libraries to package. It interprets on iOS,
+generating no code at runtime, which iOS forbids; on Android
+`chasm-dex-compiler` compiles each module to DEX, and on desktop
+`chasm-class-compiler` to JVM classes (see [Host](#host)). It supports Wasm 3.0 plus GC, exception handling,
 and typed function references (what Kotlin/Wasm output needs), and WASI
 Preview 1 through a companion library. It does not support SIMD or Memory64.
 
@@ -1226,17 +1227,17 @@ optimizes: it runs about five times faster than the development build and is a
 fraction of its size. Kotlin/Wasm's objects live in
 chasm's guest heap rather than the module's linear memory, so that heap has a cap
 of its own: 1 GiB, or half the JVM's heap if that is less, beyond which a call
-fails with "ran out of memory". Hammer runs chasm's `ARENA` collector, which frees
-a call's garbage when the call returns, so a call holds all it allocates: the
-reading level report needs 192 MiB on a 100,000-word novel and 384 MiB on a
-300,000-word one, and hammer-plugin-development's Kotlin style report on the
-longer needs 768 MiB with a 22-word vocabulary and over 1 GiB with an
-8,000-word one. chasm's `TRADITIONAL` collector, which runs during a call,
-corrupts live Kotlin/Wasm objects in chasm 2.0.0; it is not used on 2.5.0, the
-version Hammer pins. The desktop JVM's default heap is a quarter of the machine's
+fails with "ran out of memory". Interpreted, chasm frees a call's garbage when
+the call returns, so a call holds all it allocates: on chasm 2.5.0 the reading
+level report needed 192 MiB on a 100,000-word novel and 384 MiB on a
+300,000-word one. Compiled, the objects are the JVM's own, which its collector
+frees as usual, and chasm checks the cap only as a call enters and returns.
+Within a call, the host stops a module that has allocated past its cap once
+the JVM's heap is 85% full and still 75% full after collecting, before it can
+run the app out of memory. The desktop JVM's default heap is a quarter of the machine's
 memory, so an 8 GB machine allows about 1 GiB; Android's app heap, 192 to 512 MB,
 allows 96 to 256 MiB. The heap never gives pages back, so a plugin left holding more than 64 MiB
-after a call is dropped and loaded afresh when next used. On iOS chasm keeps the
+after a call is dropped and loaded afresh when next used, compiled or not. On iOS chasm keeps the
 heap and caps it at 1 GiB itself, but the host cannot measure it, so a plugin is
 never dropped for what it holds there.
 
@@ -1974,19 +1975,31 @@ cannot load, the command exits with an error rather than reading input.
 - **Execution.** `WasmPlugin.call` runs the module on the IO dispatcher, never
   the UI thread. Export rendering, already on a background dispatcher, calls it
   blocking. An operation the module dispatches blocks its thread until done.
-- **Compiling on Android.** `ExtismPlugin` hands Android modules to `chasm-jit`,
-  which compiles them to DEX that ART runs, and interprets them elsewhere or when
-  asked not to (`compile = false`). The compiled code keeps every limit below:
-  fuel, interrupts, the stack, memory and table caps, and the guest heap. A
-  module chasm-jit cannot compile, such as one with more locals than a DEX
-  method has registers, or whose compiling runs the host out of memory, is
-  interpreted instead in a fresh store, with a warning in the plugin's log, and
-  later loads of it skip compiling. If compiled code fails to load partway
-  through a call, the call fails, and the plugin is loaded afresh and
+- **Compiling.** `ExtismPlugin` hands modules to chasm's compiler for the
+  platform, DEX on Android and JVM classes on desktop, and interprets them on
+  iOS or when asked not to (`compile = false`). Compiling fixes the module's
+  limits into its code, which keeps every limit below: fuel, interrupts, the
+  stack, memory and table caps, and the guest heap (see
+  [Languages](#languages) for how). The code is kept as a jar in the plugin
+  cache's `.compiled/<id>` directory, named for the module's bytes, its limits,
+  and the chasm build, so later loads skip compiling; compiling deletes the
+  plugin's code over a week old (newer code may be another process's, whose
+  heap gives it other limits), and uninstalling deletes the directory. Plugin
+  packages never carry compiled code, which could escape the sandbox. A
+  module the compiler refuses, such as one with more locals than a DEX method
+  has registers, or whose compiling runs the host out of memory, is interpreted
+  instead in a fresh store, with a warning in the plugin's log, and later loads
+  of it skip compiling, as is one whose start function or initializer runs out
+  of compiled code's stack. If compiled code fails to load partway through a
+  call, or runs out of stack, the call fails, and the plugin is loaded afresh and
   interpreted from then on. Compiling costs load time and wins it back on
-  heavy calls: `harper-grammar` on a Pixel release build loads in 0.57 s rather
-  than 0.37 s, its first 300-paragraph check, which builds the linter, takes
-  5.7 s rather than 33 s, and later ones 0.37 s rather than 3.1 s. Its tests are `androidDeviceTest`s, since only ART runs DEX:
+  heavy calls. On desktop, `harper-grammar` compiles and loads in 2.7 s rather
+  than 1.8 s, its first 300-paragraph check, which builds the linter, takes
+  8.4 s rather than 50 s, and later ones 0.53 s rather than 4.4 s. On an x86
+  emulator it compiles and loads in 3.6 s, or 0.19 s from the cache, rather
+  than 1.3 s; its first check takes 25 s rather than 108 s, and later ones
+  2.2 s rather than 9.7 s.
+  The Android tests are `androidDeviceTest`s, since only ART runs DEX:
   `./gradlew :plugins:wasmhost:connectedAndroidDeviceTest`.
 - **Stopping a runaway module.** Each module runs in a chasm store that meters
   fuel: a check at every function entry and loop iteration takes a unit, and
@@ -1995,9 +2008,10 @@ cannot load, the command exits with an error rather than reading input.
   also caps each linear memory (the manifest's `limits.memory`, 64 MiB by
   default) and table (100,000 entries), whatever maximum the module declares: a
   module whose memory or table starts larger fails to load, and growing one past
-  the cap answers -1. chasm rejects shared or 64-bit memories. A module cannot call itself again from inside a call. On Android
-  chasm caps each call's stack at 16 MiB, past which the call fails with "ran
-  out of stack". The store is
+  the cap answers -1. chasm rejects shared or 64-bit memories. A module cannot call itself again from inside a call. Interpreted
+  on Android, chasm caps each call's stack at 16 MiB, past which the call fails
+  with "ran out of stack". Compiled code runs on the calling thread's own
+  stack, of which chasm allows it about 768 KiB. The store is
   interruptible too: cancelling the coroutine waiting on a call, such as a
   stopped action or a text check the editor no longer wants, interrupts the
   module at its next function entry or loop iteration, or once the host

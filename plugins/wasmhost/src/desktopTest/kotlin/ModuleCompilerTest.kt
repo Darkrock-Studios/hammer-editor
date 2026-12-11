@@ -13,6 +13,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.days
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -78,6 +79,29 @@ class ModuleCompilerTest {
 		assertTrue(plugin.compiled, logged.joinToString())
 		assertEquals(written, jars.single().lastModified())
 		assertEquals("CALL ME.", plugin.call("run", "Call me.".encodeToByteArray(), FUEL).decodeToString())
+	}
+
+	@Test
+	fun `compiling removes code compiled long before`(@TempDir cache: File) {
+		val compiler = platformCompiler(cache.toOkioPath())
+		ExtismPlugin(testPlugin("upper"), log = logging, compiler = compiler)
+		val old = cache.listFiles()!!.single { it.extension == "jar" }
+		old.setLastModified(System.currentTimeMillis() - 8.days.inWholeMilliseconds)
+
+		ExtismPlugin(testPlugin("count"), log = logging, compiler = compiler)
+
+		assertFalse(old.exists())
+		assertEquals(1, cache.listFiles()!!.count { it.extension == "jar" })
+	}
+
+	@Test
+	fun `compiling keeps recent code, which another process may be using`(@TempDir cache: File) {
+		val compiler = platformCompiler(cache.toOkioPath())
+		ExtismPlugin(testPlugin("upper"), log = logging, compiler = compiler)
+
+		ExtismPlugin(testPlugin("count"), log = logging, compiler = compiler)
+
+		assertEquals(2, cache.listFiles()!!.count { it.extension == "jar" })
 	}
 
 	private companion object {

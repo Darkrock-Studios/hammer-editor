@@ -41,9 +41,12 @@ import io.github.charlietap.chasm.host.writeI32
 import io.github.charlietap.chasm.host.writeI64
 import io.github.charlietap.chasm.host.writeI8
 import io.github.charlietap.chasm.type.FunctionType
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -122,12 +125,16 @@ class ExtismPlugin(
 	var stoppedPartway = false
 		private set
 
-	/** Whether the module's compiled code failed to load in a call, which stops it partway; load it again interpreted. */
+	/**
+	 * Whether the module's compiled code failed in a call, which stops it partway: it failed to load, or ran
+	 * out of the shallower stack compiled code has. The module should be loaded again interpreted.
+	 */
 	internal var compiledCodeFailed = false
 		private set
 
 	// A module using Wasm GC keeps its objects in chasm's heap, not its capped linear memory: half the host's
-	// heap at most, so a plugin running it out fails the plugin, not the app.
+	// heap at most. Compiled code is held to this only between calls; within one, guardingHostHeap stops it
+	// before it fills the host's heap.
 	private val runtimeConfig = RuntimeConfig(
 		interrupts = true,
 		limits = Limits(
@@ -146,6 +153,18 @@ class ExtismPlugin(
 	/** Whether the module's code was compiled rather than interpreted. */
 	internal var compiled = false
 		private set
+	private var compiledHeap: CompiledHeap? = null
+
+	// Set by the heap guard, from its own thread, as it stops a call.
+	@Volatile
+	private var heapStopped = false
+
+	// The call the heap guard may stop, changed only under guardLock, which a stop holds so it cannot reach a later call.
+	private val guardLock = reentrantLock()
+	private var guardedCall: Any? = null
+
+	// Whether the start function or initializer ran out of compiled code's stack, which the interpreter's may hold.
+	private var startedOutOfStack = false
 	private val instance: Instance = failingOutOfMemory("Plugin ran out of memory starting up") {
 		start(loadWasm, userFunctions, compiler)
 	}
@@ -166,9 +185,13 @@ class ExtismPlugin(
 			is CompiledLoad.Refused -> if (load.unexpected) load.reason else return null
 			is CompiledLoad.Loaded -> try {
 				store = load.store
-				return initialized(load.module, userFunctions).also { compiled = true }
+				compiled = true
+				compiledHeap = compiledHeap(load.store)
+				return initialized(load.module, userFunctions)
 			} catch (e: Throwable) {
-				if (!e.isCodeLoadFailure() && !e.isOutOfMemory()) throw e
+				if (!e.isCodeLoadFailure() && !e.isOutOfMemory() && !startedOutOfStack) throw e
+				compiled = false
+				compiledHeap = null
 				e.toString()
 			}
 		}
@@ -188,9 +211,10 @@ class ExtismPlugin(
 			Import(import.moduleName, import.entityName, function(store, host.type, host))
 		}
 		setFuel(INSTANTIATION_FUEL)
-		val instance = runBlocking { instance(store, module, imports) }.orThrowStarting("Plugin failed to start")
+		heapStopped = false
+		val instance = guarded { runBlocking { instance(store, module, imports) } }.orThrowStarting("Plugin failed to start")
 		INITIALIZERS.firstOrNull { name -> module.exports.any { it.name == name } }?.let { initializer ->
-			invoke(instance, initializer).orThrowStarting("Plugin failed to initialize")
+			guarded { invoke(instance, initializer) }.orThrowStarting("Plugin failed to initialize")
 		}
 		return instance
 	}
@@ -260,14 +284,17 @@ class ExtismPlugin(
 		setFuel(fuel)
 
 		stoppedPartway = true
-		val result = invoke(instance, function)
+		heapStopped = false
+		val result = guarded { invoke(instance, function) }
 		stoppedPartway = result is ChasmResult.Error
 		if (result is ChasmResult.Error) {
 			// Compiled code reports the host running out of memory mid-call as this trap, not an error it throws.
-			if (compiled && trapReason(result.error) == TrapReason.GUEST_HEAP_EXHAUSTED) {
+			if (compiled && (heapStopped || trapReason(result.error) == TrapReason.GUEST_HEAP_EXHAUSTED)) {
 				outOfMemory = true
 				releaseGuestState()
+				throw PluginException("Plugin ran out of memory in $function")
 			}
+			if (compiled && trapReason(result.error) == TrapReason.CALL_STACK_EXHAUSTED) compiledCodeFailed = true
 			if (outOfFuel(result.error)) throw PluginException("Plugin ran out of fuel in $function")
 			stopReason(result.error)?.let { throw PluginException("Plugin $it in $function") }
 			// A module may set an error and then trap, as AssemblyScript's abort does.
@@ -281,12 +308,27 @@ class ExtismPlugin(
 
 	private fun reportedError(): String? = kernel.error.takeIf { it != 0L }?.let { kernel.read(it).decodeToString() }
 
-	/**
-	 * What the module's Wasm GC objects hold from the host in chasm's interpreter. 0 for compiled code, whose
-	 * objects the host's own collector frees, and where the heap is not the host's to measure.
-	 */
-	val guestHeapBytes: Long
-		get() = if (compiled) 0 else interpretedHeapBytes(store)
+	/** Whether the module's Wasm GC objects hold more than [bytes] of the host's memory. */
+	fun holdsGuestHeapAbove(bytes: Long): Boolean =
+		if (compiled) compiledHeap?.holdsMoreThan(bytes) == true else interpretedHeapBytes(store) > bytes
+
+	private inline fun <T> guarded(crossinline block: () -> T): T {
+		if (!compiled) return block()
+		val call = Any()
+		guardLock.withLock { guardedCall = call }
+		try {
+			return guardingHostHeap({ compiledHeap?.overdrawn ?: true }, { stopForHeap(call) }) { block() }
+		} finally {
+			guardLock.withLock { guardedCall = null }
+		}
+	}
+
+	private fun stopForHeap(call: Any) = guardLock.withLock {
+		if (guardedCall === call) {
+			heapStopped = true
+			interrupt()
+		}
+	}
 
 	fun remainingFuel(): Long = remainingFuel(store)
 
@@ -320,6 +362,11 @@ class ExtismPlugin(
 
 	private fun <S> ChasmResult<S, ExecutionError>.orThrowStarting(context: String): S {
 		if (this is ChasmResult.Error) {
+			if (compiled && heapStopped) {
+				outOfMemory = true
+				throw PluginException("Plugin ran out of memory starting up")
+			}
+			if (compiled && trapReason(error) == TrapReason.CALL_STACK_EXHAUSTED) startedOutOfStack = true
 			limitReason(error)?.let { throw PluginException("Plugin $it") }
 			if (outOfFuel(error)) throw PluginException("Plugin ran out of fuel starting up")
 			stopReason(error)?.let { throw PluginException("Plugin $it starting up") }

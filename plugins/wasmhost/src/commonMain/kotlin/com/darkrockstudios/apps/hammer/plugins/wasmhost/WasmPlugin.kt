@@ -117,7 +117,7 @@ class WasmPlugin(
 	// Only touched while holding the lock.
 	private var loaded: ExtismPlugin? = null
 
-	// False once a load ran interpreted or compiled code failed in a call, so a module chasm-jit cannot run
+	// False once a load ran interpreted or compiled code failed in a call, so a module that cannot run compiled
 	// is not compiled again on every reload; only touched while holding the lock.
 	private var compileModule = true
 
@@ -311,7 +311,7 @@ class WasmPlugin(
 			// chasm never gives back the guest heap a call grew, so a module that needed a lot is dropped and
 			// loaded afresh when next used, as is one that ran the host out of memory or was stopped partway.
 			if (loaded?.compiledCodeFailed == true) compileModule = false
-			val drop = loaded?.let { it.outOfMemory || it.stoppedPartway || it.guestHeapBytes > releaseGuestHeapAbove }
+			val drop = loaded?.let { it.outOfMemory || it.stoppedPartway || it.holdsGuestHeapAbove(releaseGuestHeapAbove) }
 			if (outer == null && drop == true) {
 				loaded = null
 			}

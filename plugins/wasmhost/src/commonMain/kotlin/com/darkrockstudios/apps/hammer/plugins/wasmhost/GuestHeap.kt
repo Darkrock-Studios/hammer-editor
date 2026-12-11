@@ -14,8 +14,24 @@ internal fun hostHeapShare(maxBytes: Long, share: Int): Long = minOf(maxBytes, (
  */
 internal expect fun Throwable.isOutOfMemory(): Boolean
 
-/**
- * What an interpreter store's guest heap holds, or 0 where the host cannot measure it. Compiled modules
- * keep their objects on the host's own heap, which collects them.
- */
+/** What an interpreter store's guest heap holds, or 0 where the host cannot measure it. */
 internal expect fun interpretedHeapBytes(store: Store): Long
+
+/** The Wasm GC objects of a compiled store, which live on the host's own heap. */
+internal interface CompiledHeap {
+	/** Whether the objects the module can still reach hold more than [bytes]. */
+	fun holdsMoreThan(bytes: Long): Boolean
+
+	/** Whether the module allocated past its cap since chasm last measured what it reaches, garbage included. */
+	val overdrawn: Boolean
+}
+
+/** [store]'s compiled heap, or null where the host cannot measure it. */
+internal expect fun compiledHeap(store: Store): CompiledHeap?
+
+/**
+ * Runs [block], a call into compiled code, calling [stop] from another thread if the host's heap fills while
+ * [overdrawn]. chasm checks a compiled module's GC heap only as a call enters and returns, so a call that
+ * keeps allocating could otherwise run the whole app out of memory.
+ */
+internal expect fun <T> guardingHostHeap(overdrawn: () -> Boolean, stop: () -> Unit, block: () -> T): T

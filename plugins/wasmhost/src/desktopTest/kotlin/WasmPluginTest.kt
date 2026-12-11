@@ -339,7 +339,7 @@ class WasmPluginTest {
 			PluginManifest.parse("id = \"heap\"\nname = \"Heap\"\nversion = \"1\"\napi = 1"),
 			{ loads++; testPlugin("gc_heap") },
 			releaseGuestHeapAbove = releaseAbove,
-			// Compiled code keeps its objects on the host's heap, which chasm gives no measure of.
+			// Compiled code frees what churn leaves; the interpreter keeps its pages.
 			compiler = null,
 		)
 
@@ -351,6 +351,26 @@ class WasmPluginTest {
 		loads = 0
 		val kept = heapPlugin(releaseAbove = WasmPlugin.DEFAULT_RELEASE_GUEST_HEAP_ABOVE)
 		repeat(3) { kept.callBlocking("churn", ByteArray(0)) }
+		assertEquals(1, loads)
+	}
+
+	@Test
+	fun `a module keeping a large guest heap between calls is loaded afresh, compiled or not`() {
+		var loads = 0
+		fun heapPlugin(releaseAbove: Long) = WasmPlugin(
+			PluginManifest.parse("id = \"heap\"\nname = \"Heap\"\nversion = \"1\"\napi = 1"),
+			{ loads++; testPlugin("gc_heap") },
+			releaseGuestHeapAbove = releaseAbove,
+		)
+
+		// Each keep adds 4 MiB to what the module keeps.
+		val small = heapPlugin(releaseAbove = 1024L * 1024)
+		repeat(3) { small.callBlocking("keep", ByteArray(0)) }
+		assertEquals(3, loads)
+
+		loads = 0
+		val kept = heapPlugin(releaseAbove = WasmPlugin.DEFAULT_RELEASE_GUEST_HEAP_ABOVE)
+		repeat(3) { kept.callBlocking("keep", ByteArray(0)) }
 		assertEquals(1, loads)
 	}
 

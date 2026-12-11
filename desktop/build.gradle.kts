@@ -265,7 +265,7 @@ compose.desktop {
 			obfuscate.set(true)
 			optimize.set(true)
 			//joinOutputJars.set(true)
-			configurationFiles.from(proguardLibraryRules, "proguard-rules.pro")
+			configurationFiles.from(proguardLibraryRules, "proguard-rules.pro", rootProject.file("plugins/wasmhost/keep-rules.pro"))
 		}
 	}
 }

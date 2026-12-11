@@ -9,3 +9,8 @@ internal actual val hostHeapBytes: Long? = null
 internal actual fun Throwable.isOutOfMemory(): Boolean = this is OutOfMemoryError
 
 internal actual fun interpretedHeapBytes(store: Store): Long = 0
+
+// chasm only interprets here.
+internal actual fun compiledHeap(store: Store): CompiledHeap? = null
+
+internal actual fun <T> guardingHostHeap(overdrawn: () -> Boolean, stop: () -> Unit, block: () -> T): T = block()

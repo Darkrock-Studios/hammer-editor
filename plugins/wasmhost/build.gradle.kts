@@ -31,7 +31,14 @@ kotlin {
 			jvmTarget.set(JvmTarget.fromTarget(libs.versions.jvm.get()))
 		}
 
-		// The JIT compiles to DEX, so it is tested on a device.
+		optimization {
+			consumerKeepRules.apply {
+				publish = true
+				file("keep-rules.pro")
+			}
+		}
+
+		// Compiled code is DEX here, so it is tested on a device.
 		withDeviceTestBuilder {
 			sourceSetTreeName = "test"
 		}.configure {

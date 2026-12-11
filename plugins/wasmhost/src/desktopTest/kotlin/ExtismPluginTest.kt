@@ -1,5 +1,6 @@
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.ExtismPlugin
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.concurrent.thread
@@ -100,6 +101,23 @@ class ExtismPluginTest {
 	}
 
 	@Test
+	fun `a start function too deep for compiled code starts interpreted`() {
+		val plugin = ExtismPlugin(testPlugin("deep_start"))
+
+		assertFalse(plugin.compiled)
+		plugin.call("run", ByteArray(0), FUEL)
+	}
+
+	@Test
+	fun `compiled code that runs out of stack asks to be loaded again interpreted`() {
+		val plugin = ExtismPlugin(testPlugin("recurse"))
+		assumeTrue(plugin.compiled)
+
+		assertThrows<PluginException> { plugin.call("run", ByteArray(0), Long.MAX_VALUE) }
+		assertTrue(plugin.compiledCodeFailed)
+	}
+
+	@Test
 	fun `a start function that recurses without end runs out of stack`() {
 		val error = assertThrows<PluginException> { ExtismPlugin(testPlugin("start_recurse"), maxStackBytes = 64L * 1024) }
 		assertEquals("Plugin ran out of stack starting up", error.message)
@@ -141,7 +159,37 @@ class ExtismPluginTest {
 		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = host, compiler = null)
 
 		assertThrows<PluginException> { plugin.call("hoard", ByteArray(0), FUEL) }
-		assertTrue(plugin.guestHeapBytes > host * 2 / 5, "${plugin.guestHeapBytes / MIB} MiB of ${host / MIB}")
+		assertTrue(plugin.holdsGuestHeapAbove(host * 2 / 5))
+	}
+
+	@Test
+	fun `a plugin hoarding GC objects in one call is stopped before the host runs out of memory`() {
+		// Compiled code is held to the cap only between calls; within one, only the host's heap filling stops it.
+		val plugin = ExtismPlugin(testPlugin("gc_heap"), maxGuestHeapBytes = 4 * MIB)
+
+		val error = assertThrows<PluginException> { plugin.call("hoard", ByteArray(0), Long.MAX_VALUE) }
+		assertEquals("Plugin ran out of memory in hoard", error.message)
+		assertTrue(plugin.outOfMemory)
+	}
+
+	@Test
+	fun `the GC objects a plugin keeps between calls are measured`() {
+		val plugin = ExtismPlugin(testPlugin("gc_heap"))
+
+		plugin.call("keep", ByteArray(0), FUEL)
+
+		assertTrue(plugin.holdsGuestHeapAbove(2 * MIB))
+		assertFalse(plugin.holdsGuestHeapAbove(64 * MIB))
+	}
+
+	@Test
+	fun `compiled code holds none of the GC objects a call leaves behind`() {
+		val plugin = ExtismPlugin(testPlugin("gc_heap"))
+		assumeTrue(plugin.compiled)
+
+		repeat(3) { plugin.call("churn", ByteArray(0), FUEL) }
+
+		assertFalse(plugin.holdsGuestHeapAbove(MIB))
 	}
 
 	@Test
