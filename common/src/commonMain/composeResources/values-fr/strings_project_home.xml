@@ -35,7 +35,7 @@
 	<string name="project_home_stat_best_day">Meilleur jour</string>
 	<string name="project_home_stat_best_day_value">%1$s · %2$s</string>
 	<string name="project_home_stat_characters_appearances">Personnages par apparitions</string>
-	<string name="project_home_stat_characters_appearances_empty">No characters are linked to scenes yet.</string>
+	<string name="project_home_stat_characters_appearances_empty">Aucun personnage n'est encore lié à des scènes.</string>
 	<string name="project_home_stat_connections">%1$d connexions</string>
 	<string name="project_home_stat_words_per_device">Mots par appareil</string>
 	<string name="project_home_stat_words_per_author">Mots par auteur</string>
@@ -46,9 +46,9 @@
 	<string name="project_home_stat_activity_tooltip_empty">%1$s · aucune écriture</string>
 	<string name="project_home_stat_avg_weekday">Moy. en semaine</string>
 	<string name="project_home_stat_avg_weekend">Moy. le week-end</string>
-	<string name="project_home_stat_chapter_words_range">%1$s to %2$s words</string>
+	<string name="project_home_stat_chapter_words_range">Mots %1$s à %2$s</string>
 	<string name="project_home_stat_scene_median_format">median %1$s</string>
-	<string name="project_home_stat_scene_spread">σ %1$s</string>
+	<string name="project_home_stat_scene_spread">§ %1$s</string>
 	<string name="project_home_stat_donut_entries">entrées</string>
 	<string name="project_home_stat_donut_tooltip">%1$s · %2$s entrées</string>
 	<string name="project_home_stat_themes_title">Thèmes</string>
