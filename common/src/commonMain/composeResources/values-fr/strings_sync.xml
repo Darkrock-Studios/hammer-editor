@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="sync_project_dialog_title">Project sync</string>
+	<string name="sync_project_dialog_title">Projets synchronisés</string>
 	<string name="sync_project_dialog_percent">%1$d%</string>
 	<string name="sync_conflict_use_version">Use this version</string>
-	<string name="sync_conflict_scene_title">Scene conflict</string>
+	<string name="sync_conflict_scene_title">Conflit de scène</string>
 	<string name="sync_conflict_scene_draft_title">Scene draft conflict</string>
 	<string name="sync_conflict_note_title">Note conflict</string>
 	<string name="sync_conflict_timeline_title">Timeline event conflict</string>
-	<string name="sync_conflict_image_title">Image conflict</string>
+	<string name="sync_conflict_image_title">Conflit d'image</string>
 	<string name="sync_conflict_timeline_event_missing_date">Aucune date</string>
 	<string name="sync_conflict_tab_local">Local</string>
 	<string name="sync_conflict_tab_remote">Distant</string>
@@ -15,7 +15,7 @@
 	<string name="sync_conflict_entity_label_scene">Scène</string>
 	<string name="sync_conflict_entity_label_note">Note</string>
 	<string name="sync_conflict_entity_label_timeline_event">Timeline event</string>
-	<string name="sync_conflict_entity_label_encyclopedia_entry">Encyclopedia entry</string>
+	<string name="sync_conflict_entity_label_encyclopedia_entry">Entrée d'encyclopédie</string>
 	<string name="sync_conflict_entity_label_scene_draft">Scene draft</string>
 	<string name="sync_conflict_entity_label_image">Image</string>
 	<string name="sync_conflict_entity_label_project_data">Project settings</string>
@@ -30,9 +30,9 @@
 	<string name="project_info_word_goal_enable_label">Suivre un objectif d'écriture</string>
 	<string name="project_info_word_goal_cadence_day">Jour</string>
 	<string name="project_info_word_goal_cadence_week">Semaine</string>
-	<string name="project_info_cover_section_title">Book cover</string>
+	<string name="project_info_cover_section_title">Couverture du livre</string>
 	<string name="project_info_cover_clear">Effacer</string>
-	<string name="project_info_cover_none">No cover</string>
+	<string name="project_info_cover_none">Pas de couverture</string>
 	<string name="project_info_cover_missing">Not on this device yet</string>
 	<string name="project_info_tags_section_title">Étiquettes</string>
 	<string name="project_info_tags_placeholder">fantaisie, brouillon, nanowrimo…</string>
@@ -46,7 +46,7 @@
 	<string name="project_info_color_picker_cancel">Annuler</string>
 	<string name="project_info_color_picker_confirm">Use color</string>
 	<string name="project_settings_breadcrumb_home">Accueil</string>
-	<string name="project_settings_breadcrumb_root">Project settings</string>
+	<string name="project_settings_breadcrumb_root">Paramètres du projet</string>
 	<string name="project_settings_autosaved">Enregistré automatiquement</string>
 	<string name="project_settings_spellcheck_section_title">Correction orthographique</string>
 	<string name="project_settings_spellcheck_mismatch_caption">La vérification orthographique est désactivée : la langue du projet (%1$s) ne correspond pas à votre dictionnaire (%2$s). Changez là pour la réactiver.</string>
@@ -55,13 +55,13 @@
 	<string name="project_settings_dictionary_placeholder">Les mots que le correcteur orthographique devrait accepter dans ce projet</string>
 	<string name="project_settings_plugins_caption">A plugin turned off here shows no actions, checks, or export formats in this project. It stays on in your other projects, and on your other devices. Installing, removing, and setting up a plugin changes it for every project.</string>
 	<string name="project_settings_plugins_pick_none">Aucune</string>
-	<string name="project_settings_sync_own_on">Syncs on this device</string>
+	<string name="project_settings_sync_own_on">Synchronisé sur cet appareil</string>
 	<string name="project_settings_sync_own_off">Kept on this device only</string>
 	<string name="project_settings_sync_own_hint">Change this from the project's menu on the project list.</string>
-	<string name="project_settings_sync_off_title">Stop syncing this project?</string>
+	<string name="project_settings_sync_off_title">Arrêter la synchronisation de ce projet ?</string>
 	<string name="project_settings_sync_off_unaffected">Only this device stops syncing it. Your other devices and the server keep their copies and go on syncing as before.</string>
 	<string name="project_settings_sync_off_delete">Deleting it on this device will not delete it on the server, and while the server still has it, the next sync brings it back here. When you delete it, you can choose to delete the server copy too.</string>
-	<string name="project_settings_sync_off_confirm">Stop syncing</string>
+	<string name="project_settings_sync_off_confirm">Arrêter la synchronisation</string>
 	<string name="project_settings_sync_off_cancel">Continuer à synchroniser</string>
 	<string name="project_settings_sync_shared_syncing">It syncs while it is shared with you. To stop syncing it, leave it from the project list.</string>
 	<string name="project_settings_sync_shared_off">It is no longer shared with you, so this copy stays on this device and does not sync. It syncs again if you are invited back.</string>
@@ -75,7 +75,7 @@
 	<string name="sync_conflict_project_data_field_tags">Étiquettes</string>
 	<string name="sync_conflict_project_data_field_language">Langue</string>
 	<string name="sync_conflict_project_data_field_dictionary">Apprendre les noms de l'encyclopédie</string>
-	<string name="sync_conflict_title_project_data_field_cover">Book Cover</string>
+	<string name="sync_conflict_title_project_data_field_cover">Couverture du livre</string>
 	<string name="sync_conflict_project_data_value_unset">(non défini)</string>
 	<string name="sync_conflict_project_data_value_on">Activer</string>
 	<string name="sync_conflict_project_data_value_off">Désactiver</string>
@@ -157,7 +157,7 @@
 	<string name="sync_conflict_image_name_invalid">Image names cannot be blank, end with a dot or space, or contain ~</string>
 	<string name="sync_conflict_image_description">%1$s image, %2$s</string>
 	<string name="sync_conflict_image_unreadable">This image could not be displayed</string>
-	<string name="sync_status_in_progress">Syncing…</string>
+	<string name="sync_status_in_progress">Synchronisation...</string>
 	<string name="sync_status_waiting_elsewhere">Waiting for another device or co-author to finish syncing…</string>
 	<string name="sync_status_failed">Échec de la synchronisation</string>
 	<string name="sync_status_success">Synchronisation terminée</string>
@@ -296,16 +296,16 @@
 	<string name="server_setup_help_note_body">Hammer syncs when you open and close it. Sync before you go offline for a while.</string>
 	<string name="project_settings_tab_project">Projet</string>
 	<string name="project_settings_tab_writing">Écrire</string>
-	<string name="project_settings_tab_timelines">Timelines</string>
+	<string name="project_settings_tab_timelines">Chronologie</string>
 	<string name="project_settings_tab_plugins">Extensions</string>
 	<string name="project_settings_enter_to_add_tag">Press Enter to add a tag.</string>
 	<string name="project_settings_enter_to_add_word">Press Enter to add a word.</string>
-	<string name="project_settings_goal_row">Goal</string>
-	<string name="project_settings_goal_words_per">words per</string>
+	<string name="project_settings_goal_row">Objectif</string>
+	<string name="project_settings_goal_words_per">mots par</string>
 	<string name="project_settings_goal_per_day">About %1$d words a day.</string>
-	<string name="project_settings_edit_ellipsis">Edit…</string>
-	<string name="project_settings_pick_ellipsis">Pick…</string>
-	<string name="project_settings_dictionary_title">Project dictionary</string>
+	<string name="project_settings_edit_ellipsis">Modifier…</string>
+	<string name="project_settings_pick_ellipsis">Choisir…</string>
+	<string name="project_settings_dictionary_title">Dictionnaire du projet</string>
 	<string name="project_settings_plugins_empty_title">Aucune extension installée</string>
 	<string name="project_settings_plugins_empty_body">Plugins add actions, spelling and grammar checks, and export formats. Install them in Settings, on the Plugins tab, from the project list. Then you can turn each one on or off for this project here.</string>
 	<string name="project_settings_plugins_empty_body_here">Plugins add actions, spelling and grammar checks, and export formats. Install them here or in Settings, on the Plugins tab. Then you can turn each one on or off for this project.</string>
