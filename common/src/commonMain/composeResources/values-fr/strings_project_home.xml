@@ -162,7 +162,7 @@
 	<string name="project_home_tip_export_title">Exporter votre histoire</string>
 	<string name="project_home_tip_help_title">Aide dans ce menu</string>
 	<string name="project_home_tip_help_body">Choose Help for a guide to this screen, with tutorials and every other topic.</string>
-	<string name="project_home_tip_settings_title">Settings for this project</string>
+	<string name="project_home_tip_settings_title">Paramètres pour ce projet</string>
 	<string name="project_home_tip_settings_body">Language, spell check words, plugins and syncing are set per project, here.</string>
 	<string name="project_home_tip_images_title">Vos images</string>
 	<string name="project_home_tip_images_body">Browse every image in this project, add more, or filter to the ones nothing uses yet.</string>
