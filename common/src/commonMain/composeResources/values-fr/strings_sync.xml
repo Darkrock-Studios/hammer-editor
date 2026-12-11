@@ -11,14 +11,14 @@
 	<string name="sync_conflict_timeline_event_missing_date">Aucune date</string>
 	<string name="sync_conflict_tab_local">Local</string>
 	<string name="sync_conflict_tab_remote">Distant</string>
-	<string name="sync_conflict_header_title">%1$s conflict</string>
+	<string name="sync_conflict_header_title">%1$s conflit</string>
 	<string name="sync_conflict_entity_label_scene">Scène</string>
 	<string name="sync_conflict_entity_label_note">Note</string>
-	<string name="sync_conflict_entity_label_timeline_event">Timeline event</string>
+	<string name="sync_conflict_entity_label_timeline_event">Chronologie des événements</string>
 	<string name="sync_conflict_entity_label_encyclopedia_entry">Entrée d'encyclopédie</string>
-	<string name="sync_conflict_entity_label_scene_draft">Scene draft</string>
+	<string name="sync_conflict_entity_label_scene_draft">Brouillon de scène</string>
 	<string name="sync_conflict_entity_label_image">Image</string>
-	<string name="sync_conflict_entity_label_project_data">Project settings</string>
+	<string name="sync_conflict_entity_label_project_data">Paramètres du projet</string>
 	<string name="sync_conflict_merge_explained">Vous pouvez prendre la copie locale ou distante telle quelle, ou fusionner les deux manuellement en copiant des parties de la version distante dans votre copie locale</string>
 	<string name="sync_conflict_encyclopedia_title">Encyclopedia entry conflict</string>
 	<string name="project_info_author_label">Auteur</string>
@@ -156,7 +156,7 @@
 	<string name="sync_conflict_title_image_field_name">Nom</string>
 	<string name="sync_conflict_image_name_invalid">Image names cannot be blank, end with a dot or space, or contain ~</string>
 	<string name="sync_conflict_image_description">%1$s image, %2$s</string>
-	<string name="sync_conflict_image_unreadable">This image could not be displayed</string>
+	<string name="sync_conflict_image_unreadable">Cette image ne peut pas être affichée</string>
 	<string name="sync_status_in_progress">Synchronisation...</string>
 	<string name="sync_status_waiting_elsewhere">En attente d'un autre appareil ou co-auteur pour terminer la synchronisation…</string>
 	<string name="sync_status_failed">Échec de la synchronisation</string>
@@ -286,7 +286,7 @@
 	<string name="server_setup_help_intro">A sync server keeps your projects in step across your devices. Run your own, or use the official one.</string>
 	<string name="server_setup_help_official_header">The official server</string>
 	<string name="server_setup_help_note_caption">NOTE</string>
-	<string name="server_setup_help_official_body">hammer.ink comes with a Patreon subscription.</string>
+	<string name="server_setup_help_official_body">hammer.ink est fourni avec un abonnement Patreon.</string>
 	<string name="server_setup_help_patreon_link">Patreon</string>
 	<string name="server_setup_help_hammer_link">hammer.ink</string>
 	<string name="server_setup_help_registration_header">Créer un compte</string>
@@ -299,7 +299,7 @@
 	<string name="project_settings_tab_timelines">Chronologie</string>
 	<string name="project_settings_tab_plugins">Extensions</string>
 	<string name="project_settings_enter_to_add_tag">Appuyez sur Entrée pour ajouter une étiquette.</string>
-	<string name="project_settings_enter_to_add_word">Press Enter to add a word.</string>
+	<string name="project_settings_enter_to_add_word">Appuyez sur Entrée pour ajouter un mot.</string>
 	<string name="project_settings_goal_row">Objectif</string>
 	<string name="project_settings_goal_words_per">mots par</string>
 	<string name="project_settings_goal_per_day">About %1$d words a day.</string>
