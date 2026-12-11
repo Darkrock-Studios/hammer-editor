@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="notes_header">Notes</string>
-	<string name="notes_list_empty">No notes found</string>
+	<string name="notes_list_empty">Aucune note trouvée</string>
 	<string name="notes_create_note_button">Créer une note</string>
 	<string name="notes_note_item_action_cancel">Annuler</string>
 	<string name="notes_discard_dialog_title">Annuler vos modifications ?</string>
 	<string name="notes_discard_confirm">Abandonner</string>
 	<string name="notes_discard_keep">Continuer à éditer</string>
-	<string name="notes_discard_dialog_message">Your edits to this note will be lost.</string>
-	<string name="notes_create_header">Create note</string>
+	<string name="notes_discard_dialog_message">Vos modifications à cette note seront perdues.</string>
+	<string name="notes_create_header">Créer une note</string>
 	<string name="notes_create_body_label">Note</string>
 	<string name="notes_create_create_button">Créer</string>
 	<string name="notes_create_cancel_button">Annuler</string>
-	<string name="notes_create_toast_success">Note created</string>
+	<string name="notes_create_toast_success">Note créée</string>
 	<string name="notes_create_toast_too_long">La note est trop longue</string>
 	<string name="notes_create_toast_empty">La note est vide</string>
 	<string name="notes_create_toast_tag_too_long">L'étiquette est trop longue (max %1$d)</string>
 	<string name="notes_create_tags_label">Étiquettes</string>
 	<string name="notes_create_tags_hint">↵ ajouter</string>
 	<string name="notes_create_tags_placeholder">idée, à faire, suivi…</string>
-	<string name="notes_delete_title">Delete this note?</string>
+	<string name="notes_delete_title">Supprimer cette note ?</string>
 	<string name="notes_delete_message">Il ne pourra être récupéré.</string>
 	<string name="notes_delete_confirm">Supprimer</string>
 	<string name="notes_delete_cancel">Annuler</string>
-	<string name="notes_delete_toast_success">Note deleted</string>
+	<string name="notes_delete_toast_success">Note supprimée</string>
 	<string name="notes_menu_delete">Supprimer</string>
 	<string name="notes_view_label_editing">Modification</string>
 	<string name="notes_view_close_button">Fermer la note</string>
