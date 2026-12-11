@@ -348,6 +348,8 @@ class PluginActionRunner(
 		}
 		val page = _state.value as? ActionRunState.Page
 		if (before is ActionRunState.Page && page != null && page.page.fields.any { it.key == key && it.onChange } && before.values[key] != value) {
+			// The reply's page may drop fields, and a later plugin version cannot read their values from its state.
+			if (page.run.action.keep) page.run.answers += answersOf(page.page.fields, page.values)
 			call(page.run, from = page, button = null, changed = key)
 			keep()
 		} else if (shownPage()?.run?.action?.keep == true) {
@@ -360,6 +362,7 @@ class PluginActionRunner(
 	 * or the plugin cannot take it, shows why under the field and keeps the file before.
 	 */
 	fun pick(key: String, name: String, bytes: ByteArray) {
+		if (inChangeCall()) return
 		val page = shownPage() ?: return
 		val field = page.page.fields.firstOrNull { it.key == key } as? ActionField.File ?: return
 		fileRefusal(field, name, bytes.size.toLong(), page.run.action.maxFileBytes)?.let { return refuse(key, it) }
@@ -376,6 +379,7 @@ class PluginActionRunner(
 
 	/** Shows [error] under the field with [key] on the page showing, leaving its value as it is: a file refused when picked. */
 	fun refuse(key: String, error: FieldError) {
+		if (inChangeCall()) return
 		_state.update { state ->
 			when (state) {
 				is ActionRunState.Page -> state.copy(errors = state.errors + (key to error))
@@ -663,6 +667,9 @@ class PluginActionRunner(
 		is ActionRunState.Changed, null -> null
 	}
 
+	// Its page takes no edits; a file read started before it is dropped.
+	private fun inChangeCall() = (_state.value as? ActionRunState.Working)?.changed != null
+
 	/** Saves the kept run showing once the user has stopped typing for a moment. */
 	private fun keepSoon() {
 		saveSoon?.cancel()
@@ -681,7 +688,7 @@ class PluginActionRunner(
 		val run = page.run
 		if (!run.action.keep) return
 		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume;
-		// one a change call replaced holds its reply.
+		// one a change call replaced holds its reply, and the answers that call recorded.
 		val untouched = page.first && !page.resumed && run.answers.isEmpty() &&
 			page.page.fields == run.action.fields && page.values == page.page.fields.defaultValues()
 		if (untouched) return writer.remove(run, key(run))

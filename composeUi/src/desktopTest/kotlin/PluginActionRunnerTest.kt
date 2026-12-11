@@ -1750,6 +1750,57 @@ class PluginActionRunnerTest {
 		assertEquals(1, calls.size)
 	}
 
+	@Test
+	fun `a kept run's answers keep what a change reply's page left out`() = runTest {
+		val action = action(listOf(name, pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+
+		assertEquals(JsonPrimitive("Mara"), saved?.answers?.values?.single { it.label == "Name" }?.value)
+	}
+
+	@Test
+	fun `a kept first page replaced by a change reply with the same fields is saved with the reply`() = runTest {
+		val action = action(listOf(pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(markdown = "Verbs too", fields = listOf(pos))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+
+		assertEquals("Verbs too", saved?.page?.markdown)
+	}
+
+	@Test
+	fun `a file read that ends during a change call is dropped, as is its refusal`() = runTest {
+		val reply = CompletableDeferred<ActionReply>()
+		val runner = runner()
+		runner.start(action(listOf(book, pos)) { reply.await() }, ActionPlace.Project, null)
+		runner.change("pos", JsonPrimitive("verb"))
+		runCurrent()
+
+		runner.pick("book", "Book One.zip", ByteArray(4))
+		runner.refuse("book", FieldError.FileUnreadable)
+		reply.complete(ActionReply())
+		advanceUntilIdle()
+
+		assertEquals(JsonNull, runner.page.values["book"])
+		assertEquals(emptyMap(), runner.page.files)
+		assertEquals(emptyMap(), runner.page.errors)
+	}
+
 	private fun ActionField.Setting.withDefault(value: String): ActionField.Setting {
 		val choice = declaration as SettingDeclaration.Choice
 		return ActionField.Setting(SettingDeclaration.Choice(choice.key, choice.label, value, choice.options), onChange = onChange)
