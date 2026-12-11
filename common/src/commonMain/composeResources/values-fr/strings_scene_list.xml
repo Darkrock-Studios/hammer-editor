@@ -22,23 +22,23 @@
 	<string name="create_sceneitem_dialog_create_button">Créer</string>
 	<string name="create_sceneitem_dialog_dismiss_button">Annuler</string>
 	<string name="create_sceneitem_dialog_name_label">Nom</string>
-	<string name="create_sceneitem_dialog_parent">In %1$s</string>
-	<string name="scene_list_outline_overview_title">Story outline</string>
-	<string name="scene_list_outline_button">Plan</string>
+	<string name="create_sceneitem_dialog_parent">Dans %1$s</string>
+	<string name="scene_list_outline_overview_title">Résumé de l'histoire</string>
+	<string name="scene_list_outline_button">Résumé</string>
 	<string name="scene_list_reader_button">Lire</string>
-	<string name="scene_list_outline_overview_none">&lt;aucun plan&gt;</string>
+	<string name="scene_list_outline_overview_none">&lt;aucun résumé&gt;</string>
 	<string name="scene_list_outline_dismiss">Ignorer</string>
 	<string name="scene_list_outline_overview_jump_to">Aller à</string>
 	<string name="scene_list_outline_overview_scene_count">%1$d SCN</string>
 	<plurals name="scene_list_outline_overview_chapters">
-		<item quantity="one">%1$d chapter</item>
-		<item quantity="other">%1$d chapters</item>
+		<item quantity="one">%1$d chapitre</item>
+		<item quantity="other">%1$d chapitres</item>
 	</plurals>
 	<plurals name="scene_list_outline_overview_scenes">
-		<item quantity="one">%1$d scene</item>
-		<item quantity="other">%1$d scenes</item>
+		<item quantity="one">%1$d scène</item>
+		<item quantity="other">%1$d scènes</item>
 	</plurals>
-	<string name="scene_list_outline_overview_end">Fin du plan</string>
+	<string name="scene_list_outline_overview_end">Fin du résumé</string>
 	<string name="scene_list_outline_overview_position">%1$d/%2$d</string>
 	<string name="scene_list_outline_overview_untitled_chapter">Chapitre sans titre</string>
 	<string name="scene_list_item_action_menu_description">Options</string>
@@ -59,7 +59,7 @@
 	<string name="scene_move_dialog_title">Déplacer “%1$s”</string>
 	<string name="scene_move_dialog_destination_label">Destination</string>
 	<string name="scene_move_dialog_search_placeholder">Rechercher des groupes</string>
-	<string name="scene_move_dialog_chapters">Top level (as a chapter)</string>
+	<string name="scene_move_dialog_chapters">Niveau supérieur (en tant que chapitre)</string>
 	<string name="scene_move_dialog_no_results">Aucun groupe correspondant</string>
 	<string name="scene_move_dialog_position_label">Position (1–%1$d)</string>
 	<string name="scene_move_dialog_invalid_position">Saisissez une position entre 1 et %1$d</string>
@@ -68,7 +68,7 @@
 	<string name="scene_list_count_format">%1$d CH · %2$d SCN</string>
 	<string name="scene_group_scene_count_format">%1$d SCN</string>
 	<string name="scene_list_create_menu_chapter_scene">New chapter scene</string>
-	<string name="scene_list_create_menu_chapter_group">New chapter group</string>
+	<string name="scene_list_create_menu_chapter_group">Nouveau groupe de chapitre</string>
 	<string name="scene_list_add_button">Ajouter</string>
 	<string name="scene_type_meta_scene">Scène</string>
 	<string name="scene_type_meta_group">Groupe</string>
@@ -78,9 +78,9 @@
 	<string name="scene_list_empty">Aucune scène</string>
 	<string name="scene_list_tip_dismiss">Compris</string>
 	<string name="scene_list_tip_turn_off">Désactiver les conseils</string>
-	<string name="scene_list_tip_turned_off">Tips are off. Turn them back on in Settings.</string>
-	<string name="scene_list_tip_swipe_title">Swipe for options</string>
-	<string name="scene_list_tip_swipe_body">Swipe a scene to the right to open its menu: rename, move, archive or delete it.</string>
+	<string name="scene_list_tip_turned_off">Les conseils sont désactivés. Réactivez-les dans les paramètres.</string>
+	<string name="scene_list_tip_swipe_title">Balayez pour accéder aux options</string>
+	<string name="scene_list_tip_swipe_body">Balayez une scène vers la droite pour ouvrir son menu : renommer, déplacer, archiver ou supprimer.</string>
 	<string name="scene_list_tip_context_menu_title">Right-click for options</string>
 	<string name="scene_list_tip_context_menu_body">Right-click a scene to open its menu: archive, rename, move or delete it.</string>
 	<string name="scene_list_tip_reorder_title">Drag to reorder</string>
