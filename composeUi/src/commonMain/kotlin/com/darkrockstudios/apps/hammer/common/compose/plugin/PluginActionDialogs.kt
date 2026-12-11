@@ -125,12 +125,14 @@ import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.name
-import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.size
+import io.github.vinceglb.filekit.source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -778,7 +780,15 @@ private suspend fun pickFile(field: ActionField.File, maxFileBytes: Long?, ioDis
 		withContext(ioDispatcher) {
 			val name = file.name
 			fileRefusal(field, name, file.size(), maxFileBytes)?.let { return@withContext FilePick.Refused(it) }
-			FilePick.Picked(name, file.readBytes())
+			// A provider may not report a size, so the read is bounded too.
+			val limit = minOf(field.maxBytes, maxFileBytes ?: field.maxBytes)
+			file.source().buffered().use { source ->
+				if (source.request(limit + 1)) {
+					FilePick.Refused(checkNotNull(fileRefusal(field, name, limit + 1, maxFileBytes)))
+				} else {
+					FilePick.Picked(name, source.readByteArray())
+				}
+			}
 		}
 	} catch (e: CancellationException) {
 		throw e
