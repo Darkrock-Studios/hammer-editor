@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="save_draft_dialog_title">Start a new draft</string>
+	<string name="save_draft_dialog_title">Commencer un nouveau brouillon</string>
 	<string name="save_draft_dialog_save_button">Start draft</string>
 	<string name="save_draft_dialog_cancel_button">Annuler</string>
 	<string name="save_draft_dialog_toast_success">Brouillon enregistré</string>
