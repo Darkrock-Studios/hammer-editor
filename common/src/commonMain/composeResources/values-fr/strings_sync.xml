@@ -83,7 +83,7 @@
 	<string name="sync_conflict_project_data_cadence_week">semaine</string>
 	<string name="sync_conflict_project_data_dictionary_merged">Les mots du dictionnaire des deux parties sont conservés.</string>
 	<string name="sync_conflict_project_data_resolve_button">Résoudre</string>
-	<string name="sync_conflict_project_data_field_timelines">Timelines</string>
+	<string name="sync_conflict_project_data_field_timelines">Chronologie</string>
 	<string name="sync_conflict_project_data_timeline_manual">manual</string>
 	<string name="sync_conflict_project_data_timeline_dated">dated</string>
 	<string name="sync_conflict_project_data_timeline_calendar_story">Story calendar</string>
@@ -306,7 +306,7 @@
 	<string name="project_settings_edit_ellipsis">Edit…</string>
 	<string name="project_settings_pick_ellipsis">Pick…</string>
 	<string name="project_settings_dictionary_title">Project dictionary</string>
-	<string name="project_settings_plugins_empty_title">No plugins installed</string>
+	<string name="project_settings_plugins_empty_title">Aucune extension installée</string>
 	<string name="project_settings_plugins_empty_body">Plugins add actions, spelling and grammar checks, and export formats. Install them in Settings, on the Plugins tab, from the project list. Then you can turn each one on or off for this project here.</string>
 	<string name="project_settings_plugins_empty_body_here">Plugins add actions, spelling and grammar checks, and export formats. Install them here or in Settings, on the Plugins tab. Then you can turn each one on or off for this project.</string>
 	<string name="sync_conflict_field_changed">CHANGED</string>
