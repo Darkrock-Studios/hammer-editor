@@ -290,7 +290,8 @@ class HammerUITest: XCTestCase {
     func createAndOpenProject(baseName: String, file: StaticString = #file, line: UInt = #line) -> String {
         let name = uniqueProjectName(baseName)
 
-        tap(Tag.createProjectButton, file: file, line: line)
+        // On a fresh install the New group tip's scrim takes the first tap, dismissing the tip.
+        tap(Tag.createProjectButton, expecting: Tag.createProjectName, file: file, line: line)
         type(name, into: Tag.createProjectName, file: file, line: line)
         // FormField submits on the IME action; the keyboard return key triggers it.
         app.typeText("\n")

@@ -10,8 +10,8 @@ import com.darkrockstudios.apps.hammer.plugins.LOGIN_RATE_LIMIT
 import com.darkrockstudios.apps.hammer.plugins.ServerUserIdPrincipal
 import com.darkrockstudios.apps.hammer.plugins.USER_AUTH
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
-import com.github.aymanizz.ktori18n.R
-import com.github.aymanizz.ktori18n.t
+import com.darkrockstudios.apps.hammer.plugins.R
+import com.darkrockstudios.apps.hammer.plugins.t
 import io.ktor.http.*
 import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.server.auth.*

@@ -7,6 +7,7 @@
 	<string name="plugin_runtime_header">Installed plugins</string>
 	<string name="plugin_runtime_empty">No plugins installed.</string>
 	<string name="plugin_runtime_install">Install plugin…</string>
+	<string name="plugin_runtime_get">Get plugins</string>
 	<string name="plugin_runtime_uninstall">Uninstall</string>
 	<string name="plugin_runtime_uninstall_title">Uninstall %1$s?</string>
 	<string name="plugin_runtime_uninstall_message">You can install it again from its package file.</string>

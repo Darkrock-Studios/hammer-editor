@@ -4,9 +4,9 @@
 	<string name="notes_list_empty">No notes found</string>
 	<string name="notes_create_note_button">Créer une note</string>
 	<string name="notes_note_item_action_cancel">Annuler</string>
-	<string name="notes_discard_dialog_title">Discard your changes?</string>
+	<string name="notes_discard_dialog_title">Annuler vos modifications ?</string>
 	<string name="notes_discard_confirm">Abandonner</string>
-	<string name="notes_discard_keep">Keep editing</string>
+	<string name="notes_discard_keep">Continuer à éditer</string>
 	<string name="notes_discard_dialog_message">Your edits to this note will be lost.</string>
 	<string name="notes_create_header">Create note</string>
 	<string name="notes_create_body_label">Note</string>

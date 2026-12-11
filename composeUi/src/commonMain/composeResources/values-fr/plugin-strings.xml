@@ -7,7 +7,8 @@
 	<string name="plugin_runtime_header">Installed plugins</string>
 	<string name="plugin_runtime_empty">No plugins installed.</string>
 	<string name="plugin_runtime_install">Install plugin…</string>
-	<string name="plugin_runtime_uninstall">Uninstall</string>
+	<string name="plugin_runtime_get">Get plugins</string>
+	<string name="plugin_runtime_uninstall">Désinstaller</string>
 	<string name="plugin_runtime_uninstall_title">Uninstall %1$s?</string>
 	<string name="plugin_runtime_uninstall_message">You can install it again from its package file.</string>
 	<string name="plugin_runtime_uninstall_cancel">Annuler</string>
@@ -19,7 +20,7 @@
 	<string name="plugin_runtime_unreadable">Its package can no longer be read. Uninstall it and install it again.</string>
 	<string name="plugin_install_title">Install %1$s?</string>
 	<string name="plugin_update_title">Update %1$s?</string>
-	<string name="plugin_update_confirm">Update</string>
+	<string name="plugin_update_confirm">Mettre à jour</string>
 	<string name="plugin_facts_version">Version %1$s</string>
 	<string name="plugin_facts_update">Version %1$s, replacing %2$s</string>
 	<string name="plugin_facts_memory">Up to %1$s MB of memory</string>
@@ -48,7 +49,7 @@
 	<string name="plugin_settings_open">Paramètres</string>
 	<string name="plugin_settings_close">Close settings</string>
 	<string name="plugins_manage">Manage plugins</string>
-	<string name="plugins_manage_title">Plugins</string>
+	<string name="plugins_manage_title">Extensions</string>
 	<string name="plugins_manage_close">Close plugins</string>
 	<string name="plugin_command_run">%1$s Run it with:</string>
 	<string name="plugin_install_actions">Actions</string>

@@ -134,4 +134,6 @@
 	<string name="encyclopedia_entry_image_page_description">Image %1$d of %2$d: %3$s</string>
 	<string name="encyclopedia_entry_folio_format">Арк. %1$s · Зап-%2$s</string>
 	<string name="encyclopedia_entry_scene_index_format">Сц.%1$s</string>
+	<string name="encyclopedia_tip_rename_title">Rename everywhere</string>
+	<string name="encyclopedia_tip_rename_body">Choose Rename Everywhere in this menu to rename the entry and fix every scene that mentions it.</string>
 </resources>

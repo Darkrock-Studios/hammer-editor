@@ -27,11 +27,11 @@
 	<string name="timeline_create_cancel_button">Annuler</string>
 	<string name="timeline_create_create_button">Créer</string>
 	<string name="timeline_create_date_placeholder">p. ex. Printemps de l'an 3</string>
-	<string name="timeline_view_discard_title">Discard your changes?</string>
+	<string name="timeline_view_discard_title">Annuler vos modifications ?</string>
 	<string name="timeline_view_discard_message">Your edits to this event will be lost.</string>
 	<string name="timeline_view_menu_delete">Supprimer</string>
 	<string name="timeline_view_discard_confirm">Abandonner</string>
-	<string name="timeline_view_discard_keep">Keep editing</string>
+	<string name="timeline_view_discard_keep">Continuer à éditer</string>
 	<string name="timeline_view_confirm_delete_button">Supprimer</string>
 	<string name="timeline_view_confirm_cancel">Annuler</string>
 	<string name="timeline_view_confirm_delete_title">Delete this event?</string>
@@ -164,7 +164,7 @@
 	<string name="timeline_frame_back_to_everything">Back to everything</string>
 	<string name="timeline_event_frame">Frame</string>
 	<string name="timeline_preview_more">+%1$d</string>
-	<string name="timeline_drawing_menu">View</string>
+	<string name="timeline_drawing_menu">Voir</string>
 	<string name="timeline_drawing_menu_view">Drawing</string>
 	<string name="timeline_drawing_menu_frame">Frame</string>
 	<string name="timeline_search_matches">%1$d of %2$d</string>
@@ -239,4 +239,10 @@
 		<item quantity="one">%1$d event stayed behind: it is already on that timeline or would give it a sixth lane</item>
 		<item quantity="other">%1$d events stayed behind: each is already on that timeline or would give it a sixth lane</item>
 	</plurals>
+	<string name="timeline_tip_switcher_title">More than one timeline</string>
+	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
+	<string name="timeline_tip_peek_title">Press and hold an event</string>
+	<string name="timeline_tip_peek_body">Press and hold an event to peek at it without opening it.</string>
+	<string name="timeline_tip_hover_title">Hover over an event</string>
+	<string name="timeline_tip_hover_body">Hover over an event to peek at it without opening it.</string>
 </resources>

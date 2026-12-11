@@ -41,7 +41,7 @@
 	<string name="action_edit_bold">Gras</string>
 	<string name="action_edit_italic">Italique</string>
 	<string name="action_edit_strikethrough">Barrer</string>
-	<string name="action_edit_insert_image">Insert image</string>
+	<string name="action_edit_insert_image">Insérer une image</string>
 	<string name="action_edit_text_bigger">Larger text</string>
 	<string name="action_edit_text_smaller">Smaller text</string>
 	<string name="action_edit_text_reset">Réinitialiser la taille du texte</string>
