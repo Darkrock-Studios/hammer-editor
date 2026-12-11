@@ -25,7 +25,7 @@
 	<string name="help_topic_writing_scenes_title">Écrire une scène</string>
 	<string name="help_topic_writing_scenes_blurb">Scenes are the building blocks of your story, and they live in chapters on the Scenes screen. Add one with the + at the bottom of the list, and just start writing. You can group scenes together, and re-order them at any time.</string>
 	<string name="help_topic_outlining_title">Outlining your book</string>
-	<string name="help_topic_outlining_blurb">Every scene can have a short outline in its scene info. Click "Outline" at the bottom of the scene list to read them all in order. It's a great way to see the shape of your book at a glance.</string>
+	<string name="help_topic_outlining_blurb">Chaque scène peut avoir un court résumé dans ses infos. Cliquez sur « Résumé » en bas de la liste de scène pour tous les lire dans l'ordre. C'est un excellent moyen de voir en un coup d'œil la forme de votre livre.</string>
 	<string name="help_topic_scene_drafts_title">Brouillons de scène</string>
 	<string name="help_topic_scene_drafts_blurb">About to tear a scene apart? Save a draft from the scene's menu first. You can always go back to it, or put it side by side with the current text and copy back the bits you miss.</string>
 	<string name="help_topic_focus_reader_title">Focus and reader mode</string>
