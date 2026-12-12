@@ -76,7 +76,7 @@
 	<string name="project_home_action_export_toast_contact_failure">Les informations de contact n'ont pas pu être sauvegardées</string>
 	<string name="project_home_export_dialog_title">Exporter l'histoire</string>
 	<string name="project_home_export_chapter_breaks_label">Séparez l'histoire en chapitres</string>
-	<string name="project_home_export_chapter_breaks_hint">Each top-level scene or group becomes a titled chapter. Turn off for one continuous text.</string>
+	<string name="project_home_export_chapter_breaks_hint">Chaque scène ou groupe à la racine devient un chapitre intitulé. Désactivez pour un texte continu.</string>
 	<string name="project_home_export_format_label">Format</string>
 	<string name="project_home_export_format_markdown">Markdown (.zip)</string>
 	<string name="project_home_export_format_epub">EPub (.epub)</string>
