@@ -37,7 +37,7 @@
 	<string name="archived_scenes_restore_failed_snackbar">«%1$s» n'a pas pu être restauré. Son nom peut être trop long pour un fichier de scène.</string>
 	<string name="scene_archived_snackbar">« %1$s » a été archivée</string>
 	<string name="view_archived_scenes_button">Voir les archives</string>
-	<string name="scene_editor_focus_mode_button">Mode Focus</string>
+	<string name="scene_editor_focus_mode_button">Mode Concentration</string>
 	<string name="scene_editor_metadata_title">Infos scène</string>
 	<string name="scene_editor_metadata_hide_button">Masquer les infos de la scène</string>
 	<string name="scene_editor_metadata_word_count_label">Mots :</string>
@@ -82,7 +82,7 @@
 	<string name="scene_editor_tip_drafts_title">Conserver un brouillon</string>
 	<string name="scene_editor_tip_drafts_body">Choose New Draft here to save a version of this scene before a big rewrite. View Drafts compares them and restores an older one.</string>
 	<string name="scene_editor_tip_focus_mode_title">Écrire sans distractions</string>
-	<string name="scene_editor_tip_focus_mode_body">Focus mode fills the screen with just this scene. Close it to come back here.</string>
+	<string name="scene_editor_tip_focus_mode_body">Le mode Concentration affiche cette scène en plein écran. Fermez-le pour revenir ici.</string>
 	<string name="scene_editor_tip_format_menu_title">Recherche et taille du texte</string>
 	<string name="scene_editor_tip_format_menu_body">Find and replace and the text size controls are in this menu.</string>
 </resources>
