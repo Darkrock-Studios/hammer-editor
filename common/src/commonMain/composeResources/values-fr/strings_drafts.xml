@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="draft_compare_current_header">Current scene</string>
-	<string name="draft_compare_current_subheader">Edit this text, copying in what you want from the draft, then save it.</string>
-	<string name="draft_compare_current_accept_button">Save this version</string>
-	<string name="draft_compare_draft_header">Draft “%1$s”</string>
-	<string name="draft_compare_draft_subheader">Read only. Copy what you want into the current scene, or use the whole draft.</string>
-	<string name="draft_compare_draft_accept_button">Use this draft</string>
-	<string name="draft_compare_title">Compare drafts of “%1$s”</string>
-	<string name="draft_compare_show_changes">Show changes</string>
-	<string name="draft_compare_hide_changes">Hide changes</string>
+	<string name="draft_compare_current_header">Scène actuelle</string>
+	<string name="draft_compare_current_subheader">Modifiez ce texte, en copiant ce que vous voulez du brouillon, puis enregistrez-le.</string>
+	<string name="draft_compare_current_accept_button">Enregistrer cette version</string>
+	<string name="draft_compare_draft_header">Brouillon : "%1$s”</string>
+	<string name="draft_compare_draft_subheader">Lecture seule. Copiez ce que vous voulez dans la scène actuelle, ou utilisez le brouillon entier.</string>
+	<string name="draft_compare_draft_accept_button">Utiliser ce brouillon</string>
+	<string name="draft_compare_title">Comparer les brouillons de “%1$s”</string>
+	<string name="draft_compare_show_changes">Afficher les modifications</string>
+	<string name="draft_compare_hide_changes">Masquer les modifications</string>
 	<string name="draft_compare_close">Fermer</string>
 	<string name="draft_compare_tab_title_draft">Brouillon</string>
 	<string name="draft_compare_tab_title_current">Actuel</string>
-	<string name="draft_list_header">Drafts of “%1$s”</string>
-	<string name="draft_list_open">Open</string>
-	<string name="draft_list_empty">No drafts yet</string>
+	<string name="draft_list_header">Brouillons de “%1$s”</string>
+	<string name="draft_list_open">Ouvrir</string>
+	<string name="draft_list_empty">Aucun brouillon pour le moment</string>
 	<string name="scene_draft_invalid_name">Nom invalide</string>
 </resources>
