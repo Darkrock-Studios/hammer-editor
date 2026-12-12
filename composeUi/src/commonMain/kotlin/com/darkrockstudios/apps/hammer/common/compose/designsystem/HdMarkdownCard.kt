@@ -65,7 +65,8 @@ import com.darkrockstudios.apps.hammer.common.compose.markdown.CardImageFrame
  * [showImages] draws the first [CARD_IMAGES] image lines the [markdown] holds where they are, each in
  * a [CardImageFrame] square, and names every other image in its place; otherwise every image is named.
  * It needs the project's images ([LocalImageProvider]). Such a card is also bounded: its preview is cut
- * at [CARD_TEXT_LIMIT] characters, and the card at [CardMaxHeight], the preview fading out at the cut.
+ * at [CARD_TEXT_LIMIT] characters, its tags at [CARD_TAG_LINES] rows, and the card at [CardMaxHeight],
+ * the preview fading out at the cut.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -145,7 +146,7 @@ fun HdMarkdownCard(
 							vertical = Ui.Padding.L,
 						)
 						.then(markdownModifier)
-						.fadeOverflow(CardFade),
+						.fadeOverflow(),
 				)
 			}
 		} else {
@@ -170,6 +171,7 @@ fun HdMarkdownCard(
 						end = Ui.Padding.L,
 						bottom = Ui.Padding.L,
 					),
+				maxLines = if (showImages) CARD_TAG_LINES else Int.MAX_VALUE,
 				horizontalArrangement = Arrangement.spacedBy(6.dp),
 				verticalArrangement = Arrangement.spacedBy(6.dp),
 			) {
@@ -191,19 +193,22 @@ fun HdMarkdownCard(
 /** The most images a card that shows them draws; the rest are named. */
 const val CARD_IMAGES = 3
 
-/** The longest preview, in characters, a card that shows images draws. */
+/** The longest preview, in characters, a bounded browse card draws. */
 const val CARD_TEXT_LIMIT = 2000
 
-/** The tallest a card that shows images grows. */
+/** The tallest a bounded browse card's body grows, below any hero. */
 val CardMaxHeight = 480.dp
 
-internal val CardFade = 48.dp
+/** The most rows of tags a bounded browse card wraps to, so they can't push its preview out. */
+const val CARD_TAG_LINES = 3
+
+private val CardFade = 48.dp
 
 /**
  * Measures the content at its full height but takes no more than it is given, clipping the rest and
  * fading out the bottom [fade] when it overflows.
  */
-internal fun Modifier.fadeOverflow(fade: Dp): Modifier = this then FadeOverflowElement(fade)
+internal fun Modifier.fadeOverflow(fade: Dp = CardFade): Modifier = this then FadeOverflowElement(fade)
 
 private data class FadeOverflowElement(val fade: Dp) : ModifierNodeElement<FadeOverflowNode>() {
 	override fun create() = FadeOverflowNode(fade)

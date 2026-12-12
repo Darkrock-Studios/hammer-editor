@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.tooling.preview.Preview
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -26,14 +25,12 @@ import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
 @Preview
 @Composable
 fun ScreenBrowseEntriesUiPreview() {
-	val scope = rememberCoroutineScope()
 
 	KoinApplicationPreview {
 		SharedTransitionLayout {
 			AnimatedVisibility(visible = true) {
 				BrowseEntriesUi(
 					component = component,
-					scope = scope,
 					viewEntry = {},
 					sharedTransitionScope = this@SharedTransitionLayout,
 					animatedVisibilityScope = this@AnimatedVisibility,
@@ -47,7 +44,6 @@ fun ScreenBrowseEntriesUiPreview() {
 @Preview(widthDp = TABLET_WIDTH_DP, heightDp = TABLET_HEIGHT_DP)
 @Composable
 fun ScreenBrowseEntriesUiTabletPreview() {
-	val scope = rememberCoroutineScope()
 
 	KoinApplicationPreview {
 		TabletPreviewSurface {
@@ -55,7 +51,6 @@ fun ScreenBrowseEntriesUiTabletPreview() {
 				AnimatedVisibility(visible = true) {
 					BrowseEntriesUi(
 						component = component,
-						scope = scope,
 						viewEntry = {},
 						sharedTransitionScope = this@SharedTransitionLayout,
 						animatedVisibilityScope = this@AnimatedVisibility,
