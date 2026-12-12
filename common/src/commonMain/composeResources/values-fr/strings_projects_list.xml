@@ -59,7 +59,7 @@
 	<string name="delete_project_confirm_prompt">Saisissez ce nom pour confirmer :</string>
 	<string name="delete_project_confirm_mismatch">Ne correspond pas au nom du projet.</string>
 	<string name="delete_project_also_server">Supprimer également sur le serveur</string>
-	<string name="delete_project_also_server_hint">Sync is off for this project on this device, so only this copy is deleted unless you turn this on. Deleting the server copy also removes it from your other devices when they next sync.</string>
+	<string name="delete_project_also_server_hint">La synchronisation est désactivée sur cet appareil pour ce projet, seule cette copie est supprimée sauf si vous l'activez. La suppression de la copie du serveur la supprime également de vos autres appareils lors de la prochaine synchronisation.</string>
 	<string name="delete_project_cancel">Annuler</string>
 	<string name="project_select_card_leave_button">Quitter</string>
 	<string name="leave_project_title">Quitter le projet</string>
@@ -89,7 +89,7 @@
 	<string name="create_project_error_too_long">Nom de projet trop long</string>
 	<string name="create_project_error_invalid_characters">Le nom du projet contient des caractères invalides</string>
 	<string name="create_project_error_blank">Le nom du projet est vide</string>
-	<string name="create_project_error_group_missing">The group for this project no longer exists</string>
+	<string name="create_project_error_group_missing">Le groupe de ce projet n'existe plus</string>
 	<string name="project_rename_error_invalid_name">Le nom du produit n'est pas valide</string>
 	<string name="project_rename_error_already_exists">Un projet avec ce nom existe déjà</string>
 	<string name="project_rename_error_source_missing">Le projet n'existe plus</string>
