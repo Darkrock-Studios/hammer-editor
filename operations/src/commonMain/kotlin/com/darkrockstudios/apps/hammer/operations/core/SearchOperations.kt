@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.tagindex.TaggedEntityType
 import com.darkrockstudios.apps.hammer.common.data.tagindex.normalizeTagNeedle
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.operations.Access
+import com.darkrockstudios.apps.hammer.operations.BytesSide
 import com.darkrockstudios.apps.hammer.operations.NoInput
 import com.darkrockstudios.apps.hammer.operations.OpenProject
 import com.darkrockstudios.apps.hammer.operations.Operation
@@ -17,6 +18,8 @@ import com.darkrockstudios.apps.hammer.operations.OperationScope
 import com.darkrockstudios.apps.hammer.operations.invalidInput
 import com.darkrockstudios.apps.hammer.operations.jsonSchema
 import com.darkrockstudios.apps.hammer.operations.operation
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -176,6 +179,7 @@ const val OPS_LIST = "ops.list"
 @Serializable
 data class OperationList(val operations: List<OperationDescriptor>)
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class OperationDescriptor(
 	val name: String,
@@ -184,6 +188,8 @@ data class OperationDescriptor(
 	val scope: OperationScope,
 	val input: JsonObject,
 	val output: JsonObject,
+	/** The side whose `content` a plugin sends or gets raw, after the dispatch message; left out for neither. */
+	@EncodeDefault(EncodeDefault.Mode.NEVER) val bytes: BytesSide? = null,
 )
 
 /**
@@ -197,4 +203,5 @@ fun Operation<*, *>.descriptor(input: JsonObject = jsonSchema(this.input.descrip
 	scope = scope,
 	input = input,
 	output = jsonSchema(output.descriptor),
+	bytes = bytes?.side,
 )

@@ -8,22 +8,29 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionField
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPage
 import com.darkrockstudios.apps.hammer.operations.plugin.FieldTable
 import com.darkrockstudios.apps.hammer.operations.plugin.PageTable
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
 import com.darkrockstudios.apps.hammer.operations.plugin.parseSettingDeclarations
 import com.darkrockstudios.apps.hammer.operations.plugin.toActionFields
 import com.darkrockstudios.apps.hammer.operations.plugin.toPageTable
+import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
+import com.darkrockstudios.apps.hammer.operations.plugin.withoutFiles
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import net.peanuuutz.tomlkt.Toml
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class ActionFieldsTest {
 
@@ -269,6 +276,109 @@ class ActionFieldsTest {
 	}
 
 	private fun parsed(text: String) = json.parseToJsonElement(text)
+
+	@Test
+	fun `a file field reads the same from a TOML manifest as from a JSON page`() {
+		val toml = fromToml(
+			"""
+			[[field]]
+			key = "book"
+			type = "file"
+			label = "Book"
+			hint = "A zip or markdown file"
+			extensions = ["zip", "md"]
+			max_mib = 32
+			required = true
+
+			[[field]]
+			key = "any"
+			type = "file"
+			label = "Anything"
+			""",
+		)
+		val json = fromJson(
+			"""
+			{"field": [
+				{"key": "book", "type": "file", "label": "Book", "hint": "A zip or markdown file", "extensions": ["zip", "md"], "max_mib": 32,
+				 "required": true},
+				{"key": "any", "type": "file", "label": "Anything", "default": null}
+			]}
+			""",
+		)
+
+		listOf(toml, json).forEach { fields ->
+			val (book, any) = fields.map { assertIs<ActionField.File>(it) }
+			assertEquals(ActionField.File("book", "Book", "A zip or markdown file", setOf("zip", "md"), maxMib = 32, required = true), book)
+			assertEquals(32L * 1024 * 1024, book.maxBytes)
+			assertEquals(ActionField.File("any", "Anything", maxMib = 8), any)
+			assertEquals(JsonNull, any.default)
+			assertEquals(listOf(true, false), listOf(any.takes("exe"), book.takes("exe")))
+		}
+	}
+
+	@Test
+	fun `file fields that cannot be shown are refused`() {
+		fun refused(extra: String) = assertThrows<IllegalArgumentException> {
+			fromJson("""{"field": [{"key": "a", "type": "file", "label": "A", $extra}]}""")
+		}
+		refused(""""default": {"name": "a.zip"}""")
+		refused(""""default": """"")
+		refused(""""max_mib": 0""")
+		refused(""""max_mib": 33""")
+		refused(""""max_mib": -1""")
+		refused(""""extensions": [".zip"]""")
+		refused(""""extensions": ["ZIP"]""")
+		refused(""""extensions": [""]""")
+		refused(""""extensions": ["tar.gz"]""")
+		refused(""""extensions": ["abcdefghijklmnopq"]""")
+		refused(""""multiple": true""")
+		val error = assertThrows<IllegalArgumentException> { fromToml("[[field]]\nkey = \"a\"\ntype = \"file\"\nlabel = \"A\"\nmax_mib = 33") }
+		assertEquals("Field 'a' has max_mib 33, which must be from 1 to 32", error.message)
+	}
+
+	@Test
+	fun `a file field is written back as a plugin would declare it`() {
+		val field = ActionField.File("a", "Book", "Any manuscript", setOf("docx", "md"), maxMib = 16, required = true)
+		val text = json.encodeToString(PageTable.serializer(), ActionPage(fields = listOf(field)).toPageTable())
+
+		assertEquals(field, json.decodeFromString(PageTable.serializer(), text).toActionPage().fields.single())
+	}
+
+	@Test
+	fun `a file value is the field's key and the file's name, extension, and size, and anything else is not one`() {
+		val picked = PickedFile.of("book", "Book One.Tar.GZ", 4)
+		assertEquals(parsed("""{"key": "book", "name": "Book One.Tar.GZ", "extension": "gz", "size": 4}"""), picked.toJson())
+		val back = assertNotNull(picked.toJson().toPickedFile())
+		assertEquals(listOf<Any>("book", "Book One.Tar.GZ", "gz", 4L), listOf(back.key, back.name, back.extension, back.size))
+		assertEquals("", PickedFile.of("f", "README", 0).extension)
+		assertNotNull(PickedFile.of("f", "README", 0).toJson().toPickedFile())
+		assertNotNull(parsed("""{"size": 3, "extension": "md", "name": "a.md", "key": "notes", "more": [1]}""").toPickedFile())
+
+		fun notAFile(text: String) = assertNull(parsed(text).toPickedFile(), text)
+		notAFile("""null""")
+		notAFile(""""a.md"""")
+		notAFile("""[]""")
+		notAFile("""{"key": "f", "name": "a.md", "extension": "md"}""")
+		notAFile("""{"key": "f", "name": "a.md", "size": 1}""")
+		notAFile("""{"key": "f", "extension": "md", "size": 1}""")
+		notAFile("""{"name": "a.md", "extension": "md", "size": 1}""")
+		notAFile("""{"key": "f", "name": "a.md", "extension": "md", "size": -1}""")
+		notAFile("""{"key": "f", "name": "a.md", "extension": "md", "size": 1.5}""")
+		notAFile("""{"key": "f", "name": "a.md", "extension": "md", "size": "1"}""")
+		notAFile("""{"key": 1, "name": "a.md", "extension": "md", "size": 1}""")
+		notAFile("""{"key": "f", "name": "a.zip", "extension": "md", "size": 4}""")
+	}
+
+	@Test
+	fun `files are left out of values kept beyond the call`() {
+		val fields = listOf(ActionField.File("book", "Book"), ActionField.Text("name", "Name"))
+		val file = PickedFile.of("book", "a.md", 1).toJson()
+		val values = JsonObject(mapOf("book" to file, "name" to JsonPrimitive("Mara")))
+
+		assertEquals(JsonObject(mapOf("book" to JsonNull, "name" to JsonPrimitive("Mara"))), withoutFiles(fields, values))
+		val none = JsonObject(mapOf("book" to JsonNull))
+		assertSame(none, withoutFiles(fields, none))
+	}
 
 	@Test
 	fun `settings still take strings, with their defaults from TOML`() {

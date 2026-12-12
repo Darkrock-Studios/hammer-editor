@@ -97,7 +97,7 @@ data class EntityRenumbering(val projectId: ProjectId, val type: EntityType, val
 	private fun value(field: ActionField, value: JsonElement): JsonElement = when (field) {
 		is ActionField.Scenes -> if (type == EntityType.Scene) sceneIds(value) else value
 		is ActionField.Entity -> kind?.let { refs(value, it) } ?: value
-		is ActionField.Setting, is ActionField.Text -> value
+		is ActionField.Setting, is ActionField.Text, is ActionField.File -> value
 	}
 
 	private fun sceneIds(value: JsonElement): JsonElement = when (value) {
@@ -124,7 +124,7 @@ data class EntityRenumbering(val projectId: ProjectId, val type: EntityType, val
 			}
 		}
 
-		is ActionField.Setting, is ActionField.Text -> field
+		is ActionField.Setting, is ActionField.Text, is ActionField.File -> field
 	}
 
 	private companion object {

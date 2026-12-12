@@ -32,8 +32,8 @@ data class ActionSessionKey(
 
 /**
  * What the user has entered in a kept run of an action: the [page] they were on, with its `state`, and
- * its [values]; and the [answers] they submitted on every page, which the host keeps for itself and
- * never sends the plugin.
+ * its [values], saved with each file field's as null; and the [answers] they submitted on every page,
+ * which the host keeps for itself and never sends the plugin.
  */
 class ActionSession(
 	/** The version of the plugin the run was started with. */
@@ -151,7 +151,7 @@ class ActionSessionStore(
 		itemId = key.itemId,
 		first = session.first,
 		page = page ?: session.page?.let { json.encodeToJsonElement(PageTable.serializer(), it.toPageTable()) } ?: JsonNull,
-		values = session.values,
+		values = session.page?.let { withoutFiles(it.fields, session.values) } ?: session.values,
 		answers = session.answers,
 		renumbered = session.renumbered,
 	)

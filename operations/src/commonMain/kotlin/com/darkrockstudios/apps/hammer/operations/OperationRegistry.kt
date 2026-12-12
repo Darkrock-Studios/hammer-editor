@@ -2,6 +2,9 @@ package com.darkrockstudios.apps.hammer.operations
 
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSyncGateRepository
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 
 /** Every operation in this process, core and plugin. The one place front ends dispatch through. */
@@ -54,6 +57,16 @@ class OperationRegistry(
 	}
 
 	/**
+	 * Runs [name] as a plugin calls it, the bytes it carries passing raw rather than as base64: [body], when
+	 * given, is the `content` of an operation taking bytes, left out of [input]; and an operation whose
+	 * output is bytes gives its `content` as [BodyOutput.body], left out of the output.
+	 */
+	suspend fun dispatchBody(name: String, input: JsonElement, body: ByteArray?): BodyOutput {
+		val op = find(name) ?: notFound("No operation named '$name'")
+		return dispatchBody(op, input, body)
+	}
+
+	/**
 	 * Runs [name] through its JSON, as a front end would, and decodes the result: for plugins built
 	 * on other operations, which then depend only on the public API.
 	 */
@@ -69,14 +82,28 @@ class OperationRegistry(
 	private fun <O> exitCode(op: Operation<*, O>, output: JsonElement): Int =
 		op.exitCode(OperationJson.decodeFromJsonElement(op.output, output))
 
-	private suspend fun <I, O> dispatch(op: Operation<I, O>, input: JsonElement): JsonElement {
-		val decoded = try {
-			OperationJson.decodeFromJsonElement(op.input, input)
-		} catch (e: IllegalArgumentException) {
-			// SerializationException is one, and so is a value type's own parse failure, such as a bad date.
-			invalidInput(e.message ?: "Invalid input for '${op.name}'")
+	private suspend fun <I, O> dispatch(op: Operation<I, O>, input: JsonElement): JsonElement =
+		OperationJson.encodeToJsonElement(op.output, run(op, decode(op, input)))
+
+	private suspend fun <I, O> dispatchBody(op: Operation<I, O>, input: JsonElement, body: ByteArray?): BodyOutput {
+		val bytes = op.bytes
+		checkBody(op.name, bytes?.side, input, body)
+		val decoded = if (body != null && bytes is OperationBytes.Input<I, O>) {
+			bytes.with(decode(op, JsonObject(input.jsonObject + (CONTENT to JsonPrimitive("")))), body)
+		} else {
+			decode(op, input)
 		}
-		return OperationJson.encodeToJsonElement(op.output, run(op, decoded))
+		val output = run(op, decoded)
+		if (bytes !is OperationBytes.Output<I, O>) return BodyOutput(OperationJson.encodeToJsonElement(op.output, output), null)
+		val rest = OperationJson.encodeToJsonElement(op.output, bytes.without(output)).jsonObject - CONTENT
+		return BodyOutput(JsonObject(rest), bytes.of(output))
+	}
+
+	private fun <I> decode(op: Operation<I, *>, input: JsonElement): I = try {
+		OperationJson.decodeFromJsonElement(op.input, input)
+	} catch (e: IllegalArgumentException) {
+		// SerializationException is one, and so is a value type's own parse failure, such as a bad date.
+		invalidInput(e.message ?: "Invalid input for '${op.name}'")
 	}
 
 	companion object {

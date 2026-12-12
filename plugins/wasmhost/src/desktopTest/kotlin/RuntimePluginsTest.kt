@@ -28,12 +28,14 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionCall
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionCancelledException
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionField
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginKind
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginRegistry
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextDiagnosticSeverity
 import com.darkrockstudios.apps.hammer.operations.plugin.TextDiagnosticsRequest
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.DEFAULT_MAX_KERNEL_BYTES
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginCache
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttp
@@ -89,6 +91,7 @@ import kotlin.time.measureTime
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -936,6 +939,111 @@ class RuntimePluginsTest {
 		assertEquals(listOf(TextFormat.Plain, TextFormat.RichExtended), listOf(name.format, story.format))
 		assertEquals(true, name.required)
 		assertEquals("It *began*.", story.defaultValue)
+	}
+
+	private val fileAction = """
+		[[actions.field]]
+		key = "book"
+		type = "file"
+		label = "Book"
+		hint = "A zip or markdown file"
+		extensions = ["zip", "md"]
+		max_mib = 32
+		required = true
+	""".trimIndent()
+
+	@Test
+	fun `an action may ask for a file, which it is sent as the field's value`() {
+		val plugins = runtimePlugins(locale = "fr")
+		val french = mapOf("locales/fr.toml" to "[actions.report.fields.book]\nlabel = \"Livre\"")
+		plugins.install(pack("echo", manifest(action = "report") + "\n" + fileAction, files = french))
+
+		val action = startKoin(plugins).plugins.single().actions().single()
+		assertEquals(ActionField.File("book", "Livre", "A zip or markdown file", setOf("zip", "md"), maxMib = 32, required = true), action.fields.single())
+
+		val file = PickedFile.of("book", "Book One.zip", 3000).toJson()
+		val call = ActionCall("Storm", ActionPlace.Project, null, JsonObject(mapOf("book" to file)), files = mapOf("book" to ByteArray(3000)))
+		val reply = runBlocking { action.run(call) }
+		assertEquals(
+			Json.parseToJsonElement("""{"key": "book", "name": "Book One.zip", "extension": "zip", "size": 3000}"""),
+			reply.page!!.state!!.jsonObject["input"]!!.jsonObject["book"],
+		)
+	}
+
+	@Test
+	fun `file fields hold to their format at install`() {
+		val plugins = runtimePlugins()
+		fun refused(extra: String) = assertThrows<PluginPackageException> {
+			plugins.install(pack("echo", manifest(action = "report") + "\n[[actions.field]]\nkey = \"book\"\ntype = \"file\"\nlabel = \"Book\"\n$extra"))
+		}.message
+		assertEquals(
+			"Action 'report': Field 'book' has extension '.zip', which must be 1 to 16 lowercase letters and digits, without the dot",
+			refused("extensions = [\".zip\"]"),
+		)
+		assertEquals(
+			"Action 'report': Field 'book' has extension 'ZIP', which must be 1 to 16 lowercase letters and digits, without the dot",
+			refused("extensions = [\"ZIP\"]"),
+		)
+		assertEquals("Action 'report': Field 'book' has max_mib 0, which must be from 1 to 32", refused("max_mib = 0"))
+		assertEquals("Action 'report': Field 'book' has max_mib 33, which must be from 1 to 32", refused("max_mib = 33"))
+		assertEquals("Action 'report': Field 'book' is a file, which cannot have a default", refused("default = \"a.zip\""))
+		assertTrue(plugins.installed().isEmpty())
+	}
+
+	private fun filePlugin(module: String = "action_file", maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES) =
+		WasmPlugin(PluginManifest.parse(manifest(id = "reader", action = "report") + "\n" + fileAction), { testPlugin(module) }, maxKernelBytes = maxKernelBytes)
+
+	// action_file's page state: action.file's reply, and its body when it has one.
+	private fun readBook(plugin: WasmPlugin, files: Map<String, ByteArray>): JsonArray {
+		val input = JsonObject(mapOf("book" to (files["book"]?.let { PickedFile.of("book", "Book One.md", it.size.toLong()).toJson() } ?: JsonNull)))
+		val reply = runBlocking { plugin.actions().single().run(ActionCall("Storm", ActionPlace.Project, null, input, files = files)) }
+		return reply.page!!.state!!.jsonArray
+	}
+
+	@Test
+	fun `an action reads the file picked in a field through action file, during its call`() {
+		startKoin(runtimePlugins())
+		val state = readBook(filePlugin(), mapOf("book" to "\"It was a dark night.\"".encodeToByteArray()))
+
+		assertEquals(Json.parseToJsonElement("""[{"output": {}}, "It was a dark night."]"""), state)
+	}
+
+	@Test
+	fun `action file finds nothing under a key the call holds no file for, nor outside a call`() {
+		startKoin(runtimePlugins())
+		val missing = readBook(filePlugin(), mapOf("other" to "1".encodeToByteArray())).single().jsonObject
+		assertEquals("NotFound", missing["error"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+
+		val echo = filePlugin(module = "dispatch_echo")
+		fun reply(request: String, body: ByteArray? = null): JsonObject {
+			val message = request.encodeToByteArray() + (body?.let { byteArrayOf(0) + it } ?: ByteArray(0))
+			return Json.parseToJsonElement(echo.callBlocking("run", message).decodeToString()).jsonObject["error"]!!.jsonObject
+		}
+		assertEquals("NotFound", reply("""{"operation":"action.file","input":{"key":"book"}}""")["kind"]!!.jsonPrimitive.content)
+		assertEquals("InvalidInput", reply("""{"operation":"action.file","input":{}}""")["kind"]!!.jsonPrimitive.content)
+		assertEquals("InvalidInput", reply("""{"operation":"action.file","input":{"key":"book","more":1}}""")["kind"]!!.jsonPrimitive.content)
+		val body = reply("""{"operation":"action.file","input":{"key":"book"}}""", byteArrayOf(1))
+		assertEquals("InvalidInput" to "action.file takes no bytes", body["kind"]!!.jsonPrimitive.content to body["message"]!!.jsonPrimitive.content)
+	}
+
+	@Test
+	fun `a file too large for the plugin's kernel fails as action file's reply, and the action says how large it may be`() {
+		startKoin(runtimePlugins())
+		val plugin = filePlugin(maxKernelBytes = 16 * 1024)
+		val action = plugin.actions().single()
+		assertEquals(16L * 1024 - """{"output":{}}""".length - 1, action.maxFileBytes)
+
+		val error = readBook(plugin, mapOf("book" to ByteArray(16 * 1024))).single().jsonObject["error"]!!.jsonObject
+		assertEquals(WasmPlugin.FAILED, error["kind"]!!.jsonPrimitive.content)
+		assertTrue("too large for this device" in error["message"]!!.jsonPrimitive.content, error.toString())
+		assertEquals(Json.parseToJsonElement("""[{"output": {}}, 7]"""), readBook(plugin, mapOf("book" to "7".encodeToByteArray())))
+	}
+
+	@Test
+	fun `the largest file a field takes fits the plugin's kernel by default`() {
+		startKoin(runtimePlugins())
+		val maxFileBytes = assertNotNull(filePlugin().actions().single().maxFileBytes)
+		assertTrue(maxFileBytes >= ActionField.File.MAX_MIB * ActionField.File.BYTES_PER_MIB, "$maxFileBytes")
 	}
 
 	private val translatable = manifest(action = "report") + """

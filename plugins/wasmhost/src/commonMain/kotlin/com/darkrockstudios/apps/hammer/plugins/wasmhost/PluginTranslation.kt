@@ -136,5 +136,7 @@ private fun FieldTable.translated(texts: List<PluginTranslation.Text>): FieldTab
 		kinds = kinds,
 		entryTypes = entryTypes,
 		tags = tags,
+		extensions = extensions,
+		maxMib = maxMib,
 	)
 }

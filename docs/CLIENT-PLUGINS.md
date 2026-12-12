@@ -99,6 +99,8 @@ interface Operation<I, O> {
 	val output: KSerializer<O>
 	val access: Access
 	val scope: OperationScope
+	/** Set for an operation that carries raw bytes as its `content`, on its input or its output. */
+	val bytes: OperationBytes<I, O>? get() = null
 	/** Overridden only when valid values are known at runtime, such as `project.export`'s formats. */
 	fun inputSchema(): JsonObject = jsonSchema(input.descriptor)
 	/** For front ends that report success as a number, like the CLI: nonzero for a partial failure. */
@@ -131,6 +133,15 @@ scope) { ... }` builder. Errors the caller caused are `OperationException`s with
 (`NotFound`, `InvalidInput`, `Unauthorized`, `Busy`); anything else thrown is a bug. `dispatch(name,
 JsonElement)` is what front ends call: unknown input fields, missing fields, and
 wrong types are `InvalidInput`. Binary content is base64 in JSON.
+
+An operation with `bytes` carries them as `content` on one side: its input
+(`OperationBytes.Input`) or its output (`OperationBytes.Output`). JSON front
+ends see `content` as base64, as for any other bytes. `dispatchBody(name,
+input, body)` is how a runtime plugin's calls run: the bytes go in as `body`,
+left out of the input, or come back as `BodyOutput.body`, left out of the
+output, without base64 either way. Its descriptor in `ops.list` names the side
+as `"bytes": "input"` or `"bytes": "output"`, and every other operation's
+leaves the key out. See [Calling convention](#calling-convention).
 
 `OperationRegistry` holds the core operations, and is the single place every
 front end dispatches through; plugins do not add to it. Project-scoped
@@ -265,8 +276,11 @@ lands in place.
 | `entry.images.primary` | Write | Moves an image the entry lists to the front |
 | `image.list` | Read | Id, name, extension, and whether anything uses it, of each image in the project |
 | `image.get` | Read | Name, extension, and base64 bytes of one image |
+| `image.bytes` | Read | One image's bytes alone, as `content`; `"bytes": "output"`, so a plugin gets them raw. Hammer 4.1 |
 | `image.add` | Write | Takes a name, extension, and base64 bytes; creates the image |
+| `image.add.bytes` | Write | `image.add` with `"bytes": "input"`, so a plugin sends the bytes raw. Hammer 4.1 |
 | `image.replace` | Write | New bytes and extension for an image; its id stays, so everything using it follows |
+| `image.replace.bytes` | Write | `image.replace` with `"bytes": "input"`. Hammer 4.1 |
 | `image.rename` | Write | |
 | `image.delete` | Destructive | Takes the image out of every entry and text using it, and off the project cover, first. `removedFrom` lists each with a `kind` and an `id`; kind `cover` has no id |
 | `timeline.list` | Read | One timeline's events in display order (`timeline`, default main), or with `orphaned` the stragglers. Each has `timeline`, `kind`, `subject`, `displayTitle`, `title`, `label`, `lane`, `milestone`, `start`, `end`, `references`, `cachedTitle`. `date` is a deprecated alias of `label` |
@@ -478,6 +492,11 @@ interface Dispatcher {
 	/** Runs one operation exactly like a separate CLI call: forwarded to the app if it is up, else headless. */
 	suspend fun dispatch(operation: String, input: JsonElement): JsonElement
 	suspend fun operations(): List<OperationDescriptor>
+	/**
+	 * Runs an operation as a runtime plugin calls it, its `bytes` side raw; see Calling convention.
+	 * Goes through dispatch's JSON form, converting base64, unless overridden.
+	 */
+	suspend fun dispatchBody(operation: String, bytes: BytesSide?, input: JsonElement, body: ByteArray?): BodyOutput
 }
 ```
 
@@ -1372,7 +1391,7 @@ keep = false                  # whether a run closed part way is kept
 
 [[actions.field]]             # optional; the action's first page
 key = "scenes"
-type = "scenes"               # bool, int, choice, text, scenes, or entity
+type = "scenes"               # bool, int, choice, text, scenes, entity, or file
 label = "Scenes"
 multiple = true
 
@@ -1455,6 +1474,35 @@ The Hammer-specific parts:
   take a large output's text as it is, without parsing it. The host answers
   `ops.list` itself, listing only the operations the plugin may call, so it
   works even while Hammer is busy.
+- **Bytes**, from Hammer 4.1. A request or a reply may be followed by one 0
+  byte and then raw bytes, its body. JSON text never holds a raw 0 byte, so
+  the first one ends the JSON; without one there is no body, and a 0 byte with
+  nothing after it is an empty body. Only an operation whose descriptor in
+  `ops.list` has `"bytes"` carries one, and the side it names has a required
+  `content`, base64 in its JSON schema, which travels as the body instead:
+  - `"bytes": "input"`: the request leaves `content` out of its input and
+    sends the bytes as the body. One without a body may still send `content`
+    as base64. Both at once, or neither, is `InvalidInput`.
+  - `"bytes": "output"`: the reply is `{"output": ...}` without `content`
+    (`{}` when that was all it held), then the bytes. A plugin always gets
+    this form.
+  - A body sent to any other operation is `InvalidInput`, `<op> takes no
+    bytes`. An error reply never has a body.
+  - A reply whose body would not fit the plugin's kernel (see [Host](#host))
+    is the error `Failed`, saying the bytes are too large for this device,
+    rather than a trap.
+
+  Hammer 4.0 answers a request with a body as `InvalidInput` (`Malformed
+  dispatch request`), and the operations below as `NotFound`, so a plugin
+  checks `ops.list` first, as for any operation. The operations with bytes
+  are `image.bytes`, `image.add.bytes`, and `image.replace.bytes`; the
+  plain `image.get`, `image.add`, and `image.replace` keep their base64.
+- **`action.file`**, from Hammer 4.1: input `{"key": "<field key>"}`, and a
+  reply in the body form whose body is the bytes of the file picked in that
+  `file` field (see [Files](#fields)), in the action call running now. The
+  host answers it itself, like `ops.list`: it needs no permission, and is in
+  neither `ops.list` nor the operation catalog. Outside an action call, or for
+  a key the call holds no file under, it is `NotFound`.
 - Every export's input also has `locale`, the UI's BCP 47 tag or null; see
   [Strings](#strings).
 - An `export` function renders every export format the manifest declares. Its
@@ -1647,7 +1695,8 @@ The `[[actions.field]]` tables are the action's first page, which the host
 shows with a Run button, so an action that asks once and answers needs no code
 for its form. An action without any is called as soon as it is chosen. For an
 action without `keep`, the first page starts with the values it was last run
-with, for as long as the project is open, where its fields still take them. A
+with, for as long as the project is open, where its fields still take them,
+except a `file` field's, which starts empty. A
 manifest whose action sets `output` is refused: every action replies with
 pages.
 
@@ -1712,8 +1761,9 @@ three ends the run and closes the dialog, without a word unless it has a
   (a button without an `id`, say), has a `state` over 1 MiB encoded, has an
   `open` with an unknown place, or has a field the host cannot show: an
   unknown `type` or `format`, a key used twice on the page, a `choice` without
-  options, an `entity` with an unknown kind or entry type, or a `default` the
-  field would not take. Unknown keys are ignored.
+  options, an `entity` with an unknown kind or entry type, a `file` that breaks
+  the rules under Files below, or a `default` the field would not take.
+  Unknown keys are ignored.
 
 #### Fields
 
@@ -1729,6 +1779,7 @@ Fields take the same keys in a manifest's `[[actions.field]]` and in a page's
 | `text` | The editor its `format` picks | A string, markdown for the rich formats | `format`, `multiline` | `""` |
 | `scenes` | A button opening the scene tree to pick from, the pick shown in brief beside it | A list of scene ids, or with `multiple = false`, one id or null | `multiple`, true by default | Nothing picked |
 | `entity` | The pick as chips, and a button opening a search by name; see Entities below | `{"kind", "id"}`, or null; with `multiple = true`, a list of them | `kinds`, `entry_types`, `tags`, `multiple`, false by default | Nothing picked |
+| `file` | A button opening the platform's file picker, naming the file picked and its size, and Clear; see Files below | `{"key", "name", "extension", "size"}`, or null; the bytes come from `action.file` | `extensions`, `max_mib` | Nothing picked; it takes no `default` |
 
 | `format` | Editor |
 | --- | --- |
@@ -1740,8 +1791,8 @@ Fields take the same keys in a manifest's `[[actions.field]]` and in a page's
   shows a page again, on Back say, passes what was entered as the defaults.
 - **Rich values** are the markdown the editor stores, so a plugin can pass one
   straight to `entry.create` or `note.create`.
-- **`required`** applies to `text`, which must not be blank, and `scenes` and
-  `entity`, which must not be empty. The other types ignore it.
+- **`required`** applies to `text`, which must not be blank, and `scenes`,
+  `entity`, and `file`, which must not be empty. The other types ignore it.
 - **`string`**, a settings type, is refused: an action asks for text with
   `text`.
 - **Words.** The labels, hints, and option labels of the manifest's fields are
@@ -1793,6 +1844,62 @@ default, unlike a `scenes` field's. Tags match ignoring case and a leading
   picks go to the plugin unchecked, so a plugin should still answer an item it
   cannot read with `errors`.
 
+**Files.** A `file` field, which needs Hammer 4.1, asks for a file from the
+device, such as a manuscript to import:
+
+```toml
+[[actions.field]]
+key = "book"
+type = "file"
+label = "Manuscript"
+extensions = ["docx", "md"]  # lowercase, without the dot; any file when left out
+max_mib = 16                 # the largest file it takes, from 1 to 32; 8 when left out
+required = true
+```
+
+Its value is null until a file is picked, then:
+
+```json
+{"key": "book", "name": "Book One.docx", "extension": "docx", "size": 48213}
+```
+
+All four keys are always there. `key` is the field's own key; `name` is the
+file's name without its directory; `extension` is what follows the last dot in
+it, lowercased, or `""` when there is none; and `size` is in bytes. The bytes
+are not in the value: the plugin reads them with `action.file` (see [Calling
+convention](#calling-convention)), passing `key`, during the call it was given
+the value in. A field is refused with a `default`, with `multiple = true`, with
+an extension that is not 1 to 16 lowercase letters and digits (`.zip` and `ZIP`
+are both refused), or with `max_mib` outside 1 to 32.
+
+- **The picker.** The platform's own: the field's `extensions` filter it where
+  the platform can. A file over `max_mib`, too large for the plugin to read on
+  this device (see Size), or whose extension is not among `extensions`, is
+  refused when picked, with a message under the field, and the field keeps the
+  file it had. The size is checked before the file is read. One that passes is
+  read off the main thread and held by the host until the run ends; Clear
+  empties the field.
+- **The checks.** Before a call, the host checks the value as it checks the
+  others (see [Buttons](#buttons)).
+- **Not kept.** A file's bytes are never saved: a [session](#sessions) holds
+  null for each `file` field, so a restored page shows it empty, and the first
+  page of an action without `keep` does not start with the file it was last
+  run with.
+- **Size.** The request carries only the value, so it stays small. The bytes
+  come back as `action.file`'s reply, which must fit the plugin's kernel (see
+  [Host](#host)) with the reply's short JSON before them: on Android's 256 MB
+  heap that is 16 MiB, less those few bytes. A file larger than that is refused
+  when picked, saying `Too large to read on this device; at most 16.0 MB here`,
+  and keeping the file before; if the kernel is fuller than that during the
+  call, `action.file` fails with `Failed` rather than trapping. Inside the
+  module, the bytes and what the plugin makes of them are live at once, so a
+  plugin taking large files should raise `[limits] memory` by about twice
+  `max_mib` beyond what it needs otherwise.
+- **Older Hammer.** Hammer before 4.1 refuses to install a package whose action
+  has a `file` field, saying `Action 'x': Field 'y' has unknown type 'file'`.
+  The field leaves `api` at 1, so a plugin that does not use it installs on 4.0
+  as before.
+
 #### Buttons
 
 A page's `buttons` are `{id, label, primary, inline, validate}`:
@@ -1810,10 +1917,12 @@ footer buttons, Copy and Save as note, its primary buttons, and Run on the
 first page.
 
 **Host checks.** Before a call from Run or a button with `validate`, the host
-checks the page: a `required` text not blank, `required` scenes or entities not
-empty, an `int` within its `min` and `max`, a `choice` one of its options, and
-each entity picked still in the project, as it is at the press, and of a kind,
-entry type, and tag its field takes. What fails is shown under its field, and
+checks the page: a `required` text not blank, `required` scenes, entities, or
+files not empty, an `int` within its `min` and `max`, a `choice` one of its
+options, each entity picked still in the project, as it is at the press, and of
+a kind, entry type, and tag its field takes, and a file's value null or a file
+picked for that field, within `max_mib` and what the plugin can read on the
+device, and of one of its `extensions`. What fails is shown under its field, and
 the module is not called. The button is not disabled for these, since a
 disabled button does not say why. Changing a field clears its message. Any
 other rule is the plugin's, answered with `errors`.
@@ -1863,9 +1972,10 @@ not lose it. Nothing asks "discard?", because nothing is discarded.
   module cannot read or write a session except through the `state` it is
   handed.
 - **What.** The plugin's version; the page, with its `state`; the values on
-  it; and the answers: the label and value of each field submitted in the run,
-  a choice by its option's label and scenes and entities by name, which the
-  host keeps for itself and never sends the plugin. At most 4 MiB.
+  it, with null for each `file` field; and the answers: the label and value of
+  each field submitted in the run, a choice by its option's label, scenes and
+  entities by name, and a file by its name, which the host keeps for itself and
+  never sends the plugin. At most 4 MiB.
 - **When.** A session is saved when the plugin replies with a page or
   `errors`, when a button is pressed, half a second after the user stops
   typing, when a failed or stopped call goes back to its page, when the dialog

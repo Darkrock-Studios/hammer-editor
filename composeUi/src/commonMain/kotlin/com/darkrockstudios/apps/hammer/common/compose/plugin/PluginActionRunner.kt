@@ -41,11 +41,15 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionStore
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionTarget
 import com.darkrockstudios.apps.hammer.operations.plugin.EntityRenumbering
 import com.darkrockstudios.apps.hammer.operations.plugin.RenumberingFollower
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginAction
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.UnreadableSessionException
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
+import com.darkrockstudios.apps.hammer.operations.plugin.fileExtension
 import com.darkrockstudios.apps.hammer.operations.plugin.toCatalogRef
+import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
+import com.darkrockstudios.apps.hammer.operations.plugin.withoutFiles
 import io.github.aakira.napier.Napier
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
@@ -105,6 +109,21 @@ sealed interface FieldError {
 
 	/** An entity picked that is not of a kind, entry type, or tag the field takes. */
 	data object NotTaken : FieldError
+
+	/** A file over its field's [maxMib]. */
+	data class FileTooLarge(val maxMib: Int) : FieldError
+
+	/** A file over the [maxBytes] the plugin can read on this device. */
+	data class FileTooLargeHere(val maxBytes: Long) : FieldError
+
+	/** A file whose extension is not among its field's [extensions]. */
+	data class FileNotTaken(val extensions: Set<String>) : FieldError
+
+	/** A file field's value that is neither null nor a file. */
+	data object NotAFile : FieldError
+
+	/** A file picked that could not be read. */
+	data object FileUnreadable : FieldError
 }
 
 /** What the runner is showing. */
@@ -115,7 +134,8 @@ sealed interface ActionRunState {
 	 * A [page], with the [values] of its fields so far and the [errors] in them by field key; the key
 	 * "" is about the whole page. The [first] page is the action's own fields, run by the host's Run.
 	 * A [resumed] page was restored from a kept run: it offers Start over, and the next call from it
-	 * says it resumed.
+	 * says it resumed. [files] holds the bytes of each file picked, by field key, which only a call
+	 * from the page is given.
 	 */
 	data class Page(
 		override val run: ActionRun,
@@ -125,6 +145,7 @@ sealed interface ActionRunState {
 		val first: Boolean = false,
 		val saving: Boolean = false,
 		val resumed: Boolean = false,
+		val files: Map<String, ByteArray> = emptyMap(),
 	) : ActionRunState
 
 	/**
@@ -320,6 +341,36 @@ class PluginActionRunner(
 	}
 
 	/**
+	 * Sets the file field [key] of the page showing to the file [name] holding [bytes], or, when its field
+	 * or the plugin cannot take it, shows why under the field and keeps the file before.
+	 */
+	fun pick(key: String, name: String, bytes: ByteArray) {
+		val page = shownPage() ?: return
+		val field = page.page.fields.firstOrNull { it.key == key } as? ActionField.File ?: return
+		fileRefusal(field, name, bytes.size.toLong(), page.run.action.maxFileBytes)?.let { return refuse(key, it) }
+		val value = PickedFile.of(key, name, bytes.size.toLong()).toJson()
+		_state.update { state ->
+			when (state) {
+				is ActionRunState.Page -> state.picked(key, value, bytes)
+				is ActionRunState.Working -> state.from?.let { state.copy(from = it.picked(key, value, bytes)) } ?: state
+				is ActionRunState.Changed, null -> state
+			}
+		}
+		if (page.run.action.keep) keepSoon()
+	}
+
+	/** Shows [error] under the field with [key] on the page showing, leaving its value as it is: a file refused when picked. */
+	fun refuse(key: String, error: FieldError) {
+		_state.update { state ->
+			when (state) {
+				is ActionRunState.Page -> state.copy(errors = state.errors + (key to error))
+				is ActionRunState.Working -> state.from?.let { state.copy(from = it.copy(errors = it.errors + (key to error))) } ?: state
+				is ActionRunState.Changed, null -> state
+			}
+		}
+	}
+
+	/**
 	 * Calls the action with the page's values once they pass the host's checks, which [button] can
 	 * skip. A null [button] is the first page's Run.
 	 */
@@ -349,7 +400,7 @@ class PluginActionRunner(
 	 * Entity picks are looked for in [items], unless that is null.
 	 */
 	private fun check(page: ActionRunState.Page, button: ActionButton?, items: List<CatalogItem>?) {
-		val errors = hostErrors(page.page.fields, page.values, items)
+		val errors = hostErrors(page.page.fields, page.values, page.files, items, page.run.action.maxFileBytes)
 		if (errors.isNotEmpty()) {
 			_state.value = page.copy(errors = errors)
 			return
@@ -362,7 +413,7 @@ class PluginActionRunner(
 		if (run.action.keep) {
 			run.answers += answersOf(page.page.fields, page.values)
 		} else if (page.first) {
-			remembered[run.action.key] = Remembered(page.page.fields, page.values)
+			remembered[run.action.key] = Remembered(page.page.fields, withoutFiles(page.page.fields, page.values))
 		}
 		call(run, from = page, button = button?.id)
 		keep()
@@ -479,6 +530,7 @@ class PluginActionRunner(
 							resumed = from?.resumed == true,
 							onProgress = { progress -> report(run, progress) },
 							cancelled = { stop.requested },
+							files = from?.files.orEmpty(),
 						)
 					)
 				}
@@ -686,6 +738,7 @@ class PluginActionRunner(
 				val known = items.orEmpty()
 				JsonPrimitive(entityRefs(value).joinToString(", ") { ref -> known.find(ref)?.name ?: "${ref.kind.id} ${ref.id}" })
 			}
+			is ActionField.File -> JsonPrimitive(value.toPickedFile()?.name.orEmpty())
 			is ActionField.Setting -> {
 				val declaration = field.declaration
 				val primitive = value as? JsonPrimitive ?: declaration.default
@@ -802,7 +855,10 @@ internal val ActionField.answerKey: String get() = "$key\u0000$label"
 internal val ActionRunState.Page.over: Boolean get() = !first && page.fields.isEmpty() && page.buttons.isEmpty()
 
 private fun ActionRunState.Page.changed(key: String, value: JsonElement) =
-	copy(values = JsonObject(values + (key to value)), errors = errors - key)
+	copy(values = JsonObject(values + (key to value)), errors = errors - key, files = files - key)
+
+private fun ActionRunState.Page.picked(key: String, value: JsonElement, bytes: ByteArray) =
+	copy(values = JsonObject(values + (key to value)), errors = errors - key, files = files + (key to bytes))
 
 /** This page with only the entity picks [items] has and their fields take. */
 private fun ActionRunState.Page.pruned(items: List<CatalogItem>): ActionRunState.Page {
@@ -819,10 +875,18 @@ internal val ActionPage.isDocument: Boolean get() = markdown != null && fields.i
 
 /**
  * What the host finds wrong in [values] before a call: a required value missing, a number out of
- * range, a choice not among the options, or an entity picked that is not among [items] or that its
- * field does not take. Entities are not looked for when [items] is null.
+ * range, a choice not among the options, an entity picked that is not among [items] or that its
+ * field does not take, or a file that is not one picked for the field, with its bytes in [files], or
+ * that is too large for the field or for the [maxFileBytes] the plugin can read, or of an extension
+ * the field does not take. Entities are not looked for when [items] is null.
  */
-internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: List<CatalogItem>? = null): Map<String, FieldError> = fields.mapNotNull { field ->
+internal fun hostErrors(
+	fields: List<ActionField>,
+	values: JsonObject,
+	files: Map<String, ByteArray>,
+	items: List<CatalogItem>? = null,
+	maxFileBytes: Long? = null,
+): Map<String, FieldError> = fields.mapNotNull { field ->
 	val value = values[field.key]
 	val error = when (field) {
 		is ActionField.Text -> FieldError.Required.takeIf { field.required && (value as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
@@ -838,6 +902,14 @@ internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: Li
 				else -> null
 			}
 		}
+		is ActionField.File -> {
+			val file = value?.toPickedFile()
+			when {
+				value == null || value == JsonNull -> FieldError.Required.takeIf { field.required }
+				file == null || file.key != field.key || files[field.key]?.size?.toLong() != file.size -> FieldError.NotAFile
+				else -> fileRefusal(field, file.name, file.size, maxFileBytes)
+			}
+		}
 		is ActionField.Setting -> when (val declaration = field.declaration) {
 			is SettingDeclaration.Number -> FieldError.OutOfRange(declaration.min, declaration.max).takeUnless { field.accepts(value) }
 			is SettingDeclaration.Choice -> FieldError.NotAnOption.takeUnless { field.accepts(value) }
@@ -846,6 +918,17 @@ internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: Li
 	}
 	error?.let { field.key to it }
 }.toMap()
+
+/**
+ * Why [field] does not take a file named [name] of [size] bytes, or a plugin that can read at most
+ * [maxFileBytes]; null when both do.
+ */
+internal fun fileRefusal(field: ActionField.File, name: String, size: Long, maxFileBytes: Long?): FieldError? = when {
+	size > field.maxBytes -> FieldError.FileTooLarge(field.maxMib)
+	maxFileBytes != null && size > maxFileBytes -> FieldError.FileTooLargeHere(maxFileBytes)
+	!field.takes(fileExtension(name)) -> FieldError.FileNotTaken(field.extensions)
+	else -> null
+}
 
 /** A plugin's [errors] about a page of [fields]: those not about one of them are put together under "". */
 internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>): Map<String, FieldError> {
@@ -862,6 +945,7 @@ private fun ActionField.accepts(value: JsonElement?): Boolean = when (this) {
 	is ActionField.Text -> (value as? JsonPrimitive)?.isString == true
 	is ActionField.Scenes -> if (multiple) value is JsonArray else value is JsonPrimitive
 	is ActionField.Entity -> if (multiple) value is JsonArray && value.all { it.toCatalogRef() != null } else value == JsonNull || value?.toCatalogRef() != null
+	is ActionField.File -> value == JsonNull || value?.toPickedFile() != null
 }
 
 private fun SceneNode.flatten(depth: Int): List<ExportableScene> =

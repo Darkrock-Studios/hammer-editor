@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** The screens an action can be run from, each passing the item it shows. */
 enum class ActionPlace(val id: String) {
@@ -91,7 +92,85 @@ sealed interface ActionField {
 		fun valueOf(refs: List<CatalogRef>): JsonElement =
 			if (multiple) JsonArray(refs.map { it.toJson() }) else refs.firstOrNull()?.toJson() ?: JsonNull
 	}
+
+	/**
+	 * A file picked from the device: null until one is, then a [PickedFile] as JSON. The plugin reads its
+	 * bytes through `action.file` during the call. Only a file of at most [maxMib] MiB, and of one of
+	 * [extensions] when there are any, is taken. Nothing picked is allowed unless [required]. A kept run
+	 * never stores the file.
+	 */
+	data class File(
+		override val key: String,
+		override val label: String,
+		override val hint: String? = null,
+		/** Lowercase, without the dot; any file when empty. */
+		val extensions: Set<String> = emptySet(),
+		val maxMib: Int = DEFAULT_MAX_MIB,
+		val required: Boolean = false,
+	) : ActionField {
+		override val default: JsonElement get() = JsonNull
+
+		val maxBytes: Long get() = maxMib * BYTES_PER_MIB
+
+		/** Whether a file named with [extension], as [fileExtension] gives it, may be picked. */
+		fun takes(extension: String): Boolean = extensions.isEmpty() || extension in extensions
+
+		companion object {
+			const val DEFAULT_MAX_MIB = 8
+			const val MAX_MIB = 32
+			const val BYTES_PER_MIB = 1024L * 1024
+
+			/** What a declared extension may be. */
+			val EXTENSION = Regex("[a-z0-9]{1,16}")
+		}
+	}
 }
+
+/** A file field's value: the field's [key], the file's [name] without its directory, its [extension], and its [size] in bytes. */
+class PickedFile(val key: String, val name: String, val extension: String, val size: Long) {
+	fun toJson(): JsonObject = JsonObject(
+		mapOf(
+			FILE_KEY to JsonPrimitive(key),
+			FILE_NAME to JsonPrimitive(name),
+			FILE_EXTENSION to JsonPrimitive(extension),
+			FILE_SIZE to JsonPrimitive(size),
+		)
+	)
+
+	companion object {
+		/** A file named [name] of [size] bytes, picked for the field [key]. */
+		fun of(key: String, name: String, size: Long) = PickedFile(key, name, fileExtension(name), size)
+	}
+}
+
+/** Lowercase, after the last dot in [name]; empty when there is none. */
+fun fileExtension(name: String): String = name.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+
+/**
+ * The file a file field's value holds, or null when it is not one: every key present with its type,
+ * and the extension the name gives.
+ */
+fun JsonElement.toPickedFile(): PickedFile? {
+	val file = this as? JsonObject ?: return null
+	val key = (file[FILE_KEY] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+	val name = (file[FILE_NAME] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+	val extension = (file[FILE_EXTENSION] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+	val size = (file[FILE_SIZE] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: return null
+	if (extension != fileExtension(name)) return null
+	return PickedFile(key, name, extension, size)
+}
+
+/** [values] with each of [fields]' files left out, as null, for what is kept beyond the call. */
+fun withoutFiles(fields: List<ActionField>, values: JsonObject): JsonObject {
+	val files = fields.filter { it is ActionField.File && values[it.key] != null && values[it.key] != JsonNull }
+	if (files.isEmpty()) return values
+	return JsonObject(values + files.associate { it.key to JsonNull })
+}
+
+private const val FILE_KEY = "key"
+private const val FILE_NAME = "name"
+private const val FILE_EXTENSION = "extension"
+private const val FILE_SIZE = "size"
 
 /** An entity field's value for one item, as plugins are sent it. */
 fun CatalogRef.toJson(): JsonObject = JsonObject(mapOf(ENTITY_KIND to JsonPrimitive(kind.id), ENTITY_ID to JsonPrimitive(id)))
@@ -144,6 +223,8 @@ class PluginAction(
 	val keep: Boolean = false,
 	/** The version of the plugin, which a kept run is resumed only by. */
 	val pluginVersion: String? = null,
+	/** The largest file the plugin can read through `action.file` on this device; null when only its fields limit it. */
+	val maxFileBytes: Long? = null,
 	/** Runs off the main thread. */
 	val run: suspend (ActionCall) -> ActionReply,
 )
@@ -169,6 +250,8 @@ class ActionCall(
 	val onProgress: (ActionProgress) -> Unit = {},
 	/** Checked each time the plugin reports progress; true stops it there. Cancelling the caller stops it at once. */
 	val cancelled: () -> Boolean = { false },
+	/** The bytes of each file picked in [input], by field key, which the plugin reads through `action.file`. */
+	val files: Map<String, ByteArray> = emptyMap(),
 )
 
 /** How far an action has got: [fraction] from 0 to 1 when the plugin knows it, and a line saying what it is doing. */

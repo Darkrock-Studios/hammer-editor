@@ -118,6 +118,17 @@ internal class ExtismKernel(maxBytes: Long = DEFAULT_MAX_KERNEL_BYTES) {
 		return offset
 	}
 
+	/** [parts] one after another in one block. */
+	fun write(vararg parts: ByteArray): Long {
+		val offset = alloc(parts.sumOf { it.size.toLong() })
+		var at = offset.toInt()
+		parts.forEach { part ->
+			part.copyInto(memory, at)
+			at += part.size
+		}
+		return offset
+	}
+
 	fun read(offset: Long, length: Long = length(offset)): ByteArray {
 		if (length == 0L) return ByteArray(0)
 		val at = checked(offset, length.toInt())

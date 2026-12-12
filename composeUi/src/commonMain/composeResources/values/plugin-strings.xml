@@ -82,6 +82,15 @@
 	<string name="plugin_action_not_an_option">Not one of the options</string>
 	<string name="plugin_action_entity_missing">Not in the project any more</string>
 	<string name="plugin_action_entity_not_taken">Not one this can take</string>
+	<string name="plugin_action_file_choose">Choose a file</string>
+	<string name="plugin_action_file_picked">%1$s (%2$s)</string>
+	<string name="plugin_action_file_reading">Reading…</string>
+	<string name="plugin_action_file_clear">Clear</string>
+	<string name="plugin_action_file_too_large">Larger than %1$d MB</string>
+	<string name="plugin_action_file_too_large_here">Too large to read on this device; at most %1$s here</string>
+	<string name="plugin_action_file_not_taken">Not a type this can take. Use %1$s.</string>
+	<string name="plugin_action_file_not_a_file">Not a file</string>
+	<string name="plugin_action_file_unreadable">That file could not be read</string>
 	<string name="plugin_action_open_missing">What the action meant to open is not in the project</string>
 	<string name="plugin_action_keep_failed">Could not save what you entered here. The log has the details.</string>
 	<string name="plugin_action_keep_set_aside">What was saved of this action could not be read, so it starts afresh. The saved file is kept, and the log says where.</string>

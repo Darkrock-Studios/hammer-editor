@@ -15,8 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.darkrockstudios.apps.hammer.common.compose.plugin.FieldError
 import com.darkrockstudios.apps.hammer.common.compose.plugin.LocalPluginActions
 import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionHost
+import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionRunner
 import com.darkrockstudios.apps.hammer.common.compose.rememberRootSnackbarHostState
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
@@ -121,7 +123,7 @@ class PluginActionDialogsTest {
 	)
 
 	@Composable
-	private fun Host(action: PluginAction) {
+	private fun Host(action: PluginAction, onRunner: (PluginActionRunner) -> Unit = {}) {
 		KoinApplicationPreview(
 			application = {
 				modules(
@@ -135,9 +137,34 @@ class PluginActionDialogsTest {
 		) {
 			PluginActionHost(fakeProjectDef(), emptySet(), rememberRootSnackbarHostState(), navigate = { _, _ -> true }) {
 				val runner = LocalPluginActions.current!!
-				LaunchedEffect(Unit) { runner.start(action, ActionPlace.Project, null) }
+				LaunchedEffect(Unit) {
+					onRunner(runner)
+					runner.start(action, ActionPlace.Project, null)
+				}
 			}
 		}
+	}
+
+	@Test
+	fun `a file field names the file picked and its size, offers Clear, and shows a refusal under it`() {
+		val book = ActionField.File("book", "Book", hint = "A zip of the manuscript", extensions = setOf("zip"))
+		var runner: PluginActionRunner? = null
+		val action = PluginAction("people", "import", "Import", setOf(ActionPlace.Project), listOf(book), maxFileBytes = 3 * 1024 * 1024) { ActionReply() }
+		compose.setContent { Host(action) { runner = it } }
+		compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Choose a file").fetchSemanticsNodes().isNotEmpty() }
+		compose.onNodeWithText("A zip of the manuscript").assertExists()
+		compose.onNodeWithText("Clear").assertDoesNotExist()
+
+		compose.runOnIdle { runner!!.pick("book", "Book One.zip", ByteArray(2048)) }
+		compose.onNodeWithText("Book One.zip (2.0 KB)").assertExists()
+		compose.onNodeWithText("Clear").performClick()
+		compose.onNodeWithText("Choose a file").assertExists()
+
+		compose.runOnIdle { runner!!.refuse("book", FieldError.FileNotTaken(setOf("zip"))) }
+		compose.onNodeWithText("Not a type this can take. Use .zip.").assertExists()
+
+		compose.runOnIdle { runner!!.pick("book", "Book Two.zip", ByteArray(3 * 1024 * 1024 + 1)) }
+		compose.onNodeWithText("Too large to read on this device; at most 3.0 MB here").assertExists()
 	}
 
 	@Test

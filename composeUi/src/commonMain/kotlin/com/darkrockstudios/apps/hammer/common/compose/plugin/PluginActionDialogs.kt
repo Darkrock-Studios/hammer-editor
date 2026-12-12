@@ -53,6 +53,7 @@ import com.darkrockstudios.apps.hammer.common.compose.entitypicker.EntityChip
 import com.darkrockstudios.apps.hammer.common.compose.entitypicker.EntityPickerDialog
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownEditField
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
+import com.darkrockstudios.apps.hammer.common.compose.formatByteSize
 import com.darkrockstudios.apps.hammer.common.compose.lastOf
 import com.darkrockstudios.apps.hammer.common.compose.rememberClipboardCopier
 import com.darkrockstudios.apps.hammer.common.compose.rememberIoDispatcher
@@ -74,6 +75,15 @@ import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_changed
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_renumbered
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_entity_missing
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_entity_not_taken
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_choose
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_clear
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_not_a_file
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_not_taken
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_picked
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_reading
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_too_large
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_too_large_here
+import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_file_unreadable
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_no
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_not_an_option
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_required
@@ -108,8 +118,21 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionStore
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
+import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
 import com.darkrockstudios.texteditor.EditorLineLimits
+import io.github.aakira.napier.Napier
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.openFilePicker
+import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.size
+import io.github.vinceglb.filekit.source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -117,6 +140,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.koin.compose.koinInject
+import kotlin.coroutines.CoroutineContext
 
 /** The open project's action runner, for menus to start actions with; null outside a project. */
 val LocalPluginActions = staticCompositionLocalOf<PluginActionRunner?> { null }
@@ -304,6 +328,9 @@ private fun PageDialog(
 								scenes = scenes,
 								catalog = catalog,
 								onChange = { runner.change(field.key, it) },
+								onPick = { name, bytes -> runner.pick(field.key, name, bytes) },
+								onRefused = { runner.refuse(field.key, it) },
+								maxFileBytes = current.run.action.maxFileBytes,
 								onChooseScenes = { choosing = field as? ActionField.Scenes },
 								onChooseEntity = { choosingEntity = field as? ActionField.Entity },
 							)
@@ -486,6 +513,9 @@ private fun PageField(
 	scenes: List<ExportableScene>?,
 	catalog: List<CatalogItem>?,
 	onChange: (JsonElement) -> Unit,
+	onPick: (name: String, bytes: ByteArray) -> Unit,
+	onRefused: (FieldError) -> Unit,
+	maxFileBytes: Long?,
 	onChooseScenes: () -> Unit,
 	onChooseEntity: () -> Unit,
 ) {
@@ -515,6 +545,7 @@ private fun PageField(
 			}
 
 			is ActionField.Text -> TextField(field, (value as? JsonPrimitive)?.contentOrNull.orEmpty(), error, onChange)
+			is ActionField.File -> FileField(field, value, error, maxFileBytes, onChange, onPick, onRefused)
 		}
 	}
 }
@@ -587,6 +618,11 @@ private fun fieldErrorText(error: FieldError): String = when (error) {
 	FieldError.NotAnOption -> Res.string.plugin_action_not_an_option.get()
 	FieldError.Missing -> Res.string.plugin_action_entity_missing.get()
 	FieldError.NotTaken -> Res.string.plugin_action_entity_not_taken.get()
+	FieldError.NotAFile -> Res.string.plugin_action_file_not_a_file.get()
+	FieldError.FileUnreadable -> Res.string.plugin_action_file_unreadable.get()
+	is FieldError.FileTooLarge -> Res.string.plugin_action_file_too_large.get(error.maxMib)
+	is FieldError.FileTooLargeHere -> Res.string.plugin_action_file_too_large_here.get(formatByteSize(error.maxBytes))
+	is FieldError.FileNotTaken -> Res.string.plugin_action_file_not_taken.get(error.extensions.joinToString { ".$it" })
 	is FieldError.OutOfRange -> {
 		val min = error.min
 		val max = error.max
@@ -649,6 +685,98 @@ private fun EntityField(
 			HdHairlineButton(label = Res.string.plugin_action_scenes_choose.get(), onClick = onChoose, enabled = catalog != null)
 		}
 		FieldHint(field.hint)
+	}
+}
+
+/**
+ * A file field: its label, a button naming the file picked and its size, or asking for one, and Clear
+ * once one is picked. A file the field, or the plugin that can read at most [maxFileBytes], does not
+ * take is refused when picked, leaving the one before.
+ */
+@Composable
+private fun FileField(
+	field: ActionField.File,
+	value: JsonElement?,
+	error: FieldError?,
+	maxFileBytes: Long?,
+	onChange: (JsonElement) -> Unit,
+	onPick: (name: String, bytes: ByteArray) -> Unit,
+	onRefused: (FieldError) -> Unit,
+) {
+	// Ends with the field, so a read still going when its page is left sets nothing.
+	val scope = rememberCoroutineScope()
+	val ioDispatcher = rememberIoDispatcher()
+	var reading by remember { mutableStateOf(false) }
+	val picked = value?.toPickedFile()
+	Column(verticalArrangement = Arrangement.spacedBy(Ui.Padding.S)) {
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Ui.Padding.M)) {
+			HdMonoLabel(text = field.label)
+			Spacer(modifier = Modifier.weight(1f))
+			HdHairlineButton(
+				label = when {
+					reading -> Res.string.plugin_action_file_reading.get()
+					picked != null -> Res.string.plugin_action_file_picked.get(picked.name, formatByteSize(picked.size))
+					else -> Res.string.plugin_action_file_choose.get()
+				},
+				onClick = {
+					scope.launch {
+						reading = true
+						try {
+							when (val pick = pickFile(field, maxFileBytes, ioDispatcher)) {
+								is FilePick.Picked -> onPick(pick.name, pick.bytes)
+								is FilePick.Refused -> onRefused(pick.error)
+								null -> Unit
+							}
+						} finally {
+							reading = false
+						}
+					}
+				},
+				modifier = Modifier.weight(1f, fill = false),
+				enabled = !reading,
+			)
+			if (picked != null && !reading) {
+				HdHairlineButton(label = Res.string.plugin_action_file_clear.get(), onClick = { onChange(JsonNull) })
+			}
+		}
+		error?.let { FieldErrorText(it) }
+		FieldHint(field.hint)
+	}
+}
+
+private sealed interface FilePick {
+	class Picked(val name: String, val bytes: ByteArray) : FilePick
+
+	class Refused(val error: FieldError) : FilePick
+}
+
+/**
+ * Asks the user for a file for [field]: null when they cancel. One the field, or a plugin that can read
+ * at most [maxFileBytes], does not take is refused by its size before it is read; the runner checks
+ * what was read. Reads on [ioDispatcher].
+ */
+private suspend fun pickFile(field: ActionField.File, maxFileBytes: Long?, ioDispatcher: CoroutineContext): FilePick? {
+	return try {
+		val file = FileKit.openFilePicker(type = FileKitType.File(field.extensions.takeIf { it.isNotEmpty() })) ?: return null
+		withContext(ioDispatcher) {
+			val name = file.name
+			fileRefusal(field, name, file.size(), maxFileBytes)?.let { return@withContext FilePick.Refused(it) }
+			// A provider may not report a size, so the read is bounded too.
+			val limit = minOf(field.maxBytes, maxFileBytes ?: field.maxBytes)
+			file.source().buffered().use { source ->
+				if (source.request(limit + 1)) {
+					FilePick.Refused(checkNotNull(fileRefusal(field, name, limit + 1, maxFileBytes)))
+				} else {
+					FilePick.Picked(name, source.readByteArray())
+				}
+			}
+		}
+	} catch (e: CancellationException) {
+		throw e
+	} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+		// The picker and the platform's readers can fail in their own ways, which the field reports.
+		Napier.e(e) { "Could not read the file picked for field '${field.key}'" }
+		FilePick.Refused(FieldError.FileUnreadable)
 	}
 }
 

@@ -2,6 +2,7 @@ import com.darkrockstudios.apps.hammer.common.compose.plugin.ActionRunState
 import com.darkrockstudios.apps.hammer.common.compose.plugin.FieldError
 import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionRunner
 import com.darkrockstudios.apps.hammer.common.compose.plugin.answersMarkdown
+import com.darkrockstudios.apps.hammer.common.compose.plugin.fileRefusal
 import com.darkrockstudios.apps.hammer.common.compose.plugin.hostErrors
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
@@ -30,12 +31,15 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionPage
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionProgress
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionReply
+import com.darkrockstudios.apps.hammer.operations.plugin.ActionSession
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionKey
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionStore
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionTarget
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginAction
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
+import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.toJson
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -46,6 +50,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -60,6 +65,7 @@ import okio.fakefilesystem.FakeFileSystem
 import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -133,8 +139,9 @@ class PluginActionRunnerTest {
 		fields: List<ActionField> = emptyList(),
 		keep: Boolean = false,
 		version: String = "1.0.0",
+		maxFileBytes: Long? = null,
 		reply: suspend (ActionCall) -> ActionReply,
-	) = PluginAction("names", "make", "Make names", setOf(ActionPlace.Project), fields, keep = keep, pluginVersion = version) { call ->
+	) = PluginAction("names", "make", "Make names", setOf(ActionPlace.Project), fields, keep = keep, pluginVersion = version, maxFileBytes = maxFileBytes) { call ->
 		calls += call
 		reply(call)
 	}
@@ -261,7 +268,7 @@ class PluginActionRunnerTest {
 	@Test
 	fun `the host checks entity picks are given when required, still there, and of what their field takes`() {
 		fun errors(who: JsonElement, cast: JsonElement, items: List<CatalogItem>? = catalogItems) =
-			hostErrors(listOf(this.who, this.cast), JsonObject(mapOf("who" to who, "cast" to cast)), items)
+			hostErrors(listOf(this.who, this.cast), JsonObject(mapOf("who" to who, "cast" to cast)), emptyMap(), items)
 		val deleted = CatalogRef(CatalogKind.Entry, 99).toJson()
 
 		assertEquals(mapOf("who" to FieldError.Required, "cast" to FieldError.Required), errors(JsonNull, JsonArray(emptyList())))
@@ -277,6 +284,135 @@ class PluginActionRunnerTest {
 		// Without the project's items, only what is required is checked.
 		assertEquals(emptyMap(), errors(deleted, JsonArray(listOf(deleted)), items = null))
 		assertEquals(mapOf("who" to FieldError.Required), errors(JsonNull, JsonArray(listOf(deleted)), items = null))
+	}
+
+	// A zip or markdown file of at most 1 MiB, required; and any file of the default size.
+	private val book = ActionField.File("book", "Book", extensions = setOf("zip", "md"), maxMib = 1, required = true)
+	private val attachment = ActionField.File("attachment", "Attachment")
+
+	private fun file(name: String, size: Int = 4, key: String = "book"): JsonElement = PickedFile.of(key, name, size.toLong()).toJson()
+
+	@Test
+	fun `the host checks a file is given when required, is one picked for its field, and is of a size and extension its field takes`() {
+		fun errors(
+			book: JsonElement?,
+			attachment: JsonElement? = JsonNull,
+			files: Map<String, ByteArray> = listOfNotNull(book, attachment).mapNotNull { it.toPickedFile() }.associate { it.key to ByteArray(it.size.toInt()) },
+			maxFileBytes: Long? = null,
+		) = hostErrors(
+			listOf(this.book, this.attachment),
+			JsonObject(listOfNotNull(book?.let { "book" to it }, attachment?.let { "attachment" to it }).toMap()),
+			files,
+			maxFileBytes = maxFileBytes,
+		)
+
+		assertEquals(mapOf("book" to FieldError.Required), errors(JsonNull))
+		assertEquals(mapOf("book" to FieldError.Required), errors(null, attachment = null))
+		assertEquals(emptyMap(), errors(file("Book One.zip"), file("anything.exe", key = "attachment")))
+		assertEquals(emptyMap(), errors(file("NOTES.MD", size = 1024 * 1024)))
+		assertEquals(mapOf("book" to FieldError.FileTooLarge(1)), errors(file("Book One.zip", size = 1024 * 1024 + 1)))
+		assertEquals(mapOf("book" to FieldError.FileTooLargeHere(3)), errors(file("Book One.zip"), maxFileBytes = 3))
+		assertEquals(mapOf("book" to FieldError.FileNotTaken(setOf("zip", "md"))), errors(file("Book One.rar")))
+		assertEquals(mapOf("book" to FieldError.FileNotTaken(setOf("zip", "md"))), errors(file("zip")))
+		assertEquals(
+			mapOf("book" to FieldError.NotAFile, "attachment" to FieldError.NotAFile),
+			errors(JsonPrimitive("Book One.zip"), Json.parseToJsonElement("""{"key": "attachment", "name": "a.zip", "extension": "zip"}""")),
+		)
+		// Picked for another field, or without its bytes, or with bytes of another size.
+		assertEquals(mapOf("book" to FieldError.NotAFile), errors(file("a.zip", key = "attachment"), files = mapOf("attachment" to ByteArray(4))))
+		assertEquals(mapOf("book" to FieldError.NotAFile), errors(file("a.zip"), files = emptyMap()))
+		assertEquals(mapOf("book" to FieldError.NotAFile), errors(file("a.zip"), files = mapOf("book" to ByteArray(5))))
+		assertEquals(
+			mapOf("attachment" to FieldError.FileTooLarge(8)),
+			errors(file("a.md"), file("big.bin", size = 8 * 1024 * 1024 + 1, key = "attachment")),
+		)
+	}
+
+	@Test
+	fun `a file is refused when picked by its size for the field, then for the plugin, then its extension`() {
+		assertEquals(FieldError.FileTooLarge(1), fileRefusal(book, "Book One.rar", 1024 * 1024 + 1L, maxFileBytes = 10))
+		assertEquals(FieldError.FileTooLargeHere(10), fileRefusal(book, "Book One.rar", 11, maxFileBytes = 10))
+		assertEquals(FieldError.FileNotTaken(setOf("zip", "md")), fileRefusal(book, "Book One.rar", 10, maxFileBytes = 10))
+		assertEquals(FieldError.FileNotTaken(setOf("zip", "md")), fileRefusal(book, "Makefile", 1, maxFileBytes = null))
+		assertNull(fileRefusal(book, "Book One.ZIP", 1024 * 1024L, maxFileBytes = null))
+		assertNull(fileRefusal(attachment, "Makefile", 0, maxFileBytes = 0))
+	}
+
+	@Test
+	fun `a file refused when picked shows under its field and keeps the one before, until another is picked`() = runTest {
+		val runner = runner()
+		runner.start(action(listOf(book, name), maxFileBytes = 100) { ActionReply() }, ActionPlace.Project, null)
+		runner.pick("book", "Book One.zip", ByteArray(4))
+		runner.pick("book", "Book Two.zip", ByteArray(101))
+
+		assertEquals(mapOf("book" to FieldError.FileTooLargeHere(100)), runner.page.errors)
+		assertEquals(file("Book One.zip"), runner.page.values["book"])
+		assertEquals(4, runner.page.files["book"]?.size)
+
+		runner.pick("book", "Book Two.rar", ByteArray(4))
+		assertEquals(mapOf("book" to FieldError.FileNotTaken(setOf("zip", "md"))), runner.page.errors)
+		runner.refuse("book", FieldError.FileUnreadable)
+		assertEquals(mapOf("book" to FieldError.FileUnreadable), runner.page.errors)
+
+		runner.pick("book", "Book Two.md", ByteArray(100))
+		assertEquals(emptyMap(), runner.page.errors)
+		assertEquals(file("Book Two.md", size = 100), runner.page.values["book"])
+
+		runner.change("book", JsonNull)
+		assertEquals(emptyMap(), runner.page.files)
+	}
+
+	@Test
+	fun `a file picked is sent to the action with its bytes, and not remembered for its next run`() = runTest {
+		val runner = runner()
+		val make = action(listOf(book, count)) { ActionReply() }
+		runner.start(make, ActionPlace.Project, null)
+		runner.press(null)
+		advanceUntilIdle()
+		assertTrue(calls.isEmpty())
+		assertEquals(mapOf("book" to FieldError.Required), runner.page.errors)
+
+		val bytes = byteArrayOf(1, 0, 2, 0)
+		runner.pick("book", "Book One.zip", bytes)
+		runner.change("count", JsonPrimitive(3))
+		runner.press(null)
+		advanceUntilIdle()
+		assertEquals(file("Book One.zip"), calls.single().input["book"])
+		assertEquals(setOf("book"), calls.single().files.keys)
+		assertContentEquals(bytes, calls.single().files["book"])
+
+		runner.start(make, ActionPlace.Project, null)
+		assertEquals(JsonObject(mapOf("book" to JsonNull, "count" to JsonPrimitive(3))), runner.page.values)
+		assertEquals(emptyMap(), runner.page.files)
+	}
+
+	@Test
+	fun `a kept run keeps a file's name as its answer, never the file, and resumes with it empty`() = runTest {
+		val action = action(listOf(book), keep = true) { ActionReply(ActionPage(fields = listOf(name), buttons = listOf(next))) }
+		val first = runner()
+		first.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		first.pick("book", "Book One.zip", ByteArray(4))
+		advanceUntilIdle()
+		assertEquals(JsonNull, saved?.values?.get("book"))
+
+		first.press(null)
+		advanceUntilIdle()
+		assertEquals(JsonPrimitive("Book One.zip"), saved?.answers?.values?.single { it.label == "Book" }?.value)
+		first.dismiss()
+		advanceUntilIdle()
+
+		val second = runner()
+		second.start(action(listOf(book), keep = true) { ActionReply() }, ActionPlace.Project, null)
+		advanceUntilIdle()
+		assertEquals(listOf("name"), second.page.page.fields.map { it.key })
+
+		// Back on a first page holding a file, as a kept session might, the file comes back empty.
+		store.save(key, ActionSession("1.0.0", ActionPage(fields = listOf(book)), JsonObject(mapOf("book" to file("a.zip"))), first = true, answers = emptyMap()))
+		val third = runner()
+		third.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		assertEquals(JsonNull, third.page.values["book"])
 	}
 
 	@Test
