@@ -60,15 +60,15 @@
 	<string name="timeline_choose_scene">Choisir une scène</string>
 	<string name="timeline_choose_entry">Choisir une entrée</string>
 	<string name="timeline_pick_scene_title">Lieu de la scène</string>
-	<string name="timeline_pick_entry_title">Place an encyclopedia event</string>
+	<string name="timeline_pick_entry_title">Placer un événement de l'encyclopédie</string>
 	<string name="timeline_subject_none">Rien de choisi pour l'instant</string>
 	<string name="timeline_references_header">Références</string>
 	<string name="timeline_references_add">+ Ajouter</string>
 	<string name="timeline_references_pick_title">Ajouter des références</string>
 	<string name="timeline_references_empty">Aucune référence</string>
 	<string name="timeline_references_remove">Supprimer la référence</string>
-	<string name="timeline_cast_header">Cast</string>
-	<string name="timeline_open_scene">Open scene</string>
+	<string name="timeline_cast_header">Distribution</string>
+	<string name="timeline_open_scene">Ouvrir la scène</string>
 	<string name="timeline_open_entry">Ouvrir l'entrée</string>
 	<string name="timeline_entry_subtitle">Événement de l'encyclopédie</string>
 	<string name="timeline_subject_missing">Sujet manquant</string>
@@ -140,7 +140,7 @@
 	<string name="timeline_preset_gregorian">Grégorien</string>
 	<string name="timeline_settings_epoch_label">Époque</string>
 	<string name="timeline_settings_epoch_placeholder">p. ex. le Débarquement</string>
-	<string name="timeline_settings_coarsest_label">Told in</string>
+	<string name="timeline_settings_coarsest_label">Échelle de temps</string>
 	<string name="timeline_settings_lanes_label">Ordre de la voie</string>
 	<string name="timeline_settings_lanes_caption">Faites glisser pour réorganiser. Une voie prend sa couleur en fonction de sa place dans cette liste.</string>
 	<string name="timeline_settings_lanes_empty">Aucune voie pour le moment. Donnez à une entrée une voie pour en ajouter une.</string>
@@ -148,13 +148,13 @@
 	<string name="timeline_mode_dialog_dated_message">Chaque entrée dans une chronologie datée a besoin d'une date. Les entrées sans, obtiennent des dates dans en fonction de leur ordre actuel.</string>
 	<string name="timeline_mode_dialog_space_evenly">Espacer uniformément par</string>
 	<string name="timeline_mode_dialog_manual_title">Basculer vers une chronologie manuelle</string>
-	<string name="timeline_mode_dialog_manual_message">The current date order becomes the manual order. Dates are kept, but no longer order the timeline.</string>
+	<string name="timeline_mode_dialog_manual_message">L'ordre actuel des dates devient l'ordre manuel. Les dates sont conservées, mais ne sont plus organisé dans la chronologie.</string>
 	<string name="timeline_mode_dialog_confirm">Permuter</string>
 	<string name="timeline_mode_dialog_cancel">Annuler</string>
 	<string name="timeline_preset_warning_label">Certaines dates ne correspondent pas</string>
 	<plurals name="timeline_preset_warning_message">
-		<item quantity="one">%1$d entry keeps its date as a label</item>
-		<item quantity="other">%1$d entries keep their date as a label</item>
+		<item quantity="one">%1$d entrée conserve sa date en tant qu'étiquette</item>
+		<item quantity="other">%1$d entrées conservent leurs dates en tant qu'étiquette</item>
 	</plurals>
 	<string name="timeline_preset_warning_confirm">Changer de calendrier</string>
 	<string name="timeline_preset_warning_cancel">Conserver le calendrier</string>
@@ -234,13 +234,13 @@
 	<string name="timeline_settings_edit">Modifier</string>
 	<string name="timeline_settings_editor_title">Modifier «%1$s»</string>
 	<string name="timeline_settings_editor_close">Fermer</string>
-	<string name="sync_conflict_timeline_rule_placement_taken">This scene or entry is already placed on that timeline; keep it on the other one.</string>
+	<string name="sync_conflict_timeline_rule_placement_taken">Cette scène ou entrée existe déjà dans cette chronologie ; choisissez en une autre.</string>
 	<plurals name="timeline_deleted_left_behind">
 		<item quantity="one">%1$d événement a été ignoré : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
 		<item quantity="other">%1$d événements ont été ignorés : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
 	</plurals>
 	<string name="timeline_tip_switcher_title">Plus d'une chronologie</string>
-	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
+	<string name="timeline_tip_switcher_body">Ces scènes ou entrées existent déjà dans cette chronologie ; choisissez en une autre.</string>
 	<string name="timeline_tip_peek_title">Appuyez et maintenez un événement</string>
 	<string name="timeline_tip_peek_body">Appuyez et maintenez un événement pour en afficher l'aperçu sans l'ouvrir.</string>
 	<string name="timeline_tip_hover_title">Survoler un événement</string>
