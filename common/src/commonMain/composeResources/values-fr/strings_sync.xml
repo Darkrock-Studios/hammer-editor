@@ -53,13 +53,13 @@
 	<string name="project_settings_spellcheck_encyclopedia_enable">Apprendre les noms du dictionnaire dans ce projet</string>
 	<string name="project_settings_spellcheck_encyclopedia_enable_hint">Désactivez pour garder les noms d'entrés en dehors du dictionnaire de vérification orthographique</string>
 	<string name="project_settings_dictionary_placeholder">Les mots que le correcteur orthographique devrait accepter dans ce projet</string>
-	<string name="project_settings_plugins_caption">A plugin turned off here shows no actions, checks, or export formats in this project. It stays on in your other projects, and on your other devices. Installing, removing, and setting up a plugin changes it for every project.</string>
+	<string name="project_settings_plugins_caption">Une extension désactivée ici ne réalise plus aucune action, vérification ou export de formats dans ce projet. Elle reste cependant active dans vos autres projets et sur vos autres appareils. L'installation, la suppression et la configuration d'une extension la modifie pour chaque projet.</string>
 	<string name="project_settings_plugins_pick_none">Aucune</string>
 	<string name="project_settings_sync_own_on">Synchronisé sur cet appareil</string>
 	<string name="project_settings_sync_own_off">Gardée sur cet appareil uniquement</string>
-	<string name="project_settings_sync_own_hint">Change this from the project's menu on the project list.</string>
+	<string name="project_settings_sync_own_hint">Changez ceci depuis le menu projet, dans la liste des projets.</string>
 	<string name="project_settings_sync_off_title">Arrêter la synchronisation de ce projet ?</string>
-	<string name="project_settings_sync_off_unaffected">Only this device stops syncing it. Your other devices and the server keep their copies and go on syncing as before.</string>
+	<string name="project_settings_sync_off_unaffected">Seul cet appareil arrête de le synchroniser. Vos autres appareils et le serveur gardent leurs copies et continuent à synchroniser comme avant.</string>
 	<string name="project_settings_sync_off_delete">Deleting it on this device will not delete it on the server, and while the server still has it, the next sync brings it back here. When you delete it, you can choose to delete the server copy too.</string>
 	<string name="project_settings_sync_off_confirm">Arrêter la synchronisation</string>
 	<string name="project_settings_sync_off_cancel">Continuer à synchroniser</string>
@@ -98,10 +98,10 @@
 	<string name="sync_conflict_encyclopedia_label_image">Image</string>
 	<string name="sync_conflict_encyclopedia_label_content">Contenu</string>
 	<string name="sync_conflict_encyclopedia_image_not_local">#%1$d </string>
-	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, not on this device yet</string>
+	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, n'est pas encore sur cet appareil</string>
 	<string name="sync_conflict_encyclopedia_label_tags">Étiquettes</string>
 	<string name="sync_conflict_title_scene_field_name">Nom</string>
-	<string name="sync_conflict_scene_name_unwritable">This scene name cannot be saved as a file</string>
+	<string name="sync_conflict_scene_name_unwritable">Le nom de cette scène ne peut pas être enregistré en tant que fichier</string>
 	<string name="sync_conflict_title_scene_field_content">Contenu de la scène</string>
 	<string name="sync_conflict_title_scene_field_outline">Résumé</string>
 	<string name="sync_conflict_title_scene_field_notes">Notes</string>
@@ -124,7 +124,7 @@
 	<string name="sync_conflict_title_timeline_event_field_end">Fin</string>
 	<string name="sync_conflict_title_timeline_event_field_references">Références</string>
 	<string name="sync_conflict_title_timeline_event_field_tags">Étiquettes</string>
-	<string name="sync_conflict_timeline_event_placement_no_text">Placements have no text</string>
+	<string name="sync_conflict_timeline_event_placement_no_text">Les placements n'ont pas de texte</string>
 	<string name="sync_conflict_timeline_event_date_hint">année=97 jour=210</string>
 	<string name="sync_conflict_timeline_event_invalid_date">Write the date as unit=number pairs, like year=97 day=210</string>
 	<string name="sync_conflict_timeline_event_milestone_toggle">Marquer comme une étape clé</string>
@@ -134,11 +134,11 @@
 	<string name="sync_conflict_timeline_rule_subject_is_reference">Le sujet ne peut pas aussi être une référence.</string>
 	<string name="sync_conflict_timeline_rule_self_reference">Un événement ne peut pas se référer lui-même.</string>
 	<string name="sync_conflict_timeline_rule_event_has_subject">Un événement ne peut pas avoir de sujet.</string>
-	<string name="sync_conflict_timeline_rule_placement_needs_subject">A placement needs a subject.</string>
-	<string name="sync_conflict_timeline_rule_placement_own_subject">A placement cannot be its own subject.</string>
-	<string name="sync_conflict_timeline_rule_placement_has_references">A placement cannot have references.</string>
-	<string name="sync_conflict_timeline_rule_placement_has_content">A placement cannot have content.</string>
-	<string name="sync_conflict_timeline_rule_placement_has_tags">A placement cannot have tags.</string>
+	<string name="sync_conflict_timeline_rule_placement_needs_subject">Un placement nécessite un sujet.</string>
+	<string name="sync_conflict_timeline_rule_placement_own_subject">Un placement ne peut pas être son propre sujet.</string>
+	<string name="sync_conflict_timeline_rule_placement_has_references">Un placement ne peut pas avoir de références.</string>
+	<string name="sync_conflict_timeline_rule_placement_has_content">Un placement ne peut pas avoir de contenu.</string>
+	<string name="sync_conflict_timeline_rule_placement_has_tags">Un placement ne peut pas avoir d'étiquettes.</string>
 	<string name="sync_conflict_timeline_rule_lane_blank">La piste ne peut pas être vide.</string>
 	<string name="sync_conflict_timeline_rule_lane_too_long">La piste est plus longue que %1$d caractères.</string>
 	<string name="sync_conflict_timeline_rule_title_too_long">Le titre est plus longu que %1$d caractères.</string>
@@ -207,14 +207,14 @@
 	<string name="sync_log_account_group_update_server_failure">Impossible de mettre à jour le groupe sur le serveur : %1$s</string>
 	<string name="sync_log_account_group_update_server_cycle">Group %1$s was not moved on the server: it would end up inside itself</string>
 	<string name="sync_log_account_group_update_server_too_deep">Group %1$s was not moved on the server: groups would nest too deeply</string>
-	<string name="sync_log_account_group_update_client_from_server_success">Updated group from server: %1$s</string>
-	<string name="sync_log_account_group_update_client_from_server_failure">Failed to update group from server: %1$s</string>
+	<string name="sync_log_account_group_update_client_from_server_success">Groupe mis à jour à partir du serveur : %1$s</string>
+	<string name="sync_log_account_group_update_client_from_server_failure">Impossible de mettre à jour le groupe depuis le serveur : %1$s</string>
 	<string name="sync_log_account_group_delete_server_success">Supprimer le groupe du serveur : %1$s</string>
-	<string name="sync_log_account_group_delete_server_failure">Failed to delete group on server: %1$s</string>
-	<string name="sync_log_account_group_delete_client_success">Deleted local group: %1$s</string>
-	<string name="sync_log_account_group_delete_client_failure">Failed to delete local group: %1$s</string>
-	<string name="sync_log_account_group_name_taken_client">Server group %1$s was created here as %2$s: a folder of that name already exists</string>
-	<string name="sync_log_account_group_skipped_parent_failed">Skipped group %1$s: its parent group could not be synced</string>
+	<string name="sync_log_account_group_delete_server_failure">Échec de la suppression du groupe sur le serveur : %1$s</string>
+	<string name="sync_log_account_group_delete_client_success">Groupe local supprimé : %1$s</string>
+	<string name="sync_log_account_group_delete_client_failure">Impossible de supprimer le groupe local : %1$s</string>
+	<string name="sync_log_account_group_name_taken_client">Le groupe de serveurs %1$s a été créé ici en tant que %2$s: un dossier de ce nom existe déjà</string>
+	<string name="sync_log_account_group_skipped_parent_failed">Groupe %1$s ignoré : son groupe parent n'a pas pu être synchronisé</string>
 	<string name="sync_log_account_group_in_use">Skipped group %1$s: a project in it is in use. Close it and sync again</string>
 	<string name="sync_log_begin_account">Synchronisation du compte…</string>
 	<string name="sync_log_begin_projects">Synchronisation des projets…</string>
