@@ -13,15 +13,15 @@
 	<string name="help_section_your_project">Votre projet</string>
 	<string name="help_section_syncing">Synchronisation</string>
 	<string name="help_section_sharing">Partage</string>
-	<string name="help_section_extending">Extending Hammer</string>
+	<string name="help_section_extending">Enrichir Hammer</string>
 	<string name="help_topic_what_is_hammer_title">Qu'est-ce que Hammer ?</string>
 	<string name="help_topic_what_is_hammer_blurb">Hammer est un outil pour écrire des histoires et les mondes dans lesquels elles vivent. Il en existe beaucoup, mais celui-ci est le vôtre. Open source, 100% local. Toutes les données sont de simples fichiers texte que vous pouvez ouvrir et regarder vous-même.</string>
 	<string name="help_topic_first_project_title">Votre premier projet</string>
-	<string name="help_topic_first_project_blurb">You can start by exploring the example Alice in Wonderland project. When you're ready to start your own, click the "New project" button on the Projects List screen. Here you can create a new empty project, or import an existing manuscript.</string>
+	<string name="help_topic_first_project_blurb">Vous pouvez commencer par explorer le projet de démonstration : "Alice in Wonderland". Lorsque vous êtes prêt à démarrer le vôtre, cliquez sur le bouton "Nouveau projet" sur l'écran de la liste des projets. C'est ici que vous pourrez créer un nouveau projet vide ou importer un manuscrit existant.</string>
 	<string name="help_topic_project_groups_title">Groupes de projets</string>
-	<string name="help_topic_project_groups_blurb">Groups are folders for organising your projects. Maybe group the three books of your next trilogy, or the stories for your writing class. Click the down arrow beside "New project" to make one.</string>
+	<string name="help_topic_project_groups_blurb">Les groupes sont des dossiers pour organiser vos projets. Vous pouvez, par exemple, regrouper trois livres de votre prochaine trilogie ou les histoires de votre classe d'écriture. Cliquez sur la flèche vers le bas à côté de "Nouveau projet" pour en créer un.</string>
 	<string name="help_topic_story_ideas_title">Idées d'histoire</string>
-	<string name="help_topic_story_ideas_blurb">A place outside any project to jot down ideas. Find it in the main navigation. When you're ready, you can turn an existing idea into a new project with one click.</string>
+	<string name="help_topic_story_ideas_blurb">Un lieu en dehors de tout projet pour noter vos idées. Trouvez-le dans la navigation principale. Lorsque vous êtes prêt, vous pouvez transformer une idée existante en un nouveau projet par un simple clic.</string>
 	<string name="help_topic_writing_scenes_title">Écrire une scène</string>
 	<string name="help_topic_writing_scenes_blurb">Scenes are the building blocks of your story, and they live in chapters on the Scenes screen. Add one with the + at the bottom of the list, and just start writing. You can group scenes together, and re-order them at any time.</string>
 	<string name="help_topic_outlining_title">Résumé de votre livre</string>
@@ -50,10 +50,10 @@
 	<string name="help_topic_sync_conflicts_blurb">If you change the same thing on two devices, Hammer won't guess which one you meant. It shows you both versions and lets you pick one, or edit it first. Nothing is lost until you decide.</string>
 	<string name="help_topic_sharing_stories_title">Partagez vos histoires</string>
 	<string name="help_topic_sharing_stories_blurb">Once a project syncs, you can share it from its page on the sync server's website. Send a private link to a few readers, or publish it for everyone.</string>
-	<string name="help_topic_requesting_editor_title">Requesting an editor</string>
-	<string name="help_topic_requesting_editor_blurb">Want a second pair of eyes? Invite an editor by email from the story's page on the sync server. They mark up your scenes right in their browser, no account needed, and you accept or reject each suggestion.</string>
+	<string name="help_topic_requesting_editor_title">Demander une édition</string>
+	<string name="help_topic_requesting_editor_blurb">Besoin d'un regard extérieur ? Invitez un éditeur par e-mail depuis la page histoire du serveur de synchronisation. Il annote vos scènes directement dans son navigateur, aucun compte n'est nécessaire et vous pouvez accepter ou rejeter chaque suggestion.</string>
 	<string name="help_topic_coauthoring_title">Corédaction</string>
-	<string name="help_topic_coauthoring_blurb">Writing with a partner? Invite them from the story's page on the sync server, as long as they have an account on the same server. Once they accept, the project syncs to their devices as well.</string>
+	<string name="help_topic_coauthoring_blurb">Écrire avec un partenaire ? Invitez-le depuis la page histoire du serveur de synchronisation, à condition qu'il ait un compte sur le même serveur. Une fois qu'il a accepté, le projet se synchronise également à ses appareils.</string>
 	<string name="help_topic_plugins_title">Extensions</string>
 	<string name="help_topic_plugins_blurb">Les extensions ajoutent des outils supplémentaires à Hammer, comme la vérification de grammaire et les nouveaux formats d'exportation. Trouvez et installez-les dans Paramètres, dans l'onglet Extensions.</string>
 </resources>
