@@ -6,7 +6,7 @@
 	<string name="ideas_list_empty">Vous n'avez déposé aucune de vos idées pour le moment. Une petite étincelle peut être le début de toutes choses.</string>
 	<string name="ideas_list_empty_archived">Aucune idée archivée.</string>
 	<string name="ideas_load_failed_label">COULDN'T READ IDEAS</string>
-	<string name="ideas_load_failed_message">Hammer couldn't read your ideas folder, so this list may be out of date or incomplete. Check that the folder exists and is accessible.</string>
+	<string name="ideas_load_failed_message">Hammer n'a pas réussi à lire votre dossier d'idées, cette liste peut donc être obsolète ou incomplète. Vérifiez que le dossier existe et est accessible.</string>
 	<string name="ideas_word_count_short">%1$d M</string>
 	<string name="ideas_tag_count_short">%1$d Étiquettes</string>
 	<string name="ideas_search_placeholder">Rechercher mes idées</string>
@@ -62,7 +62,7 @@
 	<string name="ideas_delete_dialog_message">Cette action est irréversible.</string>
 	<string name="ideas_delete_dialog_confirm">Supprimer</string>
 	<string name="ideas_discard_dialog_title">Annuler vos modifications ?</string>
-	<string name="ideas_discard_dialog_message">Your edits to this idea haven't been saved.</string>
+	<string name="ideas_discard_dialog_message">Vos modifications de cette idée n'ont pas été enregistrées.</string>
 	<string name="ideas_discard_dialog_confirm">Abandonner</string>
 	<string name="ideas_discard_dialog_keep">Continuer à éditer</string>
 	<string name="ideas_dialog_cancel">Annuler</string>
@@ -80,7 +80,7 @@
 	<string name="sync_log_ideas_conflict">Conflit détecté pour l'idée : %1$s</string>
 	<string name="sync_log_ideas_conflict_resolved">Conflit résolu pour l'idée : %1$s</string>
 	<string name="sync_log_ideas_conflict_skipped">Conflit laissé non résolu pour l'idée : %1$s</string>
-	<string name="ideas_conflict_title">Story idea conflict</string>
+	<string name="ideas_conflict_title">Conflit d'idées d'histoire</string>
 	<string name="ideas_conflict_field_title">Titre</string>
 	<string name="ideas_conflict_field_tags">Étiquettes</string>
 	<string name="ideas_conflict_field_content">Contenu</string>
