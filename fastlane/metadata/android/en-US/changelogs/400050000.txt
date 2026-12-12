@@ -1,0 +1,4 @@
+- Remove unused Android permissions
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v4.0.4+google-play+fdroid
