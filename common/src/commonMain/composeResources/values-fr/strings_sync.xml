@@ -2,7 +2,7 @@
 <resources>
 	<string name="sync_project_dialog_title">Projets synchronisés</string>
 	<string name="sync_project_dialog_percent">%1$d%</string>
-	<string name="sync_conflict_use_version">Use this version</string>
+	<string name="sync_conflict_use_version">Utiliser cette version</string>
 	<string name="sync_conflict_scene_title">Conflit de scène</string>
 	<string name="sync_conflict_scene_draft_title">Scene draft conflict</string>
 	<string name="sync_conflict_note_title">Conflit de note</string>
@@ -67,7 +67,7 @@
 	<string name="project_settings_sync_shared_off">It is no longer shared with you, so this copy stays on this device and does not sync. It syncs again if you are invited back.</string>
 	<string name="project_settings_folio_caption">Paramètres du projet · %1$s</string>
 	<string name="project_settings_folio_section_count">§§ %1$d</string>
-	<string name="sync_conflict_project_data_title">Project settings conflict</string>
+	<string name="sync_conflict_project_data_title">Conflit de paramètres du projet</string>
 	<string name="sync_conflict_project_data_explanation">Pick a side for each field. Local is what you have on this device; Remote is what was synced from another device.</string>
 	<string name="sync_conflict_project_data_field_author">Nom de l'auteur</string>
 	<string name="sync_conflict_project_data_field_theme">Thème du projet</string>
@@ -86,7 +86,7 @@
 	<string name="sync_conflict_project_data_field_timelines">Chronologie</string>
 	<string name="sync_conflict_project_data_timeline_manual">manuel</string>
 	<string name="sync_conflict_project_data_timeline_dated">datée</string>
-	<string name="sync_conflict_project_data_timeline_calendar_story">Story calendar</string>
+	<string name="sync_conflict_project_data_timeline_calendar_story">Calendrier de l'histoire</string>
 	<string name="sync_conflict_project_data_timeline_calendar_gregorian">Calendrier grégorien</string>
 	<string name="sync_conflict_project_data_timeline_coarsest_unit">de %1$s</string>
 	<plurals name="sync_conflict_project_data_timeline_lanes">
@@ -193,9 +193,9 @@
 	<string name="sync_log_account_project_delete_kept_excluded">Project %1$s was deleted on the server but does not sync on this device, so it is kept here. Turning sync on will upload it as a new project</string>
 	<string name="sync_log_account_project_delete_reminted">Project %1$s was deleted on the server, but sync was just turned on here, so it is kept and uploaded as a new project</string>
 	<string name="sync_log_account_project_move_server_success">Moved project on server: %1$s</string>
-	<string name="sync_log_account_project_move_server_failure">Failed to move project on server: %1$s</string>
+	<string name="sync_log_account_project_move_server_failure">Impossible de déplacer le projet sur le serveur : %1$s</string>
 	<string name="sync_log_account_project_move_client_from_server_success">Moved project from server: %1$s</string>
-	<string name="sync_log_account_project_move_client_from_server_failure">Failed to move project from server: %1$s</string>
+	<string name="sync_log_account_project_move_client_from_server_failure">Impossible de déplacer le projet du serveur: %1$s</string>
 	<string name="sync_log_account_project_move_client_group_missing">Project %1$s belongs in a group this device does not have yet, so it was placed in the nearest one it has</string>
 	<string name="sync_log_account_group_create_server_success">Created group on server: %1$s</string>
 	<string name="sync_log_account_group_create_server_failure">Failed to create group on server: %1$s</string>
@@ -203,13 +203,13 @@
 	<string name="sync_log_account_group_create_client_failure">Failed to create local group from server: %1$s</string>
 	<string name="sync_log_account_group_adopt_server">Group %1$s joined the server group of the same name</string>
 	<string name="sync_log_account_group_id_reminted">Group %1$s: its ID belongs to another account, assigned it a new one</string>
-	<string name="sync_log_account_group_update_server_success">Updated group on server: %1$s</string>
-	<string name="sync_log_account_group_update_server_failure">Failed to update group on server: %1$s</string>
+	<string name="sync_log_account_group_update_server_success">Mettre à jour le groupe sur le serveur : %1$s</string>
+	<string name="sync_log_account_group_update_server_failure">Impossible de mettre à jour le groupe sur le serveur : %1$s</string>
 	<string name="sync_log_account_group_update_server_cycle">Group %1$s was not moved on the server: it would end up inside itself</string>
 	<string name="sync_log_account_group_update_server_too_deep">Group %1$s was not moved on the server: groups would nest too deeply</string>
 	<string name="sync_log_account_group_update_client_from_server_success">Updated group from server: %1$s</string>
 	<string name="sync_log_account_group_update_client_from_server_failure">Failed to update group from server: %1$s</string>
-	<string name="sync_log_account_group_delete_server_success">Deleted group on server: %1$s</string>
+	<string name="sync_log_account_group_delete_server_success">Supprimer le groupe du serveur : %1$s</string>
 	<string name="sync_log_account_group_delete_server_failure">Failed to delete group on server: %1$s</string>
 	<string name="sync_log_account_group_delete_client_success">Deleted local group: %1$s</string>
 	<string name="sync_log_account_group_delete_client_failure">Failed to delete local group: %1$s</string>
@@ -274,17 +274,17 @@
 	<string name="protocol_mismatch_title_server">Le serveur de synchronisation n'est pas à jour</string>
 	<string name="protocol_mismatch_body_client">Cette version de Hammer ne peut plus se synchroniser avec le serveur. Mettez à jour vers la dernière version pour continuer à synchroniser votre travail.</string>
 	<string name="protocol_mismatch_body_server">Le serveur de synchronisation utilise un protocole plus ancien que cette application. Le serveur doit être mis à jour pour que la synchronisation fonctionne à nouveau.</string>
-	<string name="protocol_mismatch_latest_version">Latest version: %1$s</string>
-	<string name="protocol_mismatch_current_version">You have: %1$s</string>
+	<string name="protocol_mismatch_latest_version">Dernière version : %1$s</string>
+	<string name="protocol_mismatch_current_version">Actuellement : %1$s</string>
 	<string name="protocol_mismatch_open_release_button">Obtenir la mise à jour</string>
 	<string name="protocol_mismatch_dismiss_button">Ignorer</string>
 	<string name="reauth_title">Se connecter</string>
-	<string name="reauth_explanation">Your sign-in to the sync server has expired. Enter your password to keep syncing.</string>
+	<string name="reauth_explanation">Votre connexion au serveur de synchronisation a expiré. Entrez votre mot de passe pour continuer à synchroniser.</string>
 	<string name="reauth_server_url">Adresse</string>
 	<string name="reauth_server_email">E-mail</string>
 	<string name="server_setup_help_title">À propos des serveurs de synchronisation</string>
 	<string name="server_setup_help_intro">A sync server keeps your projects in step across your devices. Run your own, or use the official one.</string>
-	<string name="server_setup_help_official_header">The official server</string>
+	<string name="server_setup_help_official_header">Le serveur officiel</string>
 	<string name="server_setup_help_note_caption">NOTE</string>
 	<string name="server_setup_help_official_body">hammer.ink est fourni avec un abonnement Patreon.</string>
 	<string name="server_setup_help_patreon_link">Patreon</string>
@@ -302,7 +302,7 @@
 	<string name="project_settings_enter_to_add_word">Appuyez sur Entrée pour ajouter un mot.</string>
 	<string name="project_settings_goal_row">Objectif</string>
 	<string name="project_settings_goal_words_per">mots par</string>
-	<string name="project_settings_goal_per_day">About %1$d words a day.</string>
+	<string name="project_settings_goal_per_day">Environ %1$d mots par jour.</string>
 	<string name="project_settings_edit_ellipsis">Modifier…</string>
 	<string name="project_settings_pick_ellipsis">Choisir…</string>
 	<string name="project_settings_dictionary_title">Dictionnaire du projet</string>
