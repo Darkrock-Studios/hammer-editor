@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -56,11 +57,15 @@ import coil3.compose.AsyncImage
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.markdown.countWords
 import com.darkrockstudios.apps.hammer.common.components.encyclopedia.BrowseEntries
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.CARD_TEXT_LIMIT
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.CardFade
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.CardMaxHeight
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdMonoLabel
 import com.darkrockstudios.apps.hammer.common.compose.images.rememberImageRequest
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTagChip
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTypeStamp
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdTypographicHero
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.fadeOverflow
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.rememberMarkdownPreview
 import com.darkrockstudios.apps.hammer.common.compose.rememberIoDispatcher
@@ -81,6 +86,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val HeroHeight = 200.dp
+
+/** The hero plus the same body budget a note card gets. */
+private val EntryCardMaxHeight = HeroHeight + CardMaxHeight
 
 fun encyclopediaEntryTag(id: Int) = "encyclopedia-entry-$id"
 
@@ -150,6 +158,7 @@ internal fun EncyclopediaEntryItem(
 		Column(
 			modifier = modifier
 				.fillMaxWidth()
+				.heightIn(max = EntryCardMaxHeight)
 				.background(MaterialTheme.colorScheme.surfaceContainerLow)
 				.border(width = Dp.Hairline, color = ruleColor, shape = RectangleShape)
 				.sharedElement(
@@ -275,7 +284,12 @@ internal fun EncyclopediaEntryItem(
 
 			// Body — title (only when image hero — the typographic hero
 			// already shows the name) and the description.
-			Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+			Column(
+				modifier = Modifier
+					// Takes what the bounded card has left once the hero, tags and footer are measured.
+					.weight(1f, fill = false)
+					.padding(horizontal = 16.dp),
+			) {
 				if (hasImage == true) {
 					Text(
 						text = entryDef.name,
@@ -306,10 +320,11 @@ internal fun EncyclopediaEntryItem(
 						CircularProgressIndicator()
 					}
 				} else if (content != null) {
-					val previewMarkdown = rememberMarkdownPreview(content.text)
+					val previewMarkdown = rememberMarkdownPreview(content.text, CARD_TEXT_LIMIT)
 					MarkdownView(
 						markdown = previewMarkdown,
 						modifier = Modifier
+							.weight(1f, fill = false)
 							.fillMaxWidth()
 							.padding(
 								top = if (hasImage == true) 0.dp else 14.dp,
@@ -320,7 +335,8 @@ internal fun EncyclopediaEntryItem(
 									key = "encyclopedia-text-${entryDef.id}",
 								),
 								animatedVisibilityScope = animatedVisibilityScope,
-							),
+							)
+							.fadeOverflow(CardFade),
 					)
 				} else {
 					Text(

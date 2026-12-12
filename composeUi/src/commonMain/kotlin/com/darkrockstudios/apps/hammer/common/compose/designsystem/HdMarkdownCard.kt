@@ -197,13 +197,13 @@ const val CARD_TEXT_LIMIT = 2000
 /** The tallest a card that shows images grows. */
 val CardMaxHeight = 480.dp
 
-private val CardFade = 48.dp
+internal val CardFade = 48.dp
 
 /**
  * Measures the content at its full height but takes no more than it is given, clipping the rest and
  * fading out the bottom [fade] when it overflows.
  */
-private fun Modifier.fadeOverflow(fade: Dp): Modifier = this then FadeOverflowElement(fade)
+internal fun Modifier.fadeOverflow(fade: Dp): Modifier = this then FadeOverflowElement(fade)
 
 private data class FadeOverflowElement(val fade: Dp) : ModifierNodeElement<FadeOverflowNode>() {
 	override fun create() = FadeOverflowNode(fade)
