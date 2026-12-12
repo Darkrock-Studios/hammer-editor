@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.0.4] - 2026-12-12
+
+- Remove unused Android permissions
+
+
 ## [4.0.3] - 2026-12-8
 
 - Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren't edited in

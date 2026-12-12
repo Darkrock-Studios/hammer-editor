@@ -2,6 +2,7 @@ package com.darkrockstudios.build
 
 // Use legacy java.text date formatting to avoid Kotlin/Gradle embedded version or Android API constraints
 import com.formdev.flatlaf.FlatDarculaLaf
+import com.formdev.flatlaf.util.UIScale
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -233,7 +234,8 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 		val frame = JFrame()
 		frame.defaultCloseOperation = JFrame.DISPOSE_ON_CLOSE
 		// The fixed sections take the height they need; this leaves the changelog editor ~250px.
-		frame.setSize(620, 1080)
+		val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+		frame.setSize(UIScale.scale(620), minOf(UIScale.scale(1080), screen.height))
 
 		fun refreshTitle() {
 			frame.title = "Prepare Release — $curSemVar → $newSemVar"
@@ -257,8 +259,8 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 		val normalColor: Color = UIManager.getColor("Label.foreground") ?: Color.LIGHT_GRAY
 		val editedColor = Color(0xE0, 0x9B, 0x2B)
 		val errorColor = Color(0xD0, 0x4A, 0x4A)
-		val tagFontBig = Font(Font.MONOSPACED, Font.BOLD, 18)
-		val tagFontWarn = Font(Font.MONOSPACED, Font.ITALIC, 14)
+		val tagFontBig = Font(Font.MONOSPACED, Font.BOLD, UIScale.scale(18))
+		val tagFontWarn = Font(Font.MONOSPACED, Font.ITALIC, UIScale.scale(14))
 
 		val tagLabel = JLabel().apply {
 			font = tagFontBig
@@ -266,7 +268,7 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 			alignmentX = Component.LEFT_ALIGNMENT
 		}
 		val commitButton = JButton("Commit Changes").apply {
-			font = font.deriveFont(Font.BOLD, 14f)
+			font = font.deriveFont(Font.BOLD, UIScale.scale(14f))
 		}
 
 		// Editors, previews and tabs are declared up here so the refresh below can
@@ -289,7 +291,7 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 			lineWrap = true
 			wrapStyleWord = true
 			rows = 6
-			font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+			font = Font(Font.MONOSPACED, Font.PLAIN, UIScale.scale(12))
 		}
 		fun counterLabel() = JLabel().apply {
 			font = font.deriveFont(font.size - 1f)
@@ -497,7 +499,7 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 		fun labelPair(label: String, value: JComponent): JPanel = JPanel().apply {
 			layout = FlowLayout(FlowLayout.LEFT, 12, 0)
 			alignmentX = Component.LEFT_ALIGNMENT
-			add(JLabel(label).apply { preferredSize = Dimension(70, preferredSize.height) })
+			add(JLabel(label).apply { preferredSize = Dimension(UIScale.scale(70), preferredSize.height) })
 			add(value)
 		}
 
@@ -506,7 +508,7 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 
 		versionSection.add(labelPair(
 			"Current",
-			JLabel(curSemVar.toString()).apply { font = Font(Font.MONOSPACED, Font.PLAIN, 14) },
+			JLabel(curSemVar.toString()).apply { font = Font(Font.MONOSPACED, Font.PLAIN, UIScale.scale(14)) },
 		))
 
 		val optionMajor = JRadioButton("Major")
@@ -519,7 +521,7 @@ fun configureRelease(currentSemVarStr: String, lastReleaseChangelog: String? = n
 		versionSection.add(labelPair("Type", typeRow))
 
 		val newVersionLabel = JLabel(newSemVar.toString()).apply {
-			font = Font(Font.MONOSPACED, Font.BOLD, 14)
+			font = Font(Font.MONOSPACED, Font.BOLD, UIScale.scale(14))
 		}
 		versionSection.add(labelPair("New", newVersionLabel))
 

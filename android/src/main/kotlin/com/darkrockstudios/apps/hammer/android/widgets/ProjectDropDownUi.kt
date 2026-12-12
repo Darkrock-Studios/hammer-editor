@@ -8,6 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +49,7 @@ fun ProjectDropDownUi(projects: List<ProjectDef>, onProjectSelected: (ProjectDef
 	) {
 		Column(
 			modifier = Modifier
-				.menuAnchor()
+				.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
 				.fillMaxWidth()
 		) {
 			HdMonoLabel(text = stringResource(R.string.note_widget_dialog_projects_dropdown))

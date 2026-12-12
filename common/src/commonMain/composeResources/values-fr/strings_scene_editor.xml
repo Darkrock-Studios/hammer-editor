@@ -29,7 +29,7 @@
 	<string name="discard_buffer_dialog_title">Discard changes to “%1$s”?</string>
 	<string name="discard_buffer_dialog_message">This drops your unsaved edits and reloads the last saved version.</string>
 	<string name="discard_buffer_dialog_confirm">Abandonner</string>
-	<string name="discard_buffer_dialog_cancel">Keep editing</string>
+	<string name="discard_buffer_dialog_cancel">Continuer à éditer</string>
 	<string name="archived_scenes_dialog_title">Archived scenes</string>
 	<string name="archived_scenes_empty">Aucune scène archivée</string>
 	<string name="archived_scenes_restore_button">Restaurer</string>
@@ -79,4 +79,10 @@
 	<string name="scene_editor_metadata_tags_add_dialog_field_label">Tags, separated by spaces</string>
 	<string name="scene_editor_no_scene_selected">Pick a scene to start writing.</string>
 	<string name="default_draft_name">Nouveau brouillon</string>
+	<string name="scene_editor_tip_drafts_title">Keep a draft</string>
+	<string name="scene_editor_tip_drafts_body">Choose New Draft here to save a version of this scene before a big rewrite. View Drafts compares them and restores an older one.</string>
+	<string name="scene_editor_tip_focus_mode_title">Write without distractions</string>
+	<string name="scene_editor_tip_focus_mode_body">Focus mode fills the screen with just this scene. Close it to come back here.</string>
+	<string name="scene_editor_tip_format_menu_title">Find and text size</string>
+	<string name="scene_editor_tip_format_menu_body">Find and replace and the text size controls are in this menu.</string>
 </resources>

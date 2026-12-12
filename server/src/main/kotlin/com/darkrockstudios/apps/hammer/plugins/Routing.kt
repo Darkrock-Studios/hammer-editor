@@ -11,8 +11,8 @@ import com.darkrockstudios.apps.hammer.project.projectRoutes
 import com.darkrockstudios.apps.hammer.projects.projectsRoutes
 import com.darkrockstudios.apps.hammer.services.servicesRoutes
 import com.darkrockstudios.apps.hammer.storyideas.ideasRoutes
-import com.github.aymanizz.ktori18n.R
-import com.github.aymanizz.ktori18n.t
+import com.darkrockstudios.apps.hammer.plugins.R
+import com.darkrockstudios.apps.hammer.plugins.t
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.response.*

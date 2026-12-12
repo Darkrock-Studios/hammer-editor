@@ -167,4 +167,12 @@
 		<item quantity="many">across %1$d chapters</item>
 		<item quantity="other">across %1$d chapters</item>
 	</plurals>
+	<string name="project_home_tip_export_title">Export your story</string>
+	<string name="project_home_tip_help_title">Help is in this menu</string>
+	<string name="project_home_tip_help_body">Choose Help for a guide to this screen, with tutorials and every other topic.</string>
+	<string name="project_home_tip_settings_title">Settings for this project</string>
+	<string name="project_home_tip_settings_body">Language, spell check words, plugins and syncing are set per project, here.</string>
+	<string name="project_home_tip_images_title">Your images</string>
+	<string name="project_home_tip_images_body">Browse every image in this project, add more, or filter to the ones nothing uses yet.</string>
+	<string name="project_home_tip_export_body">Choose Export Story in this menu to save the project as a manuscript or in another format.</string>
 </resources>

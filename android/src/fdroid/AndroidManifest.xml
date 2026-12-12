@@ -14,14 +14,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:tools="http://schemas.android.com/tools">
 
+	<!--
+		Every permission the app ships must be declared in this file. The build fails when a dependency
+		merges in one that isn't (see VerifyManifestPermissions in buildSrc).
+	-->
 	<uses-permission android:name="android.permission.INTERNET"/>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 	<uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
 	<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 	<!-- Nightly sync progress. -->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- WorkManager: wake locks while syncing, and rescheduling work after a reboot. -->
+	<uses-permission android:name="android.permission.WAKE_LOCK"/>
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 	<!-- WorkManager merges this in, but nothing here runs a foreground service, and Play asks for a declaration. -->
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+	<!-- chasm's dexter library has no targetSdkVersion, so the merger implies this for it. Nothing here needs it. -->
+	<uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove"/>
 
 	<!-- Public-storage projects (F-Droid only) -->
 	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>

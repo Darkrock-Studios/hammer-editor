@@ -8,7 +8,7 @@
 	<string name="help_watch_all">Watch all tutorials</string>
 	<string name="help_all_topics">All help topics</string>
 	<string name="help_section_getting_started">Getting started</string>
-	<string name="help_section_writing">Writing</string>
+	<string name="help_section_writing">Écrire</string>
 	<string name="help_section_worldbuilding">Univers</string>
 	<string name="help_section_your_project">Your project</string>
 	<string name="help_section_syncing">Synchronisation</string>
@@ -54,6 +54,6 @@
 	<string name="help_topic_requesting_editor_blurb">Want a second pair of eyes? Invite an editor by email from the story's page on the sync server. They mark up your scenes right in their browser, no account needed, and you accept or reject each suggestion.</string>
 	<string name="help_topic_coauthoring_title">Co-authoring</string>
 	<string name="help_topic_coauthoring_blurb">Writing with a partner? Invite them from the story's page on the sync server, as long as they have an account on the same server. Once they accept, the project syncs to their devices as well.</string>
-	<string name="help_topic_plugins_title">Plugins</string>
+	<string name="help_topic_plugins_title">Extensions</string>
 	<string name="help_topic_plugins_blurb">Plugins add extra tools to Hammer, like grammar checks and new export formats. Find and install them in Settings, on the Plugins tab.</string>
 </resources>

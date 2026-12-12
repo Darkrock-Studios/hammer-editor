@@ -1,8 +1,8 @@
 package com.darkrockstudios.apps.hammer.utilities
 
-import com.github.aymanizz.ktori18n.DEFAULT_RESOURCE_BUNDLE
-import com.github.aymanizz.ktori18n.R
-import com.github.aymanizz.ktori18n.t
+import com.darkrockstudios.apps.hammer.plugins.DEFAULT_RESOURCE_BUNDLE
+import com.darkrockstudios.apps.hammer.plugins.R
+import com.darkrockstudios.apps.hammer.plugins.t
 import io.ktor.server.application.*
 import org.jetbrains.annotations.PropertyKey
 import kotlin.contracts.ExperimentalContracts

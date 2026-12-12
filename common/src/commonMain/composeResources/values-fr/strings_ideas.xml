@@ -61,10 +61,10 @@
 	<string name="ideas_delete_dialog_title">Delete this idea?</string>
 	<string name="ideas_delete_dialog_message">This can't be undone.</string>
 	<string name="ideas_delete_dialog_confirm">Supprimer</string>
-	<string name="ideas_discard_dialog_title">Discard your changes?</string>
+	<string name="ideas_discard_dialog_title">Annuler vos modifications ?</string>
 	<string name="ideas_discard_dialog_message">Your edits to this idea haven't been saved.</string>
 	<string name="ideas_discard_dialog_confirm">Abandonner</string>
-	<string name="ideas_discard_dialog_keep">Keep editing</string>
+	<string name="ideas_discard_dialog_keep">Continuer à éditer</string>
 	<string name="ideas_dialog_cancel">Annuler</string>
 	<string name="sync_log_ideas_begin">Synchronisation des idées d'histoire</string>
 	<string name="sync_log_ideas_unchanged">Idées d'histoire inchangées — ignorées</string>

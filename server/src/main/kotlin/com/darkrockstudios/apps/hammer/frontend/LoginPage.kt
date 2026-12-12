@@ -16,8 +16,8 @@ import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import com.darkrockstudios.apps.hammer.plugin.NoticeSlot
 import com.darkrockstudios.apps.hammer.plugin.activeAllowedUsersSource
 import com.darkrockstudios.apps.hammer.plugin.putAllowedUsersNotice
-import com.github.aymanizz.ktori18n.R
-import com.github.aymanizz.ktori18n.t
+import com.darkrockstudios.apps.hammer.plugins.R
+import com.darkrockstudios.apps.hammer.plugins.t
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.mustache.*
 import io.ktor.server.plugins.origin
