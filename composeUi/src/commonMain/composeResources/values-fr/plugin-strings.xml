@@ -38,7 +38,7 @@
 	<string name="plugin_install_deletes">Suppression, ne peut pas être annulée</string>
 	<string name="plugin_install_http">Envoyez ce que vous écrivez sur Internet</string>
 	<string name="plugin_install_user_host">To the address you enter in “%1$s”</string>
-	<string name="plugin_install_hammer_server">Send what you write to these services on your sync server, signed in as you</string>
+	<string name="plugin_install_hammer_server">Envoyez ce que vous écrivez à ces services sur votre serveur de synchronisation, en votre nom</string>
 	<string name="plugin_install_user_hosts">With “%1$s” on in its settings, to the address you enter in “%2$s”</string>
 	<string name="plugin_setting_danger">Risky: this lets the plugin send what you write somewhere Hammer cannot vouch for.</string>
 	<string name="plugin_install_no_access">Ne demande aucun accès à vos projets.</string>
@@ -83,6 +83,15 @@
 	<string name="plugin_action_not_an_option">Aucune des options</string>
 	<string name="plugin_action_entity_missing">Plus dans le projet</string>
 	<string name="plugin_action_entity_not_taken">Not one this can take</string>
+	<string name="plugin_action_file_choose">Choisir un fichier</string>
+	<string name="plugin_action_file_picked">%1$s (%2$s)</string>
+	<string name="plugin_action_file_reading">Lecture en cours…</string>
+	<string name="plugin_action_file_clear">Effacer</string>
+	<string name="plugin_action_file_too_large">Dépasse les %1$d Mo</string>
+	<string name="plugin_action_file_too_large_here">Too large to read on this device; at most %1$s here</string>
+	<string name="plugin_action_file_not_taken">Not a type this can take. Use %1$s.</string>
+	<string name="plugin_action_file_not_a_file">Ce n'est pas un fichier</string>
+	<string name="plugin_action_file_unreadable">Ce fichier n'a pas pu être lu</string>
 	<string name="plugin_action_open_missing">What the action meant to open is not in the project</string>
 	<string name="plugin_action_keep_failed">Could not save what you entered here. The log has the details.</string>
 	<string name="plugin_action_keep_set_aside">What was saved of this action could not be read, so it starts afresh. The saved file is kept, and the log says where.</string>
