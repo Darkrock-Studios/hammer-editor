@@ -24,7 +24,7 @@
 	<string name="action_story_prev_group">Groupe précédent</string>
 	<string name="action_story_toggle_outline">Aperçu du résumé</string>
 	<string name="action_story_toggle_scene_info">Infos scène</string>
-	<string name="action_story_focus_mode">Mode Focus</string>
+	<string name="action_story_focus_mode">Mode Concentration</string>
 	<string name="action_story_reading_mode">Mode lecture</string>
 	<string name="action_story_new_draft">Enregistrer comme brouillon</string>
 	<string name="action_story_view_drafts">Voir les brouillons</string>
