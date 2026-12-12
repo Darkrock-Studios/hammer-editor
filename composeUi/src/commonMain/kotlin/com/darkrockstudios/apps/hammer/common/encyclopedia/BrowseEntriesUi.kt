@@ -76,7 +76,6 @@ import com.darkrockstudios.apps.hammer.encyclopedia_search_clear_button
 import com.darkrockstudios.apps.hammer.encyclopedia_search_hint
 import com.darkrockstudios.apps.hammer.notes_search_button
 import com.darkrockstudios.apps.hammer.notes_search_close
-import kotlinx.coroutines.CoroutineScope
 import com.darkrockstudios.apps.hammer.common.compose.focus.PaneId
 import com.darkrockstudios.apps.hammer.common.compose.focus.ListCursorState
 import com.darkrockstudios.apps.hammer.common.compose.focus.keyboardListNavigation
@@ -96,7 +95,6 @@ const val ENTRIES_GRID_TAG = "entries-grid"
 @Composable
 fun BrowseEntriesUi(
 	component: BrowseEntries,
-	scope: CoroutineScope,
 	viewEntry: (EntryDef) -> Unit,
 	sharedTransitionScope: SharedTransitionScope,
 	animatedVisibilityScope: AnimatedVisibilityScope,
@@ -258,7 +256,6 @@ fun BrowseEntriesUi(
 						modifier = Modifier.listCursorItem(cursor, entryDef.id),
 						component = component,
 						viewEntry = viewEntry,
-						scope = scope,
 						sharedTransitionScope = sharedTransitionScope,
 						animatedVisibilityScope = animatedVisibilityScope,
 						activeTags = activeTagSet,
