@@ -27,8 +27,8 @@
 	<string name="projects_list_sort_label">Tri</string>
 	<string name="projects_list_sort_recently_opened">Ouvert récemment</string>
 	<string name="projects_list_opened_format">Ouvrir %1$s</string>
-	<string name="projects_list_opened_inline_format">opened %1$s</string>
-	<string name="projects_list_sort_least_recent">Least recent</string>
+	<string name="projects_list_opened_inline_format">ouvrir %1$s</string>
+	<string name="projects_list_sort_least_recent">Moins récent</string>
 	<string name="projects_list_sort_newest">Plus récent</string>
 	<string name="projects_list_sort_oldest">Plus ancien</string>
 	<string name="projects_list_sort_longest">Plus long</string>
@@ -65,7 +65,7 @@
 	<string name="leave_project_title">Quitter le projet</string>
 	<string name="leave_project_owner_untouched">%1$s's copy is not touched: the project stays on the server, and anyone else it is shared with keeps syncing it.</string>
 	<string name="leave_project_owner_untouched_unnamed">The owner's copy is not touched: the project stays on the server, and anyone else it is shared with keeps syncing it.</string>
-	<string name="leave_project_copy_kept">Your copy stays on this device and stops syncing. It syncs again if you are invited back. To remove it, delete it.</string>
+	<string name="leave_project_copy_kept">Votre copie reste sur cet appareil et arrête de synchroniser. Elle se synchronise à nouveau si vous êtes invité. Pour la retirer, supprimez-la.</string>
 	<string name="leave_project_confirm">Quitter</string>
 	<string name="rename_project_title">Renommer le projet</string>
 	<string name="rename_project_heading">Nouveau nom</string>
@@ -90,7 +90,7 @@
 	<string name="create_project_error_invalid_characters">Le nom du projet contient des caractères invalides</string>
 	<string name="create_project_error_blank">Le nom du projet est vide</string>
 	<string name="create_project_error_group_missing">The group for this project no longer exists</string>
-	<string name="project_rename_error_invalid_name">The project name is not valid</string>
+	<string name="project_rename_error_invalid_name">Le nom du produit n'est pas valide</string>
 	<string name="project_rename_error_already_exists">Un projet avec ce nom existe déjà</string>
 	<string name="project_rename_error_source_missing">Le projet n'existe plus</string>
 	<string name="project_rename_error_target_missing">Le groupe de destination n'existe plus</string>
@@ -104,8 +104,8 @@
 	<string name="group_error_in_use">Un projet dans ce groupe est ouvert ; fermez-le et réessayez</string>
 	<string name="group_error_would_cycle">Un groupe ne peut être déplacé à l'intérieur de lui-même</string>
 	<string name="group_error_too_deep">Les groupes peuvent être imbriqués au maximum %1$d en profondeur</string>
-	<string name="projects_list_group_collapsed">Group collapsed</string>
-	<string name="projects_list_group_expanded">Group expanded</string>
+	<string name="projects_list_group_collapsed">Réduire le groupe</string>
+	<string name="projects_list_group_expanded">Étendre le groupe</string>
 	<string name="projects_list_group_content_description">Groupe %1$s</string>
 	<string name="projects_list_group_project_count_none">0 projet</string>
 	<string name="projects_list_group_project_count_one">1 projet</string>
