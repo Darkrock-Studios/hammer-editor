@@ -4,7 +4,7 @@
 	<string name="sync_project_dialog_percent">%1$d%</string>
 	<string name="sync_conflict_use_version">Utiliser cette version</string>
 	<string name="sync_conflict_scene_title">Conflit de scène</string>
-	<string name="sync_conflict_scene_draft_title">Scene draft conflict</string>
+	<string name="sync_conflict_scene_draft_title">Conflit de brouillon de scène</string>
 	<string name="sync_conflict_note_title">Conflit de note</string>
 	<string name="sync_conflict_timeline_title">Conflit d'événement de chronologie</string>
 	<string name="sync_conflict_image_title">Conflit d'image</string>
@@ -133,7 +133,7 @@
 	<string name="sync_conflict_timeline_event_empty">Aucune</string>
 	<string name="sync_conflict_timeline_rule_subject_is_reference">Le sujet ne peut pas aussi être une référence.</string>
 	<string name="sync_conflict_timeline_rule_self_reference">Un événement ne peut pas se référer lui-même.</string>
-	<string name="sync_conflict_timeline_rule_event_has_subject">An event cannot have a subject.</string>
+	<string name="sync_conflict_timeline_rule_event_has_subject">Un événement ne peut pas avoir de sujet.</string>
 	<string name="sync_conflict_timeline_rule_placement_needs_subject">A placement needs a subject.</string>
 	<string name="sync_conflict_timeline_rule_placement_own_subject">A placement cannot be its own subject.</string>
 	<string name="sync_conflict_timeline_rule_placement_has_references">A placement cannot have references.</string>
@@ -179,8 +179,8 @@
 	<string name="sync_log_account_project_deleted_elsewhere">Le projet %1$s a été supprimé sur un autre appareil, il ne sera donc pas créé sur le serveur</string>
 	<string name="sync_log_account_project_adopt_conflict">Le projet %1$s n'a pas été créé sur le serveur : le serveur de projet de ce nom est celui avec lequel %2$s se synchronise. Il sera réessayé à la prochaine synchronisation</string>
 	<string name="sync_log_account_project_id_reminted">Projet %1$s: son identifiant appartient à un autre compte, attribuez luis-en un nouveau</string>
-	<string name="sync_log_account_project_needs_account_sync">Project %1$s must be synced from the project list. Close it and sync there</string>
-	<string name="sync_log_account_project_in_use">Skipped project %1$s: it is in use. Close it and sync again</string>
+	<string name="sync_log_account_project_needs_account_sync">Le projet %1$s doit être synchronisé à partir de la liste de projets. Fermez-le et synchronisez-le</string>
+	<string name="sync_log_account_project_in_use">Projet %1$signoré : il est en cours d'utilisation. Fermez-le et synchronisez à nouveau</string>
 	<string name="sync_log_account_project_create_client">Projet local créé : %1$s</string>
 	<string name="sync_log_account_project_create_local_failure">Impossible de créer un projet local depuis le serveur : %1$s</string>
 	<string name="sync_log_account_project_adopt_folder">Récupération du dossier local du serveur de projet : %1$s</string>
@@ -241,7 +241,7 @@
 	<string name="sync_log_entity_conflict">Conflit rencontré pour une nouvelle entité, cela ne devrait pas être possible ! ID : %1$d TYPE : %2$s</string>
 	<string name="sync_log_entity_failed">Échec de la synchronisation : %1$s</string>
 	<string name="sync_log_session_invalid">Sync failed: the server no longer has this sync's session. Sync again.</string>
-	<string name="sync_log_duplicate_ids">Some files in this project share an id. Reopen the project to choose which copies to keep.</string>
+	<string name="sync_log_duplicate_ids">Certains fichiers dans ce projet ont le même identifiant. Réouvrez le projet pour choisir les copies à converser.</string>
 	<string name="sync_log_entities_transferred">Entités transférées</string>
 	<string name="sync_log_finalized">Synchronisation finalisée</string>
 	<string name="sync_log_data_saved">Données de synchronisation enregistrées</string>
@@ -253,7 +253,7 @@
 	<string name="sync_encyclopedia_deleted">Entrée d'encyclopédie ID %1$d supprimée du client</string>
 	<string name="sync_note_deleted">Note ID %1$d supprimée du client</string>
 	<string name="sync_draft_deleted">Brouillon %1$d supprimé du client</string>
-	<string name="sync_image_deleted">Deleted image %1$d from client</string>
+	<string name="sync_image_deleted">Supprimer l'image %1$d du client</string>
 	<string name="sync_scene_deleted">Scène %1$d supprimée du client</string>
 	<string name="sync_scene_delete_failed">Échec de la suppression de la scène %1$d du client</string>
 	<string name="sync_scene_delete_failed_not_found">Scène à supprimer introuvable : %1$d</string>
@@ -309,5 +309,5 @@
 	<string name="project_settings_plugins_empty_title">Aucune extension installée</string>
 	<string name="project_settings_plugins_empty_body">Plugins add actions, spelling and grammar checks, and export formats. Install them in Settings, on the Plugins tab, from the project list. Then you can turn each one on or off for this project here.</string>
 	<string name="project_settings_plugins_empty_body_here">Les extensions ajoutent des actions, des vérifications d'orthographe et de grammaire ainsi que des formats d'exportation. Installez-les ici ou dans les paramètres, dans l'onglet Extensions. Ensuite, vous pouvez activer ou désactiver chacune pour ce projet.</string>
-	<string name="sync_conflict_field_changed">CHANGED</string>
+	<string name="sync_conflict_field_changed">MODIFIÉ</string>
 </resources>
