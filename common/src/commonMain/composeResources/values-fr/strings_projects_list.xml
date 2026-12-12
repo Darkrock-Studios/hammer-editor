@@ -140,7 +140,7 @@
 	<string name="move_to_group_title_project">Déplacer le projet</string>
 	<string name="move_to_group_title_group">Déplacer le groupe</string>
 	<string name="move_to_group_destination_label">Destination</string>
-	<string name="move_to_group_top_level">Premier niveau</string>
+	<string name="move_to_group_top_level">Racine</string>
 	<string name="move_to_group_search_placeholder">Trouver un groupe</string>
 	<string name="move_to_group_no_results">Aucun groupe correspondant</string>
 	<string name="move_to_group_move_button">Déplacer</string>
