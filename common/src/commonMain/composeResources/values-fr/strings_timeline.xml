@@ -161,12 +161,12 @@
 	<string name="timeline_frame_everything">Tout</string>
 	<string name="timeline_frame_story">Histoire</string>
 	<string name="timeline_frame_band_description">Framed on %1$s</string>
-	<string name="timeline_frame_back_to_everything">Back to everything</string>
-	<string name="timeline_event_frame">Frame</string>
+	<string name="timeline_frame_back_to_everything">Retourner à tout</string>
+	<string name="timeline_event_frame">Cadre</string>
 	<string name="timeline_preview_more">+%1$d</string>
 	<string name="timeline_drawing_menu">Voir</string>
-	<string name="timeline_drawing_menu_view">Drawing</string>
-	<string name="timeline_drawing_menu_frame">Frame</string>
+	<string name="timeline_drawing_menu_view">Affichage</string>
+	<string name="timeline_drawing_menu_frame">Cadre</string>
 	<string name="timeline_search_matches">%1$d sur %2$d</string>
 	<string name="timeline_error_too_many_lanes">Une chronologie ne peut avoir au plus de %1$d voies</string>
 	<string name="timeline_error_timeline_not_found">Cette chronologie n'est plus dans le projet</string>
@@ -175,7 +175,7 @@
 		<item quantity="one">%1$d chronologie supprimée</item>
 		<item quantity="other">%1$d chronologies supprimées</item>
 	</plurals>
-	<string name="timeline_error_timeline_name">A timeline needs a name of up to %1$d characters that no other timeline has</string>
+	<string name="timeline_error_timeline_name">Une chronologie doit avoir un nom de moins de %1$d caractères, différent des autres chronologies</string>
 	<string name="timeline_error_duplicate_placement_here">Cela est déjà dans cette chronologie</string>
 	<string name="timeline_error_main_not_deletable">La chronologie principale ne peut pas être supprimée</string>
 	<string name="sync_conflict_timeline_field_timeline">Chronologie</string>
