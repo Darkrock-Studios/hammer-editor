@@ -58,7 +58,6 @@ fun EncyclopediaUi(
 					) {
 						BrowseEntriesUi(
 							component = destination.component,
-							scope = scope,
 							viewEntry = component::showViewEntry,
 							sharedTransitionScope = this@SharedTransitionLayout,
 							animatedVisibilityScope = this@ChildStack,

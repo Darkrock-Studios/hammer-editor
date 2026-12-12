@@ -52,8 +52,6 @@ import com.darkrockstudios.apps.hammer.common.preview.timeline.previewTimelinePl
 @Preview
 @Composable
 fun EntryDefItemPreview() {
-	val scope = rememberCoroutineScope()
-
 	val entry = EntryDef(
 		id = 1,
 		type = EntryType.PERSON,
@@ -68,7 +66,6 @@ fun EntryDefItemPreview() {
 					entryDef = entry,
 					component = browseEntriesComponent,
 					viewEntry = {},
-					scope = scope,
 					sharedTransitionScope = this@SharedTransitionLayout,
 					animatedVisibilityScope = this@AnimatedVisibility,
 					filterByType = {}
