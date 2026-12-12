@@ -6,8 +6,8 @@
 	<string name="help_close">Fermer l’aide</string>
 	<string name="help_watch_video">Regarder la vidéo</string>
 	<string name="help_watch_all">Voir tous les tutoriels</string>
-	<string name="help_all_topics">All help topics</string>
-	<string name="help_section_getting_started">Getting started</string>
+	<string name="help_all_topics">Centre d'aide</string>
+	<string name="help_section_getting_started">Pour commencer</string>
 	<string name="help_section_writing">Écrire</string>
 	<string name="help_section_worldbuilding">Univers</string>
 	<string name="help_section_your_project">Votre projet</string>
