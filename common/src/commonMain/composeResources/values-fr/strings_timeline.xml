@@ -71,7 +71,7 @@
 	<string name="timeline_open_scene">Open scene</string>
 	<string name="timeline_open_entry">Ouvrir l'entrée</string>
 	<string name="timeline_entry_subtitle">Événement de l'encyclopédie</string>
-	<string name="timeline_subject_missing">Subject missing</string>
+	<string name="timeline_subject_missing">Sujet manquant</string>
 	<string name="timeline_subject_missing_message">What this placed is no longer in the project. It keeps the last title it had, and can still be deleted.</string>
 	<string name="timeline_subject_archived">Archivées</string>
 	<string name="timeline_subject_archived_message">This scene is in the archive, so it is not drawn on the timeline. Unarchive the scene to restore it.</string>
@@ -79,13 +79,13 @@
 	<string name="timeline_lane_swatch_description">Voie %1$s</string>
 	<string name="timeline_error_tag_too_long">L'étiquette est trop longue (max %1$d)</string>
 	<string name="timeline_error_lane_invalid">La voie est trop longue (max %1$d)</string>
-	<string name="timeline_error_title_too_long">Title is too long (max %1$d)</string>
+	<string name="timeline_error_title_too_long">Titre trop long (max %1$d)</string>
 	<string name="timeline_error_label_too_long">When is too long (max %1$d)</string>
-	<string name="timeline_error_subject_required">Choose what to place first</string>
-	<string name="timeline_error_subject_wrong_type">Only encyclopedia entries of type Event can be placed</string>
-	<string name="timeline_error_subject_not_found">That is no longer in the project</string>
-	<string name="timeline_error_subject_archived">That scene is archived. Unarchive it to place it on the timeline</string>
-	<string name="timeline_error_duplicate_placement">That is already on the timeline</string>
+	<string name="timeline_error_subject_required">Choisissez ce qu'il faut placer en premier</string>
+	<string name="timeline_error_subject_wrong_type">Seules les entrées de l'encyclopédie de type Événement peuvent être placées</string>
+	<string name="timeline_error_subject_not_found">Cela n'est plus dans le projet</string>
+	<string name="timeline_error_subject_archived">Cette scène est archivée. Désarchivez-la pour la placer sur la chronologie</string>
+	<string name="timeline_error_duplicate_placement">Cela est déjà dans la chronologie</string>
 	<string name="timeline_error_reference_not_found">Une référence n'est plus dans le projet</string>
 	<string name="timeline_error_date_required">Chaque entrée sur une chronologie datée a besoin d'une date</string>
 	<string name="timeline_error_date_invalid">Cette date ne correspond pas au calendrier de cette chronologie</string>
@@ -241,8 +241,8 @@
 	</plurals>
 	<string name="timeline_tip_switcher_title">Plus d'une chronologie</string>
 	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
-	<string name="timeline_tip_peek_title">Press and hold an event</string>
-	<string name="timeline_tip_peek_body">Press and hold an event to peek at it without opening it.</string>
-	<string name="timeline_tip_hover_title">Hover over an event</string>
-	<string name="timeline_tip_hover_body">Hover over an event to peek at it without opening it.</string>
+	<string name="timeline_tip_peek_title">Appuyez et maintenez un événement</string>
+	<string name="timeline_tip_peek_body">Appuyez et maintenez un événement pour en afficher l'aperçu sans l'ouvrir.</string>
+	<string name="timeline_tip_hover_title">Survoler un événement</string>
+	<string name="timeline_tip_hover_body">Survolez un événement pour afficher un aperçu sans l'ouvrir.</string>
 </resources>
