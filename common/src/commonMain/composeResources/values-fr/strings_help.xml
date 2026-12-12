@@ -18,7 +18,7 @@
 	<string name="help_topic_what_is_hammer_blurb">Hammer est un outil pour écrire des histoires et les mondes dans lesquels elles vivent. Il en existe beaucoup, mais celui-ci est le vôtre. Open source, 100% local. Toutes les données sont de simples fichiers texte que vous pouvez ouvrir et regarder vous-même.</string>
 	<string name="help_topic_first_project_title">Votre premier projet</string>
 	<string name="help_topic_first_project_blurb">You can start by exploring the example Alice in Wonderland project. When you're ready to start your own, click the "New project" button on the Projects List screen. Here you can create a new empty project, or import an existing manuscript.</string>
-	<string name="help_topic_project_groups_title">Project groups</string>
+	<string name="help_topic_project_groups_title">Groupes de projets</string>
 	<string name="help_topic_project_groups_blurb">Groups are folders for organising your projects. Maybe group the three books of your next trilogy, or the stories for your writing class. Click the down arrow beside "New project" to make one.</string>
 	<string name="help_topic_story_ideas_title">Idées d'histoire</string>
 	<string name="help_topic_story_ideas_blurb">A place outside any project to jot down ideas. Find it in the main navigation. When you're ready, you can turn an existing idea into a new project with one click.</string>
@@ -46,7 +46,7 @@
 	<string name="help_topic_global_search_blurb">Can't remember where you wrote that thing? Global search looks through your scenes, notes, encyclopedia and timelines all at once. Open it from the project home menu, or press Ctrl+Shift+F on desktop.</string>
 	<string name="help_topic_syncing_title">Synchronisation de vos projets</string>
 	<string name="help_topic_syncing_blurb">Want your projects on your laptop and your phone? Connect to a sync server in Settings, on the Sync tab. Use hammer.ink or run your own. Syncing is completely optional.</string>
-	<string name="help_topic_sync_conflicts_title">Sync conflicts</string>
+	<string name="help_topic_sync_conflicts_title">Conflits de synchronisation</string>
 	<string name="help_topic_sync_conflicts_blurb">If you change the same thing on two devices, Hammer won't guess which one you meant. It shows you both versions and lets you pick one, or edit it first. Nothing is lost until you decide.</string>
 	<string name="help_topic_sharing_stories_title">Partagez vos histoires</string>
 	<string name="help_topic_sharing_stories_blurb">Once a project syncs, you can share it from its page on the sync server's website. Send a private link to a few readers, or publish it for everyone.</string>
