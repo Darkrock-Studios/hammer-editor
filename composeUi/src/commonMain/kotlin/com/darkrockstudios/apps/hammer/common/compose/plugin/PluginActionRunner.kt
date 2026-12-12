@@ -45,8 +45,10 @@ import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginAction
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.UnreadableSessionException
+import com.darkrockstudios.apps.hammer.operations.plugin.defaultValues
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
 import com.darkrockstudios.apps.hammer.operations.plugin.fileExtension
+import com.darkrockstudios.apps.hammer.operations.plugin.takesInput
 import com.darkrockstudios.apps.hammer.operations.plugin.toCatalogRef
 import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.withoutFiles
@@ -160,11 +162,15 @@ sealed interface ActionRunState {
 		val renumbered: Boolean = false,
 	) : ActionRunState
 
-	/** A call in progress, made from the page [from] if there was one, which an `errors` reply goes back to. */
+	/**
+	 * A call in progress, made from the page [from] if there was one, which an `errors` reply goes back to.
+	 * [changed] is the key of the `on_change` field that made it, if one did; its page takes no edits meanwhile.
+	 */
 	data class Working(
 		override val run: ActionRun,
 		val from: Page?,
 		val progress: ActionProgress? = null,
+		val changed: String? = null,
 	) : ActionRunState
 }
 
@@ -313,7 +319,7 @@ class PluginActionRunner(
 			}
 			else -> {
 				run.answers = saved.answers
-				val values = JsonObject(page.fields.associate { it.key to (saved.values[it.key] ?: it.default) })
+				val values = JsonObject(page.fields.filter { it.takesInput }.associate { it.key to (saved.values[it.key] ?: it.default) })
 				show(ActionRunState.Page(run, page, values, first = saved.first, resumed = true))
 			}
 		}
@@ -326,10 +332,13 @@ class PluginActionRunner(
 	}
 
 	/**
-	 * Sets a field of the page showing, clearing any error on it. A page stays editable while a call
-	 * made from it runs, and what is typed then is kept if the call answers with errors.
+	 * Sets a field of the page showing, clearing any error on it, and calls the action when the field is
+	 * `on_change` and its value changed. A page stays editable while a call made from it by a button
+	 * runs, but for its `on_change` fields, and what is typed then is kept if the call answers with errors.
 	 */
 	fun change(key: String, value: JsonElement) {
+		val before = _state.value
+		if (before is ActionRunState.Working && (before.changed != null || before.from?.page?.fields?.any { it.key == key && it.onChange } == true)) return
 		_state.update { state ->
 			when (state) {
 				is ActionRunState.Page -> state.changed(key, value)
@@ -337,7 +346,17 @@ class PluginActionRunner(
 				is ActionRunState.Changed, null -> state
 			}
 		}
-		if (shownPage()?.run?.action?.keep == true) keepSoon()
+		val page = _state.value as? ActionRunState.Page
+		if (before is ActionRunState.Page && page != null && page.page.fields.any { it.key == key && it.onChange } && before.values[key] != value) {
+			// The reply's page may drop fields, and a later plugin version cannot read their values from its state.
+			if (page.run.action.keep) page.run.answers += answersOf(page.page.fields, page.values)
+			// A press still checking picks was made on the page as it was before.
+			checking?.cancel()
+			call(page.run, from = page, button = null, changed = key)
+			keep()
+		} else if (shownPage()?.run?.action?.keep == true) {
+			keepSoon()
+		}
 	}
 
 	/**
@@ -345,6 +364,7 @@ class PluginActionRunner(
 	 * or the plugin cannot take it, shows why under the field and keeps the file before.
 	 */
 	fun pick(key: String, name: String, bytes: ByteArray) {
+		if (inChangeCall()) return
 		val page = shownPage() ?: return
 		val field = page.page.fields.firstOrNull { it.key == key } as? ActionField.File ?: return
 		fileRefusal(field, name, bytes.size.toLong(), page.run.action.maxFileBytes)?.let { return refuse(key, it) }
@@ -361,6 +381,7 @@ class PluginActionRunner(
 
 	/** Shows [error] under the field with [key] on the page showing, leaving its value as it is: a file refused when picked. */
 	fun refuse(key: String, error: FieldError) {
+		if (inChangeCall()) return
 		_state.update { state ->
 			when (state) {
 				is ActionRunState.Page -> state.copy(errors = state.errors + (key to error))
@@ -513,9 +534,9 @@ class PluginActionRunner(
 		return saved
 	}
 
-	private fun call(run: ActionRun, from: ActionRunState.Page?, button: String?) {
+	private fun call(run: ActionRun, from: ActionRunState.Page?, button: String?, changed: String? = null) {
 		val stop = Stop().also { this.stop = it }
-		_state.value = ActionRunState.Working(run, from)
+		_state.value = ActionRunState.Working(run, from, changed = changed)
 		job = scope.launch {
 			val reply = try {
 				withContext(workDispatcher) {
@@ -527,6 +548,7 @@ class PluginActionRunner(
 							input = from?.values ?: JsonObject(emptyMap()),
 							button = button,
 							state = from?.page?.state,
+							changed = changed,
 							resumed = from?.resumed == true,
 							onProgress = { progress -> report(run, progress) },
 							cancelled = { stop.requested },
@@ -549,17 +571,17 @@ class PluginActionRunner(
 			}
 			// Once stopped, the screen has moved on; an action that ignores being cancelled can still get here.
 			val working = calling(stop) ?: return@launch
-			answer(run, working.from, reply)
+			answer(run, working.from, reply, changed)
 		}
 	}
 
 	/**
-	 * Ends a call that did not finish: a kept run goes back to the page it was called from, with what
-	 * was typed and its state as they were, and anything else ends.
+	 * Ends a call that did not finish: a kept run, or a change call, goes back to the page it was called
+	 * from, with what was typed and its state as they were, and anything else ends.
 	 */
 	private fun back(working: ActionRunState.Working) {
 		val from = working.from
-		if (working.run.action.keep && from != null) {
+		if ((working.run.action.keep || working.changed != null) && from != null) {
 			_state.value = from
 			keep()
 		} else {
@@ -577,7 +599,7 @@ class PluginActionRunner(
 		_state.update { state -> if (state is ActionRunState.Working && state.run === run) state.copy(progress = progress) else state }
 	}
 
-	private suspend fun answer(run: ActionRun, from: ActionRunState.Page?, reply: ActionReply) {
+	private suspend fun answer(run: ActionRun, from: ActionRunState.Page?, reply: ActionReply, changed: String? = null) {
 		val page = reply.page
 		val open = reply.open
 		reply.message?.let(::showText)
@@ -597,7 +619,12 @@ class PluginActionRunner(
 				if (!opened(open)) message(Res.string.plugin_action_open_missing)
 			}
 			page != null -> {
-				show(ActionRunState.Page(run, page, JsonObject(page.fields.associate { it.key to it.default })))
+				show(ActionRunState.Page(run, page, page.fields.defaultValues(), first = changed != null && from?.first == true))
+				keep()
+			}
+			// A change call that answers nothing leaves its page as it was.
+			changed != null && from != null -> {
+				_state.value = from.copy(resumed = false)
 				keep()
 			}
 			// Ends without a word unless the plugin gave one.
@@ -642,6 +669,9 @@ class PluginActionRunner(
 		is ActionRunState.Changed, null -> null
 	}
 
+	// Its page takes no edits; a file read started before it is dropped.
+	private fun inChangeCall() = (_state.value as? ActionRunState.Working)?.changed != null
+
 	/** Saves the kept run showing once the user has stopped typing for a moment. */
 	private fun keepSoon() {
 		saveSoon?.cancel()
@@ -659,9 +689,10 @@ class PluginActionRunner(
 		val page = shownPage() ?: return
 		val run = page.run
 		if (!run.action.keep) return
-		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume.
+		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume;
+		// one a change call replaced holds its reply, and the answers that call recorded.
 		val untouched = page.first && !page.resumed && run.answers.isEmpty() &&
-			page.page.fields.all { page.values[it.key] == it.default }
+			page.page.fields == run.action.fields && page.values == page.page.fields.defaultValues()
 		if (untouched) return writer.remove(run, key(run))
 		writer.save(run, key(run), ActionSession(run.action.pluginVersion, page.page, page.values, page.first, run.answers))
 	}
@@ -726,9 +757,10 @@ class PluginActionRunner(
 		fields: List<ActionField>,
 		values: JsonObject,
 		items: List<CatalogItem>? = _catalog.value,
-	): Map<String, ActionAnswer> = fields.associate { field ->
+	): Map<String, ActionAnswer> = fields.mapNotNull { field ->
 		val value = values[field.key] ?: field.default
 		val answer = when (field) {
+			is ActionField.Markdown -> return@mapNotNull null
 			is ActionField.Text -> JsonPrimitive((value as? JsonPrimitive)?.contentOrNull.orEmpty())
 			is ActionField.Scenes -> {
 				val scenes = _scenes.value.orEmpty()
@@ -750,14 +782,17 @@ class PluginActionRunner(
 			}
 		}
 		field.answerKey to ActionAnswer(field.label, answer)
-	}
+	}.toMap()
 
-	/** The first page's values: the last ones given it, where its fields still accept them, otherwise the defaults. */
+	/**
+	 * The first page's values: the last ones given it, where its fields still accept them, otherwise the
+	 * defaults. An `on_change` field starts from its default, since the page its value led to is not kept.
+	 */
 	private fun firstValues(action: PluginAction): JsonObject {
 		val last = remembered[action.key]?.takeUnless { action.keep }?.values
 		return JsonObject(
-			action.fields.associate { field ->
-				field.key to (last?.get(field.key)?.takeIf { field.accepts(it) } ?: field.default)
+			action.fields.filter { it.takesInput }.associate { field ->
+				field.key to (last?.get(field.key)?.takeIf { !field.onChange && field.accepts(it) } ?: field.default)
 			}
 		)
 	}
@@ -890,6 +925,7 @@ internal fun hostErrors(
 	val value = values[field.key]
 	val error = when (field) {
 		is ActionField.Text -> FieldError.Required.takeIf { field.required && (value as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
+		is ActionField.Markdown -> null
 		is ActionField.Scenes -> FieldError.Required.takeIf { field.required && sceneIds(value).isEmpty() }
 		is ActionField.Entity -> {
 			val refs = entityRefs(value)
@@ -932,7 +968,7 @@ internal fun fileRefusal(field: ActionField.File, name: String, size: Long, maxF
 
 /** A plugin's [errors] about a page of [fields]: those not about one of them are put together under "". */
 internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>): Map<String, FieldError> {
-	val keys = fields.mapTo(HashSet()) { it.key }
+	val keys = fields.filter { it.takesInput }.mapTo(HashSet()) { it.key }
 	val (onFields, onPage) = errors.entries.partition { it.key.isNotEmpty() && it.key in keys }
 	val page = onPage.map { it.value }.filter { it.isNotBlank() }.joinToString("\n")
 	return onFields.associate { it.key to FieldError.Plugin(it.value) } +
@@ -943,6 +979,7 @@ internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>
 private fun ActionField.accepts(value: JsonElement?): Boolean = when (this) {
 	is ActionField.Setting -> (value as? JsonPrimitive)?.let(declaration::accept) != null
 	is ActionField.Text -> (value as? JsonPrimitive)?.isString == true
+	is ActionField.Markdown -> true
 	is ActionField.Scenes -> if (multiple) value is JsonArray else value is JsonPrimitive
 	is ActionField.Entity -> if (multiple) value is JsonArray && value.all { it.toCatalogRef() != null } else value == JsonNull || value?.toCatalogRef() != null
 	is ActionField.File -> value == JsonNull || value?.toPickedFile() != null

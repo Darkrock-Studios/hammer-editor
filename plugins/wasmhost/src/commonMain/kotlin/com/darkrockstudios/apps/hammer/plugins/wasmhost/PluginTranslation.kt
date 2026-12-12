@@ -38,6 +38,8 @@ class PluginTranslation(
 		val hint: String? = null,
 		val help: String? = null,
 		val options: Map<String, String> = emptyMap(),
+		/** A markdown action field's text. */
+		val markdown: String? = null,
 	)
 
 	@Serializable
@@ -138,5 +140,7 @@ private fun FieldTable.translated(texts: List<PluginTranslation.Text>): FieldTab
 		tags = tags,
 		extensions = extensions,
 		maxMib = maxMib,
+		markdown = texts.firstNotNullOfOrNull { it.markdown?.takeIf(String::isNotBlank) } ?: markdown,
+		onChange = onChange,
 	)
 }

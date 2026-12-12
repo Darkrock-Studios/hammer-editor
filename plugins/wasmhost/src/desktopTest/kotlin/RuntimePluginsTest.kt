@@ -1049,9 +1049,15 @@ class RuntimePluginsTest {
 	private val translatable = manifest(action = "report") + """
 
 		[[actions.field]]
+		key = "intro"
+		type = "markdown"
+		markdown = "About tone"
+
+		[[actions.field]]
 		key = "tone"
 		type = "choice"
 		label = "Tone"
+		on_change = true
 		options = [{ value = "warm", label = "Warm" }, { value = "cool", label = "Cool" }]
 	""".trimIndent()
 
@@ -1064,6 +1070,9 @@ class RuntimePluginsTest {
 
 			[actions.report]
 			label = "Répète-le"
+
+			[actions.report.fields.intro]
+			markdown = "À propos du ton"
 
 			[actions.report.fields.tone]
 			label = "Ton"
@@ -1089,7 +1098,10 @@ class RuntimePluginsTest {
 		assertEquals("Crier", plugin.settings().single().label)
 		val action = plugin.actions().single()
 		assertEquals("Répète ça", action.label)
-		val tone = (action.fields.single() as ActionField.Setting).declaration as SettingDeclaration.Choice
+		assertEquals("À propos du ton", (action.fields.first() as ActionField.Markdown).markdown)
+		val toneField = action.fields.last() as ActionField.Setting
+		assertEquals(true, toneField.onChange)
+		val tone = toneField.declaration as SettingDeclaration.Choice
 		assertEquals("Ton", tone.label)
 		assertEquals(listOf("Chaleureux", "Cool"), tone.options.map { it.label })
 		assertEquals("Écho", plugins.installed().single().manifest?.name)

@@ -179,7 +179,8 @@ private class SettingsFile(val setting: List<FieldTable> = emptyList())
 class FieldTable(
 	val key: String,
 	val type: String,
-	val label: String,
+	/** Required, except for `markdown`. */
+	val label: String? = null,
 	@Serializable(with = FieldDefaultSerializer::class)
 	val default: JsonElement? = null,
 	val hint: String? = null,
@@ -206,14 +207,32 @@ class FieldTable(
 	/** For `file`: the largest file it takes, in MiB. */
 	@SerialName("max_mib")
 	val maxMib: Long? = null,
+	/** For `markdown`: the text it shows. */
+	val markdown: String? = null,
+	/** For `bool`, `choice`, `scenes`, and `entity`: whether a change calls the action. */
+	@SerialName("on_change")
+	val onChange: Boolean = false,
 ) {
+	private fun labelOf(): String = label ?: throw IllegalArgumentException("Field '$key' has no label")
+
 	/** Throws [IllegalArgumentException] for a type an action cannot have. */
-	fun toActionField(): ActionField = when (type) {
+	fun toActionField(): ActionField {
+		require(!onChange || type in CHANGE_TYPES) { "Field '$key' cannot have on_change" }
+		return when (type) {
+			MARKDOWN -> ActionField.Markdown(
+				key,
+				markdown?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("Field '$key' has no markdown"),
+			)
+			else -> toInputField()
+		}
+	}
+
+	private fun toInputField(): ActionField = when (type) {
 		SCENES -> {
 			val multiple = multiple ?: true
 			ActionField.Scenes(
 				key = key,
-				label = label,
+				label = labelOf(),
 				hint = hint,
 				multiple = multiple,
 				required = required,
@@ -223,13 +242,14 @@ class FieldTable(
 					is JsonPrimitive if !multiple -> listOf(ids.sceneId())
 					else -> throw IllegalArgumentException("Field '$key' has an invalid default")
 				},
+				onChange = onChange,
 			)
 		}
 		ENTITY -> toEntityField()
 		FILE -> toFileField()
 		TEXT -> ActionField.Text(
 			key = key,
-			label = label,
+			label = labelOf(),
 			hint = hint,
 			format = format?.let { TextFormat.of(it) ?: throw IllegalArgumentException("Field '$key' has unknown format '$it'") }
 				?: TextFormat.Plain,
@@ -242,7 +262,7 @@ class FieldTable(
 		STRING -> throw IllegalArgumentException("Field '$key' is a string: an action asks for text with type 'text'")
 		SECRET -> throw IllegalArgumentException("Field '$key' is a secret, which only a setting may be")
 		// toDeclaration() quietly replaces a default of the wrong type, as a setting's is; an action's is refused.
-		else -> ActionField.Setting(toDeclaration()).also { field ->
+		else -> ActionField.Setting(toDeclaration(), onChange).also { field ->
 			require(default == null || (default as? JsonPrimitive)?.let(field.declaration::accept) != null) {
 				"Field '$key' has an invalid default"
 			}
@@ -252,16 +272,16 @@ class FieldTable(
 	fun toDeclaration(): SettingDeclaration {
 		val default = default as? JsonPrimitive
 		return when (type) {
-			BOOL -> SettingDeclaration.Toggle(key, label, default?.booleanOrNull ?: false, hint, danger)
-			INT -> SettingDeclaration.Number(key, label, default?.longOrNull ?: min ?: 0, min, max, hint)
-			STRING -> SettingDeclaration.Text(key, label, default?.content ?: "", multiline, hint)
+			BOOL -> SettingDeclaration.Toggle(key, labelOf(), default?.booleanOrNull ?: false, hint, danger)
+			INT -> SettingDeclaration.Number(key, labelOf(), default?.longOrNull ?: min ?: 0, min, max, hint)
+			STRING -> SettingDeclaration.Text(key, labelOf(), default?.content ?: "", multiline, hint)
 			SECRET -> {
 				require(default == null) { "Field '$key' is a secret, which cannot have a default" }
-				SettingDeclaration.Secret(key, label, hint)
+				SettingDeclaration.Secret(key, labelOf(), hint)
 			}
 			CHOICE -> SettingDeclaration.Choice(
 				key = key,
-				label = label,
+				label = labelOf(),
 				defaultValue = default?.content ?: options.firstOrNull()?.value.orEmpty(),
 				options = options.map { SettingDeclaration.Choice.Option(it.value, it.label) },
 				hint = hint,
@@ -283,7 +303,7 @@ class FieldTable(
 		val multiple = multiple ?: false
 		return ActionField.Entity(
 			key = key,
-			label = label,
+			label = labelOf(),
 			hint = hint,
 			filter = CatalogFilter(kinds, entryTypes, tags.toSet()),
 			multiple = multiple,
@@ -294,6 +314,7 @@ class FieldTable(
 				is JsonObject if !multiple -> listOf(refs.entityRef())
 				else -> throw IllegalArgumentException("Field '$key' has an invalid default")
 			},
+			onChange = onChange,
 		)
 	}
 
@@ -306,7 +327,7 @@ class FieldTable(
 		}
 		val maxMib = maxMib ?: ActionField.File.DEFAULT_MAX_MIB.toLong()
 		require(maxMib in 1L..ActionField.File.MAX_MIB) { "Field '$key' has max_mib $maxMib, which must be from 1 to ${ActionField.File.MAX_MIB}" }
-		return ActionField.File(key, label, hint, extensions.toSet(), maxMib.toInt(), required)
+		return ActionField.File(key, labelOf(), hint, extensions.toSet(), maxMib.toInt(), required)
 	}
 
 	private fun JsonElement.entityRef(): CatalogRef = toCatalogRef() ?: throw IllegalArgumentException("Field '$key' has an invalid default")
@@ -342,7 +363,8 @@ fun List<FieldTable>.toActionFields(): List<ActionField> {
 /** This field as a plugin would declare it, which [FieldTable.toActionField] reads back the same. */
 fun ActionField.toFieldTable(): FieldTable = when (this) {
 	is ActionField.Text -> FieldTable(key, TEXT, label, default, hint, multiline = multiline, required = required, format = format.id)
-	is ActionField.Scenes -> FieldTable(key, SCENES, label, default, hint, multiple = multiple, required = required)
+	is ActionField.Scenes -> FieldTable(key, SCENES, label, default, hint, multiple = multiple, required = required, onChange = onChange)
+	is ActionField.Markdown -> FieldTable(key, MARKDOWN, markdown = markdown)
 	is ActionField.Entity -> FieldTable(
 		key = key,
 		type = ENTITY,
@@ -354,6 +376,7 @@ fun ActionField.toFieldTable(): FieldTable = when (this) {
 		kinds = filter.kinds.map { it.id },
 		entryTypes = filter.entryTypes.map { it.text },
 		tags = filter.tags.toList(),
+		onChange = onChange,
 	)
 	is ActionField.File -> FieldTable(
 		key = key,
@@ -365,7 +388,7 @@ fun ActionField.toFieldTable(): FieldTable = when (this) {
 		maxMib = maxMib.toLong(),
 	)
 	is ActionField.Setting -> when (val declaration = declaration) {
-		is SettingDeclaration.Toggle -> FieldTable(key, BOOL, label, declaration.default, hint, danger = declaration.danger)
+		is SettingDeclaration.Toggle -> FieldTable(key, BOOL, label, declaration.default, hint, danger = declaration.danger, onChange = onChange)
 		is SettingDeclaration.Number -> FieldTable(key, INT, label, declaration.default, hint, min = declaration.min, max = declaration.max)
 		is SettingDeclaration.Choice -> FieldTable(
 			key = key,
@@ -374,6 +397,7 @@ fun ActionField.toFieldTable(): FieldTable = when (this) {
 			default = declaration.default,
 			hint = hint,
 			options = declaration.options.map { FieldOption(it.value, it.label) },
+			onChange = onChange,
 		)
 		// Never read from a plugin, which asks for text with type `text`.
 		is SettingDeclaration.Text -> FieldTable(key, TEXT, label, declaration.default, hint, multiline = declaration.multiline)
@@ -429,6 +453,8 @@ private const val CHOICE = "choice"
 private const val SCENES = "scenes"
 private const val ENTITY = "entity"
 private const val TEXT = "text"
+private const val MARKDOWN = "markdown"
 private const val FILE = "file"
 private const val STRING = "string"
 private const val SECRET = "secret"
+private val CHANGE_TYPES = setOf(BOOL, CHOICE, SCENES, ENTITY)

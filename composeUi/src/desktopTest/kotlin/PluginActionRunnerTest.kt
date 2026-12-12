@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginActionRunner
 import com.darkrockstudios.apps.hammer.common.compose.plugin.answersMarkdown
 import com.darkrockstudios.apps.hammer.common.compose.plugin.fileRefusal
 import com.darkrockstudios.apps.hammer.common.compose.plugin.hostErrors
+import com.darkrockstudios.apps.hammer.common.compose.plugin.pluginErrors
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityIdChange
@@ -1537,5 +1538,301 @@ class PluginActionRunnerTest {
 
 	private companion object {
 		const val MISSING = 404
+	}
+
+	private val pos = ActionField.Setting(
+		SettingDeclaration.Choice("pos", "Part of speech", "noun", listOf("noun", "verb").map { SettingDeclaration.Choice.Option(it, it) }),
+		onChange = true,
+	)
+	private val gender = ActionField.Setting(
+		SettingDeclaration.Choice("gender", "Gender", "f", listOf("m", "f").map { SettingDeclaration.Choice.Option(it, it) })
+	)
+	private val intro = ActionField.Markdown("intro", "## Grammar")
+
+	@Test
+	fun `a change to an on_change field calls with its key and the page as it stands, without checking it`() = runTest {
+		val runner = runner()
+		runner.start(action(listOf(name, pos)) { ActionReply() }, ActionPlace.Project, null)
+
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+
+		val call = calls.single()
+		assertEquals("pos", call.changed)
+		assertNull(call.button)
+		assertEquals(JsonObject(mapOf("name" to JsonPrimitive(""), "pos" to JsonPrimitive("verb"))), call.input)
+		assertTrue(runner.page.errors.isEmpty())
+	}
+
+	@Test
+	fun `a field without on_change, or a change to the value it has, does not call`() = runTest {
+		val runner = runner()
+		runner.start(action(listOf(gender, pos)) { ActionReply() }, ActionPlace.Project, null)
+
+		runner.change("gender", JsonPrimitive("m"))
+		runner.change("pos", JsonPrimitive("noun"))
+		advanceUntilIdle()
+
+		assertTrue(calls.isEmpty())
+	}
+
+	@Test
+	fun `a change reply's page replaces the page, and on the first page Run stays`() = runTest {
+		val runner = runner()
+		runner.start(
+			action(listOf(pos)) { call ->
+				if (call.changed != null) ActionReply(ActionPage(fields = listOf(pos, gender))) else ActionReply()
+			},
+			ActionPlace.Project,
+			null,
+		)
+
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		val replaced = runner.page
+		assertTrue(replaced.first)
+		assertEquals(listOf("pos", "gender"), replaced.page.fields.map { it.key })
+
+		runner.press(null)
+		advanceUntilIdle()
+		assertEquals(listOf(null, null), listOf(calls.last().button, calls.last().changed))
+	}
+
+	@Test
+	fun `an empty reply to a change leaves the page as it was, with its message shown`() = runTest {
+		val runner = runner()
+		runner.start(action(listOf(name, pos)) { ActionReply(message = "Noted") }, ActionPlace.Project, null)
+		runner.change("name", JsonPrimitive("читать"))
+
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+
+		assertEquals(listOf("Noted"), messages)
+		assertEquals(JsonObject(mapOf("name" to JsonPrimitive("читать"), "pos" to JsonPrimitive("verb"))), runner.page.values)
+		assertTrue(runner.page.first)
+	}
+
+	@Test
+	fun `errors in reply to a change stay on the page`() = runTest {
+		val runner = runner()
+		runner.start(action(listOf(pos)) { ActionReply(errors = mapOf("pos" to "Not yet")) }, ActionPlace.Project, null)
+
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+
+		assertEquals(FieldError.Plugin("Not yet"), runner.page.errors["pos"])
+		assertEquals(JsonPrimitive("verb"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `changes made while a change call runs are ignored`() = runTest {
+		val runner = runner()
+		val never = CompletableDeferred<ActionReply>()
+		runner.start(action(listOf(name, pos)) { never.await() }, ActionPlace.Project, null)
+
+		runner.change("pos", JsonPrimitive("verb"))
+		runCurrent()
+		runner.change("name", JsonPrimitive("x"))
+
+		val working = assertIs<ActionRunState.Working>(runner.state.value)
+		assertEquals("pos", working.changed)
+		assertEquals(JsonPrimitive(""), working.from?.values?.get("name"))
+		runner.stop()
+	}
+
+	@Test
+	fun `a change call that fails or is stopped goes back to the page, kept or not`() = runTest {
+		val runner = runner()
+		val never = CompletableDeferred<ActionReply>()
+		var fail = true
+		runner.start(
+			action(listOf(pos)) { if (fail) error("boom") else never.await() },
+			ActionPlace.Project,
+			null,
+		)
+
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		assertEquals(JsonPrimitive("verb"), runner.page.values["pos"])
+
+		fail = false
+		runner.change("pos", JsonPrimitive("noun"))
+		runCurrent()
+		runner.stop()
+		advanceUntilIdle()
+		assertEquals(JsonPrimitive("noun"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `a markdown field takes no value, answer, or check`() = runTest {
+		val runner = runner()
+		runner.start(kept { ActionReply(ActionPage(fields = listOf(intro, name), buttons = listOf(next))) }, ActionPlace.Project, null)
+		advanceUntilIdle()
+		assertEquals(setOf("name"), runner.page.values.keys)
+
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.press(next)
+		advanceUntilIdle()
+		assertTrue(calls.last().input.keys == setOf("name"))
+		assertTrue(hostErrors(listOf(intro), JsonObject(emptyMap()), emptyMap()).isEmpty())
+	}
+
+	@Test
+	fun `a kept first page with a markdown field, closed as it opened, leaves nothing to resume`() = runTest {
+		val action = action(listOf(intro, name), keep = true) { ActionReply() }
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+		assertNull(saved)
+	}
+
+	@Test
+	fun `a kept first page replaced by a change reply is saved, and resumes as replaced`() = runTest {
+		val action = action(listOf(pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(pos.withDefault("verb"), gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+		assertNotNull(saved)
+
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		assertEquals(listOf("pos", "gender"), runner.page.page.fields.map { it.key })
+		assertEquals(JsonPrimitive("verb"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `an on_change field's value is not remembered for the next run, since its page may differ`() = runTest {
+		val make = action(listOf(name, pos)) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(name, pos.withDefault("verb"), gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(make, ActionPlace.Project, null)
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.press(null)
+		advanceUntilIdle()
+
+		runner.start(make, ActionPlace.Project, null)
+		assertEquals(JsonPrimitive("noun"), runner.page.values["pos"])
+	}
+
+	@Test
+	fun `errors about a markdown field are the page's`() {
+		assertEquals(mapOf("" to FieldError.Plugin("Too short")), pluginErrors(listOf(intro, name), mapOf("intro" to "Too short")))
+	}
+
+	@Test
+	fun `an on_change field takes no edits while a button's call runs`() = runTest {
+		val runner = runner()
+		val reply = CompletableDeferred<ActionReply>()
+		runner.start(action(listOf(name, pos)) { reply.await() }, ActionPlace.Project, null)
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.press(null)
+		runCurrent()
+
+		runner.change("pos", JsonPrimitive("verb"))
+		runner.change("name", JsonPrimitive("Maria"))
+		reply.complete(ActionReply(errors = mapOf("name" to "Taken")))
+		advanceUntilIdle()
+
+		assertEquals(JsonPrimitive("noun"), runner.page.values["pos"])
+		assertEquals(JsonPrimitive("Maria"), runner.page.values["name"])
+		assertEquals(1, calls.size)
+	}
+
+	@Test
+	fun `a kept run's answers keep what a change reply's page left out`() = runTest {
+		val action = action(listOf(name, pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(fields = listOf(gender))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("name", JsonPrimitive("Mara"))
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+
+		assertEquals(JsonPrimitive("Mara"), saved?.answers?.values?.single { it.label == "Name" }?.value)
+	}
+
+	@Test
+	fun `a kept first page replaced by a change reply with the same fields is saved with the reply`() = runTest {
+		val action = action(listOf(pos), keep = true) { call ->
+			if (call.changed != null) ActionReply(ActionPage(markdown = "Verbs too", fields = listOf(pos))) else ActionReply()
+		}
+		val runner = runner()
+		runner.start(action, ActionPlace.Project, null)
+		advanceUntilIdle()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		runner.dismiss()
+		advanceUntilIdle()
+
+		assertEquals("Verbs too", saved?.page?.markdown)
+	}
+
+	@Test
+	fun `a file read that ends during a change call is dropped, as is its refusal`() = runTest {
+		val reply = CompletableDeferred<ActionReply>()
+		val runner = runner()
+		runner.start(action(listOf(book, pos)) { reply.await() }, ActionPlace.Project, null)
+		runner.change("pos", JsonPrimitive("verb"))
+		runCurrent()
+
+		runner.pick("book", "Book One.zip", ByteArray(4))
+		runner.refuse("book", FieldError.FileUnreadable)
+		reply.complete(ActionReply())
+		advanceUntilIdle()
+
+		assertEquals(JsonNull, runner.page.values["book"])
+		assertEquals(emptyMap(), runner.page.files)
+		assertEquals(emptyMap(), runner.page.errors)
+	}
+
+	@Test
+	fun `a change call stops a press still checking its picks`() = runTest {
+		var release = CompletableDeferred<Unit>()
+		val slow = object : EntityCatalog {
+			override suspend fun items(kinds: Set<CatalogKind>): List<CatalogItem> {
+				release.await()
+				return catalogItems.filter { it.kind in kinds }
+			}
+		}
+		val dispatcher = StandardTestDispatcher(testScheduler)
+		val runner = PluginActionRunner(
+			project, this, operations, slow, strings, showMessage = { messages += it }, navigate = { _, _ -> true },
+			sessions = store, workDispatcher = dispatcher, sessionDispatcher = dispatcher,
+		)
+		runner.start(action(listOf(who, pos)) { call -> ActionReply(errors = if (call.changed != null) mapOf("" to "Not yet") else emptyMap()) }, ActionPlace.Project, null)
+		release.complete(Unit)
+		advanceUntilIdle()
+		runner.change("who", alice.ref.toJson())
+
+		release = CompletableDeferred()
+		runner.press(null)
+		runCurrent()
+		runner.change("pos", JsonPrimitive("verb"))
+		advanceUntilIdle()
+		release.complete(Unit)
+		advanceUntilIdle()
+
+		assertEquals(listOf("pos"), calls.map { it.changed })
+	}
+
+	private fun ActionField.Setting.withDefault(value: String): ActionField.Setting {
+		val choice = declaration as SettingDeclaration.Choice
+		return ActionField.Setting(SettingDeclaration.Choice(choice.key, choice.label, value, choice.options), onChange = onChange)
 	}
 }
