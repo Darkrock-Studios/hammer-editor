@@ -67,7 +67,7 @@
 	<string name="leave_project_owner_untouched_unnamed">The owner's copy is not touched: the project stays on the server, and anyone else it is shared with keeps syncing it.</string>
 	<string name="leave_project_copy_kept">Your copy stays on this device and stops syncing. It syncs again if you are invited back. To remove it, delete it.</string>
 	<string name="leave_project_confirm">Quitter</string>
-	<string name="rename_project_title">Rename project</string>
+	<string name="rename_project_title">Renommer le projet</string>
 	<string name="rename_project_heading">Nouveau nom</string>
 	<string name="rename_project_button">Renommer</string>
 	<string name="rename_project_cancel_button">Annuler</string>
@@ -91,13 +91,13 @@
 	<string name="create_project_error_blank">Le nom du projet est vide</string>
 	<string name="create_project_error_group_missing">The group for this project no longer exists</string>
 	<string name="project_rename_error_invalid_name">The project name is not valid</string>
-	<string name="project_rename_error_already_exists">A project with that name already exists</string>
+	<string name="project_rename_error_already_exists">Un projet avec ce nom existe déjà</string>
 	<string name="project_rename_error_source_missing">Le projet n'existe plus</string>
-	<string name="project_rename_error_target_missing">The destination group no longer exists</string>
-	<string name="project_rename_error_move_failed">The project folder could not be moved</string>
-	<string name="project_rename_error_in_use">The project is open; close it and try again</string>
+	<string name="project_rename_error_target_missing">Le groupe de destination n'existe plus</string>
+	<string name="project_rename_error_move_failed">Le dossier du projet n'a pas pu être déplacé</string>
+	<string name="project_rename_error_in_use">Le projet est ouvert ; fermez-le et réessayez</string>
 	<string name="group_error_invalid_name">Le nom du groupe n'est pas valide</string>
-	<string name="group_error_already_exists">Something with that name is already there</string>
+	<string name="group_error_already_exists">Quelque chose avec ce nom existe déjà</string>
 	<string name="group_error_source_missing">Le groupe n'existe plus.</string>
 	<string name="group_error_target_missing">Le groupe de destination n'existe plus</string>
 	<string name="group_error_move_failed">Impossible de déplacer le dossier du groupe</string>
@@ -148,7 +148,7 @@
 	<string name="projects_list_card_unreadable">Ne peut être lu pour le moment</string>
 	<string name="projects_list_not_upgraded">Impossible de mettre à jour vers cette version de Hammer</string>
 	<string name="unreadable_projects_title">Certains projets ne peuvent pas être lus</string>
-	<string name="unreadable_projects_body">Hammer couldn't read or upgrade these projects, so it left them for now. Your files are still there.</string>
+	<string name="unreadable_projects_body">Hammer n'a pas pu lire ou mettre à jour ces projets, il les a donc laissés pour l'instant. Vos fichiers sont toujours là.</string>
 	<string name="unreadable_projects_folder">Dossier des projets : %1$s</string>
 	<string name="unreadable_projects_cloud_hint">Cela signifie généralement que le dossier des projets est sur un stockage cloud, comme Proton Drive, OneDrive ou iCloud, dont l'application n'est pas en cours d'exécution, ou que les fichiers ne sont conservés qu'en ligne. Démarrez l'application de stockage dans le cloud ou rendez le dossier disponible hors ligne, puis réessayez.</string>
 	<string name="unreadable_projects_retry_button">Réessayer</string>
