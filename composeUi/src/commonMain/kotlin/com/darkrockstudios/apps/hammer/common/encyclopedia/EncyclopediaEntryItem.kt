@@ -139,7 +139,7 @@ internal fun EncyclopediaEntryItem(
 			}
 		} catch (e: CancellationException) {
 			throw e
-		} catch (e: Exception) {
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
 			Napier.w("Failed to load encyclopedia entry card: ${entryDef.id}", e)
 			CardLoad.Failed
 		}

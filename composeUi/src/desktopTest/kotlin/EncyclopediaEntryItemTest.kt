@@ -95,8 +95,8 @@ class EncyclopediaEntryItemTest {
 		val entry = entry("Some words. ".repeat(2000), tags = (1..80).map { "tag$it" }.toSet())
 		component.content.complete(entry)
 		show(entry)
-		compose.waitUntil { compose.onAllNodesWithText(openLabel, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
-		compose.waitForIdle()
+		// The footer is drawn while loading too, so wait on the description itself.
+		compose.waitUntil { compose.onAllNodesWithText("Some words.", substring = true).fetchSemanticsNodes().isNotEmpty() }
 
 		val height = compose.onNodeWithTag(encyclopediaEntryTag(1)).getUnclippedBoundsInRoot().height
 		assertTrue(height <= EntryCardMaxHeight, "card is $height tall")
