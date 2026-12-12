@@ -37,10 +37,10 @@
 	<string name="plugin_install_prose">Changer le texte de vos scènes</string>
 	<string name="plugin_install_deletes">Suppression, ne peut pas être annulée</string>
 	<string name="plugin_install_http">Envoyez ce que vous écrivez sur Internet</string>
-	<string name="plugin_install_user_host">To the address you enter in “%1$s”</string>
+	<string name="plugin_install_user_host">À l'adresse que vous entrez dans «%1$s»</string>
 	<string name="plugin_install_hammer_server">Envoyez ce que vous écrivez à ces services sur votre serveur de synchronisation, en votre nom</string>
-	<string name="plugin_install_user_hosts">With “%1$s” on in its settings, to the address you enter in “%2$s”</string>
-	<string name="plugin_setting_danger">Risky: this lets the plugin send what you write somewhere Hammer cannot vouch for.</string>
+	<string name="plugin_install_user_hosts">Avec «%1$s» dans ses paramètres, à l'adresse que vous entrez dans «%2$s»</string>
+	<string name="plugin_setting_danger">Risque : cela permet au plugin d'envoyer ce que vous écrivez à un endroit dont Hammer ne peut se porter garant.</string>
 	<string name="plugin_install_no_access">Ne demande aucun accès à vos projets.</string>
 	<string name="plugin_install_adds">Ajouter</string>
 	<string name="plugin_install_exports">Formats d'exportation</string>
@@ -72,7 +72,7 @@
 	<string name="plugin_action_stopped">Arrêté</string>
 	<string name="plugin_action_busy">Une autre action est en cours</string>
 	<string name="plugin_action_saved">Sauvegarder vers Notes</string>
-	<string name="plugin_action_saved_cut">Saved to Notes, cut to fit a note</string>
+	<string name="plugin_action_saved_cut">Enregistré dans Notes, coupé pour s'adapter à une note</string>
 	<string name="plugin_action_save_failed">Impossible de l'enregistrer en tant que note</string>
 	<string name="plugin_action_scenes_choose">Choisir</string>
 	<string name="plugin_action_scenes_all">Toutes les scènes</string>
