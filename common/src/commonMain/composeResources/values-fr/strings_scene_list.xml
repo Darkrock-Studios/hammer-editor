@@ -46,7 +46,7 @@
 	<string name="scene_list_item_action_rename">Renommer</string>
 	<string name="scene_list_item_action_archive">Archiver</string>
 	<string name="scene_archive_dialog_title">Archiver “%1$s” ?</string>
-	<string name="scene_archive_dialog_message">It leaves the scene list, text and all. Bring it back any time from View Archived in the list’s menu.</string>
+	<string name="scene_archive_dialog_message">Quitte la liste des scènes, du texte et de tout. Réactivez-le à tout moment à partir de Voir les archives dans le menu de la liste.</string>
 	<string name="scene_archive_dialog_archive_button">Archiver</string>
 	<string name="scene_archive_dialog_dismiss_button">Annuler</string>
 	<string name="scene_rename_dialog_title">Renommer la scène</string>
