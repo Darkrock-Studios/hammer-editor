@@ -87,6 +87,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import kotlin.test.assertContentEquals
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -104,7 +105,10 @@ class RuntimePluginsTest {
 		GlobalContext.stopKoin()
 	}
 
-	private fun runtimePlugins(locale: String? = null) = RuntimePlugins(fileSystem, directory, cacheDirectory, locale)
+	private fun runtimePlugins(locale: String? = null, heapBytes: Long? = null) =
+		RuntimePlugins(fileSystem, directory, cacheDirectory, locale, heapBytes = heapBytes)
+
+	private fun withMemory(mib: Int) = manifest() + "\n\n[limits]\nmemory = $mib"
 
 	private fun manifest(
 		id: String = "echo",
@@ -227,6 +231,44 @@ class RuntimePluginsTest {
 	}
 
 	@Test
+	fun `a plugin that may use more memory than the app's whole heap is refused at install, naming both`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val refusal = assertThrows<PluginPackageException> { plugins.install(pack("echo", withMemory(256))) }
+
+		assertContains(refusal.message.orEmpty(), "256 MB")
+		assertContains(refusal.message.orEmpty(), "192 MB")
+		assertTrue(plugins.installed().isEmpty())
+	}
+
+	@Test
+	fun `a plugin that may use all of the app's heap installs`() {
+		val plugins = runtimePlugins(heapBytes = 256L * MIB)
+
+		plugins.install(pack("echo", withMemory(256)))
+
+		assertEquals(listOf("echo"), plugins.load().map { it.id })
+		assertNull(plugins.installed().single().hostHeapMib)
+	}
+
+	@Test
+	fun `an installed plugin too large for this device's heap stays out, Settings says why, and turning it on is refused`() {
+		runtimePlugins(heapBytes = 512L * MIB).apply {
+			install(pack("echo", withMemory(256)))
+			install(pack("two", manifest(id = "two")))
+		}
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val registry = PluginRegistry().also(plugins::activate)
+		plugins.setEnabled("echo", false)
+
+		assertEquals(listOf("two"), registry.plugins.map { it.id })
+		assertEquals(192L, plugins.installed().single { it.id == "echo" }.hostHeapMib)
+		assertThrows<PluginPackageException> { plugins.setEnabled("echo", true) }
+		assertEquals(false, plugins.installed().single { it.id == "echo" }.enabled)
+	}
+
+	@Test
 	fun `an export format asking for the cover without images is refused`() {
 		val error = assertThrows<PluginPackageException> {
 			runtimePlugins().inspect(pack("cover", manifest(exporterKeys = "cover = true")))
@@ -277,6 +319,20 @@ class RuntimePluginsTest {
 
 		assertTrue(plugins.load().isEmpty())
 		assertEquals(null, plugins.installed().single().manifest)
+	}
+
+	@Test
+	fun `a package damaged after install can be turned on, and stays skipped`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+		plugins.install(pack("echo"))
+		plugins.setEnabled("echo", false)
+		fileSystem.write(directory / "packages" / "echo.hammerplugin") { writeUtf8("damaged") }
+
+		plugins.setEnabled("echo", true)
+
+		assertTrue(plugins.installed().single().enabled)
+		assertNull(plugins.installed().single().hostHeapMib)
+		assertTrue(plugins.load().isEmpty())
 	}
 
 	/** Reading any of [failing] throws what it maps to. */
@@ -1567,3 +1623,5 @@ class RuntimePluginsTest {
 		override suspend fun <T> withProject(project: String, block: suspend (OpenProject) -> T): T = error("unused")
 	}
 }
+
+private const val MIB = 1024L * 1024

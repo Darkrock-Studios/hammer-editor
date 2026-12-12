@@ -1995,7 +1995,10 @@ cannot load, the command exits with an error rather than reading input.
   also caps each linear memory (the manifest's `limits.memory`, 64 MiB by
   default) and table (100,000 entries), whatever maximum the module declares: a
   module whose memory or table starts larger fails to load, and growing one past
-  the cap answers -1. chasm rejects shared or 64-bit memories. A module cannot call itself again from inside a call. On Android
+  the cap answers -1. A plugin whose `limits.memory` is larger than the app's
+  whole JVM heap is refused at install, not loaded, and marked so in Settings;
+  the Android app asks for a large heap, since a 192 MB one cannot hold
+  `harper-grammar`. chasm rejects shared or 64-bit memories. A module cannot call itself again from inside a call. On Android
   chasm caps each call's stack at 16 MiB, past which the call fails with "ran
   out of stack". The store is
   interruptible too: cancelling the coroutine waiting on a call, such as a
