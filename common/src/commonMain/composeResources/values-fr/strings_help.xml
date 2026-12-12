@@ -28,8 +28,8 @@
 	<string name="help_topic_outlining_blurb">Chaque scène peut avoir un court résumé dans ses infos. Cliquez sur « Résumé » en bas de la liste de scène pour tous les lire dans l'ordre. C'est un excellent moyen de voir en un coup d'œil la forme de votre livre.</string>
 	<string name="help_topic_scene_drafts_title">Brouillons de scène</string>
 	<string name="help_topic_scene_drafts_blurb">About to tear a scene apart? Save a draft from the scene's menu first. You can always go back to it, or put it side by side with the current text and copy back the bits you miss.</string>
-	<string name="help_topic_focus_reader_title">Focus and reader mode</string>
-	<string name="help_topic_focus_reader_blurb">Focus mode hides everything but the scene you're working on. Reader mode, from "Read" on the scene list, lets you read your whole book in an e-reader style.</string>
+	<string name="help_topic_focus_reader_title">Mode Concentration et lecture</string>
+	<string name="help_topic_focus_reader_blurb">Le mode Concentration masque tout, excepté la scène sur laquelle vous travaillez. Le mode Lecture, à partir de "Lire" sur la liste des scènes, vous permet de lire tout votre livre comme sur une liseuse.</string>
 	<string name="help_topic_encyclopedia_title">Encyclopédie</string>
 	<string name="help_topic_encyclopedia_blurb">Your story bible. Keep an entry for every character, place and thing in your world, with a picture and a description. Scenes know when you mention an encyclopedia entry and keep track.</string>
 	<string name="help_topic_rename_everywhere_title">Renommer partout</string>
