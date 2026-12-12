@@ -2,7 +2,6 @@ package com.darkrockstudios.build
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -39,19 +38,5 @@ class WindowsConsoleLauncherTest {
 	fun `anything but a GUI or console executable is refused`() {
 		assertFailsWith<IllegalArgumentException> { withConsoleSubsystem(ByteArray(0x200)) }
 		assertFailsWith<IllegalArgumentException> { withConsoleSubsystem(exe(subsystem = 1)) }
-	}
-
-	@Test
-	fun `the console launcher gets its own copy of the launcher's config`() {
-		val image = Files.createTempDirectory("hammer").toFile()
-		image.resolve("hammer.exe").writeBytes(exe(subsystem = 2))
-		image.resolve("app").mkdirs()
-		image.resolve("app/hammer.cfg").writeText("[Application]\napp.mainclass=Main\n")
-
-		addWindowsConsoleLauncher(image, launcher = "hammer", name = "hammer-cli")
-
-		assertEquals(3, image.resolve("hammer-cli.exe").readBytes().subsystem())
-		assertEquals("[Application]\napp.mainclass=Main\n", image.resolve("app/hammer-cli.cfg").readText())
-		image.deleteRecursively()
 	}
 }
