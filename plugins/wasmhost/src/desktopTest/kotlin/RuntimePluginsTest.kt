@@ -242,6 +242,17 @@ class RuntimePluginsTest {
 	}
 
 	@Test
+	fun `a plugin too large for the heap is refused before its module is instantiated`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val refusal = assertThrows<PluginPackageException> {
+			plugins.install(pack("echo", withMemory(256), wasm = byteArrayOf(0x00, 0x01, 0x02)))
+		}
+
+		assertContains(refusal.message.orEmpty(), "192 MB")
+	}
+
+	@Test
 	fun `a plugin that may use all of the app's heap installs`() {
 		val plugins = runtimePlugins(heapBytes = 256L * MIB)
 

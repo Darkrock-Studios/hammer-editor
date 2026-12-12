@@ -159,8 +159,10 @@ class RuntimePlugins(
 	}
 
 	/** Reads and checks the package at [source] without installing it, for the permission prompt. */
-	fun inspect(source: Path): PluginPackage = PluginPackage.read(fileSystem, source, checkModule = true).localized(locale).also { plugin ->
+	fun inspect(source: Path): PluginPackage = PluginPackage.read(fileSystem, source).localized(locale).also { plugin ->
+		// Before instantiating, which could try to allocate the memory refused here.
 		heapRefusal(plugin.manifest)?.let { throw PluginPackageException(it) }
+		plugin.checkModule()
 	}
 
 	/**
