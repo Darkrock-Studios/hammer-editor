@@ -212,34 +212,34 @@
 	<string name="timeline_delete_confirm">Supprimer la chronologie</string>
 	<string name="timeline_move_title">Déplacer vers une autre chronologie</string>
 	<string name="timeline_move_target_label">Chronologie</string>
-	<string name="timeline_move_needs_date">“%1$s” is a dated timeline. Give this entry a date on its calendar.</string>
+	<string name="timeline_move_needs_date">«%1$s» est une chronologie datée. Donnez une date à cette entrée sur son calendrier.</string>
 	<string name="timeline_move_confirm">Déplacer</string>
-	<string name="timeline_move_done">Moved to “%1$s”</string>
-	<string name="timeline_also_on">Also on</string>
-	<string name="timeline_settings_new">+ New timeline</string>
+	<string name="timeline_move_done">Déplacé vers «%1$s»</string>
+	<string name="timeline_also_on">Aussi sur</string>
+	<string name="timeline_settings_new">+ Nouvelle chronologie</string>
 	<string name="timeline_settings_rename">Renommer</string>
 	<string name="timeline_settings_delete">Supprimer</string>
 	<plurals name="timeline_settings_timeline_meta">
-		<item quantity="one">%1$s · %2$d event</item>
-		<item quantity="other">%1$s · %2$d events</item>
+		<item quantity="one">%1$s · %2$d événement</item>
+		<item quantity="other">%1$s · %2$d événements</item>
 	</plurals>
-	<string name="timeline_mode_dialog_dated_title_named">Switch “%1$s” to dated?</string>
-	<string name="timeline_mode_dialog_manual_title_named">Switch “%1$s” to manual?</string>
+	<string name="timeline_mode_dialog_dated_title_named">Basculer «%1$s» sur le mode daté ?</string>
+	<string name="timeline_mode_dialog_manual_title_named">Basculer «%1$s» sur le mode manuel ?</string>
 	<plurals name="timeline_mode_dialog_entry_count">
-		<item quantity="one">%1$d entry</item>
-		<item quantity="other">%1$d entries</item>
+		<item quantity="one">%1$d entrée</item>
+		<item quantity="other">%1$d entrées</item>
 	</plurals>
-	<string name="timeline_preset_warning_label_named">Some dates on “%1$s” do not fit</string>
+	<string name="timeline_preset_warning_label_named">Certaines dates de “%1$s” ne correspondent pas</string>
 	<string name="timeline_subject_timelines_label">Chronologie</string>
 	<string name="timeline_settings_edit">Modifier</string>
-	<string name="timeline_settings_editor_title">Edit “%1$s”</string>
+	<string name="timeline_settings_editor_title">Modifier «%1$s»</string>
 	<string name="timeline_settings_editor_close">Fermer</string>
 	<string name="sync_conflict_timeline_rule_placement_taken">This scene or entry is already placed on that timeline; keep it on the other one.</string>
 	<plurals name="timeline_deleted_left_behind">
 		<item quantity="one">%1$d événement a été ignoré : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
 		<item quantity="other">%1$d événements ont été ignorés : il est déjà dans cette chronologie ou cela créerait une sixième voie</item>
 	</plurals>
-	<string name="timeline_tip_switcher_title">More than one timeline</string>
+	<string name="timeline_tip_switcher_title">Plus d'une chronologie</string>
 	<string name="timeline_tip_switcher_body">Tap the title to switch timelines, or to create, rename and delete them.</string>
 	<string name="timeline_tip_peek_title">Press and hold an event</string>
 	<string name="timeline_tip_peek_body">Press and hold an event to peek at it without opening it.</string>
