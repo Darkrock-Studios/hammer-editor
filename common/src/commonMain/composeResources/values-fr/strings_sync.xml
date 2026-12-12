@@ -44,7 +44,7 @@
 	<string name="project_info_language_empty">Aucune langue ne correspond</string>
 	<string name="project_info_color_picker_title">%1$s couleur</string>
 	<string name="project_info_color_picker_cancel">Annuler</string>
-	<string name="project_info_color_picker_confirm">Use color</string>
+	<string name="project_info_color_picker_confirm">Appliquer</string>
 	<string name="project_settings_breadcrumb_home">Accueil</string>
 	<string name="project_settings_breadcrumb_root">Paramètres du projet</string>
 	<string name="project_settings_autosaved">Enregistré automatiquement</string>
@@ -186,7 +186,7 @@
 	<string name="sync_log_account_project_adopt_folder">Récupération du dossier local du serveur de projet : %1$s</string>
 	<string name="sync_log_account_project_create_shared_name_taken">%1$s est partagé avec vous, mais un projet de ce no est déjà sur cet appareil. Renommez le vôtre pour le recevoir.</string>
 	<string name="sync_log_account_project_create_client_name_taken">Projet du serveur %1$s ignoré : un projet local possédant ce nom est déjà synchronisé depuis un autre serveur</string>
-	<string name="sync_log_project_sync_disabled">Project %1$s does not sync on this device; turn sync on from its menu on the project list</string>
+	<string name="sync_log_project_sync_disabled">Le projet %1$s ne se synchronise pas sur cet appareil  ; activez la synchronisation depuis son menu dans la liste des projets</string>
 	<string name="sync_log_account_project_create_client_name_excluded">Skipped server project %1$s: a local project of that name does not sync on this device</string>
 	<string name="sync_log_account_project_parked">%1$s is no longer shared with you. Your copy is kept on this device and no longer syncs. It syncs again if you are invited back.</string>
 	<string name="sync_log_account_project_resumed">%1$s is shared with you again and syncs once more. Every scene is checked against the server copy</string>
@@ -226,7 +226,7 @@
 	<string name="sync_log_client_data_computed">Données d'entité client calculées</string>
 	<string name="sync_log_server_data_loaded">Données du serveur reçues</string>
 	<string name="sync_log_project_sync_busy_waiting">%1$s est en cours de synchronisation par un autre appareil ou un coauteur ; en attente de la fin</string>
-	<string name="sync_log_project_sync_busy_gave_up">%1$s is still being synced elsewhere; your changes are kept and will sync next time</string>
+	<string name="sync_log_project_sync_busy_gave_up">%1$s est toujours en cours de synchronisation ailleurs ; vos modifications sont conservées et seront synchronisées la prochaine fois</string>
 	<string name="sync_log_client_data_loaded">Données client chargées</string>
 	<string name="sync_log_backup_made">Sauvegarde locale effectuée : %1$s</string>
 	<string name="sync_log_entity_download_success">Entité %1$d téléchargée</string>
@@ -240,7 +240,7 @@
 	<string name="sync_log_entity_delete_success">ID %1$d supprimé sur le serveur</string>
 	<string name="sync_log_entity_conflict">Conflit rencontré pour une nouvelle entité, cela ne devrait pas être possible ! ID : %1$d TYPE : %2$s</string>
 	<string name="sync_log_entity_failed">Échec de la synchronisation : %1$s</string>
-	<string name="sync_log_session_invalid">Sync failed: the server no longer has this sync's session. Sync again.</string>
+	<string name="sync_log_session_invalid">Échec de la synchronisation : le serveur n'a plus cette session de synchronisation. Synchronisez à nouveau.</string>
 	<string name="sync_log_duplicate_ids">Certains fichiers dans ce projet ont le même identifiant. Réouvrez le projet pour choisir les copies à converser.</string>
 	<string name="sync_log_entities_transferred">Entités transférées</string>
 	<string name="sync_log_finalized">Synchronisation finalisée</string>
@@ -290,7 +290,7 @@
 	<string name="server_setup_help_patreon_link">Patreon</string>
 	<string name="server_setup_help_hammer_link">hammer.ink</string>
 	<string name="server_setup_help_registration_header">Créer un compte</string>
-	<string name="server_setup_help_registration_body">Servers don't take open sign-ups. Ask the server's admin to add your email, then choose Create account. On your other devices, choose Log in.</string>
+	<string name="server_setup_help_registration_body">Les serveurs ne sont pas ouverts aux inscriptions. Demandez à l'administrateur du serveur d'ajouter votre adresse e-mail, puis choisissez "Créer un compte". Sur vos autres appareils, choisissez "Connexion".</string>
 	<string name="server_setup_help_close">Fermer</string>
 	<string name="server_setup_help_note_header">La synchronisation n'est pas en cours</string>
 	<string name="server_setup_help_note_body">Hammer syncs when you open and close it. Sync before you go offline for a while.</string>
