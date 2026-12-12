@@ -109,7 +109,7 @@
 	<string name="project_home_export_help_title">Choisir un format d'export</string>
 	<string name="project_home_export_help_close">Fermer</string>
 	<string name="project_home_export_help_format_markdown">Texte brut avec mise en forme légère, zippé avec ses images. Idéal pour le contrôle de version et l'ouverture dans d'autres outils d'écriture.</string>
-	<string name="project_home_export_help_format_epub">Format e-book. L'idéal pour les lecteurs tests sur liseuses électroniques et téléphones.</string>
+	<string name="project_home_export_help_format_epub">Format e-book. L'idéal pour les lecteurs tests sur liseuses et téléphones.</string>
 	<string name="project_home_export_help_format_pdf">Mise en page fixe, identique partout. Idéal pour l'impression ou le partage d'une copie finale en lecture seule.</string>
 	<string name="project_home_export_help_format_docx">Format standard de manuscrit, pour les agents, les éditeurs et les éditeurs : coordonnées et comptage de mots à l'avant, double espacement et en-tête.</string>
 	<string name="project_home_export_help_format_rtf">Ouvre dans presque n'importe quel traitement de texte, un choix sûr quand vous ne savez pas ce que le lecteur utilise.</string>
