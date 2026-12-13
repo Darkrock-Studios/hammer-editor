@@ -57,7 +57,7 @@
 	<string name="plugin_install_diagnostics">Vérifie quand vous écrirez</string>
 	<string name="plugin_install_scope_content_read">tout ce qui se trouve dans vos projets</string>
 	<string name="plugin_install_scope_content_write">tout ce qui se trouve dans vos projets sauf le texte de vos scènes, ne supprime jamais rien</string>
-	<string name="plugin_install_scope_account_read">which sync server and account you use, and each project's sync status</string>
+	<string name="plugin_install_scope_account_read">quel serveur de synchronisation et compte que vous utilisez, et le statut de synchronisation de chaque projet</string>
 	<string name="plugin_install_scope_plugins_read">quelles extensions sont installés</string>
 	<string name="plugin_install_scope_plugins_write">vos extensions</string>
 	<string name="plugin_install_failed">La modification de l'extension a échoué : %1$s</string>
@@ -82,7 +82,7 @@
 	<string name="plugin_action_required">Obligatoire</string>
 	<string name="plugin_action_not_an_option">Aucune des options</string>
 	<string name="plugin_action_entity_missing">Plus dans le projet</string>
-	<string name="plugin_action_entity_not_taken">Not one this can take</string>
+	<string name="plugin_action_entity_not_taken">Aucun élément de ce type n'est accepté</string>
 	<string name="plugin_action_file_choose">Choisir un fichier</string>
 	<string name="plugin_action_file_picked">%1$s (%2$s)</string>
 	<string name="plugin_action_file_reading">Lecture en cours…</string>
@@ -92,7 +92,7 @@
 	<string name="plugin_action_file_not_taken">Ce type ne peut pas être utilisé. Utilisez %1$s.</string>
 	<string name="plugin_action_file_not_a_file">Ce n'est pas un fichier</string>
 	<string name="plugin_action_file_unreadable">Ce fichier n'a pas pu être lu</string>
-	<string name="plugin_action_open_missing">What the action meant to open is not in the project</string>
+	<string name="plugin_action_open_missing">Ce que l'action destinée à ouvrir n'est pas dans le projet</string>
 	<string name="plugin_action_keep_failed">Impossible d'enregistrer ce que vous avez saisi ici. Voir le journal d'événements pour plus d'informations.</string>
 	<string name="plugin_action_keep_set_aside">Ce qui a été sauvegardé de cette action n'a pas pu être lu, il recommence donc à nouveau. Le fichier sauvegardé est conservé, et le journal d'évènements indique son emplacement.</string>
 	<string name="plugin_action_keep_unreadable">Ce qui a été sauvegardé de cette action n'a pas pu être ni lu ni mis de côté pour réessayer de nouveau. Consultez le journal d'évènements pour plus détails.</string>
@@ -100,8 +100,8 @@
 	<string name="plugin_action_start_over_title">Recommencer ?</string>
 	<string name="plugin_action_start_over_message">Cela supprime tout ce qui est entré jusqu'à présent et commence depuis le début.</string>
 	<string name="plugin_action_start_over_cancel">Continuer</string>
-	<string name="plugin_action_changed">The plugin has changed since you began this, so it cannot carry on from where you were. What you entered is below to copy or save as a note.</string>
-	<string name="plugin_action_renumbered">Syncing gave something this was using a new number, so it cannot carry on from where you were. What you entered is below to copy or save as a note.</string>
+	<string name="plugin_action_changed">L'extension a changé depuis que vous avez commencé ceci, il ne peut donc pas reprendre de l'endroit où vous étiez. Ce que vous avez entré est ci-dessous pour copie ou enregistrement en tant que note.</string>
+	<string name="plugin_action_renumbered">La synchronisation a donné quelque chose qui utilisait un nouveau numéro, donc elle ne peut pas continuer d'où vous êtes. Ce que vous avez entré est ci-dessous pour copie ou enregistrement en tant que note.</string>
 	<string name="plugin_action_changed_nothing">Rien n'a été saisi.</string>
 	<string name="plugin_action_start_afresh">Tout recommencer</string>
 	<string name="plugin_action_start_afresh_title">Tout recommencer ?</string>
