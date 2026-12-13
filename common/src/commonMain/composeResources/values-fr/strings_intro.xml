@@ -7,7 +7,7 @@
 	<string name="intro_world_title">Construisez votre monde</string>
 	<string name="intro_world_body">Créez une encyclopédie de vos peuples, de vos lieux et de toutes choses, avec des notes et des chronologies. Vos scènes détecteront les références aux entrées de votre encyclopédie, afin que vous sachiez toujours qui est où.</string>
 	<string name="intro_files_title">Vos fichiers, votre histoire</string>
-	<string name="intro_files_body">Projects are plain text files in ordinary folders on your own disk. Hammer works offline, and you can open, copy or back them up however you like. No lock-in.</string>
+	<string name="intro_files_body">Les projets sont des fichiers en texte brut dans des dossiers normaux sur votre disque. Hammer fonctionne hors ligne, et vous pouvez ouvrir, copier ou sauvegarder comme vous le souhaitez. Rien n'est verrouillé.</string>
 	<string name="intro_anywhere_title">Écrire de n'importe où</string>
 	<string name="intro_anywhere_body">Hammer fonctionne sur Android, ordinateur et iOS. Activez la synchronisation si vous le souhaitez, et reprenez sur votre téléphone là où vous vous êtes arrêté sur votre ordinateur portable.</string>
 	<string name="intro_example_title">Regardez autour de vous</string>
