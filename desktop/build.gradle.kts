@@ -520,7 +520,7 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 // TODO Remove this and prepareLinuxPackageResources once the JDK we package with fixes that bug.
 val linuxPackageResourcesDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
 val prepareLinuxPackageResources by tasks.registering {
-	val icon = project.file("icons/linux.png").absolutePath
+	val icon = project.file("icons/linux.png").absolutePath.replace("'", "'\\''")
 	val script = linuxPackageResourcesDir.map { it.file("hammer-post-image.sh") }
 	inputs.property("icon", icon)
 	outputs.file(script)
