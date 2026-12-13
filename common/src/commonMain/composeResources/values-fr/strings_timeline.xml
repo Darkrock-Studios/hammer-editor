@@ -72,7 +72,7 @@
 	<string name="timeline_open_entry">Ouvrir l'entrée</string>
 	<string name="timeline_entry_subtitle">Événement de l'encyclopédie</string>
 	<string name="timeline_subject_missing">Sujet manquant</string>
-	<string name="timeline_subject_missing_message">What this placed is no longer in the project. It keeps the last title it had, and can still be deleted.</string>
+	<string name="timeline_subject_missing_message">L'élément auquel cette entrée renvoie ne figure plus dans le projet. Il conserve son dernier titre connu et peut toujours être supprimé.</string>
 	<string name="timeline_subject_archived">Archivées</string>
 	<string name="timeline_subject_archived_message">Cette scène est dans les archives, donc elle n'est pas affichée sur la chronologie. Désarchivez la scène pour la restaurer.</string>
 	<string name="timeline_lane_filter_description">Afficher uniquement la voie %1$s</string>
@@ -118,7 +118,7 @@
 	<string name="timeline_month_11">Novembre</string>
 	<string name="timeline_month_12">Décembre</string>
 	<string name="timeline_date_problem_unknown_unit">%1$s n'est pas une unité de ce calendrier</string>
-	<string name="timeline_date_problem_not_prefix">Fill the units from the top, without gaps</string>
+	<string name="timeline_date_problem_not_prefix">Remplissez les unités depuis le haut, sans interruption</string>
 	<string name="timeline_date_problem_out_of_range">%1$s %2$d est hors de la plage</string>
 	<string name="timeline_calendar_story">Calendrier de l'histoire</string>
 	<string name="timeline_calendar_story_epoch">Calendrier de l'histoire · %1$s</string>
@@ -127,7 +127,7 @@
 		<item quantity="one">%1$d entrée n'a pas de date</item>
 		<item quantity="other">%1$d entrées n'ont pas de date</item>
 	</plurals>
-	<string name="timeline_undated_detail">A dated timeline orders entries by their start. Give these one to put them in place.</string>
+	<string name="timeline_undated_detail">Les entrées de la chronologie datées sont rangées par leurs dates de début. Entrez-les pour les mettre en place.</string>
 	<string name="timeline_undated_open">Ouverts en premier</string>
 	<string name="timeline_view_sequence">Séquence</string>
 	<string name="timeline_view_to_scale">À l'échelle</string>
