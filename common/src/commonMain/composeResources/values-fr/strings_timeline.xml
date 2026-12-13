@@ -74,13 +74,13 @@
 	<string name="timeline_subject_missing">Sujet manquant</string>
 	<string name="timeline_subject_missing_message">What this placed is no longer in the project. It keeps the last title it had, and can still be deleted.</string>
 	<string name="timeline_subject_archived">Archivées</string>
-	<string name="timeline_subject_archived_message">This scene is in the archive, so it is not drawn on the timeline. Unarchive the scene to restore it.</string>
+	<string name="timeline_subject_archived_message">Cette scène est dans les archives, donc elle n'est pas affichée sur la chronologie. Désarchivez la scène pour la restaurer.</string>
 	<string name="timeline_lane_filter_description">Afficher uniquement la voie %1$s</string>
 	<string name="timeline_lane_swatch_description">Voie %1$s</string>
 	<string name="timeline_error_tag_too_long">L'étiquette est trop longue (max %1$d)</string>
 	<string name="timeline_error_lane_invalid">La voie est trop longue (max %1$d)</string>
 	<string name="timeline_error_title_too_long">Titre trop long (max %1$d)</string>
-	<string name="timeline_error_label_too_long">When is too long (max %1$d)</string>
+	<string name="timeline_error_label_too_long">Durée trop longue (max %1$d)</string>
 	<string name="timeline_error_subject_required">Choisissez ce qu'il faut placer en premier</string>
 	<string name="timeline_error_subject_wrong_type">Seules les entrées de l'encyclopédie de type Événement peuvent être placées</string>
 	<string name="timeline_error_subject_not_found">Cela n'est plus dans le projet</string>
@@ -206,8 +206,8 @@
 	<string name="timeline_rename_confirm">Renommer</string>
 	<string name="timeline_delete_title">Supprimer « %1$s » ?</string>
 	<plurals name="timeline_delete_detail">
-		<item quantity="one">Its %1$d event is deleted with it, on every synced device.</item>
-		<item quantity="other">Its %1$d events are deleted with it, on every synced device.</item>
+		<item quantity="one">L'événement %1$d est supprimé avec lui, sur chaque appareil synchronisé.</item>
+		<item quantity="other">Les événements %1$d sont supprimés avec lui, sur chaque appareil synchronisé.</item>
 	</plurals>
 	<string name="timeline_delete_confirm">Supprimer la chronologie</string>
 	<string name="timeline_move_title">Déplacer vers une autre chronologie</string>
