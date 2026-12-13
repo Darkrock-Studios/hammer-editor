@@ -60,15 +60,15 @@
 	<string name="project_settings_sync_own_hint">Changez ceci depuis le menu projet, dans la liste des projets.</string>
 	<string name="project_settings_sync_off_title">Arrêter la synchronisation de ce projet ?</string>
 	<string name="project_settings_sync_off_unaffected">Seul cet appareil arrête de le synchroniser. Vos autres appareils et le serveur gardent leurs copies et continuent à synchroniser comme avant.</string>
-	<string name="project_settings_sync_off_delete">Deleting it on this device will not delete it on the server, and while the server still has it, the next sync brings it back here. When you delete it, you can choose to delete the server copy too.</string>
+	<string name="project_settings_sync_off_delete">La supprimer sur cet appareil ne la supprimera pas sur le serveur, et tant que le serveur le possède, la prochaine synchronisation le ramène ici. Lorsque vous le supprimez, vous pouvez également choisir de supprimer la copie du serveur.</string>
 	<string name="project_settings_sync_off_confirm">Arrêter la synchronisation</string>
 	<string name="project_settings_sync_off_cancel">Continuer à synchroniser</string>
-	<string name="project_settings_sync_shared_syncing">It syncs while it is shared with you. To stop syncing it, leave it from the project list.</string>
-	<string name="project_settings_sync_shared_off">It is no longer shared with you, so this copy stays on this device and does not sync. It syncs again if you are invited back.</string>
+	<string name="project_settings_sync_shared_syncing">Il synchronise pendant qu'il est partagé avec vous. Pour arrêter de synchroniser, laissez-le dans la liste des projets.</string>
+	<string name="project_settings_sync_shared_off">Il n'est plus partagé avec vous, donc cette copie reste sur cet appareil mais ne se synchronise pas. Il se resynchronisera si vous êtes invité de nouveau.</string>
 	<string name="project_settings_folio_caption">Paramètres du projet · %1$s</string>
 	<string name="project_settings_folio_section_count">§§ %1$d</string>
 	<string name="sync_conflict_project_data_title">Conflit de paramètres du projet</string>
-	<string name="sync_conflict_project_data_explanation">Pick a side for each field. Local is what you have on this device; Remote is what was synced from another device.</string>
+	<string name="sync_conflict_project_data_explanation">Choisissez un côté pour chaque champ. Locale est ce que vous avez sur cet appareil ; Distant est ce qui a été synchronisé à partir d'un autre appareil.</string>
 	<string name="sync_conflict_project_data_field_author">Nom de l'auteur</string>
 	<string name="sync_conflict_project_data_field_theme">Thème du projet</string>
 	<string name="sync_conflict_project_data_field_word_goal">Objectif de nombre de mots</string>
@@ -126,7 +126,7 @@
 	<string name="sync_conflict_title_timeline_event_field_tags">Étiquettes</string>
 	<string name="sync_conflict_timeline_event_placement_no_text">Les placements n'ont pas de texte</string>
 	<string name="sync_conflict_timeline_event_date_hint">année=97 jour=210</string>
-	<string name="sync_conflict_timeline_event_invalid_date">Write the date as unit=number pairs, like year=97 day=210</string>
+	<string name="sync_conflict_timeline_event_invalid_date">Écrire la date sous la forme de paires unité=nombre. Par exemple : année=97 jour=210</string>
 	<string name="sync_conflict_timeline_event_milestone_toggle">Marquer comme une étape clé</string>
 	<string name="sync_conflict_timeline_event_milestone_on">Étape Importante</string>
 	<string name="sync_conflict_timeline_event_milestone_off">Pas une étape clé</string>
@@ -142,8 +142,8 @@
 	<string name="sync_conflict_timeline_rule_lane_blank">La piste ne peut pas être vide.</string>
 	<string name="sync_conflict_timeline_rule_lane_too_long">La piste est plus longue que %1$d caractères.</string>
 	<string name="sync_conflict_timeline_rule_title_too_long">Le titre est plus longu que %1$d caractères.</string>
-	<string name="sync_conflict_timeline_rule_cached_title_too_long">The scene title is longer than %1$d characters.</string>
-	<string name="sync_conflict_timeline_rule_label_too_long">The label is longer than %1$d characters.</string>
+	<string name="sync_conflict_timeline_rule_cached_title_too_long">Le titre de la scène est plus longue que %1$d caractères.</string>
+	<string name="sync_conflict_timeline_rule_label_too_long">L'étiquette est plus longue que %1$d caractères.</string>
 	<string name="sync_conflict_timeline_rule_tag_too_long">L'etiquette est plus longue que %1$d caractères.</string>
 	<string name="sync_conflict_timeline_rule_too_many_rungs">%1$s a plus de %2$d unités.</string>
 	<string name="sync_conflict_timeline_rule_blank_unit">%1$s a un nom d'unité vide.</string>
@@ -197,11 +197,11 @@
 	<string name="sync_log_account_project_move_client_from_server_success">Moved project from server: %1$s</string>
 	<string name="sync_log_account_project_move_client_from_server_failure">Impossible de déplacer le projet du serveur: %1$s</string>
 	<string name="sync_log_account_project_move_client_group_missing">Project %1$s belongs in a group this device does not have yet, so it was placed in the nearest one it has</string>
-	<string name="sync_log_account_group_create_server_success">Created group on server: %1$s</string>
-	<string name="sync_log_account_group_create_server_failure">Failed to create group on server: %1$s</string>
-	<string name="sync_log_account_group_create_client_success">Created local group: %1$s</string>
-	<string name="sync_log_account_group_create_client_failure">Failed to create local group from server: %1$s</string>
-	<string name="sync_log_account_group_adopt_server">Group %1$s joined the server group of the same name</string>
+	<string name="sync_log_account_group_create_server_success">Groupe créé sur le serveur : %1$s</string>
+	<string name="sync_log_account_group_create_server_failure">Échec de la création sur le serveur du groupe : %1$s</string>
+	<string name="sync_log_account_group_create_client_success">Groupe local créé: %1$s</string>
+	<string name="sync_log_account_group_create_client_failure">Échec de la création d'un groupe local sur le serveur : %1$s</string>
+	<string name="sync_log_account_group_adopt_server">Le groupe %1$s a rejoint le groupe de serveurs du même nom</string>
 	<string name="sync_log_account_group_id_reminted">Group %1$s: its ID belongs to another account, assigned it a new one</string>
 	<string name="sync_log_account_group_update_server_success">Mettre à jour le groupe sur le serveur : %1$s</string>
 	<string name="sync_log_account_group_update_server_failure">Impossible de mettre à jour le groupe sur le serveur : %1$s</string>
