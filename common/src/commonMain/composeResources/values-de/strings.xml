@@ -2,11 +2,11 @@
 <resources>
 	<string name="app_name">Hammer</string>
 	<string name="save_all_toast">Alle Szenen gespeichert</string>
-	<string name="unsaved_scenes_dialog_title">Save your scenes?</string>
+	<string name="unsaved_scenes_dialog_title">Deine Szenen speichern?</string>
 	<string name="unsaved_scenes_dialog_message">Some scenes have changes you haven't saved.</string>
 	<string name="unsaved_encyclopedia_dialog_message">Your edits to this entry haven't been saved.</string>
-	<string name="unsaved_notes_dialog_message">Your edits to this note haven't been saved.</string>
-	<string name="unsaved_timeline_dialog_message">Your edits to this event haven't been saved.</string>
+	<string name="unsaved_notes_dialog_message">Deine Bearbeitungen an dieser Notiz wurden nicht gespeichert.</string>
+	<string name="unsaved_timeline_dialog_message">Deine Änderungen an diesem Ereignis wurden nicht gespeichert.</string>
 	<string name="unsaved_dialog_positive_button">Verwerfen und schließen</string>
 	<string name="unsaved_entity_dialog_negative_button">Verwerfen</string>
 	<string name="unsaved_entity_dialog_neutral_button">Abbrechen</string>
