@@ -33,7 +33,7 @@
 	<string name="help_topic_encyclopedia_title">Encyclopédie</string>
 	<string name="help_topic_encyclopedia_blurb">La bible de votre histoire. Créez une entrée pour chaque personnage, lieu et chose de votre monde, avec une photo et une description. Les scènes savent quand vous mentionnez une entrée de l'encyclopédie et vous permet de garder le fil.</string>
 	<string name="help_topic_rename_everywhere_title">Renommer partout</string>
-	<string name="help_topic_rename_everywhere_blurb">Vous avez décidé que votre vilain a besoin d'un meilleur nom ? Renommez-le partout dans toute votre histoire en une seule fois. Trouvez-le dans le menu d'entrée. Hammer enregistre un brouillon de chaque scène qu'il touche, au cas où.</string>
+	<string name="help_topic_rename_everywhere_blurb">Vous avez décidé que votre vilain a besoin d'un meilleur nom ? Renommez-le partout dans toute votre histoire en une seule fois. Trouvez-le dans le menu d'entrée. Homme enregistre un brouillon de chaque scène qu'il touche, au cas où.</string>
 	<string name="help_topic_notes_title">Notes</string>
 	<string name="help_topic_notes_blurb">Pour tout ce qui n'est pas l'histoire elle-même : recherches, rappels, ébauches de plans. Étiquetez-les pour que vous puissiez les retrouver plus tard.</string>
 	<string name="help_topic_timelines_title">Chronologie</string>
