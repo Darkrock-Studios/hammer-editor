@@ -40,7 +40,7 @@
 	<string name="encyclopedia_entry_appears_in_empty">Noch in keiner Szene referenziert</string>
 	<string name="encyclopedia_create_entry_toast_name_too_short">Entry name cannot be empty</string>
 	<string name="encyclopedia_create_entry_discard_title">Discard this new entry?</string>
-	<string name="encyclopedia_create_entry_discard_message">Nothing you've entered will be kept.</string>
+	<string name="encyclopedia_create_entry_discard_message">Nichts was Sie eingegeben haben, bleibt erhalten.</string>
 	<string name="encyclopedia_create_entry_discard_confirm">Verwerfen</string>
 	<string name="encyclopedia_create_entry_discard_keep">Keep editing</string>
 	<string name="encyclopedia_entry_load_error">Fehler: Laden des Eintrags fehlgeschlagen!</string>
@@ -94,7 +94,7 @@
 	<string name="encyclopedia_entry_rename_place_scene_text">Szenen</string>
 	<string name="encyclopedia_entry_rename_place_archived">Archived scenes</string>
 	<string name="encyclopedia_entry_rename_place_scene_title">Scene titles</string>
-	<string name="encyclopedia_entry_rename_place_scene_outline">Scene outlines</string>
+	<string name="encyclopedia_entry_rename_place_scene_outline">Szenen-Outline</string>
 	<string name="encyclopedia_entry_rename_place_scene_notes">Scene notes</string>
 	<string name="encyclopedia_entry_rename_place_note">Notizen</string>
 	<string name="encyclopedia_entry_rename_place_timeline">Timeline events</string>
