@@ -40,7 +40,7 @@
 	<string name="settings_server_setup_insecure_warning">HTTP en clair : votre email, mot de passe et vos écrits non chiffrés. Utilisez cela uniquement sur un réseau de confiance.</string>
 	<string name="settings_server_setup_email_hint">vous@exemple.com</string>
 	<string name="settings_server_setup_password_hint">Mot de passe</string>
-	<string name="settings_server_setup_password_requirements">%1$d-%2$d personnages</string>
+	<string name="settings_server_setup_password_requirements">%1$d-%2$d caractères</string>
 	<string name="settings_server_setup_password_show">Afficher le mot de passe</string>
 	<string name="settings_server_setup_password_hide">Masquer le mot de passe</string>
 	<string name="settings_server_setup_login_button">Connexion</string>
