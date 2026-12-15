@@ -152,7 +152,7 @@
 	<string name="project_home_import_execute">Importieren</string>
 	<string name="project_home_action_settings_button">Einstellungen</string>
 	<string name="project_home_menu_button">Projektmenü</string>
-	<string name="project_home_menu_images">Images</string>
+	<string name="project_home_menu_images">Bilder</string>
 	<string name="project_home_stat_structure_title">Structure</string>
 	<string name="project_home_stat_inhabitants_title">Inhabitants</string>
 	<plurals name="project_home_stat_scenes_across_chapters">
