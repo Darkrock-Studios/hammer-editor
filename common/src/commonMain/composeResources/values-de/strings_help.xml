@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="about_help_button">Help and tutorials</string>
-	<string name="help_title">Help</string>
-	<string name="help_button">Help</string>
+	<string name="help_title">Hilfe</string>
+	<string name="help_button">Hilfe</string>
 	<string name="help_close">Close help</string>
 	<string name="help_watch_video">Watch the video</string>
 	<string name="help_watch_all">Watch all tutorials</string>
