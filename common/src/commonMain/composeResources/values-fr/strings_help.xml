@@ -50,8 +50,8 @@
 	<string name="help_topic_sync_conflicts_blurb">Si vous changez la même chose sur deux appareils, Hammer ne devinera pas ce que vous vouliez dire. Il vous montre les deux versions et vous permet d'en choisir une ou de l'éditer d'abord. Rien n'est perdu tant que vous ne l'avez pas décidé.</string>
 	<string name="help_topic_sharing_stories_title">Partagez vos histoires</string>
 	<string name="help_topic_sharing_stories_blurb">Une fois un projet synchronisé, vous pouvez le partager à partir de sa page sur le site Web du serveur de synchronisation. Envoyez un lien privé à quelques lecteurs ou publiez-le pour tout le monde.</string>
-	<string name="help_topic_requesting_editor_title">Demander une édition</string>
-	<string name="help_topic_requesting_editor_blurb">Besoin d'un regard extérieur ? Invitez un éditeur par e-mail depuis la page histoire du serveur de synchronisation. Il annote vos scènes directement dans son navigateur, aucun compte n'est nécessaire et vous pouvez accepter ou rejeter chaque suggestion.</string>
+	<string name="help_topic_requesting_editor_title">Demander une relecture</string>
+	<string name="help_topic_requesting_editor_blurb">Besoin d'un regard extérieur ? Invitez un relecteur par e-mail depuis la page histoire du serveur de synchronisation. Il annote vos scènes directement dans son navigateur, aucun compte n'est nécessaire et vous pouvez accepter ou rejeter chaque suggestion.</string>
 	<string name="help_topic_coauthoring_title">Corédaction</string>
 	<string name="help_topic_coauthoring_blurb">Écrire avec un partenaire ? Invitez-le depuis la page histoire du serveur de synchronisation, à condition qu'il ait un compte sur le même serveur. Une fois qu'il a accepté, le projet se synchronise également à ses appareils.</string>
 	<string name="help_topic_plugins_title">Extensions</string>
