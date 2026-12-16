@@ -11,9 +11,9 @@
 	<string name="about_libraries_desc">Les projets open source Hammer sont construits avec.</string>
 	<string name="about_libraries_view_button">Voir</string>
 	<string name="about_group_credits">Crédits</string>
-	<string name="about_studio_meet_button">Rencontrer le studio</string>
+	<string name="about_studio_meet_button">Découvrir le studio</string>
 	<string name="about_version_changes_button">Quoi de neuf</string>
-	<string name="about_version_github_button">Sortie sur GitHub</string>
+	<string name="about_version_github_button">Version sur GitHub</string>
 	<string name="about_group_updates">Mises à jour</string>
 	<string name="about_update_not_checked">Pas encore vérifié.</string>
 	<string name="about_update_check_button">Rechercher des mises à jour</string>
