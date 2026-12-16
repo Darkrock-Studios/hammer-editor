@@ -35,7 +35,7 @@
 	<string name="project_info_cover_none">Pas de couverture</string>
 	<string name="project_info_cover_missing">Pas encore sur cet appareil</string>
 	<string name="project_info_tags_section_title">Étiquettes</string>
-	<string name="project_info_tags_placeholder">fantaisie, brouillon, nanowrimo…</string>
+	<string name="project_info_tags_placeholder">fantasy, brouillon, nanowrimo…</string>
 	<string name="project_info_language_label">Langue</string>
 	<string name="project_info_language_unset">Non défini</string>
 	<string name="project_info_language_dialog_title">Choisir une langue</string>
