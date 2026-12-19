@@ -184,7 +184,6 @@ compose.desktop {
 			}
 
 			linux {
-				rpmLicenseType = "MIT"
 				shortcut = true
 
 				iconFile.set(project.file("icons/linux.png"))
@@ -385,6 +384,21 @@ afterEvaluate {
 		javaHome.set(proguardJavaHome)
 	}
 }
+// Linux jpackage launchers before JDK 27 often segfault at startup with a classpath as long as ours
+// (JDK-8380085). The launcher comes from the JDK running jpackage; the bundled runtime stays on
+// desktopRuntimeJvm. Temurin, for the same glibc reason as packagingJavaHome.
+if (org.gradle.internal.os.OperatingSystem.current().isLinux) {
+	val jpackageJavaHome = javaToolchains.launcherFor {
+		languageVersion.set(JavaLanguageVersion.of(libs.versions.linuxJpackageJvm.get().toInt()))
+		vendor.set(JvmVendorSpec.ADOPTIUM)
+	}.map { it.metadata.installationPath.asFile.absolutePath }
+	afterEvaluate {
+		tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
+			javaHome.set(jpackageJavaHome)
+			inputs.property("jpackageJavaHome", jpackageJavaHome)
+		}
+	}
+}
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
 	dependsOn(extractMacosNativeLibs, compileMacosBookmarksLib)
 }
@@ -499,21 +513,29 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 	}
 }
 
-// Workaround for https://bugs.openjdk.org/browse/JDK-8356048: jpackage 25 replaces the custom
-// icon with its default Duke icon when it builds a deb or rpm from an app image, even with --icon.
-// A <launcher>.png in the resource dir is the override it still honors.
-// TODO Remove this and prepareLinuxPackageIcon once the JDK we package with fixes that bug.
-val linuxPackageIconDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
-val prepareLinuxPackageIcon by tasks.registering(Sync::class) {
-	from(project.file("icons/linux.png")) { rename { "hammer.png" } }
-	into(linuxPackageIconDir)
+// Workaround for https://bugs.openjdk.org/browse/JDK-8356048: jpackage replaces the custom icon
+// with its default Duke icon when it builds a deb or rpm from an app image, even with --icon, and
+// jpackage 27 ignores a <launcher>.png in the resource dir too. It runs a post-image script after
+// writing its icon, so the script copies ours back.
+// TODO Remove this and prepareLinuxPackageResources once the JDK we package with fixes that bug.
+val linuxPackageResourcesDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
+val prepareLinuxPackageResources by tasks.registering {
+	val icon = project.file("icons/linux.png").absolutePath.replace("'", "'\\''")
+	val script = linuxPackageResourcesDir.map { it.file("hammer-post-image.sh") }
+	inputs.property("icon", icon)
+	outputs.file(script)
+	doLast {
+		script.get().asFile.writeText("cp '$icon' \"\$JpAppImageDir/opt/hammer/lib/hammer.png\"\n")
+	}
 }
 
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().matching {
 	it.name.startsWith("package") && (it.name.endsWith("Deb") || it.name.endsWith("Rpm"))
 }.configureEach {
-	dependsOn(prepareLinuxPackageIcon)
-	freeArgs.addAll("--resource-dir", linuxPackageIconDir.get().asFile.absolutePath)
+	inputs.files(prepareLinuxPackageResources).withPropertyName("linuxPackageResources")
+	freeArgs.addAll("--resource-dir", linuxPackageResourcesDir.get().asFile.absolutePath)
+	// Compose passes linux.rpmLicenseType to deb builds too, which jpackage 27 rejects.
+	if (name.endsWith("Rpm")) freeArgs.addAll("--linux-rpm-license-type", "MIT")
 }
 
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {
