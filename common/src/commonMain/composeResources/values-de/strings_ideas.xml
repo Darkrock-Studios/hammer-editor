@@ -61,10 +61,10 @@
 	<string name="ideas_delete_dialog_title">Delete this idea?</string>
 	<string name="ideas_delete_dialog_message">This can't be undone.</string>
 	<string name="ideas_delete_dialog_confirm">Löschen</string>
-	<string name="ideas_discard_dialog_title">Discard your changes?</string>
+	<string name="ideas_discard_dialog_title">Änderungen verwerfen?</string>
 	<string name="ideas_discard_dialog_message">Your edits to this idea haven't been saved.</string>
 	<string name="ideas_discard_dialog_confirm">Verwerfen</string>
-	<string name="ideas_discard_dialog_keep">Keep editing</string>
+	<string name="ideas_discard_dialog_keep">Weiter bearbeiten</string>
 	<string name="ideas_dialog_cancel">Abbrechen</string>
 	<string name="sync_log_ideas_begin">Story-Ideen werden synchronisiert</string>
 	<string name="sync_log_ideas_unchanged">Story-Ideen unverändert — übersprungen</string>

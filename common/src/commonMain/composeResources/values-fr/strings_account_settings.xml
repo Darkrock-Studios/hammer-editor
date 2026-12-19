@@ -26,9 +26,9 @@
 	<string name="settings_server_auto_sync">Synchronisation automatique</string>
 	<string name="settings_server_sync_backup">Sauvegarder lors de la synchronisation</string>
 	<string name="settings_server_sync_auto_close">Fermer les boîtes de dialogue de synchronisation en cas de succès</string>
-	<string name="settings_remove_server_dialog_title">Retirer ce serveur ?</string>
+	<string name="settings_remove_server_dialog_title">Déconnecter ce serveur ?</string>
 	<string name="settings_remove_server_dialog_message">Cet appareil arrête la synchronisation. Vos projets restent ici, et rien sur le serveur n'est supprimé.</string>
-	<string name="settings_remove_server_dialog_confirm">Retirer le serveur</string>
+	<string name="settings_remove_server_dialog_confirm">Déconnecter le serveur</string>
 	<string name="settings_remove_server_dialog_cancel">Annuler</string>
 	<string name="settings_server_setup_title">Se connecter à un serveur de synchronisation</string>
 	<string name="settings_server_setup_help_description">À propos des serveurs de synchronisation</string>
@@ -40,7 +40,7 @@
 	<string name="settings_server_setup_insecure_warning">HTTP en clair : votre email, mot de passe et vos écrits non chiffrés. Utilisez cela uniquement sur un réseau de confiance.</string>
 	<string name="settings_server_setup_email_hint">vous@exemple.com</string>
 	<string name="settings_server_setup_password_hint">Mot de passe</string>
-	<string name="settings_server_setup_password_requirements">%1$d-%2$d personnages</string>
+	<string name="settings_server_setup_password_requirements">%1$d-%2$d caractères</string>
 	<string name="settings_server_setup_password_show">Afficher le mot de passe</string>
 	<string name="settings_server_setup_password_hide">Masquer le mot de passe</string>
 	<string name="settings_server_setup_login_button">Connexion</string>
@@ -49,7 +49,7 @@
 	<string name="merge_projects_dialog_title">Cet appareil a déjà des projets</string>
 	<string name="merge_projects_mode_merge">Fusionner</string>
 	<string name="merge_projects_mode_replace">Remplacer</string>
-	<string name="merge_projects_explain_merge">Les projets sont correspondants par leur nom. Seuls les projets sur le serveur sont téléchargés, et ceux sur cet appareil seulement sont téléchargés.</string>
+	<string name="merge_projects_explain_merge">Les projets sont associés par leur nom. Ceux présents uniquement sur le serveur sont téléchargés, et ceux présents uniquement sur cet appareil sont envoyés.</string>
 	<string name="merge_projects_explain_replace">Chaque projet sur cet appareil est supprimé et remplacé par celui du serveur.</string>
 	<string name="merge_projects_merge_button">Fusionnez les Projets</string>
 	<string name="merge_projects_replace_button">Remplacer les projets</string>
@@ -169,7 +169,7 @@
 	<string name="settings_row_max_backups_desc">Les sauvegardes protègent contre la perte de données. Pour les anciennes versions d'une histoire, utilisez les brouillons.</string>
 	<string name="settings_row_manage_backups">Gérer les sauvegardes</string>
 	<string name="settings_row_manage_backups_button">Ouvrir…</string>
-	<string name="settings_row_remove_server">Retirer le serveur</string>
+	<string name="settings_row_remove_server">Déconnecter le serveur</string>
 	<string name="settings_row_remove_server_desc">Arrête la synchronisation sur cet appareil. Vos projets restent ici.</string>
 	<string name="settings_row_remove_server_button">Supprimer…</string>
 	<string name="settings_sync_status_connected">Connecté à %1$s</string>

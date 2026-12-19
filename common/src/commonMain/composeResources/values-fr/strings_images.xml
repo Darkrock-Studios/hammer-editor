@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="images_gallery_section">Images</string>
-	<string name="images_gallery_pick_section">Choose an image</string>
-	<string name="images_gallery_close">Close images</string>
-	<string name="images_gallery_add">Add image</string>
-	<string name="images_gallery_filter_unused">Unused only</string>
-	<string name="images_gallery_unused_badge">Unused</string>
+	<string name="images_gallery_pick_section">Choisir une image</string>
+	<string name="images_gallery_close">Fermer la galerie</string>
+	<string name="images_gallery_add">Ajouter une image</string>
+	<string name="images_gallery_filter_unused">Inutilisées uniquement</string>
+	<string name="images_gallery_unused_badge">Inutilisé</string>
 	<string name="images_gallery_empty_title">Aucune image pour le moment</string>
 	<string name="images_gallery_empty_message">Ajouter une image ou déposer un fichier image ici.</string>
 	<string name="images_gallery_empty_unused">Toutes les images sont utilisées.</string>

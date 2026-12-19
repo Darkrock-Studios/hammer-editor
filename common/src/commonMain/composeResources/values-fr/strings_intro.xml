@@ -2,12 +2,12 @@
 <resources>
 	<string name="intro_welcome_subtitle">Un outil pour écrire des histoires et des mondes dans lesquels elles vivent.</string>
 	<string name="intro_welcome_body">Libre, open source, 100% local, et respecte toujours votre vie privée.</string>
-	<string name="intro_structure_title">Write it in scenes</string>
-	<string name="intro_structure_body">Break your story into scenes and gather them into chapters. Resequencing plot points? Drag scenes around to reorder them.</string>
+	<string name="intro_structure_title">Écrivez-le dans une scène</string>
+	<string name="intro_structure_body">Divisez votre histoire en scènes et rassemblez-les en chapitres. Besoin de réorganiser l'intrigue ? Faites glisser des scènes pour les réorganiser.</string>
 	<string name="intro_world_title">Construisez votre monde</string>
-	<string name="intro_world_body">Keep an encyclopedia of your people, places and things, with notes and timelines alongside. Your scenes will detect references to entries in your encyclopedia so you always know who turns up where.</string>
+	<string name="intro_world_body">Créez une encyclopédie de vos peuples, de vos lieux et de toutes choses, avec des notes et des chronologies. Vos scènes détecteront les références aux entrées de votre encyclopédie, afin que vous sachiez toujours qui est où.</string>
 	<string name="intro_files_title">Vos fichiers, votre histoire</string>
-	<string name="intro_files_body">Projects are plain text files in ordinary folders on your own disk. Hammer works offline, and you can open, copy or back them up however you like. No lock-in.</string>
+	<string name="intro_files_body">Les projets sont des fichiers en texte brut dans des dossiers normaux sur votre disque. Hammer fonctionne hors ligne, et vous pouvez ouvrir, copier ou sauvegarder comme vous le souhaitez. Rien n'est verrouillé.</string>
 	<string name="intro_anywhere_title">Écrire de n'importe où</string>
 	<string name="intro_anywhere_body">Hammer fonctionne sur Android, ordinateur et iOS. Activez la synchronisation si vous le souhaitez, et reprenez sur votre téléphone là où vous vous êtes arrêté sur votre ordinateur portable.</string>
 	<string name="intro_example_title">Regardez autour de vous</string>

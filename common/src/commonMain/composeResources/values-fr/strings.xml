@@ -47,7 +47,7 @@
 	<string name="markdown_format_bar_table_row_above">Ligne supérieure</string>
 	<string name="markdown_format_bar_table_row_below">Ligne inférieure</string>
 	<string name="markdown_format_bar_table_column_left">Colonne gauche</string>
-	<string name="markdown_format_bar_table_column_right">Colonne Droite</string>
+	<string name="markdown_format_bar_table_column_right">Colonne droite</string>
 	<string name="markdown_format_bar_table_align_left">Aligner la colonne à gauche</string>
 	<string name="markdown_format_bar_table_align_center">Centrer la colonne</string>
 	<string name="markdown_format_bar_table_align_right">Aligner la colonne à droite</string>
@@ -76,7 +76,7 @@
 	<string name="confirm_kind_unsaved">Non enregistré</string>
 	<string name="hd_dialog_close">Fermer</string>
 	<string name="hd_dropdown_no_match">Aucune correspondance</string>
-	<string name="hd_dropdown_search">Tapez pour filtrer…</string>
+	<string name="hd_dropdown_search">Tapez pour filtrer</string>
 	<string name="hd_field_optional">facultatif</string>
 	<string name="hd_sort_menu_description_format">%1$s : %2$s</string>
 </resources>

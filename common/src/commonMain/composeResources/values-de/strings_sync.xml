@@ -17,7 +17,7 @@
 	<string name="sync_conflict_entity_label_timeline_event">Timeline event</string>
 	<string name="sync_conflict_entity_label_encyclopedia_entry">Encyclopedia entry</string>
 	<string name="sync_conflict_entity_label_scene_draft">Scene draft</string>
-	<string name="sync_conflict_entity_label_image">Image</string>
+	<string name="sync_conflict_entity_label_image">Bild</string>
 	<string name="sync_conflict_entity_label_project_data">Project settings</string>
 	<string name="sync_conflict_merge_explained">Sie können entweder die lokale oder die Server-Kopie unverändert übernehmen oder die beiden manuell zusammenführen, indem Sie Teile der Server-Version in Ihre lokale Kopie kopieren und diese dann übernehmen.</string>
 	<string name="sync_conflict_encyclopedia_title">Encyclopedia entry conflict</string>
@@ -95,7 +95,7 @@
 	</plurals>
 	<string name="sync_conflict_encyclopedia_label_name">Name</string>
 	<string name="sync_conflict_encyclopedia_label_type">Type</string>
-	<string name="sync_conflict_encyclopedia_label_image">Image</string>
+	<string name="sync_conflict_encyclopedia_label_image">Bild</string>
 	<string name="sync_conflict_encyclopedia_label_content">Inhalt</string>
 	<string name="sync_conflict_encyclopedia_image_not_local">#%1$d</string>
 	<string name="sync_conflict_encyclopedia_image_not_local_description">Image %1$d, not on this device yet</string>
@@ -276,7 +276,7 @@
 	<string name="protocol_mismatch_body_server">Der Sync-Server verwendet ein älteres Protokoll als diese App. Der Server muss aktualisiert werden, bevor die Synchronisierung wieder funktioniert.</string>
 	<string name="protocol_mismatch_latest_version">Latest version: %1$s</string>
 	<string name="protocol_mismatch_current_version">You have: %1$s</string>
-	<string name="protocol_mismatch_open_release_button">Get the update</string>
+	<string name="protocol_mismatch_open_release_button">Update herunterladen</string>
 	<string name="protocol_mismatch_dismiss_button">Schließen</string>
 	<string name="reauth_title">Sign in again</string>
 	<string name="reauth_explanation">Your sign-in to the sync server has expired. Enter your password to keep syncing.</string>

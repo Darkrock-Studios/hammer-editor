@@ -59,12 +59,12 @@
 	<string name="delete_project_confirm_prompt">Saisissez ce nom pour confirmer :</string>
 	<string name="delete_project_confirm_mismatch">Ne correspond pas au nom du projet.</string>
 	<string name="delete_project_also_server">Supprimer également sur le serveur</string>
-	<string name="delete_project_also_server_hint">Sync is off for this project on this device, so only this copy is deleted unless you turn this on. Deleting the server copy also removes it from your other devices when they next sync.</string>
+	<string name="delete_project_also_server_hint">La synchronisation est désactivée sur cet appareil pour ce projet, seule cette copie est supprimée sauf si vous l'activez. La suppression de la copie du serveur la supprime également de vos autres appareils lors de la prochaine synchronisation.</string>
 	<string name="delete_project_cancel">Annuler</string>
 	<string name="project_select_card_leave_button">Quitter</string>
 	<string name="leave_project_title">Quitter le projet</string>
-	<string name="leave_project_owner_untouched">%1$s's copy is not touched: the project stays on the server, and anyone else it is shared with keeps syncing it.</string>
-	<string name="leave_project_owner_untouched_unnamed">The owner's copy is not touched: the project stays on the server, and anyone else it is shared with keeps syncing it.</string>
+	<string name="leave_project_owner_untouched">La copie de %1$sn'est pas touchée : le projet reste sur le serveur, et toute autre personne avec laquelle il est partagé continues de le synchroniser.</string>
+	<string name="leave_project_owner_untouched_unnamed">La copie du propriétaire n'est pas touchée : le projet reste sur le serveur, et toute autre personne avec laquelle il est partagé continue de le synchroniser.</string>
 	<string name="leave_project_copy_kept">Votre copie reste sur cet appareil et arrête de synchroniser. Elle se synchronise à nouveau si vous êtes invité. Pour la retirer, supprimez-la.</string>
 	<string name="leave_project_confirm">Quitter</string>
 	<string name="rename_project_title">Renommer le projet</string>
@@ -79,7 +79,7 @@
 	<string name="create_project_import_prompt">Avez-vous déjà un manuscrit ?</string>
 	<string name="create_project_import_help_icon_description">En savoir plus sur l'importation d'une histoire</string>
 	<string name="create_project_import_help_title">Importer un manuscrit</string>
-	<string name="create_project_import_help_intro">Hammer makes a new project from your file and names it after the file. The text is split into scenes at its chapter headings, and you can check the split before anything is created.</string>
+	<string name="create_project_import_help_intro">Hammer crée un nouveau projet à partir de votre fichier et le nomme d'après le fichier. Le texte est divisé en scènes à ses titres de chapitre, et vous pouvez vérifier la séparation avant que quelque chose ne soit créé.</string>
 	<string name="create_project_import_help_formats_header">Formats supportés</string>
 	<string name="create_project_import_help_format_markdown">Markdown (.md)</string>
 	<string name="create_project_import_help_format_rtf">Texte enrichi (.rtf)</string>
@@ -89,7 +89,7 @@
 	<string name="create_project_error_too_long">Nom de projet trop long</string>
 	<string name="create_project_error_invalid_characters">Le nom du projet contient des caractères invalides</string>
 	<string name="create_project_error_blank">Le nom du projet est vide</string>
-	<string name="create_project_error_group_missing">The group for this project no longer exists</string>
+	<string name="create_project_error_group_missing">Le groupe de ce projet n'existe plus</string>
 	<string name="project_rename_error_invalid_name">Le nom du produit n'est pas valide</string>
 	<string name="project_rename_error_already_exists">Un projet avec ce nom existe déjà</string>
 	<string name="project_rename_error_source_missing">Le projet n'existe plus</string>
@@ -140,7 +140,7 @@
 	<string name="move_to_group_title_project">Déplacer le projet</string>
 	<string name="move_to_group_title_group">Déplacer le groupe</string>
 	<string name="move_to_group_destination_label">Destination</string>
-	<string name="move_to_group_top_level">Premier niveau</string>
+	<string name="move_to_group_top_level">Racine</string>
 	<string name="move_to_group_search_placeholder">Trouver un groupe</string>
 	<string name="move_to_group_no_results">Aucun groupe correspondant</string>
 	<string name="move_to_group_move_button">Déplacer</string>
@@ -154,5 +154,5 @@
 	<string name="unreadable_projects_retry_button">Réessayer</string>
 	<string name="unreadable_projects_close_button">Fermer</string>
 	<string name="projects_list_tip_new_group_title">Regrouper vos projets</string>
-	<string name="projects_list_tip_new_group_body">Open this arrow and choose New group. A project's menu then lets you move it into a group.</string>
+	<string name="projects_list_tip_new_group_body">Ouvrez cette flèche et choisissez Nouveau groupe. Le menu du projet vous permet de le déplacer dans un groupe.</string>
 </resources>

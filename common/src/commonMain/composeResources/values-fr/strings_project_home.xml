@@ -23,9 +23,9 @@
 	<string name="project_home_stat_daily_goal">Objectif quotidien</string>
 	<string name="project_home_stat_weekly_goal">Objectif hebdomadaire</string>
 	<string name="project_home_stat_this_week">7 derniers jours</string>
-	<string name="project_home_stat_week_change_flat">no change vs the 7 days before</string>
-	<string name="project_home_stat_week_change_new">no data for the 7 days before</string>
-	<string name="project_home_stat_week_change_suffix">vs the 7 days before</string>
+	<string name="project_home_stat_week_change_flat">pas de changement contre les 7 jours précédents</string>
+	<string name="project_home_stat_week_change_new">aucune donnée pour les 7 jours précédents</string>
+	<string name="project_home_stat_week_change_suffix">contre les 7 jours précédents</string>
 	<string name="project_home_stat_today">Aujourd'hui</string>
 	<string name="project_home_stat_daily_avg">Moy. quot.</string>
 	<string name="project_home_stat_streak">Série</string>
@@ -47,7 +47,7 @@
 	<string name="project_home_stat_avg_weekday">Moy. en semaine</string>
 	<string name="project_home_stat_avg_weekend">Moy. le week-end</string>
 	<string name="project_home_stat_chapter_words_range">Mots %1$s à %2$s</string>
-	<string name="project_home_stat_scene_median_format">median %1$s</string>
+	<string name="project_home_stat_scene_median_format">médian %1$s</string>
 	<string name="project_home_stat_scene_spread">§ %1$s</string>
 	<string name="project_home_stat_donut_entries">entrée(s)</string>
 	<string name="project_home_stat_donut_tooltip">%1$s · %2$s entrées</string>
@@ -76,7 +76,7 @@
 	<string name="project_home_action_export_toast_contact_failure">Les informations de contact n'ont pas pu être sauvegardées</string>
 	<string name="project_home_export_dialog_title">Exporter l'histoire</string>
 	<string name="project_home_export_chapter_breaks_label">Séparez l'histoire en chapitres</string>
-	<string name="project_home_export_chapter_breaks_hint">Each top-level scene or group becomes a titled chapter. Turn off for one continuous text.</string>
+	<string name="project_home_export_chapter_breaks_hint">Chaque scène ou groupe à la racine devient un chapitre intitulé. Désactivez pour un texte continu.</string>
 	<string name="project_home_export_format_label">Format</string>
 	<string name="project_home_export_format_markdown">Markdown (.zip)</string>
 	<string name="project_home_export_format_epub">EPub (.epub)</string>
@@ -88,9 +88,9 @@
 	<string name="project_home_export_number_chapters_label">Nombre de titres de chapitre</string>
 	<string name="project_home_export_font_label">Police</string>
 	<string name="project_home_export_blank_lines_label">Conserver les lignes vides entre les paragraphes</string>
-	<string name="project_home_export_blank_lines_hint">Turn off if you separate paragraphs with blank lines. Scene breaks are kept.</string>
-	<string name="project_home_export_manuscript_short_story_label">Short story layout</string>
-	<string name="project_home_export_manuscript_short_story_hint">Title on the first page, no separate title page</string>
+	<string name="project_home_export_blank_lines_hint">Désactivez si vous séparez les paragraphes avec des lignes vides. Les changements de scène sont conservées.</string>
+	<string name="project_home_export_manuscript_short_story_label">Mise en page compact de l'histoire</string>
+	<string name="project_home_export_manuscript_short_story_hint">Titre sur la première page, pas de page de titre séparée</string>
 	<string name="project_home_export_manuscript_classic_label">Classique (Courier)</string>
 	<string name="project_home_export_manuscript_classic_hint">L'ancien style Courrier que certains marchés demandent encore</string>
 	<string name="project_home_export_contact_label">Détails du contact</string>
@@ -111,7 +111,7 @@
 	<string name="project_home_export_help_format_markdown">Texte brut avec mise en forme légère, zippé avec ses images. Idéal pour le contrôle de version et l'ouverture dans d'autres outils d'écriture.</string>
 	<string name="project_home_export_help_format_epub">Format e-book. L'idéal pour les lecteurs tests sur liseuses et téléphones.</string>
 	<string name="project_home_export_help_format_pdf">Mise en page fixe, identique partout. Idéal pour l'impression ou le partage d'une copie finale en lecture seule.</string>
-	<string name="project_home_export_help_format_docx">Format standard de manuscrit, pour les agents, les éditeurs et les éditeurs : coordonnées et comptage de mots à l'avant, double espacement et en-tête.</string>
+	<string name="project_home_export_help_format_docx">Format standard de manuscrit, pour les agents, les relecteurs et les éditeurs : coordonnées et comptage de mots à l'avant, double espacement et en-tête.</string>
 	<string name="project_home_export_help_format_rtf">Ouvre dans presque n'importe quel traitement de texte, un choix sûr quand vous ne savez pas ce que le lecteur utilise.</string>
 	<string name="project_home_export_contents_title">Sommaire</string>
 	<string name="project_home_export_byline">par %1$s</string>
@@ -154,17 +154,17 @@
 	<string name="project_home_menu_button">Menu du projet</string>
 	<string name="project_home_menu_images">Images</string>
 	<string name="project_home_stat_structure_title">Structure</string>
-	<string name="project_home_stat_inhabitants_title">Inhabitants</string>
+	<string name="project_home_stat_inhabitants_title">Univers</string>
 	<plurals name="project_home_stat_scenes_across_chapters">
 		<item quantity="one">dans %1$d chapitre</item>
 		<item quantity="other">dans %1$d chapitres</item>
 	</plurals>
 	<string name="project_home_tip_export_title">Exporter votre histoire</string>
 	<string name="project_home_tip_help_title">Aide dans ce menu</string>
-	<string name="project_home_tip_help_body">Choose Help for a guide to this screen, with tutorials and every other topic.</string>
+	<string name="project_home_tip_help_body">Choisissez Aide pour un guide depuis cet écran, avec des tutoriels et tous les autres sujets.</string>
 	<string name="project_home_tip_settings_title">Paramètres pour ce projet</string>
 	<string name="project_home_tip_settings_body">La langue, la vérification orthographique, les extensions et la synchronisation sont définis pour chaque projet.</string>
 	<string name="project_home_tip_images_title">Vos images</string>
-	<string name="project_home_tip_images_body">Browse every image in this project, add more, or filter to the ones nothing uses yet.</string>
-	<string name="project_home_tip_export_body">Choose Export Story in this menu to save the project as a manuscript or in another format.</string>
+	<string name="project_home_tip_images_body">Parcourir chaque image de ce projet, ajoutez en, ou filtrez c'elles encore inutilisés.</string>
+	<string name="project_home_tip_export_body">Choisissez Exporter l'histoire dans ce menu pour enregistrer le projet en tant que manuscrit ou dans un autre format.</string>
 </resources>
