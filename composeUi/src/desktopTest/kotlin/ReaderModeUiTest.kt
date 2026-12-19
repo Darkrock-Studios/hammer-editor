@@ -1,7 +1,14 @@
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +37,7 @@ import com.darkrockstudios.apps.hammer.common.storyeditor.readermode.readerScene
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ReaderModeUiTest : BaseTest() {
 
@@ -150,6 +158,99 @@ class ReaderModeUiTest : BaseTest() {
 		assertEquals(1, reader.nextChapters)
 	}
 
+	/** Presses [key] [times] times within one frame. */
+	@OptIn(ExperimentalTestApi::class)
+	private fun pressInReader(key: Key, times: Int = 1) {
+		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput { repeat(times) { pressKey(key) } }
+		compose.waitForIdle()
+	}
+
+	/** Shows [LONG_CHAPTER] one-line scenes; [body] finds the nth, counting from 1. */
+	private fun showLongChapter() {
+		val scenes = (1..LONG_CHAPTER).map { n ->
+			ReaderMode.ReaderScene(item(LONG_SCENE_ID + n, "Scene $n", SceneItem.Type.Scene), "Line $n")
+		}
+		reader.update { it.copy(scenes = scenes) }
+		showReader()
+	}
+
+	private fun body(n: Int) = compose.onNodeWithTag(readerSceneBodyTag(LONG_SCENE_ID + n))
+
+	private fun bodyTop(n: Int) = body(n).getUnclippedBoundsInRoot().top.value
+
+	@Test
+	fun `Page Down scrolls a page and keeps the line that was cut off in view`() {
+		showLongChapter()
+		val listTop = compose.onNodeWithTag(READER_MODE_LIST_TAG).getUnclippedBoundsInRoot().top.value
+		val lastShownBefore = (1..LONG_CHAPTER).takeWhile { body(it).isDisplayedOrFalse() }.last()
+
+		pressInReader(Key.PageDown)
+
+		body(1).assertDoesNotExist()
+		body(lastShownBefore).assertIsDisplayed()
+		val cutLine = lastShownBefore + 1
+		assertTrue(bodyTop(cutLine) >= listTop, "line $cutLine straddles the top edge")
+	}
+
+	@Test
+	fun `Page Up returns to where the page started`() {
+		showLongChapter()
+		val start = bodyTop(1)
+
+		pressInReader(Key.PageDown)
+		pressInReader(Key.PageUp)
+
+		assertEquals(start, bodyTop(1))
+	}
+
+	@Test
+	fun `A page key during a page's scroll is dropped, so pages stay aligned`() {
+		showLongChapter()
+		val start = bodyTop(1)
+
+		pressInReader(Key.PageDown, times = 2)
+		pressInReader(Key.PageUp)
+
+		assertEquals(start, bodyTop(1))
+	}
+
+	@Test
+	fun `Page Down still scrolls after clicking into the text`() {
+		showLongChapter()
+		body(1).performClick()
+		compose.waitForIdle()
+
+		pressInReader(Key.PageDown)
+
+		// Scene 1 holds focus, so the list keeps it composed off screen.
+		body(2).assertDoesNotExist()
+	}
+
+	@Test
+	fun `Reloading the chapter leaves focus where it is`() {
+		showLongChapter()
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).requestFocus()
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).assertIsFocused()
+
+		reader.update { it.copy(isLoading = true) }
+		compose.waitForIdle()
+		reader.update { it.copy(isLoading = false) }
+		compose.waitForIdle()
+
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).assertIsFocused()
+	}
+
+	@Test
+	fun `Down arrow scrolls less than a page`() {
+		showLongChapter()
+		val before = bodyTop(1)
+
+		pressInReader(Key.DirectionDown)
+
+		val moved = before - bodyTop(1)
+		assertTrue(moved > 0f && moved < 100f, "moved $moved")
+	}
+
 	@Test
 	fun `An empty chapter says so`() {
 		reader.update { it.copy(activeChapterId = chapterTwo.id, scenes = emptyList()) }
@@ -158,6 +259,9 @@ class ReaderModeUiTest : BaseTest() {
 		compose.onNodeWithText("This chapter has no scenes yet").assertIsDisplayed()
 	}
 }
+
+private const val LONG_CHAPTER = 80
+private const val LONG_SCENE_ID = 100
 
 private class FakeReader(initial: ReaderMode.State) : ReaderMode {
 	override val state = MutableValue(initial)
@@ -201,3 +305,6 @@ private class FakeReader(initial: ReaderMode.State) : ReaderMode {
 	override fun resetEditorMaxWidth() {}
 	override fun close() {}
 }
+
+private fun androidx.compose.ui.test.SemanticsNodeInteraction.isDisplayedOrFalse(): Boolean =
+	runCatching { assertIsDisplayed() }.isSuccess
