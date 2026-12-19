@@ -16,6 +16,7 @@
 	<string name="plugin_runtime_details_open">Details</string>
 	<string name="plugin_details_close">Close details</string>
 	<string name="plugin_runtime_turned_off_after_crash">Turned off because Hammer closed while loading it. Turn it on to try again.</string>
+	<string name="plugin_runtime_needs_memory">Needs up to %1$d MB of memory, more than this device gives Hammer (%2$d MB).</string>
 	<string name="plugin_runtime_unreadable">Its package can no longer be read. Uninstall it and install it again.</string>
 	<string name="plugin_install_title">Install %1$s?</string>
 	<string name="plugin_update_title">Update %1$s?</string>
