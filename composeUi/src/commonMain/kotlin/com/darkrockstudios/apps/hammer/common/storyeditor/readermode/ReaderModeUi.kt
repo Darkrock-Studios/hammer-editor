@@ -261,10 +261,13 @@ private fun ReadingPane(
 	val listState = key(state.activeChapterId) { rememberLazyListState() }
 	val listFocus = remember { FocusRequester() }
 
-	// Paging keys need focus inside the list, and nothing there takes it on its own. The list
-	// only accepts focus once it has been laid out, which takes a frame or two.
+	// Paging keys need focus inside the list, and nothing there takes it on its own. Taken once
+	// per chapter: a scene tree edit reloads the chapter, and must not pull focus from the tree.
+	// The list only accepts focus once it has been laid out, which takes a frame or two.
+	var focusedChapterId by remember { mutableStateOf<Int?>(null) }
 	LaunchedEffect(state.activeChapterId, state.isLoading) {
-		if (state.isLoading) return@LaunchedEffect
+		if (state.isLoading || focusedChapterId == state.activeChapterId) return@LaunchedEffect
+		focusedChapterId = state.activeChapterId
 		repeat(FOCUS_ATTEMPTS) {
 			withFrameNanos {}
 			if (listFocus.requestFocus()) return@LaunchedEffect

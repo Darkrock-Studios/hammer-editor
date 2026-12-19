@@ -6,17 +6,24 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val LineStep = 48.dp
@@ -54,11 +61,16 @@ private const val PAGE_OVERLAP_LINES = 2
 
 /**
  * Makes a [androidx.compose.foundation.lazy.LazyColumn] a focus stop that scrolls on Up/Down
- * (a [lineHeight]), PageUp/PageDown, Home and End. Put it before the list's own modifiers.
+ * (a [lineHeight]) and PageUp/PageDown. Put it before the list's own modifiers.
  *
  * A page is a screen less [PAGE_OVERLAP_LINES] lines, so the line that was cut off at the bottom
- * lands whole below the top edge instead of straddling it. It sees keys before its children,
- * because selectable text inside the list takes the same keys to move its caret.
+ * lands whole below the top edge instead of straddling it. A page key pressed while a page is
+ * still animating is dropped: cancelling the animation part way would leave the page misaligned.
+ * Pages animate because a single jump stops short at rows that have not been measured yet.
+ *
+ * It sees keys before its children, because selectable text inside the list takes the same keys
+ * to move its caret. On Android that text claims them before the soft keyboard, ahead of any
+ * preview, so the list intercepts there too.
  */
 @Composable
 fun Modifier.keyboardScroll(
@@ -68,22 +80,26 @@ fun Modifier.keyboardScroll(
 ): Modifier {
 	val scope = rememberCoroutineScope()
 	val line = with(LocalDensity.current) { lineHeight.toPx() }
+	var paging by remember { mutableStateOf<Job?>(null) }
+	val onKey: (KeyEvent) -> Boolean = handler@{ event ->
+		if (!event.isBareKeyDown()) return@handler false
+		val page = (state.layoutInfo.viewportSize.height - PAGE_OVERLAP_LINES * line).coerceAtLeast(line)
+		val pageBy = { delta: Float ->
+			if (paging?.isActive != true) paging = scope.launch { state.animateScrollBy(delta) }
+		}
+		when (event.key) {
+			// Instant, so a held arrow's repeats don't cancel each other's animation.
+			Key.DirectionDown -> scope.launch { state.scrollBy(line) }
+			Key.DirectionUp -> scope.launch { state.scrollBy(-line) }
+			Key.PageDown -> pageBy(page)
+			Key.PageUp -> pageBy(-page)
+			else -> return@handler false
+		}
+		true
+	}
 	return this
 		.focusRequester(focusRequester)
-		.onPreviewKeyEvent { event ->
-			if (!event.isBareKeyDown()) return@onPreviewKeyEvent false
-			val page = (state.layoutInfo.viewportSize.height - PAGE_OVERLAP_LINES * line).coerceAtLeast(line)
-			when (event.key) {
-				// Instant, so a held arrow's repeats don't cancel each other's animation.
-				Key.DirectionDown -> scope.launch { state.scrollBy(line) }
-				Key.DirectionUp -> scope.launch { state.scrollBy(-line) }
-				Key.PageDown -> scope.launch { state.animateScrollBy(page) }
-				Key.PageUp -> scope.launch { state.animateScrollBy(-page) }
-				Key.MoveHome -> scope.launch { state.animateScrollToItem(0) }
-				Key.MoveEnd -> scope.launch { state.animateScrollToItem(state.layoutInfo.totalItemsCount - 1) }
-				else -> return@onPreviewKeyEvent false
-			}
-			true
-		}
+		.onPreInterceptKeyBeforeSoftKeyboard(onKey)
+		.onPreviewKeyEvent(onKey)
 		.focusable()
 }

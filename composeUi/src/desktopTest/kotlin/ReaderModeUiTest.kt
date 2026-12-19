@@ -4,6 +4,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -189,11 +191,42 @@ class ReaderModeUiTest : BaseTest() {
 	@Test
 	fun `Page Up returns to where the page started`() {
 		showLongChapter()
+		val start = bodyTop(1)
 
 		pressInReader(Key.PageDown)
 		pressInReader(Key.PageUp)
 
-		compose.onNodeWithTag(readerSceneBodyTag(101)).assertIsDisplayed()
+		assertEquals(start, bodyTop(1))
+	}
+
+	@OptIn(ExperimentalTestApi::class)
+	@Test
+	fun `A page key during a page's scroll is dropped, so pages stay aligned`() {
+		showLongChapter()
+		val start = bodyTop(1)
+
+		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput {
+			pressKey(Key.PageDown)
+			pressKey(Key.PageDown)
+		}
+		compose.waitForIdle()
+		pressInReader(Key.PageUp)
+
+		assertEquals(start, bodyTop(1))
+	}
+
+	@Test
+	fun `Reloading the chapter leaves focus where it is`() {
+		showLongChapter()
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).requestFocus()
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).assertIsFocused()
+
+		reader.update { it.copy(isLoading = true) }
+		compose.waitForIdle()
+		reader.update { it.copy(isLoading = false) }
+		compose.waitForIdle()
+
+		compose.onNodeWithTag(READER_MODE_INCREASE_FONT_TAG).assertIsFocused()
 	}
 
 	@Test
