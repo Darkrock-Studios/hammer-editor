@@ -6,8 +6,8 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "@milkdown/crepe": "7.23.1",
-    "@milkdown/kit": "7.23.1",
+    "@milkdown/crepe": "7.26.0",
+    "@milkdown/kit": "7.26.0",
     "esbuild": "0.28.2"
   }
 }

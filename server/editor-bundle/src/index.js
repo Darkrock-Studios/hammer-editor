@@ -6,8 +6,8 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { topBar } from '@milkdown/crepe/feature/top-bar';
 import { commandsCtx, editorViewCtx, editorViewOptionsCtx, serializerCtx } from '@milkdown/kit/core';
-import { indentPlugin } from '@milkdown/kit/plugin/indent';
-import { listItemKeymap, paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
+import { tableBlockKeymap } from '@milkdown/kit/component/table-block';
+import { paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
 import {
 	addColAfterCommand,
 	addRowAfterCommand,
@@ -250,17 +250,13 @@ function userChangePlugin(onChange) {
 	}));
 }
 
-// The table code builds a rows x widest-row grid, so a huge span or a lopsided pasted table hangs the tab.
-// Markdown tables can't hold spans, and nothing that large fits the About's length limit.
+// The table code builds a rows x widest-row grid, so a lopsided pasted table hangs the tab. Milkdown drops
+// the spans of pasted cells, but has no cap on the cell count. Nothing that large fits the About's length limit.
 const MAX_PASTED_TABLE_CELLS = 5000;
 
 function limitPastedTables(html) {
 	if (!/<t[dhr]\b/i.test(html)) return html;
 	const { body } = new DOMParser().parseFromString(html, 'text/html');
-	body.querySelectorAll('td, th').forEach((cell) => {
-		cell.removeAttribute('colspan');
-		cell.removeAttribute('rowspan');
-	});
 	body.querySelectorAll('table').forEach((table) => {
 		let widest = 0;
 		for (const row of table.rows) widest = Math.max(widest, row.cells.length);
@@ -367,10 +363,14 @@ const TABLE_ACTIONS = {
 	},
 };
 
-function tableItem(key) {
+// Outside a table the actions stay in place, but disabled: showing them on entry would shift the content under a
+// click and turn it into a drag selection.
+function tableItem(key, label) {
 	const action = TABLE_ACTIONS[key];
 	return {
 		icon: action.icon,
+		label,
+		disabled: (ctx) => !tableAt(ctx.get(editorViewCtx).state),
 		active: (ctx) => {
 			const table = action.pressed && tableAt(ctx.get(editorViewCtx).state);
 			return Boolean(table) && action.pressed(table);
@@ -383,36 +383,17 @@ function tableItem(key) {
 	};
 }
 
-// Crepe has no per-item enabled state, so the table actions disable themselves here. They stay in place outside
-// a table: showing them on entry would shift the content under a click and turn it into a drag selection.
-function syncTableBar(host, addedKeys, labels, state) {
+// In a table, an action that can't run (deleting the last body row) stays focusable, so Crepe's disabled state
+// doesn't fit it. It gets aria-disabled here instead, and the alignments get aria-pressed.
+function syncTableBar(host, state) {
 	const table = tableAt(state);
-	const buttons = host.querySelectorAll('.milkdown-top-bar .top-bar-item');
-	buttons.forEach((button, i) => {
-		const key = addedKeys[i];
-		const action = TABLE_ACTIONS[key];
-		if (!action) return;
+	for (const [key, action] of Object.entries(TABLE_ACTIONS)) {
+		const button = host.querySelector(`.milkdown-top-bar [data-top-bar-item="${key}"]`);
+		if (!button) continue;
 		button.dataset.tableAction = key;
-		button.disabled = !table;
-		if (!table) return;
+		if (!table) continue;
 		button.setAttribute('aria-disabled', String(!action.enabled(table)));
 		if (action.pressed) button.setAttribute('aria-pressed', String(action.pressed(table)));
-	});
-	labelTableHandles(host, labels);
-}
-
-// Crepe's add-row and add-column handles show only a "+" icon.
-function labelTableHandles(host, labels) {
-	const handles = [
-		['x-line-drag-handle', labels.tableAddRowHandle],
-		['y-line-drag-handle', labels.tableAddColumnHandle],
-	];
-	for (const [role, label] of handles) {
-		if (!label) continue;
-		host.querySelectorAll(`[data-role="${role}"] .add-button:not([aria-label])`).forEach((button) => {
-			button.setAttribute('aria-label', label);
-			button.setAttribute('title', label);
-		});
 	}
 }
 
@@ -426,7 +407,7 @@ function isTableBarShortcut(event) {
 
 // Leaving a table by Shift-Tab lands on its first cell, so Alt+F10 or Escape reaches the table actions without
 // moving the cursor, and Escape goes back. Escape is there because GNOME takes Alt+F10.
-function tableBarPlugin(host, addedKeys, labels) {
+function tableBarPlugin(host) {
 	return $prose(() => new Plugin({
 		props: {
 			handleKeyDown(view, event) {
@@ -445,14 +426,14 @@ function tableBarPlugin(host, addedKeys, labels) {
 			};
 			host.addEventListener('keydown', onKeyDown);
 			return {
-				update: (view) => syncTableBar(host, addedKeys, labels, view.state),
+				update: (view) => syncTableBar(host, view.state),
 				destroy: () => host.removeEventListener('keydown', onKeyDown),
 			};
 		},
 	}));
 }
 
-function buildTopBar(format, addedKeys) {
+function buildTopBar(format, labels) {
 	return (builder) => {
 		const defaults = new Map();
 		for (const group of builder.build()) {
@@ -462,44 +443,18 @@ function buildTopBar(format, addedKeys) {
 		for (const [groupKey, itemKeys] of TOP_BAR_LAYOUT[format]) {
 			const group = builder.addGroup(groupKey, groupKey);
 			for (const key of itemKeys) {
-				const item = TABLE_ACTIONS[key] ? tableItem(key) : defaults.get(key);
+				const label = labels[LABEL_KEYS[key]];
+				const item = TABLE_ACTIONS[key] ? tableItem(key, label) : defaults.get(key);
 				if (!item) continue;
-				group.addItem(key, item);
-				if (!item.selector) addedKeys.push(key);
+				group.addItem(key, label ? { ...item, label } : item);
 			}
 		}
 	};
 }
 
-function labelTopBar(host, addedKeys, labels) {
-	const buttons = host.querySelectorAll('.milkdown-top-bar .top-bar-item');
-	buttons.forEach((button, i) => {
-		const label = labels[LABEL_KEYS[addedKeys[i]]];
-		if (!label) return;
-		button.setAttribute('aria-label', label);
-		button.setAttribute('title', label);
-	});
-}
-
-// Crepe's top-bar buttons act on pointerdown only; a keyboard activation arrives as a click with detail 0.
-function enableKeyboardTopBar(host) {
-	const bar = host.querySelector('.milkdown-top-bar');
-	if (!bar) return;
-	bar.addEventListener('click', (event) => {
-		if (event.detail !== 0) return;
-		const button = event.target.closest('button');
-		if (!button || !bar.contains(button)) return;
-		const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
-		button.dispatchEvent(new Pointer('pointerdown', { bubbles: true, cancelable: true }));
-		if (button.classList.contains('top-bar-heading-option')) {
-			const selector = bar.querySelector('.top-bar-heading-button');
-			if (selector) selector.focus();
-		}
-	});
-}
-
-// A top-bar action run from the keyboard moves the selection while the editor is blurred, and tabbing back
-// in would otherwise restore the browser's stale caret over it. A click places its own caret.
+// A top-bar action run from the keyboard changes the document while the editor is blurred, and tabbing back
+// in would otherwise restore the browser's stale caret over it. A click places its own caret. Crepe restores the
+// selection only when the action moved it, not when it only changed the document (bold on a selected word).
 function restoreSelectionFromTopBar(view) {
 	let pointing = false;
 	view.dom.addEventListener('pointerdown', () => { pointing = true; }, true);
@@ -519,8 +474,13 @@ async function mount(host, options) {
 	if (!logic.FORMATS[format]) throw new Error('Unknown markdown format: ' + format);
 	const labels = options.labels || {};
 
-	const crepe = new CrepeBuilder({ root: host, defaultValue: options.value || '' });
-	const addedKeys = [];
+	const crepe = new CrepeBuilder({
+		root: host,
+		defaultValue: options.value || '',
+		// Tab must leave the editor, so list items nest with the Mod-] / Mod-[ alternatives only.
+		tabIndent: false,
+		ariaLabelledBy: options.labelledBy,
+	});
 	const load = { reshaped: false };
 
 	crepe.addFeature(topBar, {
@@ -530,49 +490,60 @@ async function mount(host, options) {
 			{ label: labels.heading2 || 'Heading 2', level: 2 },
 			{ label: labels.heading3 || 'Heading 3', level: 3 },
 		],
-		buildTopBar: buildTopBar(format, addedKeys),
+		buildTopBar: buildTopBar(format, labels),
 	});
 	crepe.addFeature(linkTooltip, { inputPlaceholder: labels.linkPlaceholder ?? '' });
 	crepe.addFeature(placeholder, { text: options.placeholder || '', mode: 'doc' });
 	crepe.addFeature(cursor);
 	if (format !== 'message') crepe.addFeature(listItem);
-	if (format === 'about') crepe.addFeature(table);
+	if (format === 'about') {
+		crepe.addFeature(table, {
+			addRowLabel: labels.tableAddRowHandle,
+			addColLabel: labels.tableAddColumnHandle,
+			deleteRowLabel: labels.tableDeleteRow,
+			deleteColLabel: labels.tableDeleteColumn,
+			alignLeftLabel: labels.tableAlignLeft,
+			alignCenterLabel: labels.tableAlignCenter,
+			alignRightLabel: labels.tableAlignRight,
+		});
+	}
 
-	const baseAttributes = { 'role': 'textbox', 'aria-multiline': 'true' };
-	if (options.labelledBy) baseAttributes['aria-labelledby'] = options.labelledBy;
 	// Static: an attribute that changes with the selection makes ProseMirror redraw under a click.
-	const attributes = format === 'about' ? { ...baseAttributes, 'aria-keyshortcuts': TABLE_BAR_SHORTCUTS } : baseAttributes;
+	const attributes = format === 'about' ? { 'aria-keyshortcuts': TABLE_BAR_SHORTCUTS } : {};
 	crepe.editor
-		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, attributes, transformPastedHTML: limitPastedTables })))
+		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({
+			...prev,
+			attributes: { ...prev.attributes, ...attributes },
+			transformPastedHTML: limitPastedTables,
+		})))
 		.config(skipEmptyParagraphs)
 		.config((ctx) => {
-			// Tab must leave the editor, so list items nest with the Mod-] / Mod-[ alternatives only.
-			ctx.update(listItemKeymap.key, (prev) => ({
-				...prev,
-				SinkListItem: { ...prev.SinkListItem, shortcuts: 'Mod-]' },
-				LiftListItem: { ...prev.LiftListItem, shortcuts: 'Mod-[' },
-			}));
+			if (format === 'about') {
+				// Alt+F10 and Escape lead to the top bar's table actions (tableBarPlugin), so the row and column
+				// buttons of the table keep no shortcut of their own.
+				ctx.update(tableBlockKeymap.key, (prev) => ({
+					...prev,
+					ColumnTools: { ...prev.ColumnTools, shortcuts: [] },
+					RowTools: { ...prev.RowTools, shortcuts: [] },
+				}));
+			}
 			// Padding table rows to the widest cell inflates the About past its length limit.
 			ctx.set(remarkGFMPlugin.options.key, { tablePipeAlign: false });
 		})
 		.use(formatLimitPlugin(format, load));
 	if (options.onChange) crepe.editor.use(userChangePlugin(options.onChange));
-	if (format === 'about') crepe.editor.use(tableBarPlugin(host, addedKeys, labels));
-	// Tab must leave the editor; Crepe's indent plugin would insert spaces instead.
-	await crepe.editor.remove(indentPlugin);
+	if (format === 'about') crepe.editor.use(tableBarPlugin(host));
 	// Without this, empty paragraphs save as a literal <br />, which these fields display as text.
 	await crepe.editor.remove(remarkPreserveEmptyLinePlugin);
-	// The |3x3| shortcut builds a table of any typed size; the top bar's table button stays.
+	// The |3x3| shortcut builds a table of up to 100 x 100; the top bar's table button stays.
 	await crepe.editor.remove(insertTableInputRule);
 
 	await crepe.create();
 
-	labelTopBar(host, addedKeys, labels);
-	enableKeyboardTopBar(host);
 	crepe.editor.action((ctx) => {
 		const view = ctx.get(editorViewCtx);
 		restoreSelectionFromTopBar(view);
-		if (format === 'about') syncTableBar(host, addedKeys, labels, view.state);
+		if (format === 'about') syncTableBar(host, view.state);
 		view.dispatch(view.state.tr.setMeta(FORMAT_LIMIT_KEY, true).setMeta('addToHistory', false));
 		// Saved content the field doesn't allow was reshaped while loading, so the form gets the reshaped
 		// markdown; anything else keeps the saved text as written.
