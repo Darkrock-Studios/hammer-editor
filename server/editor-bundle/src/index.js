@@ -250,13 +250,17 @@ function userChangePlugin(onChange) {
 	}));
 }
 
-// The table code builds a rows x widest-row grid, so a lopsided pasted table hangs the tab. Milkdown drops
-// the spans of pasted cells, but has no cap on the cell count. Nothing that large fits the About's length limit.
+// The table code builds a rows x widest-row grid, so a huge span or a lopsided pasted table hangs the tab.
+// Markdown tables can't hold spans, and nothing that large fits the About's length limit.
 const MAX_PASTED_TABLE_CELLS = 5000;
 
 function limitPastedTables(html) {
 	if (!/<t[dhr]\b/i.test(html)) return html;
 	const { body } = new DOMParser().parseFromString(html, 'text/html');
+	body.querySelectorAll('td, th').forEach((cell) => {
+		cell.removeAttribute('colspan');
+		cell.removeAttribute('rowspan');
+	});
 	body.querySelectorAll('table').forEach((table) => {
 		let widest = 0;
 		for (const row of table.rows) widest = Math.max(widest, row.cells.length);
@@ -391,7 +395,11 @@ function syncTableBar(host, state) {
 		const button = host.querySelector(`.milkdown-top-bar [data-top-bar-item="${key}"]`);
 		if (!button) continue;
 		button.dataset.tableAction = key;
-		if (!table) continue;
+		if (!table) {
+			button.removeAttribute('aria-disabled');
+			button.removeAttribute('aria-pressed');
+			continue;
+		}
 		button.setAttribute('aria-disabled', String(!action.enabled(table)));
 		if (action.pressed) button.setAttribute('aria-pressed', String(action.pressed(table)));
 	}
@@ -446,7 +454,7 @@ function buildTopBar(format, labels) {
 				const label = labels[LABEL_KEYS[key]];
 				const item = TABLE_ACTIONS[key] ? tableItem(key, label) : defaults.get(key);
 				if (!item) continue;
-				group.addItem(key, label ? { ...item, label } : item);
+				group.addItem(key, label && !item.selector ? { ...item, label } : item);
 			}
 		}
 	};
@@ -509,7 +517,8 @@ async function mount(host, options) {
 	}
 
 	// Static: an attribute that changes with the selection makes ProseMirror redraw under a click.
-	const attributes = format === 'about' ? { 'aria-keyshortcuts': TABLE_BAR_SHORTCUTS } : {};
+	const baseAttributes = { 'role': 'textbox', 'aria-multiline': 'true' };
+	const attributes = format === 'about' ? { ...baseAttributes, 'aria-keyshortcuts': TABLE_BAR_SHORTCUTS } : baseAttributes;
 	crepe.editor
 		.config((ctx) => ctx.update(editorViewOptionsCtx, (prev) => ({
 			...prev,
