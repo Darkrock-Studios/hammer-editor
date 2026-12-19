@@ -211,6 +211,8 @@ jobs:
           cache: gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+      - name: Size Gradle for the runner
+        run: bash .github/scripts/macos-gradle-memory.sh setup
       - name: Compile iOS Kotlin targets
         run: ./gradlew :composeUi:compileKotlinIosArm64 :composeUi:compileKotlinIosSimulatorArm64
       - name: Run iOS unit tests
@@ -224,6 +226,9 @@ jobs:
           path: |
             common/build/reports/tests/iosSimulatorArm64Test/
             common/build/test-results/iosSimulatorArm64Test/
+      - name: Memory report
+        if: always()
+        run: bash .github/scripts/macos-gradle-memory.sh report
 
   # Runs the real iOS app on a simulator and drives it through XCUITest (the iOS analogue of the
   # android-instrumented-tests job). The whole UI is Compose Multiplatform, so the tests target
@@ -245,6 +250,8 @@ jobs:
           cache: gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+      - name: Size Gradle for the runner
+        run: bash .github/scripts/macos-gradle-memory.sh setup
       # Pick the newest available iPhone simulator rather than pinning a device that a future
       # Xcode image might drop, then boot it so the test run doesn't race first-boot.
       - name: Select & boot a simulator
@@ -278,6 +285,9 @@ jobs:
         with:
           name: ios-ui-tests-report
           path: ios-ui-tests.xcresult
+      - name: Memory report
+        if: always()
+        run: bash .github/scripts/macos-gradle-memory.sh report
 
 #  ios:
 #    runs-on: macos-latest
