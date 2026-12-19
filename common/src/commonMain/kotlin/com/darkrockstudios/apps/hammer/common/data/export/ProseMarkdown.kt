@@ -16,6 +16,7 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
 /** One contiguous styled run of paragraph text. */
@@ -87,7 +88,7 @@ fun parseProseMarkdown(
 	val aligned = stripAlignmentWrappers(ProseHtml.normalizeLineEndings(markdown))
 	val source = aligned.markdown
 	val root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(source)
-	val blocks = ProseWalker(source, aligned, imageName, linkDefinitions(root, source)).blocks(root)
+	val blocks = ProseWalker(source, aligned, imageName, LinkMap.buildLinkMap(root, source)).blocks(root)
 	return if (keepBlankLines) blocks else blocks.withoutParagraphGaps()
 }
 
@@ -128,28 +129,6 @@ private fun linkDestination(link: ASTNode, text: CharSequence): String? =
 		?.removeSurrounding("<", ">")
 		?.let { unescapeMarkdown(it) }
 		?.takeIf { it.isNotBlank() }
-
-/** The destination each link reference definition in [root] gives its label, by [referenceLabel]; the first of a label wins. */
-private fun linkDefinitions(root: ASTNode, text: CharSequence): Map<String, String> {
-	val definitions = mutableMapOf<String, String>()
-	fun visit(node: ASTNode) {
-		if (node.type != MarkdownElementTypes.LINK_DEFINITION) {
-			node.children.forEach { visit(it) }
-			return
-		}
-		val label = node.findChildOfType(MarkdownElementTypes.LINK_LABEL) ?: return
-		val destination = linkDestination(node, text) ?: return
-		definitions.getOrPut(referenceLabel(label, text)) { destination }
-	}
-	visit(root)
-	return definitions
-}
-
-/** A link label as CommonMark matches it: without its brackets, case-folded, its whitespace collapsed. */
-private fun referenceLabel(label: ASTNode, text: CharSequence): String =
-	label.getTextInNode(text).toString()
-		.removePrefix("[").removeSuffix("]")
-		.trim().replace(WHITESPACE_RUN, " ").lowercase()
 
 /** The inline image [line] holds with nothing else but whitespace, if any. */
 private fun loneImage(line: List<ASTNode>): ASTNode? =
@@ -218,13 +197,11 @@ private class ProseWalker(
 	private val source: String,
 	private val alignments: AlignedProse,
 	private val imageName: (imageId: Int) -> String?,
-	private val linkDefinitions: Map<String, String>,
+	private val linkMap: LinkMap,
 ) {
-	private class OpenTag(val name: String, val style: TagStyle)
-
-	/** The styled inline HTML tags open at the node being collected, and where each enclosing element's own begin. */
-	private val openTags = ArrayList<OpenTag>()
-	private val scopeBases = ArrayList<Int>()
+	/** The names of the styled inline HTML tags open at the node being collected; those from [scopeBase] on are the current element's. */
+	private val openTags = ArrayList<String>()
+	private var scopeBase = 0
 
 	/**
 	 * Walks the top level, keeping the blank lines between prose passages. A run of newlines
@@ -443,10 +420,11 @@ private class ProseWalker(
 
 	/** Collects [nodes] as one element's content: an inline HTML tag left open in it closes at its end, as in the editor. */
 	private fun collectAll(nodes: List<ASTNode>, flags: Flags, out: MutableList<ProseSpan>) {
-		scopeBases += openTags.size
+		val outer = scopeBase
+		scopeBase = openTags.size
 		nodes.forEach { collect(it, flags, out) }
-		val base = scopeBases.removeAt(scopeBases.lastIndex)
-		while (openTags.size > base) openTags.removeAt(openTags.lastIndex)
+		openTags.subList(scopeBase, openTags.size).clear()
+		scopeBase = outer
 	}
 
 	/**
@@ -458,17 +436,16 @@ private class ProseWalker(
 	private fun applyHtmlTag(tag: String): Boolean {
 		val match = HTML_TAG_REGEX.matchEntire(tag) ?: return false
 		val name = match.groupValues[2].lowercase()
-		val style = TAG_STYLES[name] ?: return false
+		if (name !in TAG_STYLES) return false
 		if (match.groupValues[1].isEmpty()) {
-			openTags += OpenTag(name, style)
+			openTags += name
 			return true
 		}
-		val base = scopeBases.lastOrNull() ?: 0
-		if (openTags.size > base && openTags.last().name == name) {
+		if (openTags.size > scopeBase && openTags.last() == name) {
 			openTags.removeAt(openTags.lastIndex)
 			return true
 		}
-		return openTags.any { it.name == name }
+		return name in openTags
 	}
 
 	private fun collect(node: ASTNode, flags: Flags, out: MutableList<ProseSpan>) {
@@ -548,7 +525,7 @@ private class ProseWalker(
 	 */
 	private fun referenceLink(node: ASTNode, flags: Flags, out: MutableList<ProseSpan>) {
 		val label = node.findChildOfType(MarkdownElementTypes.LINK_LABEL)
-		val destination = label?.let { linkDefinitions[referenceLabel(it, source)] }
+		val destination = label?.let { linkMap.getLinkInfo(it.getTextInNode(source))?.node }?.let(::linkDestination)
 		val text = node.findChildOfType(MarkdownElementTypes.LINK_TEXT) ?: label
 		if (destination != null && text != null) {
 			collectAll(text.children.drop(1).dropLast(1), flags.copy(link = destination), out)
@@ -558,15 +535,20 @@ private class ProseWalker(
 	}
 
 	private fun span(text: String, flags: Flags): ProseSpan {
-		val tags = openTags.map { it.style }
-		return ProseSpan(
-			text = text,
-			bold = flags.bold || TagStyle.BOLD in tags,
-			italic = flags.italic || TagStyle.ITALIC in tags,
-			strikethrough = flags.strikethrough || TagStyle.STRIKETHROUGH in tags,
-			code = TagStyle.CODE in tags,
-			link = flags.link,
-		)
+		var bold = flags.bold
+		var italic = flags.italic
+		var strikethrough = flags.strikethrough
+		var code = false
+		for (tag in openTags) {
+			when (TAG_STYLES.getValue(tag)) {
+				TagStyle.BOLD -> bold = true
+				TagStyle.ITALIC -> italic = true
+				TagStyle.STRIKETHROUGH -> strikethrough = true
+				TagStyle.CODE -> code = true
+				TagStyle.NONE -> Unit
+			}
+		}
+		return ProseSpan(text, bold, italic, strikethrough, code, flags.link)
 	}
 
 	private fun linkText(node: ASTNode): ASTNode? =
@@ -632,6 +614,5 @@ private val TAG_STYLES: Map<String, TagStyle> = mapOf(
 )
 
 private val HTML_TAG_REGEX = Regex("""^<(/?)([A-Za-z][A-Za-z0-9]*)(?:\s[^>]*)?/?>$""")
-private val WHITESPACE_RUN = Regex("""\s+""")
 private val MULTI_SPACE = Regex(" {2,}")
 private val SPACE_AROUND_NEWLINE = Regex(" *\n *")
