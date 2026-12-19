@@ -47,4 +47,17 @@ private val previewInstalledPlugins = listOf(
 		granted = emptyList(),
 		turnedOffAfterCrash = true,
 	),
+	InstalledPlugin(
+		id = "harper-grammar",
+		manifest = PluginManifest(
+			id = "harper-grammar",
+			name = "Harper grammar",
+			version = "1.0.0",
+			api = 1,
+			limits = PluginManifest.Limits(memory = 256),
+		),
+		enabled = false,
+		granted = emptyList(),
+		hostHeapMib = 192,
+	),
 )
