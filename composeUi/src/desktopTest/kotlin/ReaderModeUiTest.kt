@@ -158,33 +158,37 @@ class ReaderModeUiTest : BaseTest() {
 		assertEquals(1, reader.nextChapters)
 	}
 
+	/** Presses [key] [times] times within one frame. */
 	@OptIn(ExperimentalTestApi::class)
-	private fun pressInReader(key: Key) {
-		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput { pressKey(key) }
+	private fun pressInReader(key: Key, times: Int = 1) {
+		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput { repeat(times) { pressKey(key) } }
 		compose.waitForIdle()
 	}
 
-	private fun showLongChapter(sceneCount: Int = 80) {
-		val scenes = (1..sceneCount).map { item(100 + it, "Scene $it", SceneItem.Type.Scene) }
-		reader.update { it.copy(scenes = scenes.map { s -> ReaderMode.ReaderScene(s, "Line ${s.id - 100}") }) }
+	/** Shows [LONG_CHAPTER] one-line scenes; [body] finds the nth, counting from 1. */
+	private fun showLongChapter() {
+		val scenes = (1..LONG_CHAPTER).map { n ->
+			ReaderMode.ReaderScene(item(LONG_SCENE_ID + n, "Scene $n", SceneItem.Type.Scene), "Line $n")
+		}
+		reader.update { it.copy(scenes = scenes) }
 		showReader()
-		compose.waitForIdle()
 	}
 
-	private fun bodyTop(sceneNumber: Int) =
-		compose.onNodeWithTag(readerSceneBodyTag(100 + sceneNumber)).getUnclippedBoundsInRoot().top.value
+	private fun body(n: Int) = compose.onNodeWithTag(readerSceneBodyTag(LONG_SCENE_ID + n))
+
+	private fun bodyTop(n: Int) = body(n).getUnclippedBoundsInRoot().top.value
 
 	@Test
 	fun `Page Down scrolls a page and keeps the line that was cut off in view`() {
 		showLongChapter()
 		val listTop = compose.onNodeWithTag(READER_MODE_LIST_TAG).getUnclippedBoundsInRoot().top.value
-		val lastWholeBefore = (1..80).last { compose.onNodeWithTag(readerSceneBodyTag(100 + it)).isDisplayedOrFalse() }
+		val lastShownBefore = (1..LONG_CHAPTER).takeWhile { body(it).isDisplayedOrFalse() }.last()
 
 		pressInReader(Key.PageDown)
 
-		compose.onNodeWithTag(readerSceneBodyTag(101)).assertDoesNotExist()
-		compose.onNodeWithTag(readerSceneBodyTag(100 + lastWholeBefore)).assertIsDisplayed()
-		val cutLine = lastWholeBefore + 1
+		body(1).assertDoesNotExist()
+		body(lastShownBefore).assertIsDisplayed()
+		val cutLine = lastShownBefore + 1
 		assertTrue(bodyTop(cutLine) >= listTop, "line $cutLine straddles the top edge")
 	}
 
@@ -199,20 +203,27 @@ class ReaderModeUiTest : BaseTest() {
 		assertEquals(start, bodyTop(1))
 	}
 
-	@OptIn(ExperimentalTestApi::class)
 	@Test
 	fun `A page key during a page's scroll is dropped, so pages stay aligned`() {
 		showLongChapter()
 		val start = bodyTop(1)
 
-		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput {
-			pressKey(Key.PageDown)
-			pressKey(Key.PageDown)
-		}
-		compose.waitForIdle()
+		pressInReader(Key.PageDown, times = 2)
 		pressInReader(Key.PageUp)
 
 		assertEquals(start, bodyTop(1))
+	}
+
+	@Test
+	fun `Page Down still scrolls after clicking into the text`() {
+		showLongChapter()
+		body(1).performClick()
+		compose.waitForIdle()
+
+		pressInReader(Key.PageDown)
+
+		// Scene 1 holds focus, so the list keeps it composed off screen.
+		body(2).assertDoesNotExist()
 	}
 
 	@Test
@@ -248,6 +259,9 @@ class ReaderModeUiTest : BaseTest() {
 		compose.onNodeWithText("This chapter has no scenes yet").assertIsDisplayed()
 	}
 }
+
+private const val LONG_CHAPTER = 80
+private const val LONG_SCENE_ID = 100
 
 private class FakeReader(initial: ReaderMode.State) : ReaderMode {
 	override val state = MutableValue(initial)

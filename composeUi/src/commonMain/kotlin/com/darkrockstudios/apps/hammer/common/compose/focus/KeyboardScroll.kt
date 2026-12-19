@@ -2,15 +2,13 @@ package com.darkrockstudios.apps.hammer.common.compose.focus
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -23,6 +21,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -40,11 +39,9 @@ fun Modifier.keyboardScroll(state: ScrollState, focusRequester: FocusRequester):
 		.focusRequester(focusRequester)
 		.onKeyEvent { event ->
 			if (!event.isBareKeyDown()) return@onKeyEvent false
+			if (state.scrollLine(event.key, line, scope)) return@onKeyEvent true
 			val page = state.viewportSize.toFloat()
 			when (event.key) {
-				// Instant, so a held arrow's repeats don't cancel each other's animation.
-				Key.DirectionDown -> scope.launch { state.scrollBy(line) }
-				Key.DirectionUp -> scope.launch { state.scrollBy(-line) }
 				Key.PageDown -> scope.launch { state.animateScrollBy(page) }
 				Key.PageUp -> scope.launch { state.animateScrollBy(-page) }
 				Key.MoveHome -> scope.launch { state.animateScrollTo(0) }
@@ -56,21 +53,31 @@ fun Modifier.keyboardScroll(state: ScrollState, focusRequester: FocusRequester):
 		.focusable()
 }
 
+/** Up/Down by [line], instantly, so a held arrow's repeats don't cancel each other's animation. */
+private fun ScrollableState.scrollLine(key: Key, line: Float, scope: CoroutineScope): Boolean {
+	val delta = when (key) {
+		Key.DirectionDown -> line
+		Key.DirectionUp -> -line
+		else -> return false
+	}
+	scope.launch { scrollBy(delta) }
+	return true
+}
+
 /** Lines a LazyColumn page stops short of a full screen. */
 private const val PAGE_OVERLAP_LINES = 2
 
 /**
  * Makes a [androidx.compose.foundation.lazy.LazyColumn] a focus stop that scrolls on Up/Down
- * (a [lineHeight]) and PageUp/PageDown. Put it before the list's own modifiers.
+ * (a [lineHeight]) and PageUp/PageDown, a page stopping [PAGE_OVERLAP_LINES] short of a screen
+ * so the line cut off at the bottom lands whole at the top. Put it before the list's own modifiers.
  *
- * A page is a screen less [PAGE_OVERLAP_LINES] lines, so the line that was cut off at the bottom
- * lands whole below the top edge instead of straddling it. A page key pressed while a page is
- * still animating is dropped: cancelling the animation part way would leave the page misaligned.
- * Pages animate because a single jump stops short at rows that have not been measured yet.
+ * Pages animate, because a single jump stops short at rows not yet measured, and a page key during
+ * a page's animation is dropped, as cutting it short would misalign the page.
  *
- * It sees keys before its children, because selectable text inside the list takes the same keys
- * to move its caret. On Android that text claims them before the soft keyboard, ahead of any
- * preview, so the list intercepts there too.
+ * Keys are taken on the way down, ahead of the list's own full-screen paging and of selectable
+ * text, which claims them for a caret it never draws; on Android that text claims them before the
+ * soft keyboard, so the list does too.
  */
 @Composable
 fun Modifier.keyboardScroll(
@@ -80,26 +87,33 @@ fun Modifier.keyboardScroll(
 ): Modifier {
 	val scope = rememberCoroutineScope()
 	val line = with(LocalDensity.current) { lineHeight.toPx() }
-	var paging by remember { mutableStateOf<Job?>(null) }
-	val onKey: (KeyEvent) -> Boolean = handler@{ event ->
-		if (!event.isBareKeyDown()) return@handler false
-		val page = (state.layoutInfo.viewportSize.height - PAGE_OVERLAP_LINES * line).coerceAtLeast(line)
-		val pageBy = { delta: Float ->
-			if (paging?.isActive != true) paging = scope.launch { state.animateScrollBy(delta) }
-		}
-		when (event.key) {
-			// Instant, so a held arrow's repeats don't cancel each other's animation.
-			Key.DirectionDown -> scope.launch { state.scrollBy(line) }
-			Key.DirectionUp -> scope.launch { state.scrollBy(-line) }
-			Key.PageDown -> pageBy(page)
-			Key.PageUp -> pageBy(-page)
-			else -> return@handler false
-		}
-		true
-	}
+	val keys = remember(state, scope, line) { LazyListKeyScroll(state, scope, line) }
 	return this
 		.focusRequester(focusRequester)
-		.onPreInterceptKeyBeforeSoftKeyboard(onKey)
-		.onPreviewKeyEvent(onKey)
+		.onPreInterceptKeyBeforeSoftKeyboard(keys::onKey)
+		.onPreviewKeyEvent(keys::onKey)
 		.focusable()
+}
+
+private class LazyListKeyScroll(
+	private val state: LazyListState,
+	private val scope: CoroutineScope,
+	private val line: Float,
+) {
+	private var paging: Job? = null
+
+	fun onKey(event: KeyEvent): Boolean {
+		if (!event.isBareKeyDown()) return false
+		if (state.scrollLine(event.key, line, scope)) return true
+		val direction = when (event.key) {
+			Key.PageDown -> 1f
+			Key.PageUp -> -1f
+			else -> return false
+		}
+		if (paging?.isActive != true) {
+			val page = (state.layoutInfo.viewportSize.height - PAGE_OVERLAP_LINES * line).coerceAtLeast(line)
+			paging = scope.launch { state.animateScrollBy(direction * page) }
+		}
+		return true
+	}
 }
