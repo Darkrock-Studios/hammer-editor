@@ -16,6 +16,7 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
 /** One contiguous styled run of paragraph text. */
@@ -87,7 +88,7 @@ fun parseProseMarkdown(
 	val aligned = stripAlignmentWrappers(ProseHtml.normalizeLineEndings(markdown))
 	val source = aligned.markdown
 	val root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(source)
-	val blocks = ProseWalker(source, aligned, imageName).blocks(root)
+	val blocks = ProseWalker(source, aligned, imageName, LinkMap.buildLinkMap(root, source)).blocks(root)
 	return if (keepBlankLines) blocks else blocks.withoutParagraphGaps()
 }
 
@@ -196,7 +197,11 @@ private class ProseWalker(
 	private val source: String,
 	private val alignments: AlignedProse,
 	private val imageName: (imageId: Int) -> String?,
+	private val linkMap: LinkMap,
 ) {
+	/** The names of the styled inline HTML tags open at the node being collected; those from [scopeBase] on are the current element's. */
+	private val openTags = ArrayList<String>()
+	private var scopeBase = 0
 
 	/**
 	 * Walks the top level, keeping the blank lines between prose passages. A run of newlines
@@ -275,7 +280,7 @@ private class ProseWalker(
 
 	private fun lineSpans(line: List<ASTNode>): List<ProseSpan> {
 		val spans = mutableListOf<ProseSpan>()
-		line.forEach { collect(it, Flags(), spans) }
+		collectAll(line, Flags(), spans)
 		return normalise(spans)
 	}
 
@@ -409,27 +414,50 @@ private class ProseWalker(
 
 	private fun inline(holder: ASTNode): List<ProseSpan> {
 		val raw = mutableListOf<ProseSpan>()
-		if (holder.children.isEmpty()) {
-			collect(holder, Flags(), raw)
-		} else {
-			holder.children.forEach { collect(it, Flags(), raw) }
-		}
+		collectAll(holder.children.ifEmpty { listOf(holder) }, Flags(), raw)
 		return normalise(raw)
+	}
+
+	/** Collects [nodes] as one element's content: an inline HTML tag left open in it closes at its end, as in the editor. */
+	private fun collectAll(nodes: List<ASTNode>, flags: Flags, out: MutableList<ProseSpan>) {
+		val outer = scopeBase
+		scopeBase = openTags.size
+		nodes.forEach { collect(it, flags, out) }
+		openTags.subList(scopeBase, openTags.size).clear()
+		scopeBase = outer
+	}
+
+	/**
+	 * Applies [tag] to the text after it, when it is one the editor writes for a style its markdown
+	 * cannot place there (ComposeTextEditor's `InlineHtml.kt`), and says whether it did. Any other tag,
+	 * and a closing tag that closes nothing open, is text. One closing a tag opened outside the current
+	 * element is dropped; that tag closes with its element.
+	 */
+	private fun applyHtmlTag(tag: String): Boolean {
+		val match = HTML_TAG_REGEX.matchEntire(tag) ?: return false
+		val name = match.groupValues[2].lowercase()
+		if (name !in TAG_STYLES) return false
+		if (match.groupValues[1].isEmpty()) {
+			openTags += name
+			return true
+		}
+		if (openTags.size > scopeBase && openTags.last() == name) {
+			openTags.removeAt(openTags.lastIndex)
+			return true
+		}
+		return name in openTags
 	}
 
 	private fun collect(node: ASTNode, flags: Flags, out: MutableList<ProseSpan>) {
 		when (node.type) {
 			MarkdownElementTypes.EMPH ->
-				node.children.drop(1).dropLast(1)
-					.forEach { collect(it, flags.copy(italic = true), out) }
+				collectAll(node.children.drop(1).dropLast(1), flags.copy(italic = true), out)
 
 			MarkdownElementTypes.STRONG ->
-				node.children.drop(2).dropLast(2)
-					.forEach { collect(it, flags.copy(bold = true), out) }
+				collectAll(node.children.drop(2).dropLast(2), flags.copy(bold = true), out)
 
 			GFMElementTypes.STRIKETHROUGH ->
-				trimEqualDelimiters(node.children, GFMTokenTypes.TILDE)
-					.forEach { collect(it, flags.copy(strikethrough = true), out) }
+				collectAll(trimEqualDelimiters(node.children, GFMTokenTypes.TILDE), flags.copy(strikethrough = true), out)
 
 			MarkdownElementTypes.CODE_SPAN -> {
 				val text = node.children
@@ -445,10 +473,9 @@ private class ProseWalker(
 				linkText(node)?.let { collect(it, flags.copy(link = url ?: flags.link), out) }
 			}
 
-			// Reference links can't be resolved without the link map; keep their text.
 			MarkdownElementTypes.FULL_REFERENCE_LINK,
 			MarkdownElementTypes.SHORT_REFERENCE_LINK,
-			-> linkText(node)?.let { collect(it, flags, out) }
+			-> referenceLink(node, flags, out)
 
 			MarkdownElementTypes.IMAGE -> {
 				val link = node.findChildOfType(MarkdownElementTypes.INLINE_LINK)
@@ -461,7 +488,7 @@ private class ProseWalker(
 			}
 
 			MarkdownElementTypes.LINK_TEXT ->
-				node.children.drop(1).dropLast(1).forEach { collect(it, flags, out) }
+				collectAll(node.children.drop(1).dropLast(1), flags, out)
 
 			MarkdownElementTypes.AUTOLINK -> {
 				val url = node.getTextInNode(source).toString().removeSurrounding("<", ">")
@@ -475,6 +502,11 @@ private class ProseWalker(
 
 			MarkdownTokenTypes.HARD_LINE_BREAK -> out += span("\n", flags)
 
+			MarkdownTokenTypes.HTML_TAG -> {
+				val tag = node.getTextInNode(source).toString()
+				if (!applyHtmlTag(tag)) out += span(tag, flags)
+			}
+
 			MarkdownTokenTypes.EOL,
 			MarkdownTokenTypes.WHITE_SPACE,
 			-> out += span(" ", flags)
@@ -482,18 +514,42 @@ private class ProseWalker(
 			else -> if (node.children.isEmpty()) {
 				out += span(unescapeMarkdown(node.getTextInNode(source)), flags)
 			} else {
-				node.children.forEach { collect(it, flags, out) }
+				collectAll(node.children, flags, out)
 			}
 		}
 	}
 
-	private fun span(text: String, flags: Flags): ProseSpan = ProseSpan(
-		text = text,
-		bold = flags.bold,
-		italic = flags.italic,
-		strikethrough = flags.strikethrough,
-		link = flags.link,
-	)
+	/**
+	 * A reference link is a link to the destination its label is defined with. With no definition it
+	 * is no link, so it stays as typed, brackets and all.
+	 */
+	private fun referenceLink(node: ASTNode, flags: Flags, out: MutableList<ProseSpan>) {
+		val label = node.findChildOfType(MarkdownElementTypes.LINK_LABEL)
+		val destination = label?.let { linkMap.getLinkInfo(it.getTextInNode(source))?.node }?.let(::linkDestination)
+		val text = node.findChildOfType(MarkdownElementTypes.LINK_TEXT) ?: label
+		if (destination != null && text != null) {
+			collectAll(text.children.drop(1).dropLast(1), flags.copy(link = destination), out)
+		} else {
+			node.children.forEach { collectAll(it.children.ifEmpty { listOf(it) }, flags, out) }
+		}
+	}
+
+	private fun span(text: String, flags: Flags): ProseSpan {
+		var bold = flags.bold
+		var italic = flags.italic
+		var strikethrough = flags.strikethrough
+		var code = false
+		for (tag in openTags) {
+			when (TAG_STYLES.getValue(tag)) {
+				TagStyle.BOLD -> bold = true
+				TagStyle.ITALIC -> italic = true
+				TagStyle.STRIKETHROUGH -> strikethrough = true
+				TagStyle.CODE -> code = true
+				TagStyle.NONE -> Unit
+			}
+		}
+		return ProseSpan(text, bold, italic, strikethrough, code, flags.link)
+	}
 
 	private fun linkText(node: ASTNode): ASTNode? =
 		node.findChildOfType(MarkdownElementTypes.LINK_TEXT)
@@ -538,5 +594,25 @@ private class ProseWalker(
 	}
 }
 
+/** What an inline HTML tag the editor writes does to prose. NONE is a style prose has no field for: underline, highlight, colour, size. */
+private enum class TagStyle { BOLD, ITALIC, STRIKETHROUGH, CODE, NONE }
+
+private val TAG_STYLES: Map<String, TagStyle> = mapOf(
+	"em" to TagStyle.ITALIC,
+	"i" to TagStyle.ITALIC,
+	"strong" to TagStyle.BOLD,
+	"b" to TagStyle.BOLD,
+	"del" to TagStyle.STRIKETHROUGH,
+	"s" to TagStyle.STRIKETHROUGH,
+	"strike" to TagStyle.STRIKETHROUGH,
+	"code" to TagStyle.CODE,
+	"u" to TagStyle.NONE,
+	"ins" to TagStyle.NONE,
+	"mark" to TagStyle.NONE,
+	"span" to TagStyle.NONE,
+	"font" to TagStyle.NONE,
+)
+
+private val HTML_TAG_REGEX = Regex("""^<(/?)([A-Za-z][A-Za-z0-9]*)(?:\s[^>]*)?/?>$""")
 private val MULTI_SPACE = Regex(" {2,}")
 private val SPACE_AROUND_NEWLINE = Regex(" *\n *")
