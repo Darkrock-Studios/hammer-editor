@@ -1514,7 +1514,12 @@ The Hammer-specific parts:
   sets `input = "prose"` gets each scene in `prose` instead of `scenes`: the
   host's own parse of its markdown, the one the built-in formats render from,
   as blocks (`paragraph`, `blank`, `image`, `heading`, `list`, `quote`,
-  `code`, `rule`, `table`) of styled spans. A paragraph or heading the author
+  `code`, `rule`, `table`) of styled spans. The inline HTML tags the editor
+  writes for a style markdown cannot place (`<em>`, `<strong>`, `<del>`,
+  `<code>` and the like) are read as those styles, never as text; underline,
+  highlight, colour and size have no span field, so only their text is kept.
+  A reference link is a link when its label is defined, and otherwise stays
+  as typed, brackets included. A paragraph or heading the author
   aligned carries `"align"`: `left`, `center`, `right` or `justify`; one at
   the default has none. A project image is its name as
   text, except that for an exporter with `images = true` a line holding only

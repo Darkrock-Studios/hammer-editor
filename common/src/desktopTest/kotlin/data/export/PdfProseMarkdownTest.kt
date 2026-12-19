@@ -122,6 +122,73 @@ class PdfProseMarkdownTest {
 	}
 
 	@Test
+	fun `the inline HTML the editor writes for stacked styles is read as those styles`() {
+		val blocks = parseProseMarkdown("<strong><em>---A few weeks later---</em></strong>\n# <EM>Part</EM> One")
+
+		assertEquals(listOf(ProseSpan("---A few weeks later---", bold = true, italic = true)), paragraph(blocks[0]).spans)
+		assertEquals(
+			listOf(ProseSpan("Part", italic = true), ProseSpan(" One")),
+			assertIs<ProseBlock.Heading>(blocks[1]).spans,
+		)
+	}
+
+	@Test
+	fun `each styled tag sets its style, and one prose has no style for keeps just its text`() {
+		val blocks = parseProseMarkdown(
+			"""<b>b</b> <i>i</i> <del>d</del> <s>s</s> <strike>k</strike> <code>c</code> """ +
+				"""<u>u</u> <mark>m</mark> <span style="color:#f00">r</span> <ins>n</ins> <font color="red">f</font>""",
+		)
+
+		assertEquals(
+			listOf(
+				ProseSpan("b", bold = true),
+				ProseSpan(" "),
+				ProseSpan("i", italic = true),
+				ProseSpan(" "),
+				ProseSpan("d", strikethrough = true),
+				ProseSpan(" "),
+				ProseSpan("s", strikethrough = true),
+				ProseSpan(" "),
+				ProseSpan("k", strikethrough = true),
+				ProseSpan(" "),
+				ProseSpan("c", code = true),
+				ProseSpan(" u m r n f"),
+			),
+			paragraph(blocks.single()).spans,
+		)
+	}
+
+	@Test
+	fun `tags mix with markdown emphasis in alternating runs`() {
+		val blocks = parseProseMarkdown("<em>one</em> plain <em>two</em> plain *three* and **<em>both</em>**")
+
+		assertEquals(
+			listOf(
+				ProseSpan("one", italic = true),
+				ProseSpan(" plain "),
+				ProseSpan("two", italic = true),
+				ProseSpan(" plain "),
+				ProseSpan("three", italic = true),
+				ProseSpan(" and "),
+				ProseSpan("both", bold = true, italic = true),
+			),
+			paragraph(blocks.single()).spans,
+		)
+	}
+
+	@Test
+	fun `a tag left open ends with its line, and stray, unknown, escaped or coded tags stay text`() {
+		val blocks = parseProseMarkdown("<em>open\nnext <q>q</q> x</strong>\n\\<em>escaped\\</em> `<em>code</em>`")
+
+		assertEquals(listOf(ProseSpan("open", italic = true)), paragraph(blocks[0]).spans)
+		assertEquals(listOf(ProseSpan("next <q>q</q> x</strong>")), paragraph(blocks[1]).spans)
+		assertEquals(
+			listOf(ProseSpan("<em>escaped</em> "), ProseSpan("<em>code</em>", code = true)),
+			paragraph(blocks[2]).spans,
+		)
+	}
+
+	@Test
 	fun `backslash escapes resolve to bare punctuation without styling`() {
 		val blocks = parseProseMarkdown("""Keep \*these\* literal \(and these\).""")
 
@@ -208,6 +275,33 @@ class PdfProseMarkdownTest {
 		val span = spans.single()
 		assertEquals("the site", span.text)
 		assertEquals("https://example.com", span.link)
+	}
+
+	@Test
+	fun `bracketed text with no definition stays as typed`() {
+		val blocks = parseProseMarkdown("word1[word2] and [word3] and [a][b] and [*styled*].")
+
+		assertEquals(
+			listOf(
+				ProseSpan("word1[word2] and [word3] and [a][b] and ["),
+				ProseSpan("styled", italic = true),
+				ProseSpan("]."),
+			),
+			paragraph(blocks.single()).spans,
+		)
+	}
+
+	@Test
+	fun `a reference link with a definition links to its destination`() {
+		val blocks = parseProseMarkdown("See [the site], [it][The  SITE] and [the site][].\n\n[The Site]: https://example.com")
+
+		val spans = paragraph(blocks.single()).spans
+		assertEquals("See the site, it and the site.", spans.plain())
+		assertEquals(
+			listOf("https://example.com"),
+			spans.filter { it.text == "the site" || it.text == "it" }.map { it.link }.distinct(),
+		)
+		assertEquals(3, spans.count { it.link != null })
 	}
 
 	@Test
