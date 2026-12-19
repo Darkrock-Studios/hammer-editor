@@ -1,0 +1,78 @@
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttpRequest
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttpResponse
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.platformPluginHttp
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** The `NSURLSession` client, against a server on this machine. */
+class IosPluginHttpTest {
+
+	private fun send(
+		port: Int,
+		method: String = "GET",
+		headers: Map<String, String> = emptyMap(),
+		body: ByteArray? = null,
+	): PluginHttpResponse =
+		requireNotNull(platformPluginHttp).send(PluginHttpRequest("http://127.0.0.1:$port/v2/check", method, headers, body))
+
+	@Test
+	fun aRequestCarriesItsMethodHeadersAndBody() {
+		val server = LocalHttpServer(httpResponse("200 OK", "checked".encodeToByteArray()))
+
+		val response = send(server.port, "post", mapOf("X-Plugin" to "style"), "text=apple".encodeToByteArray())
+
+		assertEquals(200, response.status)
+		assertEquals("checked", response.body.decodeToString())
+		val request = server.received()
+		assertTrue(request.startsWith("POST /v2/check HTTP/1.1\r\n"), request)
+		assertContains(request, "X-Plugin: style\r\n", ignoreCase = true)
+		assertTrue(request.endsWith("\r\n\r\ntext=apple"), request)
+	}
+
+	@Test
+	fun anErrorStatusIsAResponse() {
+		val server = LocalHttpServer(httpResponse("503 Service Unavailable"))
+
+		val response = send(server.port)
+
+		assertEquals(503, response.status)
+		assertContentEquals(ByteArray(0), response.body)
+	}
+
+	@Test
+	fun aRedirectIsReturnedRatherThanFollowed() {
+		val elsewhere = LocalHttpServer(httpResponse("200 OK", "followed".encodeToByteArray()))
+		val server = LocalHttpServer(
+			httpResponse("302 Found", ByteArray(0), "Location: http://127.0.0.1:${elsewhere.port}/"),
+		)
+
+		val response = send(server.port)
+
+		assertEquals(302, response.status)
+		assertEquals("", response.body.decodeToString())
+	}
+
+	@Test
+	fun aResponseOverTheCapFails() {
+		val server = LocalHttpServer(httpResponse("200 OK", ByteArray(8 * 1024 * 1024 + 1)))
+
+		val error = assertFailsWith<IllegalStateException> { send(server.port) }
+
+		assertContains(error.message.orEmpty(), "is over 8 MiB")
+	}
+
+	@Test
+	fun aHostThatRefusesTheConnectionFails() {
+		val server = LocalHttpServer(httpResponse("200 OK"))
+		send(server.port)
+		server.received()
+
+		val error = assertFailsWith<IllegalStateException> { send(server.port) }
+
+		assertContains(error.message.orEmpty(), "failed")
+	}
+}

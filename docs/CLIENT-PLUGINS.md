@@ -2207,7 +2207,7 @@ names:
   module, and an interrupt waits for it to return, so the timeouts bound a
   stopped check.
 - **Platforms.** `PluginHttp`'s actual is `HttpURLConnection` on desktop and
-  Android, and an ephemeral `NSURLSession` on iOS (untested).
+  Android, and an ephemeral `NSURLSession` on iOS.
 - **Shown at install.** The install prompt and details list the declared hosts,
   and the entered host's setting, as sending what the user writes.
 
@@ -2285,11 +2285,9 @@ Plugins are untrusted code:
 
 The host is common code, so enabling a platform is a registration change: the
 platform's entry point calls `RuntimePlugins.inConfigDirectory` and activates
-the plugins into its `PluginRegistry`. Desktop (`Main.kt`) and Android
-(`HammerApplication`) do. Google Play's rule against downloaded code exempts
-code run in an interpreter, as plugins are.
-
-iOS does not load runtime plugins: `HammerAppInit` registers an empty
-`PluginRegistry`. Enabling them is the same registration line there; whether
-App Review accepts installable plugins is a policy question, not an
-architecture one. iOS's HTTP client and secret store are written but untested.
+the plugins into its `PluginRegistry`. Desktop (`Main.kt`), Android
+(`HammerApplication`), and iOS (`HammerAppInit`) all do. Google Play's rule
+against downloaded code exempts code run in an interpreter, as plugins are. On
+iOS chasm only interprets too. App Review decides for itself whether it accepts
+installable plugins; if it does not, dropping the registration in
+`HammerAppInit` takes them, and the Plugins tab, out of the iOS app.
