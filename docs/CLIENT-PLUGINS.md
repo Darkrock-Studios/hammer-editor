@@ -2207,7 +2207,8 @@ names:
   module, and an interrupt waits for it to return, so the timeouts bound a
   stopped check.
 - **Platforms.** `PluginHttp`'s actual is `HttpURLConnection` on desktop and
-  Android, and an ephemeral `NSURLSession` on iOS.
+  Android, and an ephemeral `NSURLSession` on iOS. There App Transport Security
+  refuses plain `http` to a public host, so an entered one needs `https`.
 - **Shown at install.** The install prompt and details list the declared hosts,
   and the entered host's setting, as sending what the user writes.
 
