@@ -158,11 +158,20 @@ class ReaderModeUiTest : BaseTest() {
 		assertEquals(1, reader.nextChapters)
 	}
 
-	/** Presses [key] [times] times within one frame. */
+	/** Presses [keys] in order within one frame. */
 	@OptIn(ExperimentalTestApi::class)
-	private fun pressInReader(key: Key, times: Int = 1) {
-		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput { repeat(times) { pressKey(key) } }
+	private fun pressInReader(keys: List<Key>) {
+		compose.onNodeWithTag(READER_MODE_LIST_TAG).performKeyInput { keys.forEach { pressKey(it) } }
 		compose.waitForIdle()
+	}
+
+	private fun pressInReader(key: Key) = pressInReader(listOf(key))
+
+	/** Pages down once, so a later Page Up is not stopped by the chapter's top. Returns a row then on screen. */
+	private fun pageDownFromTop(): Int {
+		val anchor = (1..LONG_CHAPTER).takeWhile { body(it).isDisplayedOrFalse() }.last()
+		pressInReader(Key.PageDown)
+		return anchor
 	}
 
 	/** Shows [LONG_CHAPTER] one-line scenes; [body] finds the nth, counting from 1. */
@@ -186,21 +195,21 @@ class ReaderModeUiTest : BaseTest() {
 
 		pressInReader(Key.PageDown)
 
+		// The last row shown, whole or cut off at the bottom, now sits whole below the top edge.
 		body(1).assertDoesNotExist()
-		body(lastShownBefore).assertIsDisplayed()
-		val cutLine = lastShownBefore + 1
-		assertTrue(bodyTop(cutLine) >= listTop, "line $cutLine straddles the top edge")
+		assertTrue(bodyTop(lastShownBefore) >= listTop, "line $lastShownBefore straddles the top edge")
 	}
 
 	@Test
 	fun `Page Up returns to where the page started`() {
 		showLongChapter()
-		val start = bodyTop(1)
+		val anchor = pageDownFromTop()
+		val start = bodyTop(anchor)
 
 		pressInReader(Key.PageDown)
 		pressInReader(Key.PageUp)
 
-		assertEquals(start, bodyTop(1))
+		assertEquals(start, bodyTop(anchor))
 	}
 
 	@Test
@@ -208,10 +217,46 @@ class ReaderModeUiTest : BaseTest() {
 		showLongChapter()
 		val start = bodyTop(1)
 
-		pressInReader(Key.PageDown, times = 2)
+		pressInReader(listOf(Key.PageDown, Key.PageDown))
 		pressInReader(Key.PageUp)
 
 		assertEquals(start, bodyTop(1))
+	}
+
+	@Test
+	fun `An arrow during a page's scroll is dropped, so pages stay aligned`() {
+		showLongChapter()
+		val anchor = pageDownFromTop()
+		val start = bodyTop(anchor)
+
+		pressInReader(listOf(Key.PageDown, Key.DirectionDown))
+		pressInReader(Key.PageUp)
+
+		assertEquals(start, bodyTop(anchor))
+	}
+
+	@Test
+	fun `Down arrow scrolls after clicking into the text`() {
+		showLongChapter()
+		body(1).performClick()
+		compose.waitForIdle()
+		val before = bodyTop(1)
+
+		pressInReader(Key.DirectionDown)
+
+		assertTrue(bodyTop(1) < before)
+	}
+
+	@Test
+	fun `Down arrow leaves the reader alone while a scene heading has focus`() {
+		reader.update { it.copy(showSceneHeadings = true) }
+		showLongChapter()
+		compose.onNodeWithTag(readerSceneHeadingTag(LONG_SCENE_ID + 1)).requestFocus()
+		val before = bodyTop(1)
+
+		pressInReader(Key.DirectionDown)
+
+		assertEquals(before, bodyTop(1))
 	}
 
 	@Test

@@ -1,6 +1,10 @@
 package com.darkrockstudios.apps.hammer.common.compose.markdowneditor
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -8,6 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -66,16 +73,28 @@ fun MarkdownView(
 			imported = markdown
 		}
 	}
-	RichTextView(
-		state = state,
-		modifier = modifier.semantics { text = AnnotatedString(semanticsText) },
-		contentPadding = contentPadding,
-		isSelectable = isSelectable,
-		style = rememberHammerEditorStyle(
-			textStyle = LocalEditorTextStyle.current.let { if (paragraphIndent) it.withParagraphIndent() else it },
-			imageSize = imageSize,
-		)
+	val style = rememberHammerEditorStyle(
+		textStyle = LocalEditorTextStyle.current.let { if (paragraphIndent) it.withParagraphIndent() else it },
+		imageSize = imageSize,
 	)
+	val viewModifier = modifier.semantics { text = AnnotatedString(semanticsText) }
+	if (!importDuringComposition) {
+		RichTextView(state, viewModifier, contentPadding = contentPadding, isSelectable = isSelectable, style = style)
+		return
+	}
+	// RichTextView lays its lines out a frame after it is first measured, so a lazy list would
+	// measure the row as empty. Laying them out here gives it its real height at once.
+	BoxWithConstraints(viewModifier) {
+		val layoutDirection = LocalLayoutDirection.current
+		val width: Float = with(LocalDensity.current) {
+			constraints.maxWidth - contentPadding.calculateStartPadding(layoutDirection).toPx() -
+				contentPadding.calculateEndPadding(layoutDirection).toPx()
+		}
+		remember(state, width) {
+			if (width > 0f) state.onViewportSizeChange(Size(width, Float.MAX_VALUE / 2))
+		}
+		RichTextView(state, Modifier.fillMaxWidth(), contentPadding = contentPadding, isSelectable = isSelectable, style = style)
+	}
 }
 
 private fun MarkdownExtension.importLaidOut(markdown: String, imageLayouts: Boolean) {
