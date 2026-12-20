@@ -187,6 +187,8 @@ class ReaderModeUiTest : BaseTest() {
 
 	private fun bodyTop(n: Int) = body(n).getUnclippedBoundsInRoot().top.value
 
+	private fun firstShown() = (1..LONG_CHAPTER).firstOrNull { body(it).isDisplayedOrFalse() }
+
 	@Test
 	fun `Page Down scrolls a page and keeps the line that was cut off in view`() {
 		showLongChapter()
@@ -209,7 +211,7 @@ class ReaderModeUiTest : BaseTest() {
 		pressInReader(Key.PageDown)
 		pressInReader(Key.PageUp)
 
-		assertEquals(start, bodyTop(anchor))
+		assertEquals(start, bodyTop(anchor), "row $anchor; first row shown ${firstShown()}")
 	}
 
 	@Test
@@ -232,7 +234,7 @@ class ReaderModeUiTest : BaseTest() {
 		pressInReader(listOf(Key.PageDown, Key.DirectionDown))
 		pressInReader(Key.PageUp)
 
-		assertEquals(start, bodyTop(anchor))
+		assertEquals(start, bodyTop(anchor), "row $anchor; first row shown ${firstShown()}")
 	}
 
 	@Test
