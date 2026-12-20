@@ -2212,7 +2212,9 @@ names:
   stopped check.
 - **Platforms.** `PluginHttp`'s actual is `HttpURLConnection` on desktop and
   Android, and an ephemeral `NSURLSession` on iOS. There App Transport Security
-  refuses plain `http` to a public host, so an entered one needs `https`.
+  refuses plain `http` to a public host, so an entered one needs `https`. iOS 16
+  exempts IP addresses, so there an entered public one works over `http`, as it
+  does on desktop and Android.
   `NSAllowsLocalNetworking` in the app's `Info.plist` allows it on the user's own
   network, which iOS asks them about the first time.
 - **Shown at install.** The install prompt and details list the declared hosts,
