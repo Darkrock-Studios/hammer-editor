@@ -259,15 +259,21 @@ internal fun ColumnScope.RuntimePluginsList(
 		}
 	}
 
-	HdHairlineButton(label = Res.string.plugin_runtime_install.get(), onClick = onInstall)
+	Row(
+		modifier = Modifier.fillMaxWidth(),
+		horizontalArrangement = Arrangement.SpaceBetween,
+		verticalAlignment = Alignment.CenterVertically,
+	) {
+		HdHairlineButton(label = Res.string.plugin_runtime_install.get(), onClick = onInstall)
 
-	val uriHandler = LocalUriHandler.current
-	HdQuietButton(
-		onClick = { uriHandler.openUri(PLUGINS_URL) },
-		label = Res.string.plugin_runtime_get.get(),
-		trailingIcon = Icons.Outlined.ArrowOutward,
-		modifier = Modifier.testTag(GET_PLUGINS_TAG),
-	)
+		val uriHandler = LocalUriHandler.current
+		HdQuietButton(
+			onClick = { uriHandler.openUri(PLUGINS_URL) },
+			label = Res.string.plugin_runtime_get.get(),
+			trailingIcon = Icons.Outlined.ArrowOutward,
+			modifier = Modifier.testTag(GET_PLUGINS_TAG),
+		)
+	}
 
 	failure?.let { message ->
 		Text(
