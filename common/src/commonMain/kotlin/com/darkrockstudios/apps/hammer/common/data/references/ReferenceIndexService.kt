@@ -172,7 +172,7 @@ class ReferenceIndexService(
 		val matchable = matchableEntries()
 		if (matchable.isEmpty()) return emptyList()
 
-		val hits = matcher.findMatches(sceneText, matchable)
+		val hits = matcher.findMatches(sceneText, matchable, includePlurals = true)
 		if (hits.isEmpty()) return emptyList()
 
 		val firstHitByEntry = linkedMapOf<Int, EntrySuggestion>()
@@ -208,7 +208,7 @@ class ReferenceIndexService(
 			} else {
 				sceneEditorRepository.loadSceneMarkdownRaw(sceneItem)
 			}
-			val hits = matcher.findMatches(text, matchable)
+			val hits = matcher.findMatches(text, matchable, includePlurals = true)
 			if (hits.any { it.entryId == entryId }) results.add(sceneItem.id)
 		}
 

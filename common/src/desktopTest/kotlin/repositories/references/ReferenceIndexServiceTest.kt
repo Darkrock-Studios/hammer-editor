@@ -215,6 +215,20 @@ class ReferenceIndexServiceTest : BaseTest() {
 		}
 
 	@Test
+	fun `computeAutoReferencesForScene matches plurals`() = runTest(mainTestDispatcher) {
+		stubEntries(listOf(person(1, "Tallow"), person(2, "Marsh")))
+		val service = makeService()
+
+		val suggestions = service.computeAutoReferencesForScene(
+			sceneId = 10,
+			sceneText = "The Tallows and the Marshes left.",
+			metadata = SceneMetadata(),
+		)
+
+		assertEquals(listOf(1 to "Tallow", 2 to "Marsh"), suggestions.map { it.entryId to it.matchedAlias })
+	}
+
+	@Test
 	fun `computeAutoReferencesForScene skips an entry that fails to load`() = runTest(mainTestDispatcher) {
 		val bob = person(1, "Bob")
 		val carol = person(2, "Carol")
@@ -458,6 +472,19 @@ class ReferenceIndexServiceTest : BaseTest() {
 			stubEntries(emptyList())
 
 			val matches = makeService().findScenesMatchingEntry(1, listOf("Bob"))
+
+			assertEquals(listOf(10), matches)
+		}
+
+	@Test
+	fun `findScenesMatchingEntry matches a plural of the entry name`() =
+		runTest(mainTestDispatcher) {
+			stubSceneTree(listOf(sceneItem(10) to SceneMetadata()))
+			every { sceneEditor.getSceneFilePath(any<SceneItem>()) } returns HPath("", "", false)
+			every { sceneEditor.loadSceneMarkdownRaw(any(), any()) } returns "The Tallows left."
+			stubEntries(emptyList())
+
+			val matches = makeService().findScenesMatchingEntry(1, listOf("Tallow"))
 
 			assertEquals(listOf(10), matches)
 		}
