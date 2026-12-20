@@ -12,10 +12,12 @@ import com.darkrockstudios.apps.hammer.common.data.globalsearch.SearchProjectUse
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NoteError
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.references.BackfillEntryReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.MatchKind
 import com.darkrockstudios.apps.hammer.common.data.references.MatchableEntry
 import com.darkrockstudios.apps.hammer.common.data.references.NameMatcher
+import com.darkrockstudios.apps.hammer.common.data.references.pluralEndingsFor
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneContentRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
@@ -44,6 +46,7 @@ class RenameEntryUseCase(
 	private val timeLineRepository: TimeLineRepository,
 	private val backupService: ProjectBackupService,
 	private val backfillEntryReferences: BackfillEntryReferencesUseCase,
+	private val projectData: ProjectDataRepository,
 	private val matcher: NameMatcher,
 ) {
 	private class Plan(
@@ -54,6 +57,7 @@ class RenameEntryUseCase(
 		val parts: Map<String, String>,
 		val matchable: List<MatchableEntry>,
 		val entryNames: Map<Int, String>,
+		val pluralEndings: List<String>,
 	)
 
 	suspend fun loadContext(entryId: Int): RenameContext {
@@ -273,7 +277,7 @@ class RenameEntryUseCase(
 				.getOrNull()
 		}
 
-	private fun buildPlan(request: RenameRequest, entries: List<EntryContent>): Plan {
+	private suspend fun buildPlan(request: RenameRequest, entries: List<EntryContent>): Plan {
 		val entry = entries.first { it.id == request.entryId }
 		val renames = renames(request)
 		val ownForms = listOf(entry.name) + entry.aliases
@@ -285,7 +289,8 @@ class RenameEntryUseCase(
 				MatchableEntry(e.id, listOf(e.name) + e.aliases)
 			}
 		}
-		return Plan(entry, renames, parts, matchable, entries.associate { it.id to it.name })
+		val pluralEndings = pluralEndingsFor(projectData.load().data.language)
+		return Plan(entry, renames, parts, matchable, entries.associate { it.id to it.name }, pluralEndings)
 	}
 
 	private fun matchText(
@@ -296,7 +301,7 @@ class RenameEntryUseCase(
 		withSnippets: Boolean,
 	): List<RenameMatch> {
 		if (text.isEmpty()) return emptyList()
-		val hits = matcher.findMatches(text, plan.matchable, includeAllCaps = true, includePlurals = true)
+		val hits = matcher.findMatches(text, plan.matchable, includeAllCaps = true, pluralEndings = plan.pluralEndings)
 		return hits.groupBy { it.range }.mapNotNull { (range, group) ->
 			val own = group.firstOrNull { it.entryId == plan.entry.id } ?: return@mapNotNull null
 			val target = plan.renames[own.matchedText] ?: plan.parts[own.matchedText] ?: return@mapNotNull null

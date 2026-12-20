@@ -1,5 +1,6 @@
 package repositories.references
 
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
@@ -7,6 +8,8 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.references.*
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
@@ -66,12 +69,16 @@ class ReferenceIndexServiceTest : BaseTest() {
 
 	private fun makeService(
 		config: ReferenceIndexConfig = ReferenceIndexConfig.default(),
+		language: String? = "en",
 	) = ReferenceIndexService(
 		projectDef = projectDef,
 		repository = repository,
 		sceneEditorRepository = sceneEditor,
 		sceneMetadataRepository = sceneMetadataRepository,
 		encyclopediaRepository = encyclopedia,
+		projectData = mockk<ProjectDataRepository> {
+			coEvery { load() } returns StoredProjectData(ProjectData(language = language))
+		},
 		matcher = WholeWordCaseSensitiveMatcher(),
 		config = config,
 		clock = Clock.System,
@@ -227,6 +234,34 @@ class ReferenceIndexServiceTest : BaseTest() {
 
 		assertEquals(listOf(1 to "Tallow", 2 to "Marsh"), suggestions.map { it.entryId to it.matchedAlias })
 	}
+
+	@Test
+	fun `computeAutoReferencesForScene matches only exact names in a language without plural endings`() =
+		runTest(mainTestDispatcher) {
+			stubEntries(listOf(person(1, "Tallow"), person(2, "Marsh")))
+
+			val suggestions = makeService(language = "de").computeAutoReferencesForScene(
+				sceneId = 10,
+				sceneText = "Die Tallows und Marsh gingen.",
+				metadata = SceneMetadata(),
+			)
+
+			assertEquals(listOf(2), suggestions.map { it.entryId })
+		}
+
+	@Test
+	fun `computeAutoReferencesForScene matches no plurals when the project language is unset`() =
+		runTest(mainTestDispatcher) {
+			stubEntries(listOf(person(1, "Tallow")))
+
+			val suggestions = makeService(language = null).computeAutoReferencesForScene(
+				sceneId = 10,
+				sceneText = "The Tallows left.",
+				metadata = SceneMetadata(),
+			)
+
+			assertTrue(suggestions.isEmpty())
+		}
 
 	@Test
 	fun `computeAutoReferencesForScene skips an entry that fails to load`() = runTest(mainTestDispatcher) {

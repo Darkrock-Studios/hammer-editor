@@ -1,6 +1,7 @@
 package integration
 
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
 import com.darkrockstudios.apps.hammer.common.data.SceneContent
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
@@ -17,6 +18,8 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.rename
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.ProjectBackupService
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.references.BackfillEntryReferencesUseCase
 import com.darkrockstudios.apps.hammer.common.data.references.WholeWordCaseSensitiveMatcher
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
@@ -49,6 +52,7 @@ class RenameEntryUseCaseTest : BaseIntegrationTest() {
 	private lateinit var backupService: ProjectBackupService
 	private lateinit var backfill: BackfillEntryReferencesUseCase
 	private lateinit var useCase: RenameEntryUseCase
+	private var projectLanguage: String? = "en"
 
 	private lateinit var robert: EntryContent
 	private lateinit var martha: EntryContent
@@ -106,6 +110,9 @@ class RenameEntryUseCaseTest : BaseIntegrationTest() {
 			timeLineRepository = timeLineRepository,
 			backupService = backupService,
 			backfillEntryReferences = backfill,
+			projectData = mockk<ProjectDataRepository> {
+				coEvery { load() } answers { StoredProjectData(ProjectData(language = projectLanguage)) }
+			},
 			matcher = WholeWordCaseSensitiveMatcher(),
 		)
 
@@ -209,6 +216,17 @@ class RenameEntryUseCaseTest : BaseIntegrationTest() {
 		assertEquals(1, preview.item(RenamePlace.ENCYCLOPEDIA_ENTRY, martha.id).sureCount)
 		assertEquals(1, preview.item(RenamePlace.ENCYCLOPEDIA_ENTRY, robert.id).sureCount)
 		assertEquals(listOf("Bob", "Mr Tolliver"), preview.newAliases)
+	}
+
+	@Test
+	fun `Preview leaves plurals alone in a language without plural endings`() = runTest(mainTestDispatcher) {
+		createStack()
+		projectLanguage = "fr"
+
+		val preview = useCase.preview(request())
+
+		val scene1 = preview.item(RenamePlace.SCENE_TEXT, 1)
+		assertEquals(listOf("Tallow"), scene1.unsure.map { it.key.matchedText })
 	}
 
 	@Test
