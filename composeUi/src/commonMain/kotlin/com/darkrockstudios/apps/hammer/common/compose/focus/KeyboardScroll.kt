@@ -92,10 +92,11 @@ fun Modifier.keyboardScroll(
 	arrowsScrollFromChild: () -> Boolean = { false },
 ): Modifier {
 	val scope = rememberCoroutineScope()
-	val line = with(LocalDensity.current) { lineHeight.toPx() }
+	val line by rememberUpdatedState(with(LocalDensity.current) { lineHeight.toPx() })
 	val currentArrowsScrollFromChild by rememberUpdatedState(arrowsScrollFromChild)
-	val keys = remember(state, scope, line) {
-		LazyListKeyScroll(state, scope, line) { currentArrowsScrollFromChild() }
+	// Kept across line height changes: onFocusChanged does not re-report focus to a new handler.
+	val keys = remember(state, scope) {
+		LazyListKeyScroll(state, scope, { line }) { currentArrowsScrollFromChild() }
 	}
 	return this
 		.focusRequester(focusRequester)
@@ -108,7 +109,7 @@ fun Modifier.keyboardScroll(
 private class LazyListKeyScroll(
 	private val state: LazyListState,
 	private val scope: CoroutineScope,
-	private val line: Float,
+	private val lineHeight: () -> Float,
 	private val arrowsScrollFromChild: () -> Boolean,
 ) {
 	var listFocused = false
@@ -124,6 +125,7 @@ private class LazyListKeyScroll(
 		val isArrow = event.key == Key.DirectionDown || event.key == Key.DirectionUp
 		if (isArrow && !listFocused && !arrowsScrollFromChild()) return false
 		if (paging?.isActive == true) return true
+		val line = lineHeight()
 		if (isArrow) {
 			state.scrollLine(event.key, line, scope)
 		} else {

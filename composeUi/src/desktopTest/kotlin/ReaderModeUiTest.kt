@@ -288,6 +288,18 @@ class ReaderModeUiTest : BaseTest() {
 	}
 
 	@Test
+	fun `Down arrow still scrolls after the font size changes`() {
+		showLongChapter()
+		reader.update { it.copy(fontSize = it.fontSize + 4f) }
+		compose.waitForIdle()
+		val before = bodyTop(1)
+
+		pressInReader(Key.DirectionDown)
+
+		assertTrue(bodyTop(1) < before)
+	}
+
+	@Test
 	fun `Down arrow scrolls less than a page`() {
 		showLongChapter()
 		val before = bodyTop(1)
