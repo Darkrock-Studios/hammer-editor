@@ -217,7 +217,7 @@ jobs:
         run: ./gradlew :composeUi:compileKotlinIosArm64 :composeUi:compileKotlinIosSimulatorArm64
       - name: Run iOS unit tests
         id: ios-tests
-        run: ./gradlew :common:iosSimulatorArm64Test
+        run: ./gradlew :common:iosSimulatorArm64Test :plugins:wasmhost:iosSimulatorArm64Test --continue
       - name: Upload iOS test report on failure
         if: failure() && steps.ios-tests.outcome == 'failure'
         uses: actions/upload-artifact@v7
@@ -226,6 +226,8 @@ jobs:
           path: |
             common/build/reports/tests/iosSimulatorArm64Test/
             common/build/test-results/iosSimulatorArm64Test/
+            plugins/wasmhost/build/reports/tests/iosSimulatorArm64Test/
+            plugins/wasmhost/build/test-results/iosSimulatorArm64Test/
       - name: Memory report
         if: always()
         run: bash .github/scripts/macos-gradle-memory.sh report
