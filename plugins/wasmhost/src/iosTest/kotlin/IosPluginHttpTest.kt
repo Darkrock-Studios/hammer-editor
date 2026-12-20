@@ -45,10 +45,8 @@ class IosPluginHttpTest {
 
 	@Test
 	fun aRedirectIsReturnedRatherThanFollowed() {
-		val elsewhere = LocalHttpServer(httpResponse("200 OK", "followed".encodeToByteArray()))
-		val server = LocalHttpServer(
-			httpResponse("302 Found", ByteArray(0), "Location: http://127.0.0.1:${elsewhere.port}/"),
-		)
+		// Nothing listens on port 1, so following the redirect would fail the request.
+		val server = LocalHttpServer(httpResponse("302 Found", ByteArray(0), "Location: http://127.0.0.1:1/"))
 
 		val response = send(server.port)
 
