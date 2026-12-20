@@ -27,7 +27,8 @@ class IosPluginHttpTest {
 
 		assertEquals(200, response.status)
 		assertEquals("checked", response.body.decodeToString())
-		val request = server.received()
+		server.await()
+		val request = server.request
 		assertTrue(request.startsWith("POST /v2/check HTTP/1.1\r\n"), request)
 		assertContains(request, "X-Plugin: style\r\n", ignoreCase = true)
 		assertTrue(request.endsWith("\r\n\r\ntext=apple"), request)
@@ -64,10 +65,30 @@ class IosPluginHttpTest {
 	}
 
 	@Test
+	fun aResponseFarOverTheCapIsCutShort() {
+		val size = 128 * 1024 * 1024
+		val server = LocalHttpServer(httpResponse("200 OK", padding = size), padding = size)
+
+		val error = assertFailsWith<IllegalStateException> { send(server.port) }
+
+		assertContains(error.message.orEmpty(), "is over 8 MiB")
+		server.await()
+		assertTrue(server.sentBytes < size / 2, "The client took ${server.sentBytes} bytes")
+	}
+
+	@Test
+	fun aResponseAtTheCapArrivesWhole() {
+		val body = ByteArray(8 * 1024 * 1024) { it.toByte() }
+		val server = LocalHttpServer(httpResponse("200 OK", body))
+
+		assertContentEquals(body, send(server.port).body)
+	}
+
+	@Test
 	fun aHostThatRefusesTheConnectionFails() {
 		val server = LocalHttpServer(httpResponse("200 OK"))
 		send(server.port)
-		server.received()
+		server.await()
 
 		val error = assertFailsWith<IllegalStateException> { send(server.port) }
 

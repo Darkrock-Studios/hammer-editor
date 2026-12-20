@@ -1256,8 +1256,9 @@ version Hammer pins. The desktop JVM's default heap is a quarter of the machine'
 memory, so an 8 GB machine allows about 1 GiB; Android's app heap, 192 to 512 MB,
 allows 96 to 256 MiB. The heap never gives pages back, so a plugin left holding more than 64 MiB
 after a call is dropped and loaded afresh when next used. On iOS chasm keeps the
-heap and caps it at 1 GiB itself, but the host cannot measure it, so a plugin is
-never dropped for what it holds there.
+heap and caps it the same, taking a quarter of the device's memory for the JVM's
+heap, but the host cannot measure it, so a plugin is never dropped for what it
+holds there.
 
 Rust has a kit of its own in `hammer-plugin-sdk` (`rust/hammer`): Hammer's
 imports, operations, and the cache, the `diagnose` request and reply types,
@@ -2172,9 +2173,11 @@ cannot load, the command exits with an error rather than reading input.
   So a large module needs a JVM heap several times its size while it loads.
   Short of that, the load fails as out of memory, and a text check it provides
   leaves the text unmarked.
-- **iOS.** Kotlin/Native has no heap limit to read, so the kernel's cap is a fixed
-  256 MiB there, and chasm caps a Kotlin/Wasm plugin's guest heap at a fixed
-  1 GiB, which the host cannot measure. Most failed allocations abort the process
+- **iOS.** Kotlin/Native has no heap limit to read, so a quarter of the device's
+  memory, about half of what iOS lets an app use, stands in for the JVM's heap
+  everywhere above: a plugin whose `limits.memory` is larger is refused, and the
+  kernel and guest heap take their shares of it, which on a 2 GB iPhone is
+  512 MiB, 32 MiB and 256 MiB. Most failed allocations abort the process
   rather than throw, so running out of memory there is contained only in the
   few cases Kotlin/Native throws `OutOfMemoryError`. The variable and log caps
   apply on every platform.
@@ -2203,12 +2206,15 @@ names:
 - **Never.** Other schemes, URLs with user info, which could disguise their
   host, and redirects, which are returned to the plugin rather than followed.
 - **Limits.** 10 seconds to connect and 30 to read on the JVM; 30 seconds idle
-  and 60 in all on iOS. A response over 8 MiB fails. The call blocks the
+  and 60 in all on iOS. A response over 8 MiB fails, read no further than
+  that. The call blocks the
   module, and an interrupt waits for it to return, so the timeouts bound a
   stopped check.
 - **Platforms.** `PluginHttp`'s actual is `HttpURLConnection` on desktop and
   Android, and an ephemeral `NSURLSession` on iOS. There App Transport Security
   refuses plain `http` to a public host, so an entered one needs `https`.
+  `NSAllowsLocalNetworking` in the app's `Info.plist` allows it on the user's own
+  network, which iOS asks them about the first time.
 - **Shown at install.** The install prompt and details list the declared hosts,
   and the entered host's setting, as sending what the user writes.
 
@@ -2251,7 +2257,9 @@ LanguageTool, as the signed-in user, without ever holding their credentials:
   backups, and copies to other machines, not from malware running as the user.
 - **Android.** `EncryptedSharedPreferences` under its own Keystore master key,
   so recovering an unreadable keyset never touches the sync tokens'.
-- **iOS.** The Keychain, one item per key.
+- **iOS.** The Keychain, one item per key. It outlives a deleted app, so
+  installing a plugin that is not already installed first removes any secrets
+  kept under its id.
 
 A secret setting's value found in the settings file, as when a plugin update
 turns a setting into a secret, is moved to the store when next read.

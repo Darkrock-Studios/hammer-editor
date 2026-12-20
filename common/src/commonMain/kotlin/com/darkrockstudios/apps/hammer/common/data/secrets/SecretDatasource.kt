@@ -9,10 +9,10 @@ import org.koin.core.module.Module
 interface SecretDatasource {
 	fun get(key: String): String?
 
-	/** An empty [value] removes [key]. */
+	/** An empty [value] removes [key]. Throws [okio.IOException] when it cannot be saved. */
 	fun put(key: String, value: String)
 
-	/** Removes every key starting with [prefix]. */
+	/** Removes every key starting with [prefix]. Throws [okio.IOException] when they cannot be. */
 	fun removeAll(prefix: String)
 }
 

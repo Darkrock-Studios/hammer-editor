@@ -7,15 +7,19 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
+import platform.Foundation.NSError
 import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSMutableData
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLRequestReloadIgnoringLocalCacheData
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSURLSessionConfiguration
+import platform.Foundation.NSURLSessionDataDelegateProtocol
+import platform.Foundation.NSURLSessionDataTask
 import platform.Foundation.NSURLSessionTask
-import platform.Foundation.NSURLSessionTaskDelegateProtocol
+import platform.Foundation.appendData
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.setHTTPBody
@@ -32,9 +36,20 @@ private const val IDLE_TIMEOUT_SECONDS = 30.0
 private const val TOTAL_TIMEOUT_SECONDS = 60.0
 private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-// A redirect is returned to the plugin rather than followed, as on the JVM, since it could lead to a
-// host the plugin may not reach.
-private class NoRedirects : NSObject(), NSURLSessionTaskDelegateProtocol {
+/**
+ * Collects one request's response, cancelling it once its body passes [MAX_RESPONSE_BYTES], so a server cannot
+ * fill the app's memory. Called on the session's queue; read it only once [await] returns.
+ */
+private class Exchange : NSObject(), NSURLSessionDataDelegateProtocol {
+	private val done = dispatch_semaphore_create(0)
+	val body = NSMutableData()
+	var tooLarge = false
+		private set
+	var failure: String? = null
+		private set
+
+	// A redirect is returned to the plugin rather than followed, as on the JVM, since it could lead to a
+	// host the plugin may not reach.
 	@ObjCSignatureOverride
 	override fun URLSession(
 		session: NSURLSession,
@@ -45,6 +60,29 @@ private class NoRedirects : NSObject(), NSURLSessionTaskDelegateProtocol {
 	) {
 		completionHandler(null)
 	}
+
+	// Data comes decompressed, so a small compressed body is counted at its full size.
+	@ObjCSignatureOverride
+	override fun URLSession(session: NSURLSession, dataTask: NSURLSessionDataTask, didReceiveData: NSData) {
+		if (tooLarge) return
+		if (body.length + didReceiveData.length > MAX_RESPONSE_BYTES.toULong()) {
+			tooLarge = true
+			body.setLength(0u)
+			dataTask.cancel()
+		} else {
+			body.appendData(didReceiveData)
+		}
+	}
+
+	@ObjCSignatureOverride
+	override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didCompleteWithError: NSError?) {
+		failure = didCompleteWithError?.localizedDescription
+		dispatch_semaphore_signal(done)
+	}
+
+	fun await() {
+		dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER)
+	}
 }
 
 // Ephemeral: no cookies, cache, or credentials carried from one plugin's request to another's.
@@ -53,7 +91,7 @@ private val session: NSURLSession by lazy {
 		timeoutIntervalForRequest = IDLE_TIMEOUT_SECONDS
 		timeoutIntervalForResource = TOTAL_TIMEOUT_SECONDS
 	}
-	NSURLSession.sessionWithConfiguration(configuration, delegate = NoRedirects(), delegateQueue = null)
+	NSURLSession.sessionWithConfiguration(configuration)
 }
 
 // The host calls this off the main thread, so waiting on the task blocks only the plugin's call.
@@ -64,25 +102,16 @@ internal actual val platformPluginHttp: PluginHttp? = PluginHttp { request ->
 	request.headers.forEach { (name, value) -> urlRequest.setValue(value, forHTTPHeaderField = name) }
 	request.body?.let { urlRequest.setHTTPBody(it.toNSData()) }
 
-	var status: Int? = null
-	var body: ByteArray? = null
-	var failure: String? = null
-	val done = dispatch_semaphore_create(0)
-	session.dataTaskWithRequest(urlRequest) { data, response, error ->
-		if (error != null) {
-			failure = error.localizedDescription
-		} else {
-			status = (response as? NSHTTPURLResponse)?.statusCode?.toInt()
-			body = data?.toByteArray()
-		}
-		dispatch_semaphore_signal(done)
-	}.resume()
-	dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER)
+	val exchange = Exchange()
+	val task = session.dataTaskWithRequest(urlRequest)
+	task.setDelegate(exchange)
+	task.resume()
+	exchange.await()
 
-	failure?.let { error("Request to ${request.url} failed: $it") }
-	val bytes = body ?: ByteArray(0)
-	if (bytes.size > MAX_RESPONSE_BYTES) error("Response from ${request.url} is over ${MAX_RESPONSE_BYTES / 1024 / 1024} MiB")
-	PluginHttpResponse(status ?: error("No HTTP response from ${request.url}"), bytes)
+	if (exchange.tooLarge) error("Response from ${request.url} is over ${MAX_RESPONSE_BYTES / 1024 / 1024} MiB")
+	exchange.failure?.let { error("Request to ${request.url} failed: $it") }
+	val status = (task.response as? NSHTTPURLResponse)?.statusCode?.toInt() ?: error("No HTTP response from ${request.url}")
+	PluginHttpResponse(status, exchange.body.toByteArray())
 }
 
 @OptIn(ExperimentalForeignApi::class)

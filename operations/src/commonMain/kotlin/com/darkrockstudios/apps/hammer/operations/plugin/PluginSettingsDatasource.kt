@@ -75,11 +75,11 @@ class PluginSettingsDatasource(
 		}.toMap()
 		val plaintext = secretKeys.filter { it in table }
 		if (secrets != null && plaintext.isNotEmpty()) {
-			plaintext.forEach { key -> found[key]?.let { secrets.put(secretKey(pluginId, key), it.content) } }
 			try {
+				plaintext.forEach { key -> found[key]?.let { secrets.put(secretKey(pluginId, key), it.content) } }
 				store(pluginId, TomlTable.serializer(), TomlTable(table - plaintext.toSet()))
 			} catch (e: IOException) {
-				Napier.e(e) { "Failed to remove secrets from the settings file of plugin '$pluginId'" }
+				Napier.e(e) { "Failed to move secrets out of the settings file of plugin '$pluginId'" }
 			}
 		}
 		val all = stored + found

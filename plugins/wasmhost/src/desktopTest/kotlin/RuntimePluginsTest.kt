@@ -11,6 +11,7 @@ import com.darkrockstudios.apps.hammer.common.data.export.ExportStrings
 import com.darkrockstudios.apps.hammer.common.data.export.StoryChapter
 import com.darkrockstudios.apps.hammer.common.data.export.StoryExporter
 import com.darkrockstudios.apps.hammer.common.data.export.StoryExporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.secrets.SecretDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSyncGateRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.APP_SCOPE
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
@@ -43,6 +44,7 @@ import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttpResponse
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginManifest
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginPackageException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginPackage
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginTranslation
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.RuntimePlugins
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.WasmPlugin
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +69,7 @@ import okio.Buffer
 import okio.FileHandle
 import okio.FileSystem
 import okio.ForwardingFileSystem
+import okio.IOException
 import okio.Source
 import okio.Path
 import okio.Path.Companion.toPath
@@ -108,8 +111,8 @@ class RuntimePluginsTest {
 		GlobalContext.stopKoin()
 	}
 
-	private fun runtimePlugins(locale: String? = null, heapBytes: Long? = null) =
-		RuntimePlugins(fileSystem, directory, cacheDirectory, locale, heapBytes = heapBytes)
+	private fun runtimePlugins(locale: String? = null, secrets: SecretDatasource? = null, heapBytes: Long = Long.MAX_VALUE) =
+		RuntimePlugins(fileSystem, directory, cacheDirectory, locale, secrets, heapBytes)
 
 	private fun withMemory(mib: Int) = manifest() + "\n\n[limits]\nmemory = $mib"
 
@@ -1683,6 +1686,70 @@ class RuntimePluginsTest {
 		cache.set("scene".encodeToByteArray(), byteArrayOf(1))
 		plugins.uninstall("echo")
 		assertNull(cache.get("scene".encodeToByteArray()))
+	}
+
+	private class FakeSecrets(var refusing: Boolean = false) : SecretDatasource {
+		val values = mutableMapOf("plugin/echo/key" to "a", "plugin/other/key" to "b")
+		override fun get(key: String) = values[key]
+		override fun put(key: String, value: String) {
+			values[key] = value
+		}
+
+		override fun removeAll(prefix: String) {
+			if (refusing) throw IOException("locked")
+			values.keys.removeAll { it.startsWith(prefix) }
+		}
+	}
+
+	@Test
+	fun `a plugin whose secrets cannot be removed stays installed, to uninstall again`() {
+		val secrets = FakeSecrets()
+		val plugins = runtimePlugins(secrets = secrets)
+		val registry = PluginRegistry().also(plugins::activate)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+		secrets.refusing = true
+
+		assertThrows<IOException> { plugins.uninstall("echo") }
+		assertEquals(listOf("echo"), plugins.installed().map { it.id })
+		assertEquals(listOf("echo"), registry.plugins.map { it.id })
+
+		secrets.refusing = false
+		plugins.uninstall("echo")
+		assertTrue(plugins.installed().isEmpty())
+		assertEquals(setOf("plugin/other/key"), secrets.values.keys)
+	}
+
+	@Test
+	fun `a plugin installed anew does not get secrets left under its id`() {
+		val secrets = FakeSecrets()
+
+		runtimePlugins(secrets = secrets).install(pack("echo"))
+
+		assertEquals(setOf("plugin/other/key"), secrets.values.keys)
+	}
+
+	@Test
+	fun `installing over a plugin keeps its secrets`() {
+		val secrets = FakeSecrets()
+		val plugins = runtimePlugins(secrets = secrets)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+
+		plugins.install(pack("echo"))
+
+		assertEquals("new", secrets.get("plugin/echo/key"))
+	}
+
+	@Test
+	fun `a translation is found by its tag, then without each subtag from the end`() {
+		val hant = PluginTranslation(name = "hant")
+		val zh = PluginTranslation(name = "zh")
+		val translations = mapOf("zh-Hant" to hant, "zh" to zh)
+
+		assertEquals(listOf(hant, zh), PluginTranslation.forLocale(translations, "zh-Hant-TW"))
+		assertEquals(listOf(zh), PluginTranslation.forLocale(translations, "zh-Hans-CN"))
+		assertEquals(listOf(zh), PluginTranslation.forLocale(translations, "zh"))
 	}
 
 	@Test

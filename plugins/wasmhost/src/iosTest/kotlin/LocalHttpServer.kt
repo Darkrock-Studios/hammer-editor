@@ -1,4 +1,5 @@
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -31,12 +32,19 @@ import platform.posix.sockaddr_in
 import platform.posix.socket
 import platform.posix.socklen_tVar
 
-/** Answers one request on a loopback port with [response], sent as is, and keeps what was [received]. */
+/** Answers one [request] on a loopback port with [response], sent as is, then [padding] zeros. */
 @OptIn(ExperimentalForeignApi::class)
-class LocalHttpServer(private val response: ByteArray) {
+class LocalHttpServer(private val response: ByteArray, private val padding: Int = 0) {
 	private val listener = socket(AF_INET, SOCK_STREAM, 0)
 	private val done = dispatch_semaphore_create(0)
-	private var request = ""
+
+	/** The request's head and body. Read it only once [await] returns. */
+	var request = ""
+		private set
+
+	/** How much of the response the client took. Read it only once [await] returns. */
+	var sentBytes = 0
+		private set
 
 	val port: Int = memScoped {
 		val address = alloc<sockaddr_in>()
@@ -57,22 +65,25 @@ class LocalHttpServer(private val response: ByteArray) {
 		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.convert(), 0u)) {
 			val client = accept(listener, null, null)
 			memScoped {
-				val on = alloc<kotlinx.cinterop.IntVar>()
+				val on = alloc<IntVar>()
 				on.value = 1
-				setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, on.ptr, sizeOf<kotlinx.cinterop.IntVar>().convert())
+				setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, on.ptr, sizeOf<IntVar>().convert())
 			}
 			request = readRequest(client)
-			sendAll(client)
+			val zeros = ByteArray(64 * 1024)
+			if (sendAll(client, response, response.size)) {
+				var left = padding
+				while (left > 0 && sendAll(client, zeros, minOf(left, zeros.size))) left -= zeros.size
+			}
 			close(client)
 			close(listener)
 			dispatch_semaphore_signal(done)
 		}
 	}
 
-	/** The request's head and body, once it has been answered. */
-	fun received(): String {
+	/** Waits until the request has been answered and the port closed. Call it once. */
+	fun await() {
 		dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER)
-		return request
 	}
 
 	private fun readRequest(client: Int): String {
@@ -91,18 +102,21 @@ class LocalHttpServer(private val response: ByteArray) {
 		}
 	}
 
-	private fun sendAll(client: Int) {
+	/** Sends the first [size] of [bytes], or returns false once the client has gone. */
+	private fun sendAll(client: Int, bytes: ByteArray, size: Int): Boolean {
 		var sent = 0
-		while (sent < response.size) {
-			val count = response.usePinned { send(client, it.addressOf(sent), (response.size - sent).convert(), 0) }.toInt()
-			if (count <= 0) return
+		while (sent < size) {
+			val count = bytes.usePinned { send(client, it.addressOf(sent), (size - sent).convert(), 0) }.toInt()
+			if (count <= 0) return false
 			sent += count
+			sentBytes += count
 		}
+		return true
 	}
 }
 
-/** An HTTP/1.1 response that closes the connection after [body]. */
-fun httpResponse(status: String, body: ByteArray = ByteArray(0), vararg headers: String): ByteArray {
-	val head = listOf("HTTP/1.1 $status", "Content-Length: ${body.size}", "Connection: close") + headers
+/** An HTTP/1.1 response that closes the connection after [body] and the server's [padding]. */
+fun httpResponse(status: String, body: ByteArray = ByteArray(0), vararg headers: String, padding: Int = 0): ByteArray {
+	val head = listOf("HTTP/1.1 $status", "Content-Length: ${body.size + padding}", "Connection: close") + headers
 	return (head.joinToString("\r\n") + "\r\n\r\n").encodeToByteArray() + body
 }

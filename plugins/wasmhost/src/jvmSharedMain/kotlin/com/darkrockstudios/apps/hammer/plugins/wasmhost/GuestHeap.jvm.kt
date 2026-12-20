@@ -6,7 +6,7 @@ import io.github.charlietap.chasm.gc.GarbageCollectedHeap
 import io.github.charlietap.chasm.runtime.heap.WasmHeap
 import io.github.charlietap.chasm.runtime.store.Store as RuntimeStore
 
-internal actual val hostHeapBytes: Long? = Runtime.getRuntime().maxMemory().takeIf { it != Long.MAX_VALUE }
+internal actual val hostHeapBytes: Long = Runtime.getRuntime().maxMemory()
 
 internal actual fun Throwable.isOutOfMemory(): Boolean = this is OutOfMemoryError
 
