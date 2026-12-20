@@ -102,4 +102,21 @@ class PlainTextExtractorTest {
 		val at = shared.plain.indexOf("last")
 		assertEquals(source.indexOf("last"), shared.plainOffsetToSource(at))
 	}
+
+	@Test
+	fun `bracketed text with no definition stays as typed, mapped to its source`() {
+		val md = "word1[word2] and [a][b] and [c][]."
+		val result = extractPlainText(md)
+
+		assertEquals(md, result.plain)
+		val start = md.indexOf("word2")
+		assertEquals(SourceRange(start, start + 5), result.plainRangeToSource(start, start + 5))
+	}
+
+	@Test
+	fun `a defined reference link contributes its text only`() {
+		val result = extractPlainText("See [the site], [it][The  SITE] and [The site][].\n\n[the site]: https://example.com")
+
+		assertEquals("See the site, it and The site.", result.plain.trim())
+	}
 }
