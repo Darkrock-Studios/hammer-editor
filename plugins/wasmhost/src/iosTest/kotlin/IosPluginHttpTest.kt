@@ -6,6 +6,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The `NSURLSession` client, against a server on this machine. */
@@ -53,6 +54,29 @@ class IosPluginHttpTest {
 
 		assertEquals(302, response.status)
 		assertEquals("", response.body.decodeToString())
+	}
+
+	@Test
+	fun aCookieSetForOnePluginIsNotSentWithAnothersRequest() {
+		val first = LocalHttpServer(httpResponse("200 OK", ByteArray(0), "Set-Cookie: session=secret; Path=/"))
+		send(first.port)
+
+		// Cookies are kept by host, whatever the port.
+		val second = LocalHttpServer(httpResponse("200 OK"))
+		send(second.port)
+		second.await()
+
+		assertFalse(second.request.contains("Cookie:", ignoreCase = true), second.request)
+	}
+
+	@Test
+	fun aCookieThePluginSendsItselfIsKept() {
+		val server = LocalHttpServer(httpResponse("200 OK"))
+
+		send(server.port, headers = mapOf("Cookie" to "session=own"))
+		server.await()
+
+		assertContains(server.request, "Cookie: session=own\r\n", ignoreCase = true)
 	}
 
 	@Test

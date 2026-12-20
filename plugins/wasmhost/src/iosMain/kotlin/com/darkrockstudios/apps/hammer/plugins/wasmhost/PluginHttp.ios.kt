@@ -85,9 +85,13 @@ private class Exchange : NSObject(), NSURLSessionDataDelegateProtocol {
 	}
 }
 
-// Ephemeral: no cookies, cache, or credentials carried from one plugin's request to another's.
+// Nothing carries from one plugin's request to another's. Ephemeral alone would still share cookies and
+// credentials in memory. A Cookie header the plugin sets itself is sent.
 private val session: NSURLSession by lazy {
 	val configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration.apply {
+		HTTPCookieStorage = null
+		HTTPShouldSetCookies = false
+		URLCredentialStorage = null
 		timeoutIntervalForRequest = IDLE_TIMEOUT_SECONDS
 		timeoutIntervalForResource = TOTAL_TIMEOUT_SECONDS
 	}

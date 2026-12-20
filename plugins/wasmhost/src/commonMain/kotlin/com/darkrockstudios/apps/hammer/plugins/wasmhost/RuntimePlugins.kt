@@ -189,8 +189,9 @@ class RuntimePlugins(
 		val id = plugin.manifest.id
 		val granted = plugin.manifest.permissions.operations
 		registry?.let { live -> refused { live.validate(plugin.toWasmPlugin(granted.toSet())) } }
-		// Any there are were left by a deleted Hammer, as iOS's Keychain outlives the app, and are not this plugin's.
-		if (id !in readState().plugins) settingsDatasource().removeSecrets(id)
+		// With no package here, any secrets were left by a deleted Hammer, as iOS's Keychain outlives the app. The
+		// package tells, not the state, which reads as empty when it cannot be read.
+		if (!fileSystem.exists(packagePath(id))) settingsDatasource().removeSecrets(id)
 
 		fileSystem.createDirectories(packages)
 		val staging = packages / "$id.$STAGING_EXTENSION"

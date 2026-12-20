@@ -1742,6 +1742,29 @@ class RuntimePluginsTest {
 	}
 
 	@Test
+	fun `updating a plugin whose record cannot be read keeps its secrets`() {
+		val stateFile = directory / RuntimePlugins.STATE_FILE
+		var unreadable = false
+		val failing = object : ForwardingFileSystem(fileSystem) {
+			override fun source(file: Path): Source = if (unreadable && file == stateFile) throw IOException("unreadable") else super.source(file)
+		}
+		val secrets = FakeSecrets()
+		val plugins = RuntimePlugins(failing, directory, cacheDirectory, secrets = secrets)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+
+		unreadable = true
+		plugins.install(pack("echo"))
+		assertEquals("new", secrets.get("plugin/echo/key"))
+
+		// Set aside as malformed, its record is lost, though the plugin is still here.
+		unreadable = false
+		fileSystem.write(stateFile) { writeUtf8("not toml [") }
+		plugins.install(pack("echo"))
+		assertEquals("new", secrets.get("plugin/echo/key"))
+	}
+
+	@Test
 	fun `a translation is found by its tag, then without each subtag from the end`() {
 		val hant = PluginTranslation(name = "hant")
 		val zh = PluginTranslation(name = "zh")
