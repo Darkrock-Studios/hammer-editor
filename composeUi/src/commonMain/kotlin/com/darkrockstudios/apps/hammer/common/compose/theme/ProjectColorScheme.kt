@@ -1,6 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.compose.theme
 
-import com.darkrockstudios.apps.hammer.common.compose.designsystem.ProvideHdIndication
+import com.darkrockstudios.apps.hammer.common.compose.designsystem.ProvideHdThemeLocals
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -75,7 +75,7 @@ fun ProjectThemeOverride(
 			typography = MaterialTheme.typography,
 			shapes = MaterialTheme.shapes,
 		) {
-			ProvideHdIndication(content)
+			ProvideHdThemeLocals(content)
 		}
 	}
 }

@@ -1,13 +1,21 @@
 package com.darkrockstudios.apps.hammer.common.compose.designsystem
 
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assertIsFocused
@@ -19,14 +27,20 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.common.compose.theme.AppTheme
 import com.darkrockstudios.apps.hammer.common.compose.theme.ProjectThemeOverride
 import com.darkrockstudios.apps.hammer.common.preview.globalSettingsPreview
 import org.junit.jupiter.api.Test
+import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+/** Summed across RGB; about 8/255 per channel. */
+private const val MinVisibleHoverChange = 0.1f
 
 @OptIn(ExperimentalTestApi::class)
 class HdIndicationTest {
@@ -39,7 +53,7 @@ class HdIndicationTest {
 		return pixels[1, pixels.height / 2]
 	}
 
-	private fun androidx.compose.ui.test.ComposeUiTest.showButtons() = setContent {
+	private fun ComposeUiTest.showButtons() = setContent {
 		AppTheme(globalSettingsPreview, useDarkTheme = false) {
 			ink = MaterialTheme.colorScheme.onSurface
 			Column {
@@ -82,7 +96,7 @@ class HdIndicationTest {
 	fun `pressing a button draws the ripple`() = runComposeUiTest {
 		showButtons()
 		waitForIdle()
-		val before = centre("cancel")
+		val before = pixelAt("cancel", 0.5f)
 
 		onNodeWithTag("cancel").performMouseInput {
 			moveTo(center)
@@ -91,25 +105,73 @@ class HdIndicationTest {
 		mainClock.advanceTimeBy(300)
 		waitForIdle()
 
-		assertNotEquals(before, centre("cancel"))
+		assertNotEquals(before, pixelAt("cancel", 0.5f))
 	}
 
 	@Test
 	fun `hovering a button highlights it`() = runComposeUiTest {
 		showButtons()
 		waitForIdle()
-		val before = centre("cancel")
+		val before = pixelAt("cancel", 0.5f)
 
-		onNodeWithTag("cancel").performMouseInput { moveTo(center) }
-		mainClock.advanceTimeBy(300)
-		waitForIdle()
+		hover("cancel")
 
-		assertNotEquals(before, centre("cancel"))
+		assertNotEquals(before, pixelAt("cancel", 0.5f))
 	}
 
-	private fun SemanticsNodeInteractionsProvider.centre(tag: String): Color {
+	// The desktop project window puts no Surface around the rail or page headers.
+	private fun ComposeUiTest.showDarkRailAndIconButton() = setContent {
+		AppTheme(globalSettingsPreview, useDarkTheme = true) {
+			Row(Modifier.background(MaterialTheme.colorScheme.background)) {
+				HdNavRail(
+					destinations = listOf(
+						HdNavRailDestination("home", Icons.Default.Home, "Home", "HOME"),
+						HdNavRailDestination("other", Icons.Default.Home, "Other", "OTHR"),
+					),
+					selectedId = "home",
+					onSelect = {},
+					expanded = false,
+					onToggleExpanded = {},
+					modifier = Modifier.height(400.dp),
+					itemTestTag = { "rail-$it" },
+				)
+				IconButton(onClick = {}, modifier = Modifier.testTag("icon")) {
+					Icon(Icons.Default.Home, contentDescription = null)
+				}
+			}
+		}
+	}
+
+	/** Samples near the corner, clear of the glyph. */
+	private fun ComposeUiTest.assertHoverTints(tag: String) {
+		showDarkRailAndIconButton()
+		val before = pixelAt(tag, 0.25f)
+		hover(tag)
+		val after = pixelAt(tag, 0.25f)
+		val change = abs(after.red - before.red) + abs(after.green - before.green) + abs(after.blue - before.blue)
+		assertTrue(change > MinVisibleHoverChange, "hover changed the pixel by $change")
+	}
+
+	@Test
+	fun `hovering an unselected rail item tints it on the dark theme`() = runComposeUiTest {
+		assertHoverTints("rail-other")
+	}
+
+	@Test
+	fun `hovering an icon button tints it on the dark theme`() = runComposeUiTest {
+		assertHoverTints("icon")
+	}
+
+	private fun ComposeUiTest.hover(tag: String) {
+		onNodeWithTag(tag).performMouseInput { moveTo(center) }
+		mainClock.advanceTimeBy(300)
+		waitForIdle()
+	}
+
+	/** The pixel at [fraction] of the node's width and height. */
+	private fun SemanticsNodeInteractionsProvider.pixelAt(tag: String, fraction: Float): Color {
 		val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
-		return pixels[pixels.width / 2, pixels.height / 2]
+		return pixels[(pixels.width * fraction).toInt(), (pixels.height * fraction).toInt()]
 	}
 
 	@Test
