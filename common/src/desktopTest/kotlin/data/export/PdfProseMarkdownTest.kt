@@ -305,6 +305,18 @@ class PdfProseMarkdownTest {
 	}
 
 	@Test
+	fun `a link's destination has its character references and escapes decoded`() {
+		val blocks = parseProseMarkdown(
+			"See [this](https://example.com/?a=1&amp;b=\\_2&lt;) and [that][ref].\n\n" +
+				"[ref]: <https://example.com/?c=&quot;3&quot;&amp;lt;>"
+		)
+
+		val spans = paragraph(blocks.single()).spans
+		assertEquals("https://example.com/?a=1&b=_2<", spans.single { it.text == "this" }.link)
+		assertEquals("https://example.com/?c=\"3\"&lt;", spans.single { it.text == "that" }.link)
+	}
+
+	@Test
 	fun `inline code is flagged and keeps its text verbatim`() {
 		val blocks = parseProseMarkdown("Run `the *command*` now.")
 

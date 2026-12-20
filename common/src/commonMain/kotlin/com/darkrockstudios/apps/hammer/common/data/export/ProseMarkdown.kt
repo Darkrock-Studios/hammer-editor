@@ -16,6 +16,7 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.html.entities.EntityConverter
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
@@ -122,12 +123,14 @@ private fun imageLayout(image: ASTNode, text: CharSequence): ImageLayout =
 		?.let(ImageReferenceSyntax::parseLayout)
 		?: ImageLayout.DEFAULT
 
-/** The destination [link], an inline link, gives in [text], unescaped. */
+/** The destination [link], an inline link or a definition, gives in [text], with its escapes and character references decoded. */
 private fun linkDestination(link: ASTNode, text: CharSequence): String? =
 	link.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
 		?.getTextInNode(text)?.toString()
 		?.removeSurrounding("<", ">")
-		?.let { unescapeMarkdown(it) }
+		// EntityConverter decodes for HTML output, so it escapes these four characters again.
+		?.let { EntityConverter.replaceEntities(it, true, true) }
+		?.replace(HTML_ESCAPE) { HTML_ESCAPES.getValue(it.value) }
 		?.takeIf { it.isNotBlank() }
 
 /** The inline image [line] holds with nothing else but whitespace, if any. */
@@ -614,5 +617,7 @@ private val TAG_STYLES: Map<String, TagStyle> = mapOf(
 )
 
 private val HTML_TAG_REGEX = Regex("""^<(/?)([A-Za-z][A-Za-z0-9]*)(?:\s[^>]*)?/?>$""")
+private val HTML_ESCAPES = mapOf("&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"")
+private val HTML_ESCAPE = Regex("&(?:amp|lt|gt|quot);")
 private val MULTI_SPACE = Regex(" {2,}")
 private val SPACE_AROUND_NEWLINE = Regex(" *\n *")
