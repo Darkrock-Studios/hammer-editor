@@ -85,6 +85,12 @@ internal fun NucleusApplicationScope.ProjectEditorWindow(
 	val escapes = remember(component) { EscapeRouter(component.actions, backDispatcher::back) }
 	val doubleShift = remember(component) { DoubleShiftPalette(component.actions) }
 	val chords = remember(component) { WindowChords(component.actions) }
+	if (isAotTrainingRun()) {
+		DisposableEffect(component) {
+			val watch = watchTrainingVisits(component)
+			onDispose { watch.cancel() }
+		}
+	}
 
 	LifecycleController(lifecycle, windowState)
 

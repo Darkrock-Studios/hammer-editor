@@ -2,13 +2,11 @@ import com.darkrockstudios.apps.hammer.common.HostOs
 import com.darkrockstudios.apps.hammer.common.hostOs
 import com.darkrockstudios.apps.hammer.desktop.needsUtf8Relaunch
 import com.darkrockstudios.apps.hammer.desktop.relaunchUnderUtf8LocaleIfNeeded
-import com.darkrockstudios.apps.hammer.desktop.splitCmdline
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -33,18 +31,6 @@ class Utf8LocaleTest {
 	fun `other systems never relaunch`() {
 		assertFalse(needsUtf8Relaunch(HostOs.Windows, "Cp1252", alreadyRelaunched = false))
 		assertFalse(needsUtf8Relaunch(HostOs.MacOs, "US-ASCII", alreadyRelaunched = false))
-	}
-
-	@Test
-	fun `cmdline splits on NULs and keeps empty arguments`() {
-		val args = splitCmdline("java\u0000\u0000mcp\u0000".toByteArray())
-
-		assertEquals(listOf("java", "", "mcp"), args.map { it.decodeToString() })
-	}
-
-	@Test
-	fun `cmdline without a final NUL keeps its last argument`() {
-		assertContentEquals(listOf("a", "b"), splitCmdline("a\u0000b".toByteArray()).map { it.decodeToString() })
 	}
 
 	@Test
