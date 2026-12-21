@@ -15,7 +15,7 @@
 	<string name="scene_editor_save_button">Speichern</string>
 	<string name="scene_editor_metadata_button">Szeneninfo</string>
 	<string name="scene_editor_toast_save_successful">Gespeichert</string>
-	<string name="scene_editor_toast_save_failed">Couldn't save this scene. Your text is still in the editor, so try again.</string>
+	<string name="scene_editor_toast_save_failed">Diese Szene konnte nicht gespeichert werden. Ihr Text ist noch im Editor, versuchen Sie es erneut.</string>
 	<string name="scene_editor_menu_item_save_draft">Neuer Entwurf</string>
 	<string name="scene_editor_menu_item_view_drafts">Entwürfe anzeigen</string>
 	<string name="scene_editor_menu_item_rename">Umbenennen</string>
@@ -25,7 +25,7 @@
 	<string name="scene_editor_menu_item_save">Speichern</string>
 	<string name="scene_editor_menu_item_close">Schließen</string>
 	<string name="scene_editor_menu_item_read">Lesen</string>
-	<string name="scene_editor_add_to_dictionary">Add to dictionary</string>
+	<string name="scene_editor_add_to_dictionary">Zum Wörterbuch hinzufügen</string>
 	<string name="discard_buffer_dialog_title">Änderungen an “%1$s” verwerfen?</string>
 	<string name="discard_buffer_dialog_message">Hierdurch werden die ungespeicherten Änderungen verworfen und die zuletzt gespeicherte Version wiederhergestellt.</string>
 	<string name="discard_buffer_dialog_confirm">Verwerfen</string>
@@ -34,7 +34,7 @@
 	<string name="archived_scenes_empty">Keine archivierten Szenen</string>
 	<string name="archived_scenes_restore_button">Wiederherstellen</string>
 	<string name="archived_scenes_restored_snackbar">"%1$s" wurde wiederhergestellt</string>
-	<string name="archived_scenes_restore_failed_snackbar">"%1$s" could not be restored. Its name may be too long for a scene file.</string>
+	<string name="archived_scenes_restore_failed_snackbar">"%1$s" konnte nicht wiederhergestellt werden. Der Name könnte für eine Szenen-Datei zu lang sein.</string>
 	<string name="scene_archived_snackbar">"%1$s" wurde archiviert</string>
 	<string name="view_archived_scenes_button">Archiv anzeigen</string>
 	<string name="scene_editor_focus_mode_button">Fokusmodus starten</string>
