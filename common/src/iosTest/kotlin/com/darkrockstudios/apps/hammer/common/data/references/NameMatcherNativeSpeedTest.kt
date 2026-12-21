@@ -27,7 +27,7 @@ class NameMatcherNativeSpeedTest {
 		val paragraphs = text.length / paragraph.length
 
 		val (hits, elapsed) = measureTimedValue {
-			WholeWordCaseSensitiveMatcher().findMatches(text, entries, includeAllCaps = true, includePlurals = true)
+			WholeWordCaseSensitiveMatcher().findMatches(text, entries, includeAllCaps = true, pluralEndings = listOf("s", "es"))
 		}
 
 		// Mia, Ubud, Sayuri, Café, Donnerstag, Sommer and Kenji once each per paragraph; not "Familia" or "Bürokratie".

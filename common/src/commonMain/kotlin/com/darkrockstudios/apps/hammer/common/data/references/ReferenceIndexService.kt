@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
@@ -32,6 +33,7 @@ class ReferenceIndexService(
 	private val sceneEditorRepository: SceneRepository,
 	private val sceneMetadataRepository: SceneMetadataRepository,
 	private val encyclopediaRepository: EncyclopediaRepository,
+	private val projectData: ProjectDataRepository,
 	private val matcher: NameMatcher,
 	private val config: ReferenceIndexConfig,
 	private val clock: Clock,
@@ -172,7 +174,7 @@ class ReferenceIndexService(
 		val matchable = matchableEntries()
 		if (matchable.isEmpty()) return emptyList()
 
-		val hits = matcher.findMatches(sceneText, matchable)
+		val hits = matcher.findMatches(sceneText, matchable, pluralEndings = pluralEndings())
 		if (hits.isEmpty()) return emptyList()
 
 		val firstHitByEntry = linkedMapOf<Int, EntrySuggestion>()
@@ -195,6 +197,7 @@ class ReferenceIndexService(
 		if (names.none { it.isNotBlank() }) return emptyList()
 		// Every entry's forms take part so a longer form of another entry claims its text first.
 		val matchable = matchableEntries().filter { it.entryId != entryId } + MatchableEntry(entryId, names)
+		val pluralEndings = pluralEndings()
 		val results = mutableListOf<Int>()
 
 		suspend fun consider(sceneItem: SceneItem) {
@@ -208,7 +211,7 @@ class ReferenceIndexService(
 			} else {
 				sceneEditorRepository.loadSceneMarkdownRaw(sceneItem)
 			}
-			val hits = matcher.findMatches(text, matchable)
+			val hits = matcher.findMatches(text, matchable, pluralEndings = pluralEndings)
 			if (hits.any { it.entryId == entryId }) results.add(sceneItem.id)
 		}
 
@@ -225,6 +228,8 @@ class ReferenceIndexService(
 		}
 		return results
 	}
+
+	private suspend fun pluralEndings(): List<String> = pluralEndingsFor(projectData.load().data.language)
 
 	private suspend fun matchableEntries(): List<MatchableEntry> {
 		var rebuilds = 0

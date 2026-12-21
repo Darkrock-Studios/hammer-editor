@@ -1,5 +1,6 @@
 package repositories.references
 
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
@@ -7,6 +8,8 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
+import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.references.*
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneMetadataRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
@@ -66,12 +69,16 @@ class ReferenceIndexServiceTest : BaseTest() {
 
 	private fun makeService(
 		config: ReferenceIndexConfig = ReferenceIndexConfig.default(),
+		language: String? = "en",
 	) = ReferenceIndexService(
 		projectDef = projectDef,
 		repository = repository,
 		sceneEditorRepository = sceneEditor,
 		sceneMetadataRepository = sceneMetadataRepository,
 		encyclopediaRepository = encyclopedia,
+		projectData = mockk<ProjectDataRepository> {
+			coEvery { load() } returns StoredProjectData(ProjectData(language = language))
+		},
 		matcher = WholeWordCaseSensitiveMatcher(),
 		config = config,
 		clock = Clock.System,
@@ -212,6 +219,48 @@ class ReferenceIndexServiceTest : BaseTest() {
 			assertEquals(1, suggestions.size)
 			assertEquals(1, suggestions[0].entryId)
 			assertEquals("Bob", suggestions[0].matchedAlias)
+		}
+
+	@Test
+	fun `computeAutoReferencesForScene matches plurals`() = runTest(mainTestDispatcher) {
+		stubEntries(listOf(person(1, "Tallow"), person(2, "Marsh")))
+		val service = makeService()
+
+		val suggestions = service.computeAutoReferencesForScene(
+			sceneId = 10,
+			sceneText = "The Tallows and the Marshes left.",
+			metadata = SceneMetadata(),
+		)
+
+		assertEquals(listOf(1 to "Tallow", 2 to "Marsh"), suggestions.map { it.entryId to it.matchedAlias })
+	}
+
+	@Test
+	fun `computeAutoReferencesForScene matches only exact names in a language without plural endings`() =
+		runTest(mainTestDispatcher) {
+			stubEntries(listOf(person(1, "Tallow"), person(2, "Marsh")))
+
+			val suggestions = makeService(language = "de").computeAutoReferencesForScene(
+				sceneId = 10,
+				sceneText = "Die Tallows und Marsh gingen.",
+				metadata = SceneMetadata(),
+			)
+
+			assertEquals(listOf(2), suggestions.map { it.entryId })
+		}
+
+	@Test
+	fun `computeAutoReferencesForScene matches no plurals when the project language is unset`() =
+		runTest(mainTestDispatcher) {
+			stubEntries(listOf(person(1, "Tallow")))
+
+			val suggestions = makeService(language = null).computeAutoReferencesForScene(
+				sceneId = 10,
+				sceneText = "The Tallows left.",
+				metadata = SceneMetadata(),
+			)
+
+			assertTrue(suggestions.isEmpty())
 		}
 
 	@Test
@@ -458,6 +507,19 @@ class ReferenceIndexServiceTest : BaseTest() {
 			stubEntries(emptyList())
 
 			val matches = makeService().findScenesMatchingEntry(1, listOf("Bob"))
+
+			assertEquals(listOf(10), matches)
+		}
+
+	@Test
+	fun `findScenesMatchingEntry matches a plural of the entry name`() =
+		runTest(mainTestDispatcher) {
+			stubSceneTree(listOf(sceneItem(10) to SceneMetadata()))
+			every { sceneEditor.getSceneFilePath(any<SceneItem>()) } returns HPath("", "", false)
+			every { sceneEditor.loadSceneMarkdownRaw(any(), any()) } returns "The Tallows left."
+			stubEntries(emptyList())
+
+			val matches = makeService().findScenesMatchingEntry(1, listOf("Tallow"))
 
 			assertEquals(listOf(10), matches)
 		}
