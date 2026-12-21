@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="project_select_project_list_empty">No projects yet</string>
+	<string name="project_select_project_list_empty">Noch keine Projekte</string>
 	<string name="project_select_card_delete_button">Löschen</string>
 	<string name="project_select_card_rename_button">Umbenennen</string>
 	<string name="projects_list_toast_sync_complete">Projekte synchronisiert</string>
