@@ -21,14 +21,14 @@
 	<string name="timeline_view_word_count_short">%1$d W</string>
 	<string name="timeline_view_toast_save_success">Erfolgreich gespeichert</string>
 	<string name="timeline_view_toast_save_failure">Konnte nicht gespeichert werden</string>
-	<string name="timeline_create_header">Create event</string>
+	<string name="timeline_create_header">Ereignis erstellen</string>
 	<string name="timeline_create_body_label">Beschreibung</string>
 	<string name="timeline_create_word_count">%1$d W · %2$d Z</string>
 	<string name="timeline_create_cancel_button">Abbrechen</string>
 	<string name="timeline_create_create_button">Erstellen</string>
 	<string name="timeline_create_date_placeholder">z. B. Frühling von J3</string>
 	<string name="timeline_view_discard_title">Änderungen verwerfen?</string>
-	<string name="timeline_view_discard_message">Your edits to this event will be lost.</string>
+	<string name="timeline_view_discard_message">Deine Änderungen an diesem Ereignis gehen verloren.</string>
 	<string name="timeline_view_menu_delete">Löschen</string>
 	<string name="timeline_view_discard_confirm">Verwerfen</string>
 	<string name="timeline_view_discard_keep">Weiter bearbeiten</string>
