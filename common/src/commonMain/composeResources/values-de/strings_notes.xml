@@ -7,7 +7,7 @@
 	<string name="notes_discard_dialog_title">Änderungen verwerfen?</string>
 	<string name="notes_discard_confirm">Verwerfen</string>
 	<string name="notes_discard_keep">Bearbeitung fortsetzen</string>
-	<string name="notes_discard_dialog_message">Ihre Änderungen an dieser Notiz gehen verloren.</string>
+	<string name="notes_discard_dialog_message">Deine Änderungen an dieser Notiz gehen verloren.</string>
 	<string name="notes_create_header">Notiz erstellen</string>
 	<string name="notes_create_body_label">Notiz</string>
 	<string name="notes_create_create_button">Erstellen</string>
