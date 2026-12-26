@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="intro_welcome_subtitle">Ein Werkzeug zum Schreiben von Geschichten und den Welten, in denen sie leben.</string>
-	<string name="intro_welcome_body">Frei, Open-Source, zuerst lokal und immer wird Ihre Privatsphäre respektiert.</string>
+	<string name="intro_welcome_body">Frei, Open-Source, zuerst lokal und immer wird Deine Privatsphäre respektiert.</string>
 	<string name="intro_structure_title">In Szenen schreiben</string>
-	<string name="intro_structure_body">Unterteile deine Geschichte in Szenen und sammle sie in Kapiteln. Umstellen der Handlung? Ziehe Szenen herum, um sie neu zu ordnen.</string>
-	<string name="intro_world_title">Erschaffe deine Welt</string>
-	<string name="intro_world_body">Führen Sie ein Lexikon Ihrer Charaktere, Orte und Dinge, mit Notizen und Zeitleisten nebeneinander. Ihre Szenen werden Verweise auf Einträge in Ihrer Enzyklopädie erkennen, sodass Sie immer wissen, wer wo erscheint.</string>
-	<string name="intro_files_title">Ihre Dateien, Ihre Geschichte</string>
-	<string name="intro_files_body">Projekte sind reine Textdateien in normalen Ordnern auf Ihrer eigenen Festplatte. Hammer funktioniert offline und Sie können sie öffnen, kopieren oder sichern wie Sie möchten. Keine Begrenzung.</string>
+	<string name="intro_structure_body">Unterteile Deine Geschichte in Szenen und sammle sie in Kapiteln. Umstellen der Handlung? Ziehe Szenen herum, um sie neu zu ordnen.</string>
+	<string name="intro_world_title">Erschaffe Deine Welt</string>
+	<string name="intro_world_body">Führe ein Lexikon Deiner Charaktere, Orte und Dinge, mit Notizen und Zeitleisten nebeneinander. Deine Szenen werden Verweise auf Einträge in Ihrer Enzyklopädie erkennen, sodass Du immer weist, wer wo erscheint.</string>
+	<string name="intro_files_title">Deine Dateien, Deine Geschichte</string>
+	<string name="intro_files_body">Projekte sind reine Textdateien in normalen Ordnern auf Ihrer eigenen Festplatte. Hammer funktioniert offline und Du kannst sie öffnen, kopieren oder sichern wie Du möchtes. Keine Begrenzung.</string>
 	<string name="intro_anywhere_title">Überall schreiben</string>
-	<string name="intro_anywhere_body">Hammer läuft auf Android, Desktop und iOS. Schalten Sie die Synchronisierung ein, wenn Sie möchten, und machen Sie auf Ihrem Handy weiter, wo Sie auf Ihrem Laptop aufgehört haben.</string>
+	<string name="intro_anywhere_body">Hammer läuft auf Android, Desktop und iOS. Schalte die Synchronisierung ein, wenn Du möchtest, und mache auf Deinem Handy weiter, wo Du auf Deinem Laptop aufgehört hast.</string>
 	<string name="intro_example_title">Erst einmal umsehen</string>
-	<string name="intro_example_body">Wir haben Alice in Wonderland als Beispielprojekt eingerichtet. Stöbern Sie darin um, um zu sehen, wie alles zusammenpasst, dann starten Sie eines Ihrer eigenen.</string>
+	<string name="intro_example_body">Wir haben Alice in Wonderland als Beispielprojekt eingerichtet. Stöbere darin um, um zu sehen, wie alles zusammenpasst, dann starte eines Deiner eigenen.</string>
 	<string name="intro_skip">Überspringen</string>
 	<string name="intro_back">Zurück</string>
 	<string name="intro_next">Weiter</string>
