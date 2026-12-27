@@ -63,7 +63,7 @@ class SceneRepository(
 		get() = sceneTree
 
 	private suspend fun markForSynchronization(scene: SceneItem) {
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(scene.id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(scene.id)) {
 			syncJournal.markEntityAsDirty(scene.id)
 		}
 	}
@@ -537,7 +537,7 @@ class SceneRepository(
 		// Must grab a copy of the children before they are modified
 		// we'll need this if we need to calculate their original hash
 		// down below for markForSynchronization()
-		val originalChildren = if (syncJournal.isServerSynchronized()) {
+		val originalChildren = if (syncJournal.recordsChanges()) {
 			parent.children().map { child -> child.value.copy() }
 		} else {
 			null
@@ -789,7 +789,7 @@ class SceneRepository(
 			val parent = sceneNode?.parent
 			if (scene.archived) {
 				// Archived scenes are not in the tree; the file was all there was.
-				if (syncJournal.isServerSynchronized()) {
+				if (syncJournal.recordsChanges()) {
 					syncJournal.recordIdDeletion(scene.id)
 				}
 				Napier.w("Archived scene ${scene.id} deleted")
@@ -801,7 +801,7 @@ class SceneRepository(
 				updateSceneOrder(parentId)
 				Napier.w("Scene ${scene.id} deleted")
 
-				if (syncJournal.isServerSynchronized()) {
+				if (syncJournal.recordsChanges()) {
 					syncJournal.recordIdDeletion(scene.id)
 				}
 
@@ -821,7 +821,7 @@ class SceneRepository(
 		val deleted = sceneDatasource.deleteGroup(scene)
 
 		return if (deleted) {
-			if (syncJournal.isServerSynchronized()) {
+			if (syncJournal.recordsChanges()) {
 				syncJournal.recordIdDeletion(scene.id)
 			}
 

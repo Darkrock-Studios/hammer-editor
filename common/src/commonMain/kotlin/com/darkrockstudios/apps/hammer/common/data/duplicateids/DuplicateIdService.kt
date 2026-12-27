@@ -105,7 +105,7 @@ class DuplicateIdService(
 
 	/** The item the server last confirmed for [id] keeps it; otherwise the most depended-on type. */
 	private suspend fun keeperOf(id: Int, types: List<EntityType>): EntityType {
-		val syncedHash = if (syncJournal.isServerSynchronized()) syncJournal.loadSyncData().syncedHashes[id] else null
+		val syncedHash = if (syncJournal.recordsChanges()) syncJournal.loadSyncData().syncedHashes[id] else null
 		val serverMatch = syncedHash?.let { hash ->
 			types.firstOrNull { type -> attempt("Hashing $type $id") { entitySynchronizers[type].getEntityHash(id) } == hash }
 		}

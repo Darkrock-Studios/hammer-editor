@@ -104,7 +104,7 @@ class SceneEditorServiceTest : BaseTest() {
 		coEvery { idAllocator.claimNextId() } answers { nextId++ }
 		coEvery { idAllocator.findNextId() } just Runs
 
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
@@ -247,7 +247,7 @@ class SceneEditorServiceTest : BaseTest() {
 	@Test
 	fun `Delete scene turns its placement into a plain event and drops references to it`() =
 		runTest(mainTestDispatcher) {
-			coEvery { syncJournal.isServerSynchronized() } returns true
+			coEvery { syncJournal.recordsChanges() } returns true
 			val service = initializedService()
 			placeSceneOneOnTimeline()
 			val unrelated = timeLineRepository.getTimelineEvent(903)
@@ -852,7 +852,7 @@ class SceneEditorServiceTest : BaseTest() {
 	@Test
 	fun `Marking for synchronization flags the scene dirty`() =
 		runTest(mainTestDispatcher) {
-			coEvery { syncJournal.isServerSynchronized() } returns true
+			coEvery { syncJournal.recordsChanges() } returns true
 			coEvery { syncJournal.isEntityDirty(1) } returns false
 			coEvery { syncJournal.markEntityAsDirty(1) } just Runs
 

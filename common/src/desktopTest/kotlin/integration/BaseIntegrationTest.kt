@@ -103,7 +103,7 @@ abstract class BaseIntegrationTest : BaseTest() {
 		// Sync data repository - controls whether sync is active
 		// Default to NOT synchronized so we don't trigger sync marking
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 	}
 
 	/**
@@ -168,7 +168,7 @@ abstract class BaseIntegrationTest : BaseTest() {
 	 * This will cause markForSynchronization to actually run.
 	 */
 	protected fun enableServerSync() {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 	}

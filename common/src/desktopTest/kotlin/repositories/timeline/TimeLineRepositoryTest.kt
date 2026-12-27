@@ -151,7 +151,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Update timeline with new event`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -207,7 +207,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Update timeline with updated event`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -261,7 +261,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Create event with tags persists cleaned tags`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -293,7 +293,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Update event with tags persists cleaned tags`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -338,7 +338,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `eventContentChangedFlow emits on create update and delete`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.recordIdDeletion(any()) } returns Unit
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -486,7 +486,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `createEvent appends at the end of its own timeline`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = twoTimelineRepo(projDef)
@@ -505,7 +505,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Writers store main as null`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = twoTimelineRepo(projDef)
@@ -526,7 +526,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `detachSubject converts placements on every timeline and keeps their timeline`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -601,7 +601,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `detachSubject turns placements into plain events and strips references`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -695,7 +695,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `createEvent from a draft stores every field and trims the lane`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = referenceRepo(projDef)
@@ -833,7 +833,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Concurrent updates to different events both persist`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val oldEvents = fakeEvents()

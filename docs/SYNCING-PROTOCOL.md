@@ -1209,16 +1209,28 @@ project's hash, which means identical content, or raises a conflict.
 A backup from before the project's first sync has no journal; restored over the synced project it
 gets an empty flagged one, so every Entity is baselined on its local hash.
 
-The flag covers edits, not deletions. An Entity deleted on the server after the backup was taken
-is still deleted locally by the next sync; a restore recovers content the server still knows about,
-it does not undo deletions made elsewhere.
+The flag covers deletions too. An Entity the server has deleted but a flagged project still holds is
+kept: the sync treats it as new and Re-IDs it, since a deleted ID is never used again. Restoring the
+same backup again after that sync brings the Entity back a second time, beside the first copy.
+
+**Signed out** A project that has synced keeps journaling while no server is set up, so its new
+Entities still get a Re-ID when another device has used, or used and deleted, their IDs. Entities
+above the journal's `lastId` that it has no record of are journaled as new before a sync: versions
+that recorded nothing while signed out left them behind. Removing or changing the server keeps the
+conflict baselines, so an edit made while signed out conflicts with another device's instead of
+overwriting it. An Entity that was synced, then deleted on another device, is still deleted.
+
+**Deleted groups** The scenes another device moved out of a group before deleting it only leave it
+when the sync finalizes, so deleted groups are removed then, innermost first. One that is still not
+empty is left out of `deletedIds`, and the next sync tries again. A deleted group that holds a new
+scene is kept as a new Entity.
 
 Finalizing a sync clears the dirty marks of the Entities it uploaded or the server skipped, then
 hashes them and re-marks any edited since. The journal is flagged the same way between those two
 writes, so a finalize that stops in between leaves the next full sync to find those edits.
 
 A journal that is missing or unreadable is rebuilt from the Entities on disk and flagged the same
-way. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
+way, unless there are none: a fresh device's first sync has nothing to check. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
 gap would delete an Entity on the server. A gap the server still holds downloads again, so an
 Entity whose deletion was lost with the journal comes back once. The journal is written to a temp
 file moved over `sync.json`, so a write cut short leaves the previous journal intact. Every change

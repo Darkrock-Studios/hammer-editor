@@ -2,6 +2,7 @@ package synchronizer
 
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.*
 import io.mockk.MockKAnnotations
+import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import org.koin.dsl.ScopeDSL
 
@@ -26,6 +27,8 @@ class MockSynchronizers(relaxed: Boolean) {
 
 	init {
 		MockKAnnotations.init(this, relaxed = relaxed)
+		every { sceneSynchronizer.groupsInnermostFirst(any()) } returns emptyList()
+		every { sceneSynchronizer.groupsHolding(any(), any()) } returns emptySet()
 	}
 
 	val synchronizers = listOf(

@@ -214,12 +214,13 @@ class ProjectsRepository(
 	}
 
 	/**
-	 * For a move to a different server: every project keeps its id but re-uploads everything.
+	 * For a removed or changed server: every project keeps its id but re-uploads whatever the next
+	 * server lacks. Conflict baselines stay, see [clearProjectSyncBaseline].
 	 * No project may be open; that is checked before any baseline changes.
 	 */
 	suspend fun clearAllSyncBaselines() {
 		findProjectInUse()?.let { throw ProjectInUseException(it.name) }
-		getProjects().forEach { clearSyncBaseline(it) }
+		getProjects().forEach { clearSyncBaseline(it, keepConflictBaselines = true) }
 	}
 
 	fun findProjectInUse(): ProjectDef? = getProjects().firstOrNull { isProjectInUse(it) }
@@ -287,9 +288,9 @@ class ProjectsRepository(
 	 * The project must not be open: an open project caches its project data in memory, so it
 	 * clears its own baseline through its [SyncJournal] and `ProjectDataRepository`.
 	 */
-	suspend fun clearSyncBaseline(projectDef: ProjectDef) {
+	suspend fun clearSyncBaseline(projectDef: ProjectDef, keepConflictBaselines: Boolean = false) {
 		if (isProjectInUse(projectDef)) throw ProjectInUseException(projectDef.name)
-		clearProjectSyncBaseline(projectDef, fileSystem, json)
+		clearProjectSyncBaseline(projectDef, fileSystem, json, keepConflictBaselines)
 		clearProjectDataSyncBaseline(projectDef, fileSystem, toml)
 	}
 

@@ -120,7 +120,7 @@ class NotesRepositoryTest : BaseTest() {
 	@Test
 	fun `Update note`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		val noteId = 12
 
 		val noteContainer = NoteContainer(
@@ -151,7 +151,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `Create note`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } returns 15
 
 		val noteText = "New note content"
@@ -175,7 +175,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `Create note with tags persists cleaned tags`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } returns 15
 
 		val repo = createRepository()
@@ -196,7 +196,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `Create note rejects tag exceeding MAX_TAG_SIZE`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } returns 15
 
 		val repo = createRepository()
@@ -212,7 +212,7 @@ class NotesRepositoryTest : BaseTest() {
 	@Test
 	fun `Update note round-trips tags through TOML`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		val noteId = 12
 
 		val updated = NoteContent(
@@ -234,7 +234,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `Create note failure for invalid name`(noteText: String, error: NoteError) = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } returns 15
 
 		val repo = createRepository()
@@ -285,7 +285,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `noteContentChangedFlow emits on create update and delete`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } returns 20
 
 		val repo = createRepository()

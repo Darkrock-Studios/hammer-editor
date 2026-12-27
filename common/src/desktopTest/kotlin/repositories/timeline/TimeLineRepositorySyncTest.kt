@@ -142,7 +142,7 @@ class TimeLineRepositorySyncTest : BaseTest() {
 
 	@Test
 	fun `updateEvent marks the entity dirty when the project is server synced`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 
@@ -159,7 +159,7 @@ class TimeLineRepositorySyncTest : BaseTest() {
 
 	@Test
 	fun `updateEvent does not re-mark an already dirty entity`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns true
 
 		createProject(ffs, PROJECT_EMPTY_NAME)

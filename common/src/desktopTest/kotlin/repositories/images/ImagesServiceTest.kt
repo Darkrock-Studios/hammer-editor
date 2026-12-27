@@ -67,7 +67,7 @@ class ImagesServiceTest : BaseTest() {
 		ffs = FakeFileSystem()
 		createProject(ffs, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
 		syncJournal = mockk(relaxed = true)
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		idAllocator = mockk()
 		coEvery { idAllocator.claimNextId() } returnsMany listOf(40, 41, 42)

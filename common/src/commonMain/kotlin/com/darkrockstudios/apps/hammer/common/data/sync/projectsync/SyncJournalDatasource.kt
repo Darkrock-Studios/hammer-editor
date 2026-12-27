@@ -177,12 +177,21 @@ internal fun writeSyncJournal(path: Path, fileSystem: FileSystem, text: String) 
  * to skip an upload, so one from an unrelated project either mismatches, which conflicts, or matches,
  * which means identical content; dropping them would turn every pending local edit into a conflict.
  *
+ * [keepConflictBaselines] keeps them in any journal. A project whose server is removed may sign back in
+ * to it, and an edit made meanwhile must conflict with another device's, not overwrite it.
+ *
  * No-op when the journal doesn't exist. A corrupt journal is deleted so [SyncJournal] rebuilds
  * it from local state.
  */
-fun clearProjectSyncBaseline(projectDef: ProjectDef, fileSystem: FileSystem, json: Json) {
+fun clearProjectSyncBaseline(
+	projectDef: ProjectDef,
+	fileSystem: FileSystem,
+	json: Json,
+	keepConflictBaselines: Boolean = false,
+) {
 	updateProjectSyncData(projectDef, fileSystem, json, deleteCorrupt = true) { current ->
-		val keepBaselines = current?.verifyAllEntities ?: return@updateProjectSyncData null
+		if (current == null) return@updateProjectSyncData null
+		val keepBaselines = keepConflictBaselines || current.verifyAllEntities
 		current.copy(
 			currentSyncId = null,
 			lastSync = Instant.DISTANT_PAST,

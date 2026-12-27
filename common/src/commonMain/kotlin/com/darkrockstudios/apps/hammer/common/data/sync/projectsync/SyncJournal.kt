@@ -53,7 +53,7 @@ class SyncJournal(
 	 * current (already-edited) local state — re-deriving it would let `lastEdited` taint the baseline.
 	 */
 	suspend fun markEntityAsDirty(id: Int) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		updateInvalidatingProjectHash { syncData ->
 			if (syncData.dirty.any { it.id == id }) return@updateInvalidatingProjectHash null
@@ -69,20 +69,20 @@ class SyncJournal(
 	 * baseline is ever set.
 	 */
 	suspend fun recordSyncedHash(id: Int, hash: String) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		update { syncData -> syncData.copy(syncedHashes = syncData.syncedHashes + (id to hash)) }
 	}
 
 	/** Drops the baselines of entities about to be re-IDed, which no longer describe what has their ids. */
 	suspend fun forgetSyncedHashes(ids: Set<Int>) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		update { syncData -> syncData.copy(syncedHashes = syncData.syncedHashes - ids) }
 	}
 
 	suspend fun recordNewId(claimedId: Int) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		updateInvalidatingProjectHash(atLeastLastId = claimedId - 1) { syncData ->
 			// An id can be claimed again if the app stopped before its entity was saved.
@@ -93,7 +93,7 @@ class SyncJournal(
 
 	/** Moves the record of new entity [oldId] to [newId], which [recordNewId] has already claimed. */
 	suspend fun recordReId(oldId: Int, newId: Int) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		updateInvalidatingProjectHash { syncData ->
 			syncData.copy(
@@ -104,7 +104,7 @@ class SyncJournal(
 	}
 
 	suspend fun recordIdDeletion(deletedId: Int) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		updateInvalidatingProjectHash(atLeastLastId = deletedId) { syncData ->
 			if (syncData.newIds.contains(deletedId)) {
@@ -127,7 +127,7 @@ class SyncJournal(
 
 	/** Drops the recorded deletion of [id], and its synced hash: the server's copy is another device's entity. */
 	suspend fun forgetDeletion(id: Int) {
-		if (globalSettingsStore.isServerSynchronized().not()) return
+		if (recordsChanges().not()) return
 
 		update { syncData ->
 			syncData.copy(deletedIds = syncData.deletedIds - id, syncedHashes = syncData.syncedHashes - id)
@@ -172,6 +172,30 @@ class SyncJournal(
 		return globalSettingsStore.serverSettings != null
 	}
 
+	/**
+	 * Whether local changes are journaled. A project that has synced keeps recording while signed out:
+	 * a sync after signing back in would otherwise take its new entities for ones the server knows.
+	 */
+	fun recordsChanges(): Boolean = globalSettingsStore.isServerSynchronized() || datasource.syncDataExists()
+
+	/**
+	 * Records as new the entities above the journal's last id that it has no record of. Versions that
+	 * journaled nothing while signed out left these behind.
+	 */
+	suspend fun recordUntrackedIds() {
+		if (datasource.syncDataExists().not()) return
+		val entityIds = withContext(ioDispatcher) { IdAllocator.findEntityIds(projectDef, idDatasources) }
+
+		datasource.update { current ->
+			// The empty journal of a restore that had none knows no last id.
+			if (current == null || (current.verifyAllEntities && current.lastId == 0)) return@update null
+			val known = current.newIds + current.syncedHashes.keys
+			val untracked = entityIds.ids.filter { it > current.lastId } - known.toSet()
+			if (untracked.isEmpty()) return@update null
+			current.copy(newIds = current.newIds + untracked.sorted(), cachedProjectHash = null)
+		}
+	}
+
 	suspend fun createSyncData(): Boolean {
 		if (datasource.syncDataExists()) return false
 
@@ -213,7 +237,8 @@ class SyncJournal(
 			dirty = emptyList(),
 			deletedIds = emptySet(),
 			// A rebuilt journal is a guess: it marks nothing dirty, so the next sync checks everything.
-			verifyAllEntities = true,
+			// With nothing on disk there is no guess, and what the first sync downloads is confirmed.
+			verifyAllEntities = lastId > 0 || !entityIds.complete,
 		)
 	}
 

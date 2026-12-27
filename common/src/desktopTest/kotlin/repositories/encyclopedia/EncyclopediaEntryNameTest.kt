@@ -49,7 +49,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 		setupKoin()
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		fileSystem = FakeFileSystem()
 		toml = createTomlSerializer()
 		createProject(fileSystem, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
