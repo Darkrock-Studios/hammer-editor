@@ -2,6 +2,9 @@ package com.darkrockstudios.apps.hammer.android
 
 import android.view.KeyEvent.ACTION_DOWN
 import android.view.KeyEvent.ACTION_UP
+import android.view.KeyEvent.FLAG_FROM_SYSTEM
+import android.view.KeyEvent.FLAG_KEEP_TOUCH_MODE
+import android.view.KeyEvent.FLAG_SOFT_KEYBOARD
 import android.view.KeyEvent.KEYCODE_F3
 import android.view.KeyEvent.KEYCODE_K
 import android.view.KeyEvent.KEYCODE_N
@@ -141,17 +144,25 @@ class AndroidChordTest {
 	}
 
 	@Test
-	fun `a double Shift opens the palette`() {
+	fun `a double Shift opens the palette`() = assertEquals(1, palettesOpenedByDoubleShift(FLAG_FROM_SYSTEM))
+
+	@Test
+	fun `a double Shift on an on-screen keyboard is Caps Lock, not the palette`() {
+		assertEquals(0, palettesOpenedByDoubleShift(FLAG_SOFT_KEYBOARD or FLAG_KEEP_TOUCH_MODE))
+		assertEquals(0, palettesOpenedByDoubleShift(flags = 0))
+	}
+
+	private fun palettesOpenedByDoubleShift(flags: Int): Int {
 		val registry = ActionRegistry()
 		var opened = 0
 		registry.register(ActionLayer.Root, mapOf(HammerActions.PaletteOpen.id to ActionHandler { opened++ }))
 		val detector = DoubleShiftDetector()
 
-		feedDoubleShift(detector, registry, ACTION_DOWN, KEYCODE_SHIFT_LEFT, 0)
-		feedDoubleShift(detector, registry, ACTION_UP, KEYCODE_SHIFT_LEFT, 80)
-		feedDoubleShift(detector, registry, ACTION_DOWN, KEYCODE_SHIFT_RIGHT, 200)
-		feedDoubleShift(detector, registry, ACTION_UP, KEYCODE_SHIFT_RIGHT, 280)
+		feedDoubleShift(detector, registry, ACTION_DOWN, KEYCODE_SHIFT_LEFT, flags, 0)
+		feedDoubleShift(detector, registry, ACTION_UP, KEYCODE_SHIFT_LEFT, flags, 80)
+		feedDoubleShift(detector, registry, ACTION_DOWN, KEYCODE_SHIFT_RIGHT, flags, 200)
+		feedDoubleShift(detector, registry, ACTION_UP, KEYCODE_SHIFT_RIGHT, flags, 280)
 
-		assertEquals(1, opened)
+		return opened
 	}
 }

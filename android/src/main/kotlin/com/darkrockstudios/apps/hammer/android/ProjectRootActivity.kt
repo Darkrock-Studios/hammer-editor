@@ -184,7 +184,7 @@ class ProjectRootActivity : AppCompatActivity() {
 	// Ahead of Compose focus, so project chords work with nothing focused.
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean {
 		val actions = projectRoot?.actions
-		feedDoubleShift(doubleShift, actions, event.action, event.keyCode, event.eventTime)
+		feedDoubleShift(doubleShift, actions, event.action, event.keyCode, event.flags, event.eventTime)
 		return dispatchProjectKey(actions, chordRepeats, event.action, event.keyCode, event.metaState, event.repeatCount) ||
 			super.dispatchKeyEvent(event)
 	}

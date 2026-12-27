@@ -37,12 +37,16 @@ fun dispatchProjectKey(
 	return repeats.press(actions, keyCode, androidChord(keyCode, metaState), isRepeat = repeatCount > 0)
 }
 
-/** Feeds [detector] one key event and opens the palette on a double Shift. Never consumes it. */
+/**
+ * Feeds [detector] one key event and opens the palette on a double Shift. Never consumes it.
+ * Android strips FLAG_FROM_SYSTEM from keys an on-screen keyboard sends, where a double Shift is Caps Lock.
+ */
 fun feedDoubleShift(
 	detector: DoubleShiftDetector,
 	actions: ActionDispatcher?,
 	action: Int,
 	keyCode: Int,
+	flags: Int,
 	eventTimeMs: Long,
 ) {
 	val isDown = when (action) {
@@ -50,8 +54,9 @@ fun feedDoubleShift(
 		KeyEvent.ACTION_UP -> false
 		else -> return
 	}
+	val isHardware = flags and KeyEvent.FLAG_FROM_SYSTEM != 0
 	val isShift = keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
-	detector.feed(isShift, isDown, eventTimeMs, actions)
+	detector.feed(isShift && isHardware, isDown, eventTimeMs, actions)
 }
 
 private fun ChordKey.through(last: ChordKey): List<ChordKey> = ChordKey.entries.subList(ordinal, last.ordinal + 1)
