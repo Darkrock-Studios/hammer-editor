@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokens
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.FileAuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
@@ -28,10 +29,13 @@ import io.ktor.http.headersOf
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okio.IOException
 import okio.fakefilesystem.FakeFileSystem
@@ -41,11 +45,13 @@ import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
 import utils.TestStrRes
+import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /** Logging in with real settings files and the app's real HTTP client; only the server is fake. */
 class AccountUseCaseReloginTest : BaseTest() {
@@ -54,6 +60,9 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private lateinit var httpClient: HttpClient
 	private lateinit var store: GlobalSettingsStore
 	private lateinit var usecase: AccountUseCase
+
+	/** Runs while tokens are being saved, on the thread saving them. */
+	private var onTokensSaved: (url: String) -> Unit = {}
 
 	private val requests = mutableListOf<HttpRequestData>()
 	private var answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { token() }
@@ -99,8 +108,15 @@ class AccountUseCaseReloginTest : BaseTest() {
 		return GlobalSettingsStore(
 			globalSettingsDatasource,
 			ServerSettingsFilesystemDatasource(fileSystem, json),
-			FileAuthTokenDatasource(fileSystem, json),
+			SavedTokens(FileAuthTokenDatasource(fileSystem, json)),
 		)
+	}
+
+	private inner class SavedTokens(private val files: AuthTokenDatasource) : AuthTokenDatasource by files {
+		override fun put(url: String, userId: Long, tokens: AuthTokens) {
+			files.put(url, userId, tokens)
+			onTokensSaved(url)
+		}
 	}
 
 	private fun MockRequestHandleScope.reply(status: HttpStatusCode, body: String) =
@@ -301,6 +317,30 @@ class AccountUseCaseReloginTest : BaseTest() {
 		login.cancelAndJoin()
 
 		assertSaved(session)
+	}
+
+	@Test
+	fun `A login cancelled while it is being saved does not replace the one after it`() = runTest {
+		val saving = CompletableDeferred<Unit>()
+		val resume = CountDownLatch(1)
+		onTokensSaved = { url ->
+			if (url == "first.example.com" && saving.complete(Unit)) resume.await()
+		}
+		answer = { token(userId = if (it.url.host == "first.example.com") 8 else 9) }
+
+		val first = launch(Dispatchers.IO) { logIn(url = "first.example.com") }
+		saving.await()
+		first.cancel()
+		val second = launch(Dispatchers.IO) { logIn(url = "second.example.com") }
+		// Real time for the second login to finish early, if nothing holds it back.
+		withContext(Dispatchers.Default) { withTimeoutOrNull(1.seconds) { second.join() } }
+		resume.countDown()
+		first.join()
+		second.join()
+
+		assertSaved(
+			session.copy(url = "second.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
+		)
 	}
 
 	@Test

@@ -22,6 +22,8 @@ import io.ktor.client.*
 import io.ktor.client.plugins.auth.providers.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class AccountUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -117,18 +119,19 @@ class AccountUseCase(
 	}
 
 	private suspend fun storeSession(login: PendingLogin, token: Token) {
-		// A login cancelled while the server was answering must not take effect.
-		currentCoroutineContext().ensureActive()
-		adoptSession(
-			ServerSettings(
-				ssl = login.server.ssl,
-				url = login.server.host,
-				email = login.email,
-				userId = token.userId,
-				bearerToken = token.auth,
-				refreshToken = token.refresh,
-			)
+		val settings = ServerSettings(
+			ssl = login.server.ssl,
+			url = login.server.host,
+			email = login.email,
+			userId = token.userId,
+			bearerToken = token.auth,
+			refreshToken = token.refresh,
 		)
+		sessionLock.withLock {
+			// A login cancelled while the server was answering must not take effect.
+			currentCoroutineContext().ensureActive()
+			adoptSession(settings)
+		}
 	}
 
 	/** Saved before the credentials, which are filed under whichever account is current. */
@@ -186,6 +189,11 @@ class AccountUseCase(
 
 	private class PendingLogin(val server: ParsedServerUrl, val email: String)
 	private class PendingMfa(val challenge: MfaChallenge, val login: PendingLogin)
+
+	private companion object {
+		/** Shared, as each screen has its own use case. Cancelling can't stop a save under way, so the next login waits for it. */
+		val sessionLock = Mutex()
+	}
 }
 
 sealed interface ServerSetupResult {
