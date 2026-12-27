@@ -11,6 +11,7 @@ import com.darkrockstudios.apps.hammer.common.data.account.AccountReauthUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ReauthResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
@@ -92,13 +93,13 @@ class AccountReauthUseCaseTest : BaseTest() {
 	)
 
 	private fun loginNeedsSecondFactor() {
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
 	}
 
 	@Test
 	fun `reauthenticate stores the new tokens on success`() = runTest {
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
-		coEvery { accountApi.login(existingServer.email, "secret", "install-1") } returns Result.success(token)
+		coEvery { accountApi.login(existingServer.address(), existingServer.email, "secret", "install-1") } returns Result.success(token)
 
 		val credentialsSlot = slot<BearerTokens>()
 		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
@@ -120,7 +121,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 
 	@Test
 	fun `reauthenticate returns the server message on auth failure`() = runTest {
-		coEvery { accountApi.login(any(), any(), any()) } returns httpFailure("Bad password")
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns httpFailure("Bad password")
 
 		val result = createSut().reauthenticate("wrong")
 
@@ -131,7 +132,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 
 	@Test
 	fun `reauthenticate falls back to the unknown error message for non-http failures`() = runTest {
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(IOException())
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(IOException())
 
 		val result = createSut().reauthenticate("wrong")
 
@@ -166,7 +167,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 	fun `completing the second factor stores the new tokens`() = runTest {
 		loginNeedsSecondFactor()
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
-		coEvery { accountApi.loginMfa("challenge-token", "123456", "install-1") } returns Result.success(token)
+		coEvery { accountApi.loginMfa(existingServer.address(), "challenge-token", "123456", "install-1") } returns Result.success(token)
 		val credentialsSlot = slot<BearerTokens>()
 		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
@@ -184,9 +185,9 @@ class AccountReauthUseCaseTest : BaseTest() {
 	@Test
 	fun `a wrong code keeps the challenge open with the server message`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), "000000", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "000000", any()) } returns
 			httpFailure("That code did not work", ApiErrorCode.MFA_CODE_INVALID)
-		coEvery { accountApi.loginMfa(any(), "123456", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "123456", any()) } returns
 			Result.success(Token(userId = 1, auth = "new-auth", refresh = "new-refresh"))
 		every { httpClient.updateCredentials(any()) } just Runs
 
@@ -199,13 +200,13 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals("That code did not work", assertIs<ClientMessage.Literal>(stillRequired.error).text())
 
 		assertIs<ReauthResult.Success>(usecase.completeMfa("123456"))
-		coVerify(exactly = 2) { accountApi.loginMfa("challenge-token", any(), "install-1") }
+		coVerify(exactly = 2) { accountApi.loginMfa(existingServer.address(), "challenge-token", any(), "install-1") }
 	}
 
 	@Test
 	fun `a failure other than a wrong code abandons the challenge`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), any(), any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), any(), any()) } returns
 			httpFailure("Account pending deletion", ApiErrorCode.ACCOUNT_PENDING_DELETION)
 
 		val usecase = createSut()
@@ -216,7 +217,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals("Account pending deletion", assertIs<ClientMessage.Literal>(failure.displayMessage).text())
 
 		assertIs<ReauthResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -224,7 +225,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 		val result = createSut().completeMfa("123456")
 
 		assertIs<ReauthResult.Failure>(result)
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -236,6 +237,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 		usecase.cancelMfa()
 
 		assertIs<ReauthResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 }

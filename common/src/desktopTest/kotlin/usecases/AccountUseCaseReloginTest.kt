@@ -1,36 +1,36 @@
 package usecases
 
-import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
-import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
-import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
-import com.darkrockstudios.apps.hammer.base.http.MfaMethod
-import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
-import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokens
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.FileAuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.PersistedServerSettings
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsFilesystemDatasource
-import com.darkrockstudios.apps.hammer.common.fileio.HPath
-import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
-import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.createHttpClient
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
-import com.darkrockstudios.apps.hammer.common.server.TermsOfServiceRequiredException
+import com.darkrockstudios.apps.hammer.common.util.DeviceLocaleResolver
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.HttpClientEngineFactory
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.mockk.coEvery
+import io.ktor.http.headersOf
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okio.IOException
@@ -38,24 +38,25 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.dsl.module
 import utils.BaseTest
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
+import utils.TestStrRes
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Setting up a server again on an install that is already signed in, against a real settings store. */
+/** Logging in with real settings files and the app's real HTTP client; only the server is fake. */
 class AccountUseCaseReloginTest : BaseTest() {
 	private lateinit var fileSystem: FakeFileSystem
 	private lateinit var json: Json
 	private lateinit var httpClient: HttpClient
-	private lateinit var accountApi: ServerAccountApi
 	private lateinit var store: GlobalSettingsStore
 	private lateinit var usecase: AccountUseCase
+
+	private val requests = mutableListOf<HttpRequestData>()
+	private var answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { token() }
 
 	private val session = ServerSettings(
 		ssl = true,
@@ -65,18 +66,22 @@ class AccountUseCaseReloginTest : BaseTest() {
 		bearerToken = "old-auth",
 		refreshToken = "old-refresh",
 	)
-	private val mfaChallenge = MfaChallenge(token = "challenge-token", methods = listOf(MfaMethod.TOTP))
-	private val termsChallenge = TermsOfServiceChallenge(text = "Terms", version = "v1")
 
 	@BeforeEach
 	override fun setup() {
 		super.setup()
+		setupKoin(module { single { DeviceLocaleResolver() } })
 		fileSystem = FakeFileSystem()
 		json = createJsonSerializer()
-		httpClient = HttpClient()
-		accountApi = mockk()
 		store = createStore()
-		usecase = AccountUseCase(store, accountApi, httpClient, mockk(relaxed = true))
+		val engine = MockEngine { request ->
+			requests += request
+			answer(request)
+		}
+		httpClient = createHttpClient(store, json, object : HttpClientEngineFactory<MockEngineConfig> {
+			override fun create(block: MockEngineConfig.() -> Unit): HttpClientEngine = engine
+		})
+		usecase = AccountUseCase(store, ServerAccountApi(httpClient, store, TestStrRes()), httpClient, TestStrRes())
 	}
 
 	@AfterEach
@@ -85,17 +90,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		httpClient.close()
 	}
 
-	/** Set by a test to act before an account is written. */
-	private var onStore: (PersistedServerSettings) -> Unit = {}
-
 	private fun createStore(): GlobalSettingsStore {
-		val files = ServerSettingsFilesystemDatasource(fileSystem, json)
-		val serverSettingsDatasource = object : ServerSettingsDatasource by files {
-			override fun storeServerSettings(settings: PersistedServerSettings, projectsDir: HPath) {
-				onStore(settings)
-				files.storeServerSettings(settings, projectsDir)
-			}
-		}
 		val globalSettingsDatasource = mockk<GlobalSettingsDatasource>()
 		every { globalSettingsDatasource.loadSettings() } returns GlobalSettings(
 			projectsDirectory = GlobalSettingsStore.defaultProjectDir().toString(),
@@ -103,177 +98,218 @@ class AccountUseCaseReloginTest : BaseTest() {
 		)
 		return GlobalSettingsStore(
 			globalSettingsDatasource,
-			serverSettingsDatasource,
+			ServerSettingsFilesystemDatasource(fileSystem, json),
 			FileAuthTokenDatasource(fileSystem, json),
 		)
 	}
 
-	private suspend fun logIn(url: String = session.url) =
-		usecase.setupServer(url = url, email = session.email, password = "password", create = false)
+	private fun MockRequestHandleScope.reply(status: HttpStatusCode, body: String) =
+		respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
 
-	private fun loginAnswers(result: Result<Token>) {
-		coEvery { accountApi.login(any(), any(), any()) } returns result
-	}
+	private fun MockRequestHandleScope.token(userId: Long = 1) =
+		reply(HttpStatusCode.OK, """{"userId":$userId,"auth":"new-auth","refresh":"new-refresh"}""")
 
-	private fun assertSessionKept() {
-		assertEquals(session, store.serverSettings)
-		assertEquals(session, createStore().serverSettings, "The session should survive a restart")
+	private fun MockRequestHandleScope.needsCode() = reply(
+		HttpStatusCode.Unauthorized,
+		"""{"error":"","displayMessage":"","errorCode":"mfa_required","mfa":{"token":"challenge","methods":["totp"]}}""",
+	)
+
+	private fun MockRequestHandleScope.needsTerms() =
+		reply(HttpStatusCode.fromValue(451), """{"text":"Terms","version":"v1"}""")
+
+	private fun MockRequestHandleScope.badPassword() = reply(
+		HttpStatusCode.Unauthorized,
+		"""{"error":"","displayMessage":"Wrong password","errorCode":"invalid_credentials"}""",
+	)
+
+	private suspend fun logIn(url: String = session.url, create: Boolean = false) =
+		usecase.setupServer(url = url, email = session.email, password = "password", create = create)
+
+	/** [createStore] reads the files again, as a restart after the app was killed would. */
+	private fun assertSaved(expected: ServerSettings?) {
+		assertEquals(expected, store.serverSettings)
+		assertEquals(expected, createStore().serverSettings)
 	}
 
 	@Test
-	fun `A failed re-login keeps the existing session`() = runTest {
+	fun `The saved account stays in place while a login is running`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(IOException()))
-
-		assertIs<ServerSetupResult.Failure>(logIn())
-
-		assertSessionKept()
-	}
-
-	@Test
-	fun `A failed login to another server keeps the existing session`() = runTest {
-		store.updateServerSettings(session)
-		loginAnswers(Result.failure(IOException()))
+		var during: ServerSettings? = null
+		answer = {
+			during = store.serverSettings
+			badPassword()
+		}
 
 		assertIs<ServerSetupResult.Failure>(logIn(url = "other.example.com"))
 
-		assertSessionKept()
+		assertEquals(session, during)
+		assertEquals("other.example.com", requests.single().url.host)
+		assertSaved(session)
 	}
 
 	@Test
-	fun `A failed re-login keeps a server whose tokens are missing`() = runTest {
-		val expired = session.copy(bearerToken = null, refreshToken = null)
-		store.updateServerSettings(expired)
-		loginAnswers(Result.failure(IOException()))
-
-		logIn()
-
-		assertEquals(expired, store.serverSettings)
-	}
-
-	@Test
-	fun `A re-login that fails at the second factor keeps the existing session`() = runTest {
+	fun `An unreachable server keeps the saved account`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(MfaRequiredException(mfaChallenge)))
-		coEvery { accountApi.loginMfa(any(), any(), any()) } returns Result.failure(
-			HttpFailureException(
-				statusCode = HttpStatusCode.Unauthorized,
-				error = HttpResponseError("Failed", "Pending deletion", ApiErrorCode.ACCOUNT_PENDING_DELETION),
-			)
+		answer = { throw IOException("Unreachable") }
+
+		assertIs<ServerSetupResult.Failure>(logIn(url = "other.example.com"))
+
+		assertSaved(session)
+	}
+
+	@Test
+	fun `A login waiting on a sign-in code has saved nothing`() = runTest {
+		store.updateServerSettings(session)
+		answer = { needsCode() }
+
+		assertIs<ServerSetupResult.MfaRequired>(logIn(url = "other.example.com"))
+
+		assertSaved(session)
+	}
+
+	@Test
+	fun `A first login waiting on a sign-in code leaves no server set up`() = runTest {
+		answer = { needsCode() }
+
+		assertIs<ServerSetupResult.MfaRequired>(logIn())
+
+		assertSaved(null)
+		assertFalse(store.serverIsSetup())
+	}
+
+	@Test
+	fun `A first sign-up waiting on the terms leaves no server set up`() = runTest {
+		answer = { needsTerms() }
+
+		assertIs<ServerSetupResult.TermsRequired>(logIn(create = true))
+
+		assertSaved(null)
+		assertFalse(store.serverIsSetup())
+	}
+
+	@Test
+	fun `The sign-in code goes to the server that asked for it`() = runTest {
+		store.updateServerSettings(session)
+		answer = { if (it.url.encodedPath.endsWith("/mfa")) token(userId = 9) else needsCode() }
+
+		logIn(url = "other.example.com")
+		assertIs<ServerSetupResult.Success>(usecase.completeMfa("123456"))
+
+		assertEquals(listOf("other.example.com", "other.example.com"), requests.map { it.url.host })
+		assertSaved(
+			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
 		)
-
-		logIn()
-		assertIs<ServerSetupResult.Failure>(usecase.completeMfa("123456"))
-
-		assertSessionKept()
 	}
 
 	@Test
-	fun `Abandoning a re-login at the second factor keeps the existing session`() = runTest {
+	fun `A login to another server never carries or refreshes the saved account's tokens`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(MfaRequiredException(mfaChallenge)))
+		answer = { reply(HttpStatusCode.OK, "") }
+		usecase.testAuth()
+		assertEquals("Bearer old-auth", requests.single().headers[HttpHeaders.Authorization])
+		requests.clear()
 
-		logIn()
-		usecase.abandonSetup()
+		answer = { badPassword() }
+		assertIs<ServerSetupResult.Failure>(logIn(url = "other.example.com"))
 
-		assertSessionKept()
+		assertEquals(listOf("/api/account/login/"), requests.map { it.url.encodedPath })
+		assertNull(requests.single().headers[HttpHeaders.Authorization])
 	}
 
 	@Test
-	fun `A retry after the terms challenge still restores the original session`() = runTest {
+	fun `A finished login saves the account and uses its tokens from then on`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(TermsOfServiceRequiredException(termsChallenge)))
-		logIn()
-		loginAnswers(Result.failure(IOException()))
+		usecase.testAuth()
+		answer = { token(userId = 9) }
 
-		assertIs<ServerSetupResult.Failure>(logIn())
+		assertIs<ServerSetupResult.Success>(logIn(url = "other.example.com"))
+		requests.clear()
+		usecase.testAuth()
 
-		assertSessionKept()
+		assertTrue(store.serverIsSetup())
+		assertSaved(
+			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
+		)
+		assertEquals("Bearer new-auth", requests.single().headers[HttpHeaders.Authorization])
+		assertEquals(
+			AuthTokens("old-auth", "old-refresh"),
+			FileAuthTokenDatasource(fileSystem, json).get(session.url, session.userId),
+			"The new account's tokens must not be filed under the old one",
+		)
 	}
 
 	@Test
-	fun `A restore that fails can be tried again`() = runTest {
+	fun `A refused token is refreshed and the request tried again`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(MfaRequiredException(mfaChallenge)))
-		logIn()
-
-		onStore = { throw IOException("Disk full") }
-		assertFailsWith<IOException> { usecase.abandonSetup() }
-		onStore = {}
-		usecase.abandonSetup()
-
-		assertSessionKept()
-	}
-
-	@Test
-	fun `Abandoning while the provisional settings are being written keeps the existing session`() = runBlocking<Unit> {
-		store.updateServerSettings(session)
-		loginAnswers(Result.failure(MfaRequiredException(mfaChallenge)))
-		val writing = CountDownLatch(1)
-		val finishWrite = CountDownLatch(1)
-		onStore = {
-			if (it.userId < 0) {
-				writing.countDown()
-				finishWrite.await(10, TimeUnit.SECONDS)
+		answer = {
+			when {
+				"/refresh_token/" in it.url.encodedPath -> token()
+				it.headers[HttpHeaders.Authorization] == "Bearer new-auth" -> reply(HttpStatusCode.OK, "")
+				else -> reply(HttpStatusCode.Unauthorized, "")
 			}
 		}
 
-		val setup = launch(Dispatchers.IO) { logIn() }
-		assertTrue(writing.await(10, TimeUnit.SECONDS), "The setup should reach the provisional write")
-		setup.cancel()
-		val abandon = thread { usecase.abandonSetup() }
-		// Long enough for an abandon that does not wait for the write to finish before it.
-		abandon.join(200)
-		finishWrite.countDown()
-		abandon.join(10_000)
-		setup.join()
+		assertTrue(usecase.testAuth())
 
-		assertSessionKept()
+		assertSaved(session.copy(bearerToken = "new-auth", refreshToken = "new-refresh"))
 	}
 
 	@Test
-	fun `A setup cancelled before it writes leaves the existing session alone`() = runTest {
+	fun `A token refresh for the old account does not touch an account logged in to meanwhile`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.failure(MfaRequiredException(mfaChallenge)))
+		val refreshing = CompletableDeferred<Unit>()
+		val loggedIn = CompletableDeferred<Unit>()
+		answer = {
+			when {
+				"/refresh_token/" in it.url.encodedPath -> {
+					refreshing.complete(Unit)
+					loggedIn.await()
+					reply(HttpStatusCode.OK, """{"userId":1,"auth":"late-auth","refresh":"late-refresh"}""")
+				}
 
-		launch {
-			coroutineContext.cancel()
-			logIn()
-		}.join()
+				it.url.encodedPath.endsWith("/login/") -> token(userId = 9)
+				else -> reply(HttpStatusCode.Unauthorized, "")
+			}
+		}
 
-		assertSessionKept()
+		val oldRequest = launch { usecase.testAuth() }
+		refreshing.await()
+		assertIs<ServerSetupResult.Success>(logIn(url = "other.example.com"))
+		loggedIn.complete(Unit)
+		oldRequest.join()
+
+		assertSaved(
+			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
+		)
+		requests.clear()
+		answer = { reply(HttpStatusCode.OK, "") }
+		usecase.testAuth()
+		assertEquals("Bearer new-auth", requests.single().headers[HttpHeaders.Authorization])
 	}
 
 	@Test
-	fun `Abandoning after a successful login keeps the new session`() = runTest {
+	fun `A login cancelled while the server is answering saves nothing`() = runTest {
 		store.updateServerSettings(session)
-		loginAnswers(Result.success(Token(1, "new-auth", "new-refresh")))
+		val asked = CompletableDeferred<Unit>()
+		answer = {
+			asked.complete(Unit)
+			awaitCancellation()
+		}
 
-		assertIs<ServerSetupResult.Success>(logIn())
-		usecase.abandonSetup()
+		val login = launch { logIn(url = "other.example.com") }
+		asked.await()
+		login.cancelAndJoin()
 
-		assertEquals(session.copy(bearerToken = "new-auth", refreshToken = "new-refresh"), store.serverSettings)
+		assertSaved(session)
 	}
 
 	@Test
-	fun `A failed first login leaves no server behind`() = runTest {
-		loginAnswers(Result.failure(IOException()))
+	fun `Details left behind by an old failed login do not count as a server`() = runTest {
+		store.updateServerSettings(session.copy(userId = -1, bearerToken = null, refreshToken = null))
 
-		assertIs<ServerSetupResult.Failure>(logIn())
+		val restarted = createStore()
 
-		assertNull(store.serverSettings)
-		assertNull(createStore().serverSettings)
-	}
-
-	@Test
-	fun `A server removed since the last attempt is not brought back`() = runTest {
-		store.updateServerSettings(session)
-		loginAnswers(Result.failure(IOException()))
-		logIn()
-		store.deleteServerSettings()
-
-		logIn()
-
-		assertNull(store.serverSettings)
+		assertNull(restarted.serverSettings)
+		assertFalse(restarted.serverIsSetup())
 	}
 }

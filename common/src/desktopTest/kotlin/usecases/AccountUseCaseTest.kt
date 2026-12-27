@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.data.ClientResult
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -49,6 +50,8 @@ class AccountUseCaseTest : BaseTest() {
 	@MockK
 	private lateinit var strRes: StrRes
 
+	private val hammerInk = ParsedServerUrl(host = "hammer.ink", ssl = true)
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
@@ -80,8 +83,8 @@ class AccountUseCaseTest : BaseTest() {
 			refreshToken = token.refresh
 		)
 
-		coEvery { accountApi.createAccount(any(), any(), any()) } returns Result.success(token)
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.success(token)
+		coEvery { accountApi.createAccount(any(), any(), any(), any()) } returns Result.success(token)
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
 
 		val bearerTokenSlot = slot<BearerTokens>()
 		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
@@ -99,8 +102,8 @@ class AccountUseCaseTest : BaseTest() {
 		)
 		assertIs<ServerSetupResult.Success>(result)
 
-		coVerify { accountApi.createAccount(settings.email, "password", "test-uuid", null) }
-		coVerify(exactly = 0) { accountApi.login(any(), any(), any()) }
+		coVerify { accountApi.createAccount(hammerInk, settings.email, "password", "test-uuid", null) }
+		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
 
 		assertEquals(token.auth, bearerTokenSlot.captured.accessToken)
 		assertEquals(token.refresh, bearerTokenSlot.captured.refreshToken)
@@ -137,10 +140,11 @@ class AccountUseCaseTest : BaseTest() {
 				any(),
 				any(),
 				any(),
+				any(),
 				any()
 			)
 		} returns Result.failure(IOException())
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(IOException())
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(IOException())
 		coEvery { strRes.get(Res.string.server_setup_error_unknown) } returns "Unknown error message"
 
 		val usecase = createSut()
@@ -156,17 +160,17 @@ class AccountUseCaseTest : BaseTest() {
 		val displayMessage = assertIs<ClientMessage.Literal>(failure.displayMessage)
 		assertEquals("Unknown error message", displayMessage.text())
 
-		coVerify { accountApi.createAccount(any(), any(), any(), any()) }
-		coVerify(exactly = 0) { accountApi.login(any(), any(), any()) }
+		coVerify { accountApi.createAccount(any(), any(), any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
 		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
-		coVerify { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 	}
 
 	@Test
 	fun `Create account requiring terms of service`() = runTest {
 		val challenge = TermsOfServiceChallenge(text = "Be excellent to each other", version = "v1")
 		coEvery {
-			accountApi.createAccount(any(), any(), any(), acceptedTosVersion = null)
+			accountApi.createAccount(any(), any(), any(), any(), acceptedTosVersion = null)
 		} returns Result.failure(TermsOfServiceRequiredException(challenge))
 
 		val usecase = createSut()
@@ -180,15 +184,14 @@ class AccountUseCaseTest : BaseTest() {
 
 		val termsRequired = assertIs<ServerSetupResult.TermsRequired>(result)
 		assertEquals(challenge, termsRequired.challenge)
-		// The provisional server settings must survive so accepting the terms can retry.
-		coVerify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 	}
 
 	@Test
 	fun `Accepting terms of service resubmits with the accepted version`() = runTest {
 		val token = Token(1, "test-auth", "test-refresh")
 		coEvery {
-			accountApi.createAccount(any(), any(), any(), acceptedTosVersion = "v1")
+			accountApi.createAccount(any(), any(), any(), any(), acceptedTosVersion = "v1")
 		} returns Result.success(token)
 		every { httpClient.updateCredentials(any()) } just Runs
 
@@ -203,7 +206,7 @@ class AccountUseCaseTest : BaseTest() {
 		)
 
 		assertIs<ServerSetupResult.Success>(result)
-		coVerify { accountApi.createAccount("test@example.com", "password", "test-uuid", "v1") }
+		coVerify { accountApi.createAccount(hammerInk, "test@example.com", "password", "test-uuid", "v1") }
 	}
 
 	private val phoneSettings = ServerSettings(
@@ -281,7 +284,7 @@ class AccountUseCaseTest : BaseTest() {
 	@Test
 	fun `A plaintext server is stored as plaintext`() = runTest {
 		val token = Token(1, "test-auth", "test-refresh")
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.success(token)
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
 		every { httpClient.updateCredentials(any()) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
@@ -310,8 +313,8 @@ class AccountUseCaseTest : BaseTest() {
 			refreshToken = token.refresh
 		)
 
-		coEvery { accountApi.createAccount(any(), any(), any()) } returns Result.success(token)
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.success(token)
+		coEvery { accountApi.createAccount(any(), any(), any(), any()) } returns Result.success(token)
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
 
 		val bearerTokenSlot = slot<BearerTokens>()
 		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
@@ -329,8 +332,8 @@ class AccountUseCaseTest : BaseTest() {
 		)
 		assertIs<ServerSetupResult.Success>(result)
 
-		coVerify(exactly = 0) { accountApi.createAccount(any(), any(), any(), any()) }
-		coVerify { accountApi.login(settings.email, "password", "test-uuid") }
+		coVerify(exactly = 0) { accountApi.createAccount(any(), any(), any(), any(), any()) }
+		coVerify { accountApi.login(hammerInk, settings.email, "password", "test-uuid") }
 
 		assertEquals(token.auth, bearerTokenSlot.captured.accessToken)
 		assertEquals(token.refresh, bearerTokenSlot.captured.refreshToken)
@@ -357,7 +360,7 @@ class AccountUseCaseTest : BaseTest() {
 	)
 
 	private fun loginNeedsSecondFactor() {
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
 	}
 
 	private fun mfaFailure(errorCode: String, message: String) = Result.failure<Token>(
@@ -375,18 +378,15 @@ class AccountUseCaseTest : BaseTest() {
 	)
 
 	@Test
-	fun `Login needing a second factor returns the challenge and keeps the provisional settings`() = runTest {
+	fun `Login needing a second factor returns the challenge and saves nothing`() = runTest {
 		loginNeedsSecondFactor()
-		val settingsSlot = slot<ServerSettings>()
-		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
 		val result = createSut().logInToMfaAccount()
 
 		val mfaRequired = assertIs<ServerSetupResult.MfaRequired>(result)
 		assertEquals(challenge, mfaRequired.challenge)
 		assertNull(mfaRequired.error)
-		assertNull(settingsSlot.captured.bearerToken)
-		coVerify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 	}
 
@@ -394,7 +394,7 @@ class AccountUseCaseTest : BaseTest() {
 	fun `Completing the second factor stores the token`() = runTest {
 		loginNeedsSecondFactor()
 		val token = Token(1, "test-auth", "test-refresh")
-		coEvery { accountApi.loginMfa("challenge-token", "123456", "test-uuid") } returns Result.success(token)
+		coEvery { accountApi.loginMfa(hammerInk, "challenge-token", "123456", "test-uuid") } returns Result.success(token)
 		val bearerTokenSlot = slot<BearerTokens>()
 		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
@@ -421,9 +421,9 @@ class AccountUseCaseTest : BaseTest() {
 	@Test
 	fun `A wrong code keeps the challenge open with the server message`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), "000000", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "000000", any()) } returns
 			mfaFailure(ApiErrorCode.MFA_CODE_INVALID, "That code did not work")
-		coEvery { accountApi.loginMfa(any(), "123456", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "123456", any()) } returns
 			Result.success(Token(1, "test-auth", "test-refresh"))
 		every { httpClient.updateCredentials(any()) } just Runs
 
@@ -434,16 +434,15 @@ class AccountUseCaseTest : BaseTest() {
 		val stillRequired = assertIs<ServerSetupResult.MfaRequired>(rejected)
 		assertEquals(challenge, stillRequired.challenge)
 		assertEquals("That code did not work", assertIs<ClientMessage.Literal>(stillRequired.error).text())
-		coVerify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
 
 		assertIs<ServerSetupResult.Success>(usecase.completeMfa("123456"))
-		coVerify(exactly = 2) { accountApi.loginMfa("challenge-token", any(), "test-uuid") }
+		coVerify(exactly = 2) { accountApi.loginMfa(hammerInk, "challenge-token", any(), "test-uuid") }
 	}
 
 	@Test
 	fun `A failure other than a wrong code abandons the sign-in`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), any(), any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), any(), any()) } returns
 			mfaFailure(ApiErrorCode.ACCOUNT_PENDING_DELETION, "Account pending deletion")
 
 		val usecase = createSut()
@@ -452,11 +451,11 @@ class AccountUseCaseTest : BaseTest() {
 
 		val failure = assertIs<ServerSetupResult.Failure>(result)
 		assertEquals("Account pending deletion", assertIs<ClientMessage.Literal>(failure.displayMessage).text())
-		coVerify { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 
 		// The challenge is gone, so a retry never reaches the server.
 		assertIs<ServerSetupResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -464,8 +463,7 @@ class AccountUseCaseTest : BaseTest() {
 		val result = createSut().completeMfa("123456")
 
 		assertIs<ServerSetupResult.Failure>(result)
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
-		coVerify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -477,8 +475,7 @@ class AccountUseCaseTest : BaseTest() {
 		usecase.cancelMfa()
 
 		assertIs<ServerSetupResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
-		coVerify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -487,10 +484,10 @@ class AccountUseCaseTest : BaseTest() {
 		val usecase = createSut()
 		usecase.logInToMfaAccount()
 
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(IOException())
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(IOException())
 		assertIs<ServerSetupResult.Failure>(usecase.logInToMfaAccount())
 
 		assertIs<ServerSetupResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 }

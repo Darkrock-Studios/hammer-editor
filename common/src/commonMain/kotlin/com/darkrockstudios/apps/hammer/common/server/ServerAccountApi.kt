@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.HTTP_STATUS_TERMS_OF_SERVICE
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -21,6 +22,7 @@ class ServerAccountApi(
 ) : Api(httpClient, globalSettingsStore, strRes) {
 
 	suspend fun createAccount(
+		server: ParsedServerUrl,
 		email: String,
 		password: String,
 		installId: String,
@@ -28,6 +30,7 @@ class ServerAccountApi(
 	): Result<Token> {
 		return post(
 			"/api/account/create",
+			loginServer = server,
 			parse = { it.body() },
 			failureHandler = { response -> createAccountFailure(response) },
 		) {
@@ -60,12 +63,14 @@ class ServerAccountApi(
 	}
 
 	suspend fun login(
+		server: ParsedServerUrl,
 		email: String,
 		password: String,
 		installId: String,
 	): Result<Token> {
 		return post(
 			"/api/account/login/",
+			loginServer = server,
 			parse = { it.body() },
 			failureHandler = { response -> loginFailure(response) },
 		) {
@@ -93,11 +98,12 @@ class ServerAccountApi(
 
 	/** Answers the challenge from [login] with a TOTP or recovery code. */
 	suspend fun loginMfa(
+		server: ParsedServerUrl,
 		mfaToken: String,
 		code: String,
 		installId: String,
 	): Result<Token> {
-		return post("/api/account/login/mfa", parse = { it.body() }) {
+		return post("/api/account/login/mfa", loginServer = server, parse = { it.body() }) {
 			setBody(
 				FormDataContent(
 					Parameters.build {

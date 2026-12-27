@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -29,6 +30,7 @@ class AccountReauthUseCase(
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.login(
+			server = server.address(),
 			email = server.email,
 			password = password,
 			installId = installId,
@@ -59,6 +61,7 @@ class AccountReauthUseCase(
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.loginMfa(
+			server = server.address(),
 			mfaToken = challenge.token,
 			code = code,
 			installId = installId,

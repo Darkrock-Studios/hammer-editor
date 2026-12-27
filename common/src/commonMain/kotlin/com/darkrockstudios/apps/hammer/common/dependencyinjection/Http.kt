@@ -3,7 +3,9 @@ package com.darkrockstudios.apps.hammer.common.dependencyinjection
 import com.darkrockstudios.apps.hammer.base.BuildMetadata
 import com.darkrockstudios.apps.hammer.base.http.*
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import io.github.aakira.napier.Napier
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -26,9 +28,10 @@ private val GlobalSettingsKey = AttributeKey<GlobalSettingsStore>("GlobalSetting
 fun createHttpClient(
 	globalSettingsStore: GlobalSettingsStore,
 	networkJson: Json,
+	engine: HttpClientEngineFactory<*> = getHttpPlatformEngine(),
 ): HttpClient {
-	val tokenRefreshClient = createRefreshClient(networkJson)
-	val client = HttpClient(getHttpPlatformEngine()) {
+	val tokenRefreshClient = createRefreshClient(networkJson, engine)
+	val client = HttpClient(engine) {
 
 		install(Logging) {
 			logger = NapierHttpLogger()
@@ -55,6 +58,7 @@ fun createHttpClient(
 		install(Auth) {
 			bearer {
 				realm = AUTH_REALM
+				sendWithoutRequest { AuthCircuitBreaker !in it.attributes }
 				loadTokens {
 					loadTokens(globalSettingsStore)
 				}
@@ -84,8 +88,8 @@ private fun loadTokens(globalSettingsStore: GlobalSettingsStore): BearerTokens? 
 	}
 }
 
-private fun createRefreshClient(networkJson: Json): HttpClient {
-	return HttpClient(getHttpPlatformEngine()) {
+private fun createRefreshClient(networkJson: Json, engine: HttpClientEngineFactory<*>): HttpClient {
+	return HttpClient(engine) {
 		install(Logging) {
 			logger = NapierHttpLogger()
 			level = LogLevel.HEADERS
@@ -117,13 +121,14 @@ private suspend fun refreshToken(
 		if (result.isSuccess) {
 			val newTokens = result.getOrThrow()
 
-			globalSettingsStore.serverSettings?.let { oldSettings ->
-				val newSettings = oldSettings.copy(
+			// A login or sign-out during the refresh ended the session these tokens belong to.
+			val current = globalSettingsStore.serverSettings?.takeIf { it.refreshToken == refreshToken } ?: return null
+			globalSettingsStore.updateServerSettings(
+				current.copy(
 					bearerToken = newTokens.auth,
 					refreshToken = newTokens.refresh
 				)
-				globalSettingsStore.updateServerSettings(newSettings)
-			}
+			)
 
 			BearerTokens(
 				accessToken = newTokens.auth,
@@ -137,19 +142,24 @@ private suspend fun refreshToken(
 	}
 }
 
-fun HttpRequestBuilder.url(serverSettings: ServerSettings, path: String) {
+/** Sends no stored tokens with this request, and doesn't refresh them if it is refused. */
+fun HttpRequestBuilder.withoutSession() = attributes.put(AuthCircuitBreaker, Unit)
+
+fun HttpRequestBuilder.url(serverSettings: ServerSettings, path: String) = url(serverSettings.address(), path)
+
+fun HttpRequestBuilder.url(server: ParsedServerUrl, path: String) {
 	val serverHost: String
 	val serverPort: Int?
-	if (serverSettings.url.contains(":")) {
-		serverHost = serverSettings.url.substringBefore(":")
-		serverPort = serverSettings.url.substringAfter(":").toInt()
+	if (server.host.contains(":")) {
+		serverHost = server.host.substringBefore(":")
+		serverPort = server.host.substringAfter(":").toInt()
 	} else {
-		serverHost = serverSettings.url
+		serverHost = server.host
 		serverPort = null
 	}
 
 	url {
-		protocol = if (serverSettings.ssl) URLProtocol.HTTPS else URLProtocol.HTTP
+		protocol = if (server.ssl) URLProtocol.HTTPS else URLProtocol.HTTP
 		host = serverHost
 		if (serverPort != null) {
 			port = serverPort

@@ -48,17 +48,12 @@ internal fun accountOperations(): List<Operation<*, *>> = listOf(
 			// Sync state records what the old server confirmed; carrying it to another server confuses both.
 			invalidInput("Logged in to ${current.url}. Run 'hammer account logout' first, as the app requires.")
 		}
-		val account = koinGet<AccountUseCase>()
-		when (val result = account.setupServer(server.host, input.email, input.password, create = false, ssl = server.ssl)) {
+		when (val result = koinGet<AccountUseCase>().setupServer(server.host, input.email, input.password, create = false, ssl = server.ssl)) {
 			ServerSetupResult.Success -> Unit
-			is ServerSetupResult.TermsRequired -> {
-				account.abandonSetup()
+			is ServerSetupResult.TermsRequired ->
 				invalidInput("The server asks you to accept its terms first. Log in once from the Hammer app.")
-			}
-			is ServerSetupResult.MfaRequired -> {
-				account.abandonSetup()
+			is ServerSetupResult.MfaRequired ->
 				invalidInput("The server asks for a sign-in code. Log in once from the Hammer app.")
-			}
 			is ServerSetupResult.Failure -> {
 				val message = result.displayMessage?.text(koinGet<StrRes>()) ?: result.exception?.message ?: "Login failed"
 				// Not reaching the server says nothing about the credentials.

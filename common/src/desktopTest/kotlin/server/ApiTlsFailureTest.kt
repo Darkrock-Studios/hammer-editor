@@ -2,6 +2,7 @@ package server
 
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
@@ -37,6 +38,7 @@ import utils.RecordingStrRes
  */
 class ApiTlsFailureTest : BaseTest() {
 
+	private val server = ParsedServerUrl(host = "example.com", ssl = true)
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var strRes: RecordingStrRes
 
@@ -72,7 +74,7 @@ class ApiTlsFailureTest : BaseTest() {
 	fun `a handshake failure reports the server is not serving https`() = runTest {
 		val api = createApi(SSLHandshakeException("Remote host terminated the handshake"))
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertTrue(strRes.requested.contains(Res.string.server_error_tls))
@@ -84,7 +86,7 @@ class ApiTlsFailureTest : BaseTest() {
 			java.io.IOException("request failed", SSLHandshakeException("unable to find valid certification path"))
 		)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertTrue(strRes.requested.contains(Res.string.server_error_tls))
@@ -101,7 +103,7 @@ class ApiTlsFailureTest : BaseTest() {
 			UncheckedIOException(java.io.IOException("Unable to establish loopback connection"))
 		)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertTrue(strRes.requested.contains(Res.string.server_error_network_unavailable))
@@ -116,7 +118,7 @@ class ApiTlsFailureTest : BaseTest() {
 			)
 		)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertTrue(strRes.requested.contains(Res.string.server_error_tls))
@@ -127,7 +129,7 @@ class ApiTlsFailureTest : BaseTest() {
 		val api = createApi(IllegalStateException("boom"))
 
 		assertFailsWith<IllegalStateException> {
-			api.createAccount("user@example.com", "password", "install-id")
+			api.createAccount(server, "user@example.com", "password", "install-id")
 		}
 	}
 
@@ -135,7 +137,7 @@ class ApiTlsFailureTest : BaseTest() {
 	fun `an ordinary connection failure keeps the generic message`() = runTest {
 		val api = createApi(ConnectException("Connection refused"))
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertTrue(strRes.requested.contains(Res.string.server_error_connection_generic))

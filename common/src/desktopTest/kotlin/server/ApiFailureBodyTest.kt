@@ -3,6 +3,7 @@ package server
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
@@ -40,6 +41,7 @@ import utils.RecordingStrRes
  */
 class ApiFailureBodyTest : BaseTest() {
 
+	private val server = ParsedServerUrl(host = "example.com", ssl = true)
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var strRes: RecordingStrRes
 
@@ -73,7 +75,7 @@ class ApiFailureBodyTest : BaseTest() {
 			contentType = "application/json",
 		)
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		val httpFailure = assertIs<HttpFailureException>(failure)
 		assertEquals("Invalid email or password", httpFailure.error.displayMessage)
@@ -93,7 +95,7 @@ class ApiFailureBodyTest : BaseTest() {
 			contentType = "application/json",
 		)
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		val httpFailure = assertIs<HttpFailureException>(failure)
 		assertEquals(HttpStatusCode.Forbidden, httpFailure.statusCode)
@@ -104,7 +106,7 @@ class ApiFailureBodyTest : BaseTest() {
 	fun `a 401 with nothing usable falls back to the unauthorized message`() = runTest {
 		val api = createApi(status = HttpStatusCode.Unauthorized, body = "")
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		assertIs<HttpFailureException>(failure)
 		assertTrue(strRes.requested.contains(Res.string.sync_unauthorized))
@@ -114,7 +116,7 @@ class ApiFailureBodyTest : BaseTest() {
 	fun `another status with nothing usable falls back to the general message`() = runTest {
 		val api = createApi(status = HttpStatusCode.InternalServerError, body = "")
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		assertIs<HttpFailureException>(failure)
 		assertTrue(strRes.requested.contains(Res.string.sync_general_error))
@@ -129,7 +131,7 @@ class ApiFailureBodyTest : BaseTest() {
 			retryAfter = "5",
 		)
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		val httpFailure = assertIs<HttpFailureException>(failure)
 		assertEquals(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS, httpFailure.error.errorCode)
@@ -146,7 +148,7 @@ class ApiFailureBodyTest : BaseTest() {
 				retryAfter = value,
 			)
 
-			val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+			val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 			assertNull(assertIs<HttpFailureException>(failure).retryAfter, "Retry-After: $value")
 		}
@@ -156,7 +158,7 @@ class ApiFailureBodyTest : BaseTest() {
 	fun `a failure without Retry-After carries none`() = runTest {
 		val api = createApi(status = HttpStatusCode.Conflict, body = BUSY_BODY, contentType = "application/json")
 
-		val failure = api.login("user@example.com", "password", "install-id").exceptionOrNull()
+		val failure = api.login(server, "user@example.com", "password", "install-id").exceptionOrNull()
 
 		assertNull(assertIs<HttpFailureException>(failure).retryAfter)
 	}

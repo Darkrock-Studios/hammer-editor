@@ -31,9 +31,7 @@ import com.darkrockstudios.apps.hammer.operations.core.coreOperations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
-import io.mockk.Runs
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
@@ -85,7 +83,6 @@ class AccountSyncOperationsTest {
 	@BeforeEach
 	fun setUp() {
 		every { settings.serverSettings } returns null
-		every { account.abandonSetup() } just Runs
 		every { projects.getProjects(any()) } returns listOf(novel, notes)
 		every { metadata.readMetadata(novel) } returns ProjectMetadata(Info(created = Instant.DISTANT_PAST))
 		every { metadata.readMetadata(notes) } returns ProjectMetadata(Info(created = Instant.DISTANT_PAST))
@@ -137,11 +134,10 @@ class AccountSyncOperationsTest {
 		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns
 			ServerSetupResult.TermsRequired(mockk(relaxed = true))
 		assertEquals(OperationException.Kind.InvalidInput, assertFailsWith<OperationException> { dispatch("account.login", *login) }.kind)
-		verify { account.abandonSetup() }
 	}
 
 	@Test
-	fun `a login that needs a sign-in code is refused and abandoned`() = runTest {
+	fun `a login that needs a sign-in code is refused`() = runTest {
 		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns
 			ServerSetupResult.MfaRequired(mockk(relaxed = true))
 
@@ -150,7 +146,6 @@ class AccountSyncOperationsTest {
 		}
 
 		assertEquals(OperationException.Kind.InvalidInput, refused.kind)
-		verify { account.abandonSetup() }
 	}
 
 	@Test
