@@ -29,7 +29,7 @@ interface NameMatcher {
 		text: String,
 		entries: List<MatchableEntry>,
 		includeAllCaps: Boolean = false,
-		includePlurals: Boolean = false,
+		pluralEndings: List<String> = emptyList(),
 	): List<MatchHit>
 }
 
@@ -52,7 +52,7 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 	private class Compiled(
 		val entries: List<MatchableEntry>,
 		val includeAllCaps: Boolean,
-		val includePlurals: Boolean,
+		val pluralEndings: List<String>,
 		/** Every form, keyed by its first character, longest first. */
 		val formsByFirstChar: Map<Char, List<Form>>,
 	)
@@ -64,11 +64,11 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		text: String,
 		entries: List<MatchableEntry>,
 		includeAllCaps: Boolean,
-		includePlurals: Boolean,
+		pluralEndings: List<String>,
 	): List<MatchHit> {
 		if (text.isEmpty() || entries.isEmpty()) return emptyList()
 
-		val formsByFirstChar = compile(entries, includeAllCaps, includePlurals).formsByFirstChar
+		val formsByFirstChar = compile(entries, includeAllCaps, pluralEndings).formsByFirstChar
 
 		val hits = mutableListOf<MatchHit>()
 		var start = 0
@@ -91,9 +91,9 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		}
 	}
 
-	private fun compile(entries: List<MatchableEntry>, includeAllCaps: Boolean, includePlurals: Boolean): Compiled {
+	private fun compile(entries: List<MatchableEntry>, includeAllCaps: Boolean, pluralEndings: List<String>): Compiled {
 		cache?.let {
-			if (it.entries === entries && it.includeAllCaps == includeAllCaps && it.includePlurals == includePlurals) return it
+			if (it.entries === entries && it.includeAllCaps == includeAllCaps && it.pluralEndings == pluralEndings) return it
 		}
 
 		val owners = mutableMapOf<String, MutableList<Owner>>()
@@ -107,8 +107,8 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 					val caps = name.uppercase()
 					if (caps != name) add(caps, Owner(entry.entryId, name, MatchKind.ALL_CAPS))
 				}
-				if (includePlurals && name.last().isLetter()) {
-					for (suffix in PLURAL_SUFFIXES) add(name + suffix, Owner(entry.entryId, name, MatchKind.PLURAL))
+				if (name.last().isLetter()) {
+					for (ending in pluralEndings) add(name + ending, Owner(entry.entryId, name, MatchKind.PLURAL))
 				}
 			}
 		}
@@ -122,12 +122,10 @@ class WholeWordCaseSensitiveMatcher : NameMatcher {
 		val formsByFirstChar = forms
 			.sortedByDescending { it.text.length }
 			.groupBy { it.text.first() }
-		return Compiled(entries, includeAllCaps, includePlurals, formsByFirstChar).also { cache = it }
+		return Compiled(entries, includeAllCaps, pluralEndings, formsByFirstChar).also { cache = it }
 	}
 
 	companion object {
-		private val PLURAL_SUFFIXES = listOf("s", "es")
-
 		// Kotlin has no character category for a code point outside the basic plane, so a surrogate pair
 		// is checked with this single-character class. It only runs beside a candidate match.
 		private val SUPPLEMENTARY_WORD_CHAR = Regex("""[\p{L}\p{M}\p{N}]""")

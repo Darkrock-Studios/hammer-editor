@@ -51,7 +51,7 @@ class NameMatcherRegexEquivalenceTest {
 			}
 
 			val expected = RegexNameMatcher().findMatches(text, entries, allCaps, plurals)
-			val actual = WholeWordCaseSensitiveMatcher().findMatches(text, entries, allCaps, plurals)
+			val actual = WholeWordCaseSensitiveMatcher().findMatches(text, entries, allCaps, if (plurals) listOf("s", "es") else emptyList())
 			assertEquals(
 				expected,
 				actual,

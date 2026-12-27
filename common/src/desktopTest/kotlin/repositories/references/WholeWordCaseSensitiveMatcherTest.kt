@@ -299,7 +299,7 @@ class WholeWordCaseSensitiveMatcherTest {
 		val hits = matcher.findMatches(
 			"The Tallows and the Marshes left.",
 			listOf(entry(1, "Tallow"), entry(2, "Marsh")),
-			includePlurals = true,
+			pluralEndings = listOf("s", "es"),
 		)
 		assertEquals(
 			listOf(Triple(1, MatchKind.PLURAL, 4..10), Triple(2, MatchKind.PLURAL, 20..26)),
@@ -312,7 +312,7 @@ class WholeWordCaseSensitiveMatcherTest {
 		val hits = matcher.findMatches(
 			"Tallows arrived.",
 			listOf(entry(1, "Tallow"), entry(2, "Tallows")),
-			includePlurals = true,
+			pluralEndings = listOf("s", "es"),
 		)
 		assertEquals(listOf(2 to MatchKind.EXACT), hits.map { it.entryId to it.kind })
 	}
