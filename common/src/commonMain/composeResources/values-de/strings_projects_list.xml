@@ -22,7 +22,7 @@
 	<string name="projects_list_new_project">New project</string>
 	<string name="projects_list_new_group">Neue Gruppe</string>
 	<string name="projects_list_create_menu">More ways to create</string>
-	<string name="projects_list_sync_status_idle">Sync</string>
+	<string name="projects_list_sync_status_idle">Synchronisation</string>
 	<string name="projects_list_sync_status_syncing">Syncing…</string>
 	<string name="projects_list_sort_label">Sort</string>
 	<string name="projects_list_sort_recently_opened">Recently opened</string>
@@ -42,7 +42,7 @@
 	<string name="account_sync_dialog_header">Account sync</string>
 	<string name="account_sync_log_title">Sync log</string>
 	<string name="account_sync_log_toggle">Show sync log</string>
-	<string name="account_sync_stop">Stop sync</string>
+	<string name="account_sync_stop">Synchronisierung stoppen</string>
 	<string name="account_sync_close">Schließen</string>
 	<string name="account_sync_log_filter_label">Projekt</string>
 	<string name="account_sync_log_filter_all">Alle</string>
