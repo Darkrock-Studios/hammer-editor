@@ -41,6 +41,15 @@ class ExportProseTest {
 	}
 
 	@Test
+	fun `the editor's style tags arrive as styles, and an undefined reference as its text`() {
+		assertEquals(
+			"""[{"type":"paragraph","spans":[{"text":"---A few weeks later---","bold":true,"italic":true}],"align":"center"},""" +
+				"""{"type":"paragraph","spans":[{"text":"word1[word2]"}]}]""",
+			json("<div align=\"center\">\n\n<strong><em>---A few weeks later---</em></strong>\n\n</div>\n\nword1[word2]"),
+		)
+	}
+
+	@Test
 	fun `a project image arrives as its current name`() {
 		val prose = proseOf("![image](hammer://image/3)") { id -> if (id == 3) "Cheshire Cat" else null }
 		assertEquals(
