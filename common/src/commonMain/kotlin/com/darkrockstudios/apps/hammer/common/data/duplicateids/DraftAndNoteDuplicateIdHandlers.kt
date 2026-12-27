@@ -20,7 +20,7 @@ import okio.Path
 
 /**
  * Draft ids are global. Copies are ordered like the draft lookup by id: scene directories in
- * listing order, then by timestamp, with the current filename before a legacy one.
+ * listing order, then by timestamp.
  */
 internal class DraftDuplicateIdHandler(
 	projectDef: ProjectDef,
@@ -43,15 +43,15 @@ internal class DraftDuplicateIdHandler(
 					.mapNotNull { path ->
 						SceneDraftsDatasource.parseDraftFileName(path.name)
 							?.takeIf { it.sceneId == sceneId }
-							?.let { DraftFile(path, it, SceneDraftsDatasource.DRAFT_FILENAME_PATTERN.matchEntire(path.name) == null) }
+							?.let { DraftFile(path, it) }
 					}
-					.sortedWith(compareBy({ it.def.draftTimestamp }, { it.legacy }))
+					.sortedBy { it.def.draftTimestamp }
 			}
 
 	override fun findDuplicates(): List<DuplicateIdSet> =
 		files().toDuplicateSets({ it.def.id }) { copyOf(it.path, it.def.draftName, readBytes(it.path)) }
 
-	private data class DraftFile(val path: Path, val def: DraftDef, val legacy: Boolean)
+	private data class DraftFile(val path: Path, val def: DraftDef)
 
 	override fun canonicalPath(copy: DuplicateCopy, id: Int): HPath {
 		val def = SceneDraftsDatasource.parseDraftFileName(copy.path.name) ?: error("Not a draft: ${copy.path}")

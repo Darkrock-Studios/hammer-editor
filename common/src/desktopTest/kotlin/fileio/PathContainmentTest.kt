@@ -12,7 +12,7 @@ class PathContainmentTest {
 
 	@Test
 	fun `a genuine descendant is within the root`() {
-		assertTrue(("/projects/Test/.drafts/1/1-5-draft-100.md".toPath()).isWithin(root))
+		assertTrue(("/projects/Test/.drafts/1/1~5~draft~100.md".toPath()).isWithin(root))
 	}
 
 	@Test

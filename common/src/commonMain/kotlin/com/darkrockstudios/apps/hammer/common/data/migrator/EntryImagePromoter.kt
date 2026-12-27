@@ -144,8 +144,8 @@ class EntryImagePromoter(
 		}
 
 	private fun parseEntryImage(path: Path, typeDir: Path, type: EntryType): EntryImageFile? {
-		val match = EncyclopediaDatasource.ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(path.name)
-			?: EncyclopediaDatasource.LEGACY_ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(path.name)
+		val match = ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(path.name)
+			?: LEGACY_ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(path.name)
 			?: return null
 		if (match.groupValues[1] != type.text) return null
 		val entryId = match.groupValues[2].toIntOrNull() ?: return null
@@ -238,5 +238,10 @@ class EntryImagePromoter(
 			Napier.w("Entry image promotion: failed to read ids from ${source::class.simpleName}", e)
 			null
 		}
+	}
+
+	companion object {
+		private val ENTRY_IMAGE_FILENAME_PATTERN = Regex("""([a-zA-Z]+)~(\d+)~image\.([a-zA-Z0-9]+)""")
+		internal val LEGACY_ENTRY_IMAGE_FILENAME_PATTERN = Regex("""([a-zA-Z]+)-(\d+)-image\.([a-zA-Z0-9]+)""")
 	}
 }

@@ -23,19 +23,8 @@ class SceneDraftsDatasource(
 	private val projectDef: ProjectDef,
 	private val fileSystem: FileSystem,
 ) {
-	/**
-	 * Where this draft lives on disk: the current `~`-delimited filename, or the pre-v3
-	 * `-`-delimited one when that is what is actually there. Falls back to the current format so
-	 * callers writing a new file always produce it.
-	 */
-	fun getDraftPath(draftDef: DraftDef): HPath {
-		val dir = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
-		val current = dir / getFilename(draftDef)
-		if (fileSystem.exists(current)) return current.toHPath()
-
-		val legacy = getLegacyFilename(draftDef)?.let { dir / it }
-		return (if (legacy != null && fileSystem.exists(legacy)) legacy else current).toHPath()
-	}
+	fun getDraftPath(draftDef: DraftDef): HPath =
+		(getSceneDraftsDirectory(draftDef.sceneId).toOkioPath() / getFilename(draftDef)).toHPath()
 
 	fun getSceneIdsThatHaveDrafts(): List<Int> {
 		val dir = getDraftsDirectory().toOkioPath()
@@ -243,13 +232,6 @@ class SceneDraftsDatasource(
 		return sceneDrafts.toHPath()
 	}
 
-	/** Null when no legacy file could hold the name. Windows throws on a path with characters it forbids. */
-	private fun getLegacyFilename(draftDef: DraftDef): String? {
-		val timestamp = draftDef.draftTimestamp.epochSeconds
-		return "${draftDef.sceneId}-${draftDef.id}-${draftDef.draftName}-$timestamp.md"
-			.takeIf { LEGACY_DRAFT_FILENAME_PATTERN.matches(it) }
-	}
-
 	companion object {
 		const val DRAFTS_DIR = ".drafts"
 
@@ -266,14 +248,9 @@ class SceneDraftsDatasource(
 			return "${draftDef.sceneId}~${draftDef.id}~$name~${draftDef.draftTimestamp.epochSeconds}.md"
 		}
 
-		// Draft format: sceneId~draftId~name~timestamp.md (delimiter changed from `-` to `~` in
-		// data v3). The name group accepts any char except path separators and the delimiter;
-		// encoded lookalikes pass through naturally.
+		// Draft format: sceneId~draftId~name~timestamp.md. The name group accepts any char except
+		// path separators and the delimiter; encoded lookalikes pass through naturally.
 		val DRAFT_FILENAME_PATTERN = Regex("""(\d+)~(\d+)~([^~/\\]+)~(\d+)\.md""")
-
-		// Pre-v3 pattern. Kept for read compatibility (e.g. fixtures, projects mid-migration).
-		// Old name set was the restricted `[\da-zA-Z _']` so `-` is unambiguously a delimiter.
-		val LEGACY_DRAFT_FILENAME_PATTERN = Regex("""(\d+)-(\d+)-([\da-zA-Z _']+)-(\d+)\.md""")
 
 		/**
 		 * Draft names are stored wrapped as `sceneId~draftId~name~timestamp`, so they never land
@@ -298,14 +275,10 @@ class SceneDraftsDatasource(
 				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 
-		private fun matchDraftFileName(filename: String): MatchResult? =
-			DRAFT_FILENAME_PATTERN.matchEntire(filename)
-				?: LEGACY_DRAFT_FILENAME_PATTERN.matchEntire(filename)
-
-		fun validDraftFileName(filename: String): Boolean = matchDraftFileName(filename) != null
+		fun validDraftFileName(filename: String): Boolean = DRAFT_FILENAME_PATTERN.matches(filename)
 
 		fun parseDraftFileName(filename: String): DraftDef? {
-			val matches = matchDraftFileName(filename)
+			val matches = DRAFT_FILENAME_PATTERN.matchEntire(filename)
 			return if (matches != null) {
 				val sceneId = matches.groups[1]?.value?.toInt()
 				val draftId = matches.groups[2]?.value?.toInt()

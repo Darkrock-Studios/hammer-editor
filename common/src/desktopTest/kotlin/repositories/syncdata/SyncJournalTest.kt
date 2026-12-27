@@ -178,7 +178,7 @@ class SyncJournalTest : BaseTest() {
 		ffs.delete(syncPath(projectDef))
 		ffs.delete(NotesDatasource.getNotePath(13, projectDef, ffs).toOkioPath())
 		val archivedDir = SceneDatasource.getArchivedDirectory(projectDef, ffs).toOkioPath()
-		ffs.write(archivedDir / "Archived Scene-25.md") { writeUtf8("") }
+		ffs.write(archivedDir / "Archived Scene~25.md") { writeUtf8("") }
 
 		every { globalSettingsStore.serverSettings } returns null
 

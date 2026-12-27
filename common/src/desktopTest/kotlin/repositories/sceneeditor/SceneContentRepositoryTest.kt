@@ -1022,8 +1022,8 @@ class SceneContentRepositoryTest : BaseTest() {
 		assertNotNull(path)
 
 		val pathSegments = path.segments.reversed()
-		assertEquals("0-Scene ID 3-3.md", pathSegments[0])
-		assertEquals("1-Chapter ID 2-2", pathSegments[1])
+		assertEquals("0~Scene ID 3~3.md", pathSegments[0])
+		assertEquals("1~Chapter ID 2~2", pathSegments[1])
 		assertEquals("scenes", pathSegments[2])
 	}
 

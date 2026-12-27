@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneDraftIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.migrator.Migration2_3
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
@@ -161,27 +162,21 @@ class SceneDraftNameTest : BaseTest() {
 	}
 
 	@Test
-	fun `a draft stored under the legacy filename is still listed, loaded and deleted`() = runTest {
-		val repo = createRepository()
+	fun `a draft with a pre-v3 filename is ignored and never touched`() = runTest {
+		val repo = createRepository(nextId = 901)
 		val draftsDir = datasource.getDraftsDirectory().toOkioPath() / "1"
 		ffs.createDirectories(draftsDir)
-		val legacyPath = draftsDir / "1-901-Old Draft-1729285670.md"
-		ffs.write(legacyPath) { writeUtf8("legacy content") }
+		val ignored = draftsDir / "1-901-Old Draft-1700000000.md"
+		ffs.write(ignored) { writeUtf8("legacy content") }
+		assertNull(repo.getDraftDef(901))
+		assertFalse(SceneDraftIdDatasource(ffs).findIds(projectDef).contains(901))
 
-		val def = repo.getDraftDef(901)
-		assertEquals(
-			DraftDef(
-				id = 901,
-				sceneId = 1,
-				draftTimestamp = Instant.fromEpochSeconds(1729285670),
-				draftName = "Old Draft",
-			),
-			def,
-		)
-		assertEquals("legacy content", repo.loadDraftContent(def!!))
-
+		val def = assertNotNull(repo.saveDraft(scene, "Old Draft", "content"))
+		assertEquals("content", repo.loadDraftContent(def))
 		assertTrue(repo.deleteDraft(901))
-		assertFalse(ffs.exists(legacyPath), "The legacy file must actually be deleted")
+
+		assertNull(repo.getDraftDef(901))
+		assertEquals("legacy content", ffs.read(ignored) { readUtf8() })
 	}
 
 	@Test

@@ -283,7 +283,7 @@ class SceneEditorRepositoryOtherTest : BaseTest() {
 		configure(PROJECT_1_NAME)
 
 		val scenesDir = projectPath.toOkioPath().div(SceneDatasource.SCENE_DIRECTORY)
-		val duplicate = scenesDir.div("2-Other-6.md")
+		val duplicate = scenesDir.div("2~Other~6.md")
 		ffs.write(duplicate) {
 			writeUtf8("# Other\n")
 		}

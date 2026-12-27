@@ -55,10 +55,8 @@ class SceneDatasource(
 	fun getAllScenePaths(): List<HPath> = scenePathIndex.paths()
 
 	private fun scanScenePaths(): List<HPath> =
-		fileSystem.listRecursively(getSceneDirectory().toOkioPath())
+		fileSystem.listScenePathsRecursively(getSceneDirectory().toOkioPath())
 			.filterScenePathsOkio()
-			.sortedBy { it.name }
-			.toList()
 
 	fun getAllScenes(): List<SceneItem> {
 		return getAllScenePathsOkio()
@@ -154,7 +152,6 @@ class SceneDatasource(
 		val fileName = getSceneFilename(path)
 
 		val captures = SCENE_FILENAME_PATTERN.matchEntire(fileName)
-			?: LEGACY_SCENE_FILENAME_PATTERN.matchEntire(fileName)
 			?: error("Scene filename was bad: $fileName")
 
 		try {
@@ -443,18 +440,13 @@ class SceneDatasource(
 	}
 
 	companion object {
-		// Active scene format: order~name~id.md (delimiter changed from `-` to `~` in data v2).
+		// Active scene format: order~name~id.md
 		// The name group accepts any char except path separators and the delimiter — encoded
 		// lookalikes pass through naturally.
 		val SCENE_FILENAME_PATTERN = Regex("""(\d+)~([^~/\\]+)~(\d+)(\.md)?(?:\.temp)?""")
 
 		// Archived: name~id.md (no order prefix)
 		val ARCHIVED_SCENE_FILENAME_PATTERN = Regex("""([^~/\\]+)~(\d+)(\.md)(?:\.temp)?""")
-
-		// Pre-v2 patterns. Kept for read compatibility (e.g. fixtures, projects mid-migration).
-		// Old name set was the restricted `[\d\p{L}+ _']` so `-` is unambiguously a delimiter.
-		val LEGACY_SCENE_FILENAME_PATTERN = Regex("""(\d+)-([\d\p{L}+ _']+)-(\d+)(\.md)?(?:\.temp)?""")
-		val LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN = Regex("""([\d\p{L}+ _']+)-(\d+)(\.md)(?:\.temp)?""")
 
 		val SCENE_BUFFER_FILENAME_PATTERN = Regex("""(\d+)\.md""")
 		const val SCENE_FILENAME_EXTENSION = ".md"
@@ -464,9 +456,7 @@ class SceneDatasource(
 
 		fun getSceneIdFromFilename(fileName: String): Int {
 			val activeCaptures = SCENE_FILENAME_PATTERN.matchEntire(fileName)
-				?: LEGACY_SCENE_FILENAME_PATTERN.matchEntire(fileName)
 			val archivedCaptures = ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName)
-				?: LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName)
 
 			val idString = if (activeCaptures != null) {
 				activeCaptures.groupValues[3]
@@ -484,15 +474,10 @@ class SceneDatasource(
 			return sceneId
 		}
 
-		fun validateSceneFilename(fileName: String): Boolean {
-			return SCENE_FILENAME_PATTERN.matchEntire(fileName) != null ||
-				LEGACY_SCENE_FILENAME_PATTERN.matchEntire(fileName) != null
-		}
+		fun validateSceneFilename(fileName: String): Boolean = SCENE_FILENAME_PATTERN.matches(fileName)
 
-		fun validateArchivedSceneFilename(fileName: String): Boolean {
-			return ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName) != null ||
-				LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName) != null
-		}
+		fun validateArchivedSceneFilename(fileName: String): Boolean =
+			ARCHIVED_SCENE_FILENAME_PATTERN.matches(fileName)
 
 		/** [order] is kept as written, so an existing zero-padded order survives a rename. */
 		fun buildSceneFileName(order: String, name: String, id: Int, isGroup: Boolean = false): String {
@@ -610,12 +595,11 @@ class SceneDatasource(
 	}
 
 	/**
-	 * Parse a scene from the archived filename format (name-id.md).
+	 * Parse a scene from the archived filename format (name~id.md).
 	 */
 	private fun getSceneFromArchivedFilename(path: HPath): SceneItem {
 		val fileName = getSceneFilename(path)
 		val captures = ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName)
-			?: LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(fileName)
 			?: error("Archived scene filename was invalid: $fileName")
 
 		val sceneName = ProjectsRepository.decodeFromFilename(captures.groupValues[1])
@@ -646,6 +630,15 @@ class SceneDatasource(
 		}
 	}
 }
+
+/**
+ * Active scenes and groups under [dir]. Descends only into groups, like the scene tree: a scene in any
+ * other folder is not part of the project, and a scan that found it would let sync write over it.
+ */
+internal fun FileSystem.listScenePathsRecursively(dir: Path): List<Path> =
+	list(dir).filter { validateSceneFilename(it.name) }.flatMap { path ->
+		if (metadataOrNull(path)?.isDirectory == true) listOf(path) + listScenePathsRecursively(path) else listOf(path)
+	}
 
 internal fun Path.isInArchivedDirectory(): Boolean {
 	val pathStr = this.toString()

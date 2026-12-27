@@ -92,23 +92,6 @@ class EntryDuplicateIdsTest : RationalizerTestBase() {
 	}
 
 	@Test
-	fun `After resolving a legacy pair, deleting the entry leaves nothing behind`() = runTest {
-		write("encyclopedia/person/person-5-Bob.toml", entryToml(5, "Bob", "Before the migration"))
-		write("encyclopedia/person/person~5~Bob.toml", entryToml(5, "Bob", "After the migration"))
-		val set = onlySet(DuplicateIdKind.Entry)
-		// Listing order puts the legacy file first; the current-format lookup prefers the other one.
-		assertEquals("encyclopedia/person/person-5-Bob.toml", set.inUse.relativePath)
-
-		rationalizer.resolve(set, keep = setOf(set.pathOf("encyclopedia/person/person~5~Bob.toml")), claimId = noIds)
-
-		val datasource = datasource()
-		val def = datasource.loadEntriesImperative().single()
-		assertEquals(datasource.findEntryPath(5), datasource.getEntryPath(def))
-		datasource.deleteEntry(def)
-		assertTrue(datasource.loadEntriesImperative().isEmpty())
-	}
-
-	@Test
 	fun `Entries of two types sharing an id are both kept, the second under a fresh id`() = runTest {
 		write("encyclopedia/person/person~5~Bob.toml", entryToml(5, "Bob", "A person"))
 		write("encyclopedia/place/place~5~Castle.toml", entryToml(5, "Castle", "A place", EntryType.PLACE))
