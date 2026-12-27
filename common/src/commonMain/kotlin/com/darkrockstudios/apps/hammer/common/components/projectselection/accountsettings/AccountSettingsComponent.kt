@@ -220,12 +220,7 @@ class AccountSettingsComponent(
 	override fun cancelServerSetup() {
 		cancelSetupJob()
 		cleanUpServerSetup()
-		accountUseCase.cancelMfa()
-		// A pending setup means setupServer already persisted provisional settings; drop them.
-		if (pendingServerSetup != null) {
-			globalSettingsStore.deleteServerSettings()
-		}
-		pendingServerSetup = null
+		abandonPendingSetup()
 		promptedSetup = null
 		_state.getAndUpdate {
 			it.copy(
@@ -237,6 +232,17 @@ class AccountSettingsComponent(
 				mergePrompt = false,
 			)
 		}
+	}
+
+	/** A pending setup means setupServer already persisted provisional settings. */
+	private fun abandonPendingSetup() {
+		if (pendingServerSetup != null) accountUseCase.abandonSetup()
+		pendingServerSetup = null
+	}
+
+	override fun onDestroy() {
+		super.onDestroy()
+		abandonPendingSetup()
 	}
 
 	private fun cleanUpServerSetup() {
@@ -499,9 +505,7 @@ class AccountSettingsComponent(
 	}
 
 	override fun declineTos() {
-		pendingServerSetup = null
-		// setupServer persisted provisional settings for the retry; declining discards them.
-		globalSettingsStore.deleteServerSettings()
+		abandonPendingSetup()
 		_state.getAndUpdate {
 			it.copy(
 				tosChallenge = null,
@@ -535,12 +539,7 @@ class AccountSettingsComponent(
 		if (_state.value.mfaChallenge == null) return
 
 		cancelSetupJob()
-		accountUseCase.cancelMfa()
-		// setupServer persisted provisional settings for the challenge; backing out discards them.
-		if (pendingServerSetup != null) {
-			globalSettingsStore.deleteServerSettings()
-		}
-		pendingServerSetup = null
+		abandonPendingSetup()
 		_state.getAndUpdate {
 			it.copy(
 				mfaChallenge = null,
@@ -566,8 +565,8 @@ class AccountSettingsComponent(
 		withContext(mainDispatcher) {
 			when (result) {
 				is ServerSetupResult.Success -> withContext(NonCancellable) {
-					// Cleared before the wipe suspends: cancelServerSetup() deletes the server
-					// settings whenever a setup is pending, and these tokens are now valid.
+					// Cleared before the wipe suspends: cancelServerSetup() abandons the
+					// login whenever a setup is pending, and these tokens are now valid.
 					pendingServerSetup = null
 					// The local wipe waits until the account is confirmed: a bad password, an
 					// unreachable server or a declined ToS must never cost the user their work.

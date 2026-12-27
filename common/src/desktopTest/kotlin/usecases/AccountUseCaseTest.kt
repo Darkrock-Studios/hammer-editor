@@ -55,6 +55,7 @@ class AccountUseCaseTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		coEvery { strRes.get(any()) } returns "Mocked error message"
+		every { globalSettingsStore.serverSettings } returns null
 	}
 
 	@AfterEach

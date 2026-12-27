@@ -29,6 +29,9 @@ class AccountUseCase(
 	/** The challenge a login is waiting on, with the settings the token belongs to. */
 	private var pendingMfa: PendingMfa? = null
 
+	/** The account the provisional settings replaced, restored if the setup is abandoned. */
+	private var replacedSettings: ServerSettings? = null
+
 	suspend fun setupServer(
 		url: String,
 		email: String,
@@ -48,6 +51,9 @@ class AccountUseCase(
 			refreshToken = null,
 		)
 
+		// A retry finds the provisional settings of the last attempt, not the account they replaced.
+		val current = globalSettingsStore.serverSettings
+		if (current == null || current.userId >= 0) replacedSettings = current
 		globalSettingsStore.updateServerSettings(newSettings)
 
 		val result = if (create) {
@@ -78,7 +84,7 @@ class AccountUseCase(
 				}
 
 				else -> {
-					globalSettingsStore.deleteServerSettings()
+					abandonSetup()
 					ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 				}
 			}
@@ -112,10 +118,28 @@ class AccountUseCase(
 			if (httpFailure?.error?.errorCode == ApiErrorCode.MFA_CODE_INVALID) {
 				ServerSetupResult.MfaRequired(pending.challenge, error = httpFailure.error.displayMessage.toMsg())
 			} else {
-				pendingMfa = null
-				globalSettingsStore.deleteServerSettings()
+				abandonSetup()
 				ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 			}
+		}
+	}
+
+	/**
+	 * Drops the provisional settings of an unfinished [setupServer], putting back the account they
+	 * replaced. Does nothing once a login has succeeded.
+	 */
+	fun abandonSetup() {
+		pendingMfa = null
+		val previous = replacedSettings
+		replacedSettings = null
+
+		val current = globalSettingsStore.serverSettings
+		if (current != null && current.userId >= 0) return
+
+		if (previous == null) {
+			globalSettingsStore.deleteServerSettings()
+		} else {
+			globalSettingsStore.updateServerSettings(previous)
 		}
 	}
 
@@ -134,6 +158,7 @@ class AccountUseCase(
 		val bearerTokens = BearerTokens(accessToken = token.auth, refreshToken = token.refresh)
 		httpClient.updateCredentials(bearerTokens)
 		globalSettingsStore.updateServerSettings(authedSettings)
+		replacedSettings = null
 	}
 
 	private suspend fun displayMessage(exception: Throwable?): Msg =
