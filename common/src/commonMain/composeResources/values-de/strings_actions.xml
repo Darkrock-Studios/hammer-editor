@@ -7,10 +7,10 @@
 	<string name="action_category_editing">Bearbeitung</string>
 	<string name="action_category_help">Hilfe</string>
 	<string name="action_nav_home">Go to Home</string>
-	<string name="action_nav_story">Go to Story</string>
-	<string name="action_nav_notes">Go to Notes</string>
-	<string name="action_nav_encyclopedia">Go to Encyclopedia</string>
-	<string name="action_nav_timeline">Go to Timeline</string>
+	<string name="action_nav_story">Gehe zur Geschichte</string>
+	<string name="action_nav_notes">Gehe zu Notizen</string>
+	<string name="action_nav_encyclopedia">Gehe zum Lexikon</string>
+	<string name="action_nav_timeline">Gehe zum Zeitstrahl</string>
 	<string name="action_pane_next">Next pane</string>
 	<string name="action_pane_prev">Previous pane</string>
 	<string name="action_item_new">New item</string>
@@ -18,7 +18,7 @@
 	<string name="action_item_prev">Previous item</string>
 	<string name="action_item_close">Close item</string>
 	<string name="action_item_create">Create the new item</string>
-	<string name="action_timeline_new">New timeline</string>
+	<string name="action_timeline_new">Neuer Zeitstrahl</string>
 	<string name="action_story_new_group">Neue Gruppe</string>
 	<string name="action_story_next_group">Nächste Gruppe</string>
 	<string name="action_story_prev_group">Vorherige Gruppe</string>
@@ -45,10 +45,10 @@
 	<string name="action_edit_text_bigger">Größere Schrift</string>
 	<string name="action_edit_text_smaller">Kleinere Schrift</string>
 	<string name="action_edit_text_reset">Textgröße zurücksetzen</string>
-	<string name="palette_title">Commands</string>
-	<string name="palette_search_placeholder">Type a command</string>
+	<string name="palette_title">Befehle</string>
+	<string name="palette_search_placeholder">Befehl eingeben</string>
 	<string name="palette_empty">No matching commands</string>
 	<string name="cheat_sheet_title">Tastenkombinationen</string>
 	<string name="cheat_sheet_editor_hint">While editing text</string>
-	<string name="cheat_sheet_show_all">Show all</string>
+	<string name="cheat_sheet_show_all">Alle zeigen</string>
 </resources>
