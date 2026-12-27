@@ -19,6 +19,10 @@ import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
 import io.ktor.client.plugins.auth.providers.*
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class AccountUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -28,6 +32,24 @@ class AccountUseCase(
 ) {
 	/** The challenge a login is waiting on, with the settings the token belongs to. */
 	private var pendingMfa: PendingMfa? = null
+
+	/** The account the provisional settings replaced, restored if the setup is abandoned. */
+	private var replacedSettings: ServerSettings? = null
+
+	/**
+	 * Setup runs on a background dispatcher while [abandonSetup] is called from the UI. Holding this
+	 * across each write lets an abandon wait for one in flight, and [writeIfActive] stops a cancelled
+	 * setup from writing after it.
+	 */
+	private val settingsLock = reentrantLock()
+
+	private suspend fun writeIfActive(write: () -> Unit) {
+		val context = currentCoroutineContext()
+		settingsLock.withLock {
+			context.ensureActive()
+			write()
+		}
+	}
 
 	suspend fun setupServer(
 		url: String,
@@ -48,7 +70,12 @@ class AccountUseCase(
 			refreshToken = null,
 		)
 
-		globalSettingsStore.updateServerSettings(newSettings)
+		writeIfActive {
+			// A retry finds the provisional settings of the last attempt, not the account they replaced.
+			val current = globalSettingsStore.serverSettings
+			if (current == null || current.userId >= 0) replacedSettings = current
+			globalSettingsStore.updateServerSettings(newSettings)
+		}
 
 		val result = if (create) {
 			accountApi.createAccount(
@@ -66,7 +93,7 @@ class AccountUseCase(
 		}
 
 		return if (result.isSuccess) {
-			storeSession(newSettings, result.getOrThrow())
+			writeIfActive { storeSession(newSettings, result.getOrThrow()) }
 			ServerSetupResult.Success
 		} else {
 			when (val exception = result.exceptionOrNull()) {
@@ -78,7 +105,7 @@ class AccountUseCase(
 				}
 
 				else -> {
-					globalSettingsStore.deleteServerSettings()
+					abandonSetup()
 					ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 				}
 			}
@@ -103,8 +130,8 @@ class AccountUseCase(
 		)
 
 		return if (result.isSuccess) {
+			writeIfActive { storeSession(pending.settings, result.getOrThrow()) }
 			pendingMfa = null
-			storeSession(pending.settings, result.getOrThrow())
 			ServerSetupResult.Success
 		} else {
 			val exception = result.exceptionOrNull()
@@ -112,11 +139,30 @@ class AccountUseCase(
 			if (httpFailure?.error?.errorCode == ApiErrorCode.MFA_CODE_INVALID) {
 				ServerSetupResult.MfaRequired(pending.challenge, error = httpFailure.error.displayMessage.toMsg())
 			} else {
-				pendingMfa = null
-				globalSettingsStore.deleteServerSettings()
+				abandonSetup()
 				ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 			}
 		}
+	}
+
+	/**
+	 * Drops the provisional settings of an unfinished [setupServer], putting back the account they
+	 * replaced. Does nothing once a login has succeeded.
+	 */
+	fun abandonSetup() = settingsLock.withLock {
+		pendingMfa = null
+
+		val current = globalSettingsStore.serverSettings
+		if (current == null || current.userId < 0) {
+			val previous = replacedSettings
+			if (previous == null) {
+				globalSettingsStore.deleteServerSettings()
+			} else {
+				globalSettingsStore.updateServerSettings(previous)
+			}
+		}
+		// Kept if the restore throws, so that it can be tried again.
+		replacedSettings = null
 	}
 
 	/** Forgets a pending challenge; the caller decides what to do with the provisional settings. */
@@ -134,6 +180,7 @@ class AccountUseCase(
 		val bearerTokens = BearerTokens(accessToken = token.auth, refreshToken = token.refresh)
 		httpClient.updateCredentials(bearerTokens)
 		globalSettingsStore.updateServerSettings(authedSettings)
+		replacedSettings = null
 	}
 
 	private suspend fun displayMessage(exception: Throwable?): Msg =
