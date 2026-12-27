@@ -216,6 +216,7 @@ class EntityTransferOperationTest : BaseTest() {
 		downloadId: Int,
 		onlyNew: Boolean = false,
 		newClientIds: List<Int> = emptyList(),
+		idSequence: List<Int> = listOf(downloadId),
 	) = EntityDeleteOperationState(
 		onlyNew = onlyNew,
 		clientSyncData = ProjectSynchronizationData(
@@ -230,7 +231,7 @@ class EntityTransferOperationTest : BaseTest() {
 			syncId = "sync-id",
 			lastSync = Instant.fromEpochSeconds(1),
 			lastId = downloadId,
-			idSequence = listOf(downloadId),
+			idSequence = idSequence,
 			deletedIds = emptySet(),
 		),
 		collatedIds = CollateIdsState.CollatedIds(
@@ -402,6 +403,49 @@ class EntityTransferOperationTest : BaseTest() {
 			assertIs<EntityTransferState>(result.data).allSuccess,
 			"A download whose store failed must not report the transfer as fully successful",
 		)
+	}
+
+	private fun serveScene(sceneId: Int) {
+		coEvery { serverProjectApi.downloadEntity(any(), sceneId, any(), any()) } returns Result.success(
+			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
+				every { id } returns sceneId
+				every { type } returns ApiProjectEntity.Type.SCENE
+				every { hash() } returns "server-hash-$sceneId"
+			})
+		)
+	}
+
+	@Test
+	fun `download - an entity that throws while being stored fails alone and the rest still transfer`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveScene(4)
+		serveScene(5)
+		coEvery {
+			mockSynchronizers.sceneSynchronizer.storeEntity(match { it.id == 4 }, any(), any())
+		} throws IllegalArgumentException("Illegal char in path")
+		coEvery {
+			mockSynchronizers.sceneSynchronizer.storeEntity(match { it.id == 5 }, any(), any())
+		} returns true
+
+		val result = op.run(singleDownloadState(5, idSequence = listOf(4, 5)))
+
+		assertTrue(isSuccess(result))
+		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
+		coVerify(exactly = 0) { syncJournal.recordSyncedHash(4, any()) }
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(5, "server-hash-5") }
+	}
+
+	@Test
+	fun `download - a dead sync session found while storing stops the transfer`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveScene(4)
+		coEvery { mockSynchronizers.sceneSynchronizer.storeEntity(any(), any(), any()) } throws
+			HttpFailureException(
+				statusCode = HttpStatusCode.BadRequest,
+				error = HttpResponseError("Error", "Invalid session", ApiErrorCode.SYNC_SESSION_INVALID),
+			)
+
+		assertFailsWith<HttpFailureException> { op.run(singleDownloadState(4)) }
 	}
 
 	@Test
