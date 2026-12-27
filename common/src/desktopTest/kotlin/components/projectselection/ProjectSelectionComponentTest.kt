@@ -9,6 +9,8 @@ import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
 import com.darkrockstudios.apps.hammer.common.data.InstallExampleProjectUseCase
 import com.darkrockstudios.apps.hammer.common.components.intro.Intro
 import com.darkrockstudios.apps.hammer.common.components.projectselection.ProjectSelection
+import com.darkrockstudios.apps.hammer.common.components.projectselection.accountsettings.PlatformSettings
+import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.nux.NuxFilesystemDatasource
 import com.darkrockstudios.apps.hammer.common.data.nux.NuxRepository
@@ -29,6 +31,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSeri
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.common.util.UrlLauncher
+import com.darkrockstudios.libs.platformspellchecker.PlatformSpellCheckerFactory
 import getProjectDef
 import getProjectsDirectory
 import io.mockk.*
@@ -42,6 +45,7 @@ import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.core.context.loadKoinModules
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import utils.BaseTest
@@ -156,6 +160,32 @@ class ProjectSelectionComponentTest : BaseTest() {
 		advanceUntilIdle()
 
 		assertEquals(available, component.appUpdate.value)
+	}
+
+	@Test
+	fun `Leaving Settings for another destination closes an unfinished server setup`() = runTest {
+		coEvery { changelogRepository.hasUnseenChangelog() } returns false
+		val spellCheckers = mockk<PlatformSpellCheckerFactory>(relaxed = true)
+		every { spellCheckers.availableLocales() } returns emptyList()
+		loadKoinModules(module {
+			single { mockk<AccountUseCase>(relaxed = true) }
+			factory<PlatformSettings> { mockk(relaxed = true) }
+			single { spellCheckers }
+		})
+
+		val component = newComponent()
+		component.showLocation(ProjectSelection.Locations.Settings)
+		val settings = assertInstanceOf(
+			ProjectSelection.Destination.AccountSettingsDestination::class.java,
+			component.stack.value.active.instance,
+		).component
+		settings.beginSetupServer()
+
+		component.showLocation(ProjectSelection.Locations.Settings)
+		assertTrue(settings.state.value.serverSetup, "Staying in Settings leaves the setup open")
+
+		component.showLocation(ProjectSelection.Locations.AboutApp)
+		assertFalse(settings.state.value.serverSetup)
 	}
 
 	@Test
