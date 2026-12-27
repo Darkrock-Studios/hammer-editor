@@ -72,7 +72,7 @@
 	<string name="confirm_kind_discard">Verwerfen</string>
 	<string name="confirm_kind_remove">Entfernen</string>
 	<string name="confirm_kind_promote"></string>
-	<string name="confirm_kind_blocked">Blocked</string>
+	<string name="confirm_kind_blocked">Blockiert</string>
 	<string name="confirm_kind_unsaved">Ungespeichert</string>
 	<string name="hd_dialog_close">Schließen</string>
 	<string name="hd_dropdown_no_match">Keine Übereinstimmung</string>
