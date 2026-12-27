@@ -25,6 +25,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.isSyncSessio
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogE
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogW
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.throwIfSyncSessionInvalid
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.toEntityType
 import com.darkrockstudios.apps.hammer.common.server.EntityNotFoundException
 import com.darkrockstudios.apps.hammer.common.server.EntityNotModifiedException
@@ -42,6 +43,7 @@ import com.darkrockstudios.apps.hammer.sync_log_entity_download_skipped_unsaved
 import com.darkrockstudios.apps.hammer.sync_log_entity_download_success
 import com.darkrockstudios.apps.hammer.sync_log_entity_upload_entity_not_owned
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.yield
 
 class EntityTransferOperation(
@@ -290,49 +292,7 @@ class EntityTransferOperation(
 
 			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
 			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
-			val success = when (serverEntity) {
-				is ApiProjectEntity.SceneEntity ->
-					entitySynchronizers.sceneSynchronizer.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-
-				is ApiProjectEntity.NoteEntity ->
-					entitySynchronizers.noteSynchronizer.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-
-				is ApiProjectEntity.TimelineEventEntity -> entitySynchronizers.timelineSynchronizer
-					.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-
-				is ApiProjectEntity.EncyclopediaEntryEntity ->
-					entitySynchronizers.encyclopediaSynchronizer.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-
-				is ApiProjectEntity.SceneDraftEntity ->
-					entitySynchronizers.sceneDraftSynchronizer.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-
-				is ApiProjectEntity.ImageEntity ->
-					entitySynchronizers.imageSynchronizer.storeEntity(
-						serverEntity,
-						syncId,
-						onLog
-					)
-			}
+			val success = storeDownloaded(serverEntity, syncId, onLog)
 
 			if (success) {
 				// Lock the downloaded entity's hash in as the conflict baseline: it's exactly
@@ -394,6 +354,65 @@ class EntityTransferOperation(
 			}
 		}
 	}
+
+	/** Stores a downloaded entity. A store that throws counts as failed, so the other entities still sync. */
+	@Suppress("TooGenericExceptionCaught")
+	private suspend fun storeDownloaded(
+		serverEntity: ApiProjectEntity,
+		syncId: String,
+		onLog: OnSyncLog,
+	): Boolean =
+		try {
+			when (serverEntity) {
+				is ApiProjectEntity.SceneEntity ->
+					entitySynchronizers.sceneSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+
+				is ApiProjectEntity.NoteEntity ->
+					entitySynchronizers.noteSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+
+				is ApiProjectEntity.TimelineEventEntity -> entitySynchronizers.timelineSynchronizer
+					.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+
+				is ApiProjectEntity.EncyclopediaEntryEntity ->
+					entitySynchronizers.encyclopediaSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+
+				is ApiProjectEntity.SceneDraftEntity ->
+					entitySynchronizers.sceneDraftSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+
+				is ApiProjectEntity.ImageEntity ->
+					entitySynchronizers.imageSynchronizer.storeEntity(
+						serverEntity,
+						syncId,
+						onLog
+					)
+			}
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			e.throwIfSyncSessionInvalid()
+			Napier.e("Failed to store downloaded entity ${serverEntity.id}", e)
+			false
+		}
 
 	/**
 	 * When storing a downloaded entity leaves the local copy hashing differently from the server's
