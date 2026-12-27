@@ -199,7 +199,7 @@
 		<item quantity="other">Delete %1$d events?</item>
 	</plurals>
 	<string name="timeline_deleted_delete_detail">They are deleted on every synced device.</string>
-	<string name="timeline_new_title">New timeline</string>
+	<string name="timeline_new_title">Neuer Zeitstrahl</string>
 	<string name="timeline_new_confirm">Erstellen</string>
 	<string name="timeline_name_label">Name</string>
 	<string name="timeline_rename_title">Rename “%1$s”</string>
