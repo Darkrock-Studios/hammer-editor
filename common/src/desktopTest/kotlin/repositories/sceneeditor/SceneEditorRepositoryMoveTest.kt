@@ -224,9 +224,9 @@ class SceneEditorRepositoryMoveTest : SceneRepositoryTestBase() {
 	 * This can happen when:
 	 * 1. A group is created when there are fewer siblings (e.g., 9 siblings = 1-digit padding)
 	 * 2. More siblings are added later (e.g., now 10+ siblings = 2-digit padding expected)
-	 * 3. The original group file still has 1-digit padding (e.g., "9-Group-8")
-	 * 4. When trying to move a scene into the group, the code would calculate "09-Group-8"
-	 *    but the actual folder is "9-Group-8"
+	 * 3. The original group file still has 1-digit padding (e.g., "9~Group~8")
+	 * 4. When trying to move a scene into the group, the code would calculate "09~Group~8"
+	 *    but the actual folder is "9~Group~8"
 	 *
 	 * The fix resolves paths from the filesystem rather than calculating them.
 	 */
@@ -238,18 +238,18 @@ class SceneEditorRepositoryMoveTest : SceneRepositoryTestBase() {
 		// We need 10+ items for 2-digit padding
 		// Manually create additional scene files to push count over 10
 		for (i in 8..14) {
-			val sceneFile = scenesDir.div("${i - 4}-Extra Scene $i-$i.md")
+			val sceneFile = scenesDir.div("${i - 4}~Extra Scene $i~$i.md")
 			ffs.write(sceneFile) { writeUtf8("Scene content $i") }
 		}
 
 		// Now we have 11 root items - new scenes would get 2-digit padding
 		// But let's create an empty group file MANUALLY with 1-digit padding
-		// to simulate a legacy file created when there were fewer siblings
+		// to simulate a folder created when there were fewer siblings
 		val groupId = 100 // Use a high ID to avoid conflicts
 		// Use order 9 with single digit padding (no leading zero) - this mimics
 		// a group created when there were fewer than 10 siblings
-		val legacyGroupFolder = scenesDir.div("9-Legacy Group-$groupId")
-		ffs.createDirectory(legacyGroupFolder)
+		val narrowGroupFolder = scenesDir.div("9~Narrow Group~$groupId")
+		ffs.createDirectory(narrowGroupFolder)
 
 		// Reinitialize the repo to pick up the manually created files
 		sceneContentRepository.onScopeClose(mockk())
@@ -261,19 +261,19 @@ class SceneEditorRepositoryMoveTest : SceneRepositoryTestBase() {
 		repo = createRepository()
 		repo.initializeSceneEditor()
 
-		// Find the legacy group in the tree
+		// Find the narrow-padded group in the tree
 		val tree = repo.rawTree
-		val legacyGroupNode = tree.findOrNull { it.id == groupId }
-		assertNotNull(legacyGroupNode, "Legacy group should be found in tree")
+		val narrowGroupNode = tree.findOrNull { it.id == groupId }
+		assertNotNull(narrowGroupNode, "Narrow-padded group should be found in tree")
 
 		// Find scene 1 to move into the group
 		val sceneToMove = tree.findOrNull { it.id == 1 }
 		assertNotNull(sceneToMove, "Scene 1 should exist")
 
 		// Get the group's tree index for the move request
-		val groupIndex = tree.indexOf(legacyGroupNode)
+		val groupIndex = tree.indexOf(narrowGroupNode)
 
-		// Move scene 1 into the legacy group (which has mismatched padding)
+		// Move scene 1 into the narrow-padded group (which has mismatched padding)
 		// This should NOT crash - before the fix it would fail with "no such file"
 		val moveRequest = MoveRequest(
 			id = 1,

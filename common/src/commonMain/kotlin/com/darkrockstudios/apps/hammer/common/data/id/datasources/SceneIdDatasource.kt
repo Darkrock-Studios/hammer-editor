@@ -2,7 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.id.datasources
 
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
-import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.filterScenePathsOkio
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.listScenePathsRecursively
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import okio.FileSystem
 
@@ -12,13 +12,10 @@ class SceneIdDatasource(
 	override fun findIds(projectDef: ProjectDef): Set<Int> {
 		val sceneDir = SceneDatasource.getSceneDirectory(projectDef, fileSystem).toOkioPath()
 
-		// filterScenePathsOkio excludes archived
-		val regularIds = fileSystem.listRecursively(sceneDir)
-			.filterScenePathsOkio()
+		val regularIds = fileSystem.listScenePathsRecursively(sceneDir)
 			.map { path -> SceneDatasource.getSceneIdFromFilename(path.name) }
 			.toSet()
 
-		// Archived scenes support both old and new filename formats
 		val archivedDir = SceneDatasource.getArchivedDirectory(projectDef, fileSystem).toOkioPath()
 		val archivedIds = if (fileSystem.exists(archivedDir)) {
 			fileSystem.list(archivedDir)

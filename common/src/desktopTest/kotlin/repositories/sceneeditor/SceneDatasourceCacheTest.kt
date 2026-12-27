@@ -31,15 +31,8 @@ class SceneDatasourceCacheTest : BaseTest() {
 	private lateinit var sceneDatasource: SceneDatasource
 
 	private class CountingFileSystem(delegate: FakeFileSystem) : ForwardingFileSystem(delegate) {
-		var listRecursivelyCount = 0
-			private set
 		var listCount = 0
 			private set
-
-		override fun listRecursively(dir: Path, followSymlinks: Boolean): Sequence<Path> {
-			listRecursivelyCount++
-			return super.listRecursively(dir, followSymlinks)
-		}
 
 		override fun list(dir: Path): List<Path> {
 			listCount++
@@ -65,14 +58,14 @@ class SceneDatasourceCacheTest : BaseTest() {
 	@Test
 	fun `getAllScenePaths caches the recursive scan`() = runTest {
 		val first = sceneDatasource.getAllScenePaths()
-		val scansAfterFirst = countingFs.listRecursivelyCount
-		assertEquals(1, scansAfterFirst, "First call should scan the filesystem once")
+		val scansAfterFirst = countingFs.listCount
+		assertEquals(2, scansAfterFirst, "First call should list the scenes directory and its one group once each")
 
 		// Repeated reads must not re-walk the tree.
 		repeat(10) { sceneDatasource.getAllScenePaths() }
 		assertEquals(
 			scansAfterFirst,
-			countingFs.listRecursivelyCount,
+			countingFs.listCount,
 			"Cached reads must not trigger additional recursive scans"
 		)
 		assertTrue(first.isNotEmpty(), "Project should have scenes")
@@ -85,14 +78,14 @@ class SceneDatasourceCacheTest : BaseTest() {
 		val newPath = sceneDatasource.getSceneDirectory().toOkioPath()
 			.div("5~Freshly Added~$newId.md").toHPath()
 
-		val scansBefore = countingFs.listRecursivelyCount
+		val scansBefore = countingFs.listCount
 		// createNewGroup writes a new scene file; the warm cache absorbs it without a re-scan.
 		sceneDatasource.createNewGroup(newPath)
 
 		val after = sceneDatasource.getAllScenePaths()
 		assertEquals(
 			scansBefore,
-			countingFs.listRecursivelyCount,
+			countingFs.listCount,
 			"Creation must update the warm cache in place, not trigger a recursive re-scan"
 		)
 		assertEquals(before.size + 1, after.size, "New scene must appear in the cache")
@@ -108,7 +101,7 @@ class SceneDatasourceCacheTest : BaseTest() {
 		val before = sceneDatasource.getAllScenePaths()
 		val scenePath = before.first { sceneDatasource.getSceneFromPath(it).type == SceneItem.Type.Scene }
 		val sceneItem = sceneDatasource.getSceneFromPath(scenePath)
-		val scansBefore = countingFs.listRecursivelyCount
+		val scansBefore = countingFs.listCount
 
 		val stored = sceneDatasource.storeSceneMarkdownRaw(
 			SceneContent(sceneItem, "Freshly rewritten content"),
@@ -122,7 +115,7 @@ class SceneDatasourceCacheTest : BaseTest() {
 		val after = sceneDatasource.getAllScenePaths()
 		assertEquals(
 			scansBefore,
-			countingFs.listRecursivelyCount,
+			countingFs.listCount,
 			"Content rewrite must not invalidate or re-scan the path cache"
 		)
 		assertEquals(before, after, "A content-only write must not change the cached path set")
@@ -196,7 +189,7 @@ class SceneDatasourceCacheTest : BaseTest() {
 		)
 
 		val renamedLoser = sceneDatasource.getSceneDirectory().toOkioPath()
-			.div("09~Duplicate~$sharedId.md").toHPath()
+			.div("8~Duplicate~$sharedId.md").toHPath()
 		sceneDatasource.moveScene(loser, renamedLoser)
 
 		assertEquals(

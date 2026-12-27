@@ -2,6 +2,7 @@ package repositories.duplicateids
 
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdKind
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -15,17 +16,6 @@ class SceneDuplicateIdsTest : RationalizerTestBase() {
 	private fun treeIds(): List<Int> {
 		val root = SceneItem(projectDef, SceneItem.Type.Root, SceneItem.ROOT_ID, "", 0)
 		return SceneDatasource(projectDef, ffs).loadSceneTree(root).map { it.value.id }.filter { it != SceneItem.ROOT_ID }
-	}
-
-	@Test
-	fun `Identical legacy and current scene files resolve without asking`() = runTest {
-		write("scenes/1-Duel-12.md", "En garde")
-		write("scenes/1~Duel~12.md", "En garde")
-
-		val resolution = rationalizer.resolveSafeDuplicates()
-
-		assertTrue(resolution.remaining.isEmpty())
-		assertEquals(listOf("1~Duel~12.md"), filesIn("scenes"))
 	}
 
 	@Test
@@ -57,7 +47,7 @@ class SceneDuplicateIdsTest : RationalizerTestBase() {
 	fun `Three copies across active and archived, keeping the archived one`() = runTest {
 		write("scenes/0~Duel~12.md", "Draft one")
 		write("scenes/0~Part~3/0~Duel~12.md", "Draft two")
-		write("scenes/.archived/Duel-12.md", "The archived take")
+		write("scenes/.archived/Old Duel~12.md", "The archived take")
 		val set = onlySet(DuplicateIdKind.Scene)
 		assertEquals(3, set.copies.size)
 		assertTrue(set.copies.last().archived)
@@ -65,23 +55,9 @@ class SceneDuplicateIdsTest : RationalizerTestBase() {
 		val dirty = rationalizer.resolve(set, keep = setOf(set.copies.last().path), claimId = noIds)
 
 		assertEquals(setOf(12), dirty)
-		assertEquals(listOf(".archived/Duel~12.md"), filesIn("scenes"))
-		assertEquals("The archived take", read("scenes/.archived/Duel~12.md"))
+		assertEquals(listOf(".archived/Old Duel~12.md"), filesIn("scenes"))
+		assertEquals("The archived take", read("scenes/.archived/Old Duel~12.md"))
 		assertEquals(listOf(3), treeIds())
-	}
-
-	@Test
-	fun `Legacy and current copies of a group merge their scenes without asking`() = runTest {
-		write("scenes/0-Part-3/0-Arrival-10.md", "Arrival")
-		write("scenes/0~Part~3/0~Duel~12.md", "En garde")
-
-		val resolution = rationalizer.resolveSafeDuplicates()
-
-		// The legacy group sorts first, so it is the one in use and the other's scenes join it.
-		assertTrue(resolution.remaining.isEmpty())
-		assertEquals(listOf("0~Part~3/0-Arrival-10.md", "0~Part~3/1~Duel~12.md"), filesIn("scenes"))
-		assertEquals(setOf(12), resolution.markDirty)
-		assertEquals(listOf(3, 10, 12), treeIds())
 	}
 
 	@Test
@@ -127,6 +103,65 @@ class SceneDuplicateIdsTest : RationalizerTestBase() {
 
 		assertEquals(listOf("1~Part~3/0~Duel~12.md", "2~Arrival~10.md"), filesIn("scenes"))
 		assertTrue(rationalizer.findDuplicates().isEmpty())
+	}
+
+	@Test
+	fun `Scenes inside an old-named folder are hidden from every scan`() = runTest {
+		write("scenes/0~Duel~12.md", "En garde")
+		write("scenes/5-Old Part-99/0~Duel~12.md", "Older take")
+		write("scenes/5-Old Part-99/1~Lost~40.md", "Lost")
+
+		assertEquals(listOf(12), treeIds())
+		assertEquals(listOf(12), SceneDatasource(projectDef, ffs).getAllScenes().map { it.id })
+		assertEquals(setOf(12), SceneIdDatasource(ffs).findIds(projectDef))
+		assertTrue(rationalizer.findDuplicates().isEmpty())
+	}
+
+	@Test
+	fun `Discarding a group keeps the ignored files it shares names with`() = runTest {
+		write("scenes/0~Part~3/0-Old-10.md", "One")
+		write("scenes/0~Part~3/0-Same-11.md", "Same")
+		write("scenes/1~Part Copy~3/0-Old-10.md", "Two")
+		write("scenes/1~Part Copy~3/0-Same-11.md", "Same")
+		write("scenes/1~Part Copy~3/5-Old Part-99/0~Lost~40.md", "Lost")
+		val set = onlySet(DuplicateIdKind.Scene)
+
+		val dirty = rationalizer.resolve(set, keep = setOf(set.inUse.path), claimId = noIds)
+
+		assertTrue(dirty.isEmpty())
+		assertEquals(
+			listOf(
+				"0~Part~3/0-Old-10.md",
+				"0~Part~3/0-Old-10.md.1",
+				"0~Part~3/0-Same-11.md",
+				"0~Part~3/5-Old Part-99/0~Lost~40.md",
+			),
+			filesIn("scenes"),
+		)
+		assertEquals("Two", read("scenes/0~Part~3/0-Old-10.md.1"))
+	}
+
+	@Test
+	fun `Discarding a group keeps ignored folders whose names are taken`() = runTest {
+		write("scenes/0~Part~3/5-Old-99/0~Kept~40.md", "Kept")
+		write("scenes/0~Part~3/6-Mixed-98/0~Kept~41.md", "Kept")
+		write("scenes/1~Part Copy~3/5-Old-99/0~Lost~42.md", "Lost")
+		write("scenes/1~Part Copy~3/6-Mixed-98", "A file")
+		write("scenes/1~Part Copy~3/7-Alone-97.md", "Alone")
+		val set = onlySet(DuplicateIdKind.Scene)
+
+		rationalizer.resolve(set, keep = setOf(set.inUse.path), claimId = noIds)
+
+		assertEquals(
+			listOf(
+				"0~Part~3/5-Old-99.1/0~Lost~42.md",
+				"0~Part~3/5-Old-99/0~Kept~40.md",
+				"0~Part~3/6-Mixed-98.1",
+				"0~Part~3/6-Mixed-98/0~Kept~41.md",
+				"0~Part~3/7-Alone-97.md",
+			),
+			filesIn("scenes"),
+		)
 	}
 
 	@Test

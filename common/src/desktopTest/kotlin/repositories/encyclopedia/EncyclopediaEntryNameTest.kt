@@ -4,8 +4,10 @@ import ENCYCLOPEDIA_ONLY_PROJECT_NAME
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.EncyclopediaIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
@@ -16,12 +18,16 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
+import utils.WINDOWS_FORBIDDEN_CHARACTERS
+import utils.WindowsPathFileSystem
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -55,7 +61,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 		createProject(fileSystem, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
 	}
 
-	private fun createRepository(): EncyclopediaRepository {
+	private fun createRepository(fileSystem: FileSystem = this.fileSystem): EncyclopediaRepository {
 		datasource = EncyclopediaDatasource(
 			projectDef = projDef,
 			toml = toml,
@@ -136,67 +142,60 @@ class EncyclopediaEntryNameTest : BaseTest() {
 		}
 
 	@Test
-	fun `an entry stored under the legacy filename is still found, read and deleted`() = runTest {
-		val repo = createRepository()
-		val typeDir = EncyclopediaDatasource
-			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
-			.toOkioPath()
-		val legacyPath = typeDir / "person-77-Old Timer.toml"
-		fileSystem.write(legacyPath) { writeUtf8(entryToml(77, "Old Timer", "PERSON")) }
+	fun `a synced entry named with any Windows-forbidden character is stored on Windows`() = runTest {
+		val repo = createRepository(WindowsPathFileSystem(fileSystem))
 
-		val def = repo.getEntryDef(77)
-		assertEquals("Old Timer", def.name)
-		assertEquals("legacy", repo.loadEntry(77).entry.text)
+		WINDOWS_FORBIDDEN_CHARACTERS.forEachIndexed { index, char ->
+			val id = 200 + index
+			val name = "The ${char}Fall"
 
-		repo.deleteEntry(def)
-		assertFalse(fileSystem.exists(legacyPath), "The legacy file must actually be deleted")
+			val result = repo.storeSyncedEntry(
+				EntryContent(id = id, name = name, type = EntryType.PERSON, text = "text $id", tags = emptySet())
+			)
+
+			assertEquals(EntryError.NONE, result.error)
+			assertEquals(name, repo.getEntryDef(id).name)
+			assertEquals("text $id", repo.loadEntry(id).entry.text)
+		}
 	}
 
 	@Test
-	fun `renaming a legacy entry rewrites it under the current filename format`() = runTest {
-		val repo = createRepository()
-		val typeDir = EncyclopediaDatasource
-			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
-			.toOkioPath()
-		val legacyPath = typeDir / "person-78-Old Timer.toml"
-		fileSystem.write(legacyPath) { writeUtf8(entryToml(78, "Old Timer", "PERSON")) }
+	fun `an entry with a Windows-forbidden character in its name can change id on Windows`() = runTest {
+		create(createRepository(), "Chapter 3: The Fall?", id = 50)
+		val repo = createRepository(WindowsPathFileSystem(fileSystem))
 
-		val result = repo.updateEntry(
-			oldEntryDef = repo.getEntryDef(78),
-			name = "Old Timer, Esq",
-			text = "legacy",
-			tags = emptySet(),
-			excludeFromDictionary = false,
-			images = emptyList(),
-		)
+		repo.reIdEntry(oldId = 50, newId = 51)
 
-		assertEquals(EntryError.NONE, result.error)
-		assertFalse(fileSystem.exists(legacyPath))
-		assertTrue(fileSystem.exists(typeDir / "person~78~Old Timer, Esq.toml"))
+		assertEquals("Chapter 3: The Fall?", repo.getEntryDef(51).name)
+		assertEquals("text", repo.loadEntry(51).entry.text)
 	}
 
 	@Test
-	fun `saving a legacy-named entry moves it to the current filename`() = runTest {
+	fun `an entry with a pre-v3 filename is ignored and never touched`() = runTest {
 		val repo = createRepository()
 		val typeDir = EncyclopediaDatasource
 			.getTypeDirectory(projDef, EntryType.PERSON, fileSystem)
 			.toOkioPath()
-		val legacyPath = typeDir / "person-79-Old Timer.toml"
-		fileSystem.write(legacyPath) { writeUtf8(entryToml(79, "Old Timer", "PERSON")) }
+		val ignored = typeDir / "person-77-Old Timer.toml"
+		val current = typeDir / "person~77~Old Timer.toml"
+		fileSystem.write(ignored) { writeUtf8(entryToml(77, "Old Timer", "PERSON")) }
+		assertNull(datasource.findEntryPath(77))
+		assertFalse(EncyclopediaIdDatasource(fileSystem).findIds(projDef).contains(77))
 
-		val result = repo.updateEntry(
-			oldEntryDef = repo.getEntryDef(79),
+		fileSystem.write(current) { writeUtf8(entryToml(77, "Old Timer", "PERSON")) }
+		repo.updateEntry(
+			oldEntryDef = repo.getEntryDef(77),
 			name = "Old Timer",
 			text = "edited",
 			tags = emptySet(),
 			excludeFromDictionary = false,
 			images = emptyList(),
 		)
+		assertEquals("edited", repo.loadEntry(77).entry.text)
+		repo.deleteEntry(repo.getEntryDef(77))
 
-		assertEquals(EntryError.NONE, result.error)
-		assertFalse(fileSystem.exists(legacyPath))
-		assertTrue(fileSystem.exists(typeDir / "person~79~Old Timer.toml"))
-		assertEquals("edited", repo.loadEntry(79).entry.text)
+		assertFalse(fileSystem.exists(current))
+		assertEquals(entryToml(77, "Old Timer", "PERSON"), fileSystem.read(ignored) { readUtf8() })
 	}
 
 	@Test

@@ -125,7 +125,7 @@ class Migration4_5Test : BaseTest() {
 	fun `promotes current and legacy entry images and lists them in their entries`() {
 		val alice = writeEntry("person~1~Alice.toml", entry(1, "Alice"))
 		writeFile(typeDir(EntryType.PERSON) / "person~1~image.png", TestImages.png(1))
-		val castle = writeEntry("place-4-Castle.toml", entry(4, "Castle", EntryType.PLACE))
+		val castle = writeEntry("place~4~Castle.toml", entry(4, "Castle", EntryType.PLACE))
 		writeFile(typeDir(EntryType.PLACE) / "place-4-image.JPG", TestImages.jpeg(2))
 
 		migrate()

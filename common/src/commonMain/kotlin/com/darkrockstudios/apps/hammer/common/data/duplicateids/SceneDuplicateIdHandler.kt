@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.listScenePathsRecursively
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.isWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
@@ -29,11 +30,9 @@ internal class SceneDuplicateIdHandler(
 	override fun ids(): Set<Int> = files().mapTo(mutableSetOf()) { (_, name) -> name.id }
 
 	private fun files(): List<Pair<Path, SceneName>> {
-		val active = listRecursivelyOrEmpty(sceneDir)
-			.filter { path -> path.relativeTo(sceneDir).segments.none { it.startsWith(".") } }
+		val active = (if (fileSystem.exists(sceneDir)) fileSystem.listScenePathsRecursively(sceneDir) else emptyList())
 			.mapNotNull { path -> parseActive(path)?.let { path to it } }
 			.sortedBy { (path, _) -> path.name }
-			.toList()
 
 		val archived = fileSystem.listOrNull(archivedDir).orEmpty()
 			.mapNotNull { path -> parseArchived(path)?.let { path to it } }
@@ -101,24 +100,32 @@ internal class SceneDuplicateIdHandler(
 					.first { (_, candidate) -> !fileSystem.exists(candidate) }
 					.let { (order, candidate) -> nextOrder = order + 1; candidate }
 			} else {
-				targetDir / child.name
+				// A file Hammer doesn't read: kept, unless the target already has its exact copy.
+				if (isSameFile(child, targetDir / child.name)) continue
+				generateSequence(0) { it + 1 }
+					.map { targetDir / if (it == 0) child.name else "${child.name}.$it" }
+					.first { !fileSystem.exists(it) }
 			}
-			// Only a file Hammer doesn't read can collide; it goes with the discarded group.
-			if (fileSystem.exists(target)) continue
 
 			fileSystem.atomicMove(child, target)
 			moved[child.toHPath()] = target.toHPath()
-			if (name != null) dirty += name.id
-			dirty += sceneIdsWithin(target)
+			if (name != null) {
+				dirty += name.id
+				dirty += sceneIdsWithin(target)
+			}
 		}
 
 		fileSystem.deleteRecursively(path)
 		return Discarded(markDirty = dirty, moved = moved)
 	}
 
+	private fun isSameFile(a: Path, b: Path): Boolean =
+		fileSystem.metadata(a).isRegularFile && fileSystem.metadataOrNull(b)?.isRegularFile == true &&
+			readBytes(a) == readBytes(b)
+
 	private fun sceneIdsWithin(dir: Path): Set<Int> {
 		if (!fileSystem.metadata(dir).isDirectory) return emptySet()
-		return fileSystem.listRecursively(dir).mapNotNull { parseActive(it)?.id }.toSet()
+		return fileSystem.listScenePathsRecursively(dir).mapNotNull { parseActive(it)?.id }.toSet()
 	}
 
 	// Like SceneDatasource, a name without the scene extension is a group.
@@ -132,7 +139,6 @@ internal class SceneDuplicateIdHandler(
 
 	private fun parseActive(path: Path): SceneName? {
 		val match = SceneDatasource.SCENE_FILENAME_PATTERN.matchEntire(path.name)
-			?: SceneDatasource.LEGACY_SCENE_FILENAME_PATTERN.matchEntire(path.name)
 			?: return null
 		val id = match.groupValues[3].toIntOrNull() ?: return null
 		val isGroup = match.groupValues[4] != SceneDatasource.SCENE_FILENAME_EXTENSION
@@ -141,7 +147,6 @@ internal class SceneDuplicateIdHandler(
 
 	private fun parseArchived(path: Path): SceneName? {
 		val match = SceneDatasource.ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(path.name)
-			?: SceneDatasource.LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(path.name)
 			?: return null
 		val id = match.groupValues[2].toIntOrNull() ?: return null
 		return SceneName("", ProjectsRepository.decodeFromFilename(match.groupValues[1]), id, isGroup = false, archived = true)

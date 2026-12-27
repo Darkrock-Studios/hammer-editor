@@ -78,12 +78,12 @@ class Migration2_3(
 	 * in the new format).
 	 */
 	private fun nextEntryName(oldName: String): String? {
-		EncyclopediaDatasource.LEGACY_ENTRY_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
+		LEGACY_ENTRY_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
 			val (type, id) = Pair(m.groupValues[1], m.groupValues[2])
 			val name = canonicalName(m.groupValues[3]) ?: return null
 			return "$type~$id~$name.toml"
 		}
-		EncyclopediaDatasource.LEGACY_ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
+		EntryImagePromoter.LEGACY_ENTRY_IMAGE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
 			val (type, id, extension) = Triple(m.groupValues[1], m.groupValues[2], m.groupValues[3])
 			return "$type~$id~image.$extension"
 		}
@@ -95,7 +95,7 @@ class Migration2_3(
 	 * null if it doesn't match (e.g. a per-scene directory, or an already-migrated file).
 	 */
 	private fun nextDraftName(oldName: String): String? {
-		val m = SceneDraftsDatasource.LEGACY_DRAFT_FILENAME_PATTERN.matchEntire(oldName)
+		val m = LEGACY_DRAFT_FILENAME_PATTERN.matchEntire(oldName)
 			?: return null
 		val sceneId = m.groupValues[1]
 		val draftId = m.groupValues[2]
@@ -112,4 +112,10 @@ class Migration2_3(
 	 */
 	private fun canonicalName(rawName: String): String? =
 		ProjectsRepository.encodeForFilename(rawName).ifBlank { null }
+
+	private companion object {
+		// The old rules limited names to these characters, so `-` is unambiguously a delimiter.
+		val LEGACY_ENTRY_FILENAME_PATTERN = Regex("""([a-zA-Z]+)-(\d+)-([\d\p{L}+ _']+)\.toml""")
+		val LEGACY_DRAFT_FILENAME_PATTERN = Regex("""(\d+)-(\d+)-([\da-zA-Z _']+)-(\d+)\.md""")
+	}
 }

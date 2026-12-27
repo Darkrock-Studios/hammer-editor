@@ -1,11 +1,13 @@
 package repositories.scenedraft
 
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
+import com.darkrockstudios.apps.hammer.common.data.id.datasources.SceneDraftIdDatasource
 import com.darkrockstudios.apps.hammer.common.data.migrator.Migration2_3
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
@@ -14,11 +16,14 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.FileSystem
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.WINDOWS_FORBIDDEN_CHARACTERS
+import utils.WindowsPathFileSystem
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -65,9 +70,9 @@ class SceneDraftNameTest : BaseTest() {
 		every { clock.now() } returns Instant.fromEpochSeconds(1_700_000_000)
 	}
 
-	private fun createRepository(nextId: Int = 900): SceneDraftRepository {
+	private fun createRepository(nextId: Int = 900, fileSystem: FileSystem = ffs): SceneDraftRepository {
 		coEvery { idAllocator.claimNextId() } returns nextId
-		datasource = SceneDraftsDatasource(projectDef, ffs)
+		datasource = SceneDraftsDatasource(projectDef, fileSystem)
 		return SceneDraftRepository(projectDef, datasource, clock)
 	}
 
@@ -120,27 +125,58 @@ class SceneDraftNameTest : BaseTest() {
 		}
 
 	@Test
-	fun `a draft stored under the legacy filename is still listed, loaded and deleted`() = runTest {
-		val repo = createRepository()
-		val draftsDir = datasource.getDraftsDirectory().toOkioPath() / "1"
-		ffs.createDirectories(draftsDir)
-		val legacyPath = draftsDir / "1-901-Old Draft-1729285670.md"
-		ffs.write(legacyPath) { writeUtf8("legacy content") }
+	fun `a synced draft named with any Windows-forbidden character is stored on Windows`() = runTest {
+		val repo = createRepository(fileSystem = WindowsPathFileSystem(ffs))
+
+		WINDOWS_FORBIDDEN_CHARACTERS.forEachIndexed { index, char ->
+			val id = 920 + index
+			val name = "The ${char}Fall"
+
+			val def = repo.insertSyncDraft(
+				ApiProjectEntity.SceneDraftEntity(
+					id = id,
+					sceneId = 1,
+					created = Instant.fromEpochSeconds(1_700_000_000),
+					name = name,
+					content = "content $id",
+				)
+			)
+
+			assertNotNull(def)
+			assertEquals(name, repo.getDraftDef(id)?.draftName)
+			assertEquals("content $id", repo.loadDraftContent(def))
+		}
+	}
+
+	@Test
+	fun `a draft with a Windows-forbidden character in its name can change id on Windows`() = runTest {
+		assertNotNull(createRepository(nextId = 900).saveDraft(scene, "Chapter 3: The Fall?", "content"))
+		val repo = createRepository(fileSystem = WindowsPathFileSystem(ffs))
+
+		repo.reIdDraft(oldId = 900, newId = 901)
 
 		val def = repo.getDraftDef(901)
-		assertEquals(
-			DraftDef(
-				id = 901,
-				sceneId = 1,
-				draftTimestamp = Instant.fromEpochSeconds(1729285670),
-				draftName = "Old Draft",
-			),
-			def,
-		)
-		assertEquals("legacy content", repo.loadDraftContent(def!!))
+		assertNotNull(def)
+		assertEquals("Chapter 3: The Fall?", def.draftName)
+		assertEquals("content", repo.loadDraftContent(def))
+	}
 
+	@Test
+	fun `a draft with a pre-v3 filename is ignored and never touched`() = runTest {
+		val repo = createRepository(nextId = 901)
+		val draftsDir = datasource.getDraftsDirectory().toOkioPath() / "1"
+		ffs.createDirectories(draftsDir)
+		val ignored = draftsDir / "1-901-Old Draft-1700000000.md"
+		ffs.write(ignored) { writeUtf8("legacy content") }
+		assertNull(repo.getDraftDef(901))
+		assertFalse(SceneDraftIdDatasource(ffs).findIds(projectDef).contains(901))
+
+		val def = assertNotNull(repo.saveDraft(scene, "Old Draft", "content"))
+		assertEquals("content", repo.loadDraftContent(def))
 		assertTrue(repo.deleteDraft(901))
-		assertFalse(ffs.exists(legacyPath), "The legacy file must actually be deleted")
+
+		assertNull(repo.getDraftDef(901))
+		assertEquals("legacy content", ffs.read(ignored) { readUtf8() })
 	}
 
 	@Test
