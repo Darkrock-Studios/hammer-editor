@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import com.darkrockstudios.apps.hammer.*
@@ -619,6 +620,9 @@ internal fun AddTagCard(
 			value = draft,
 			onValueChange = onDraftChange,
 			singleLine = true,
+			autoFocus = true,
+			imeAction = ImeAction.Done,
+			onImeAction = onDone,
 			capitalization = KeyboardCapitalization.None,
 			autoCorrectEnabled = false,
 		)
