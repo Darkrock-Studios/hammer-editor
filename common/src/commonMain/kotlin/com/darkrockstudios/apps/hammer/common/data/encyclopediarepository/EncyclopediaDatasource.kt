@@ -51,10 +51,13 @@ class EncyclopediaDatasource(
 		val current = currentEntryPath(id, type, name)
 		if (fileSystem.exists(current)) return current
 
-		val legacy = dir / getLegacyEntryFilename(id, type, name)
-		if (fileSystem.exists(legacy)) return legacy
+		val legacyName = getLegacyEntryFilename(id, type, name)
+		if (legacyName != null) {
+			val legacy = dir / legacyName
+			if (fileSystem.exists(legacy)) return legacy
+		}
 
-		val misplaced = listEntryPaths().firstOrNull { it.name == current.name || it.name == legacy.name }
+		val misplaced = listEntryPaths().firstOrNull { it.name == current.name || it.name == legacyName }
 		if (misplaced != null) {
 			Napier.w("Entry $id lives at $misplaced, not in its ${type.text} directory")
 			return misplaced
@@ -267,9 +270,9 @@ class EncyclopediaDatasource(
 			}
 		}
 
-		private fun getLegacyEntryFilename(id: Int, type: EntryType, name: String): String {
-			return "${type.text}-$id-$name.toml"
-		}
+		/** Null when no legacy file could hold [name]. Windows throws on a path with characters it forbids. */
+		private fun getLegacyEntryFilename(id: Int, type: EntryType, name: String): String? =
+			"${type.text}-$id-$name.toml".takeIf { LEGACY_ENTRY_FILENAME_PATTERN.matches(it) }
 
 		private fun matchEntryFilename(fileName: String): MatchResult? =
 			ENTRY_FILENAME_PATTERN.matchEntire(fileName)

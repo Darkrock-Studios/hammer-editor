@@ -4,6 +4,7 @@ import ENCYCLOPEDIA_ONLY_PROJECT_NAME
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryError
+import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContent
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
@@ -16,10 +17,13 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
+import utils.WINDOWS_FORBIDDEN_CHARACTERS
+import utils.WindowsPathFileSystem
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -55,7 +59,7 @@ class EncyclopediaEntryNameTest : BaseTest() {
 		createProject(fileSystem, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
 	}
 
-	private fun createRepository(): EncyclopediaRepository {
+	private fun createRepository(fileSystem: FileSystem = this.fileSystem): EncyclopediaRepository {
 		datasource = EncyclopediaDatasource(
 			projectDef = projDef,
 			toml = toml,
@@ -134,6 +138,35 @@ class EncyclopediaEntryNameTest : BaseTest() {
 			assertFalse(path.name.contains('?'), "Filename must not contain a forbidden char")
 			assertEquals("text", repo.loadEntry(50).entry.text)
 		}
+
+	@Test
+	fun `a synced entry named with any Windows-forbidden character is stored on Windows`() = runTest {
+		val repo = createRepository(WindowsPathFileSystem(fileSystem))
+
+		WINDOWS_FORBIDDEN_CHARACTERS.forEachIndexed { index, char ->
+			val id = 200 + index
+			val name = "The ${char}Fall"
+
+			val result = repo.storeSyncedEntry(
+				EntryContent(id = id, name = name, type = EntryType.PERSON, text = "text $id", tags = emptySet())
+			)
+
+			assertEquals(EntryError.NONE, result.error)
+			assertEquals(name, repo.getEntryDef(id).name)
+			assertEquals("text $id", repo.loadEntry(id).entry.text)
+		}
+	}
+
+	@Test
+	fun `an entry with a Windows-forbidden character in its name can change id on Windows`() = runTest {
+		create(createRepository(), "Chapter 3: The Fall?", id = 50)
+		val repo = createRepository(WindowsPathFileSystem(fileSystem))
+
+		repo.reIdEntry(oldId = 50, newId = 51)
+
+		assertEquals("Chapter 3: The Fall?", repo.getEntryDef(51).name)
+		assertEquals("text", repo.loadEntry(51).entry.text)
+	}
 
 	@Test
 	fun `an entry stored under the legacy filename is still found, read and deleted`() = runTest {

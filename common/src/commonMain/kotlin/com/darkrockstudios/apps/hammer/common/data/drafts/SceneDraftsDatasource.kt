@@ -33,8 +33,8 @@ class SceneDraftsDatasource(
 		val current = dir / getFilename(draftDef)
 		if (fileSystem.exists(current)) return current.toHPath()
 
-		val legacy = dir / getLegacyFilename(draftDef)
-		return (if (fileSystem.exists(legacy)) legacy else current).toHPath()
+		val legacy = getLegacyFilename(draftDef)?.let { dir / it }
+		return (if (legacy != null && fileSystem.exists(legacy)) legacy else current).toHPath()
 	}
 
 	fun getSceneIdsThatHaveDrafts(): List<Int> {
@@ -243,9 +243,11 @@ class SceneDraftsDatasource(
 		return sceneDrafts.toHPath()
 	}
 
-	private fun getLegacyFilename(draftDef: DraftDef): String {
+	/** Null when no legacy file could hold the name. Windows throws on a path with characters it forbids. */
+	private fun getLegacyFilename(draftDef: DraftDef): String? {
 		val timestamp = draftDef.draftTimestamp.epochSeconds
 		return "${draftDef.sceneId}-${draftDef.id}-${draftDef.draftName}-$timestamp.md"
+			.takeIf { LEGACY_DRAFT_FILENAME_PATTERN.matches(it) }
 	}
 
 	companion object {

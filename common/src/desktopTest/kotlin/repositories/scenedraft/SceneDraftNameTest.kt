@@ -1,6 +1,7 @@
 package repositories.scenedraft
 
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
@@ -14,11 +15,14 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.FileSystem
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.WINDOWS_FORBIDDEN_CHARACTERS
+import utils.WindowsPathFileSystem
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -65,9 +69,9 @@ class SceneDraftNameTest : BaseTest() {
 		every { clock.now() } returns Instant.fromEpochSeconds(1_700_000_000)
 	}
 
-	private fun createRepository(nextId: Int = 900): SceneDraftRepository {
+	private fun createRepository(nextId: Int = 900, fileSystem: FileSystem = ffs): SceneDraftRepository {
 		coEvery { idAllocator.claimNextId() } returns nextId
-		datasource = SceneDraftsDatasource(projectDef, ffs)
+		datasource = SceneDraftsDatasource(projectDef, fileSystem)
 		return SceneDraftRepository(projectDef, datasource, clock)
 	}
 
@@ -118,6 +122,43 @@ class SceneDraftNameTest : BaseTest() {
 
 			assertEquals(name, repo.getDraftDef(def.id)?.draftName)
 		}
+
+	@Test
+	fun `a synced draft named with any Windows-forbidden character is stored on Windows`() = runTest {
+		val repo = createRepository(fileSystem = WindowsPathFileSystem(ffs))
+
+		WINDOWS_FORBIDDEN_CHARACTERS.forEachIndexed { index, char ->
+			val id = 920 + index
+			val name = "The ${char}Fall"
+
+			val def = repo.insertSyncDraft(
+				ApiProjectEntity.SceneDraftEntity(
+					id = id,
+					sceneId = 1,
+					created = Instant.fromEpochSeconds(1_700_000_000),
+					name = name,
+					content = "content $id",
+				)
+			)
+
+			assertNotNull(def)
+			assertEquals(name, repo.getDraftDef(id)?.draftName)
+			assertEquals("content $id", repo.loadDraftContent(def))
+		}
+	}
+
+	@Test
+	fun `a draft with a Windows-forbidden character in its name can change id on Windows`() = runTest {
+		assertNotNull(createRepository(nextId = 900).saveDraft(scene, "Chapter 3: The Fall?", "content"))
+		val repo = createRepository(fileSystem = WindowsPathFileSystem(ffs))
+
+		repo.reIdDraft(oldId = 900, newId = 901)
+
+		val def = repo.getDraftDef(901)
+		assertNotNull(def)
+		assertEquals("Chapter 3: The Fall?", def.draftName)
+		assertEquals("content", repo.loadDraftContent(def))
+	}
 
 	@Test
 	fun `a draft stored under the legacy filename is still listed, loaded and deleted`() = runTest {
