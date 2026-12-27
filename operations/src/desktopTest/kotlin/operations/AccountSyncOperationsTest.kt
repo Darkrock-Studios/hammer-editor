@@ -141,6 +141,19 @@ class AccountSyncOperationsTest {
 	}
 
 	@Test
+	fun `a login that needs a sign-in code is refused and abandoned`() = runTest {
+		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns
+			ServerSetupResult.MfaRequired(mockk(relaxed = true))
+
+		val refused = assertFailsWith<OperationException> {
+			dispatch("account.login", "url" to JsonPrimitive("hammer.ink"), "email" to JsonPrimitive("a@b.c"), "password" to JsonPrimitive("x"))
+		}
+
+		assertEquals(OperationException.Kind.InvalidInput, refused.kind)
+		verify { account.abandonSetup() }
+	}
+
+	@Test
 	fun `login passes the host and scheme separately`() = runTest {
 		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns ServerSetupResult.Success
 
