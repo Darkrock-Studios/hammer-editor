@@ -1,6 +1,5 @@
 package com.darkrockstudios.apps.hammer.desktop.aboutlibraries
 
-import androidx.compose.ui.res.useResource
 import com.darkrockstudios.apps.hammer.common.util.LibraryInfoProvider
 import com.mikepenz.aboutlibraries.Libs
 
@@ -10,9 +9,11 @@ class DesktopLibraryInfoProvider : LibraryInfoProvider {
 		return Libs.Builder().withJson(json).build()
 	}
 
+	// Compose's useResource needs a context class loader, which the native macOS UI thread lacks.
 	private fun readJson(): String {
-		return useResource("aboutlibraries.json") {
-			it.bufferedReader().readText()
+		val stream = checkNotNull(javaClass.getResourceAsStream("/aboutlibraries.json")) {
+			"aboutlibraries.json is missing from the app's resources"
 		}
+		return stream.bufferedReader().use { it.readText() }
 	}
 }
