@@ -37,8 +37,8 @@ class RuntimePlugins(
 	private val locale: String? = null,
 	/** Where plugins' secret settings are kept; without one, commands see them empty. */
 	private val secrets: SecretDatasource? = null,
-	/** The app's whole heap; a plugin whose memory limit is larger is refused. Null where there is none to read. */
-	private val heapBytes: Long? = hostHeapBytes,
+	/** The app's whole heap, or what stands in for it; a plugin whose memory limit is larger is refused. */
+	private val heapBytes: Long = hostHeapBytes,
 ) : PluginInstaller {
 	private val packages = directory / PACKAGES_DIRECTORY
 	private val stateFile = directory / STATE_FILE
@@ -148,7 +148,7 @@ class RuntimePlugins(
 			size = fileSystem.metadataOrNull(packagePath(id))?.size,
 			translations = plugin?.translations?.keys.orEmpty(),
 			turnedOffAfterCrash = state.turnedOffAfterCrash,
-			hostHeapMib = plugin?.manifest?.takeIf { heapRefusal(it) != null }?.let { heapBytes?.div(MIB) },
+			hostHeapMib = plugin?.manifest?.takeIf { heapRefusal(it) != null }?.let { heapBytes / MIB },
 		)
 	}
 
@@ -170,7 +170,7 @@ class RuntimePlugins(
 	 * plugin would fail partway through its first large call instead.
 	 */
 	private fun heapRefusal(manifest: PluginManifest): String? {
-		val heapMib = (heapBytes ?: return null) / MIB
+		val heapMib = heapBytes / MIB
 		val needed = manifest.limits.memory
 		return if (needed > heapMib) {
 			"'${manifest.name}' needs up to $needed MB of memory, more than this device gives Hammer ($heapMib MB)"
@@ -189,6 +189,9 @@ class RuntimePlugins(
 		val id = plugin.manifest.id
 		val granted = plugin.manifest.permissions.operations
 		registry?.let { live -> refused { live.validate(plugin.toWasmPlugin(granted.toSet())) } }
+		// With no package here, any secrets were left by a deleted Hammer, as iOS's Keychain outlives the app. The
+		// package tells, not the state, which reads as empty when it cannot be read.
+		if (!fileSystem.exists(packagePath(id))) settingsDatasource().removeSecrets(id)
 
 		fileSystem.createDirectories(packages)
 		val staging = packages / "$id.$STAGING_EXTENSION"
@@ -251,11 +254,12 @@ class RuntimePlugins(
 	 * installed again.
 	 */
 	fun uninstall(id: String) = changes.withLock {
+		// First, so when they cannot be removed the plugin stays listed, to uninstall again.
+		settingsDatasource().removeSecrets(id)
 		registry?.remove(id)
 		updateState { it - id }
 		fileSystem.delete(packagePath(id), mustExist = false)
 		cache(id).clear()
-		settingsDatasource().removeSecrets(id)
 	}
 
 	/** Brings [live] in line with [id]'s [state]: its plugin added, replacing any before, or removed. */

@@ -52,14 +52,16 @@ class PluginTranslation(
 		fun parse(text: String): PluginTranslation = toml.decodeFromString(serializer(), text)
 
 		/**
-		 * The translations for [locale], most specific first: its exact tag, then its language alone.
+		 * The translations for [locale], most specific first: its exact tag, then it without each subtag from
+		 * the end, so `zh-Hant-TW` finds `zh-Hant`, then `zh`.
 		 * Tags match ignoring case, and `_` as `-`.
 		 */
 		fun forLocale(translations: Map<String, PluginTranslation>, locale: String?): List<PluginTranslation> {
 			if (locale.isNullOrBlank()) return emptyList()
-			val wanted = normalized(locale)
 			val byTag = translations.mapKeys { (tag, _) -> normalized(tag) }
-			return listOfNotNull(byTag[wanted], byTag[wanted.substringBefore('-')].takeIf { '-' in wanted })
+			return generateSequence(normalized(locale)) { tag -> tag.substringBeforeLast('-', "").ifEmpty { null } }
+				.mapNotNull(byTag::get)
+				.toList()
 		}
 
 		fun normalized(tag: String) = tag.replace('_', '-').lowercase()

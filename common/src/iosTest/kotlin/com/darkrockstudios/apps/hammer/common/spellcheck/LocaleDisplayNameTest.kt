@@ -5,6 +5,8 @@ import com.darkrockstudios.apps.hammer.common.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import platform.Foundation.NSLocale
+import platform.Foundation.preferredLanguages
 
 class LocaleDisplayNameTest {
 
@@ -21,5 +23,11 @@ class LocaleDisplayNameTest {
 	fun deviceLocaleResolver_returnsALanguage() {
 		val language = DeviceLocaleResolver().getCurrentLocale().language
 		assertTrue(language != null && language.isNotBlank())
+	}
+
+	@Test
+	fun deviceLocaleResolver_keepsTheRegionAndScript() {
+		val preferred = Locale.forLanguageTag(NSLocale.preferredLanguages.first() as String)
+		assertEquals(preferred, DeviceLocaleResolver().getCurrentLocale())
 	}
 }

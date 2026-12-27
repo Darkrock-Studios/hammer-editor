@@ -47,16 +47,27 @@ class EncryptedSharedPrefsSecretDatasource internal constructor(
 		null
 	}
 
-	override fun put(key: String, value: String) {
+	override fun put(key: String, value: String) = changing("save secret '$key'") {
 		val editor = prefs.edit()
 		if (value.isEmpty()) editor.remove(key) else editor.putString(key, value)
 		editor.apply()
 	}
 
-	override fun removeAll(prefix: String) {
+	override fun removeAll(prefix: String) = changing("remove the secrets under '$prefix'") {
 		val editor = prefs.edit()
 		prefs.all.keys.filter { it.startsWith(prefix) }.forEach(editor::remove)
 		editor.apply()
+	}
+
+	// Opening the store throws GeneralSecurityException, and using it SecurityException.
+	private inline fun changing(what: String, block: () -> Unit) {
+		try {
+			block()
+		} catch (e: GeneralSecurityException) {
+			throw IOException("The secret store could not $what: ${e.message}", e)
+		} catch (e: SecurityException) {
+			throw IOException("The secret store could not $what: ${e.message}", e)
+		}
 	}
 
 	companion object {
