@@ -3,7 +3,7 @@
 	<string name="project_select_nav_story_ideas">Story ideas</string>
 	<string name="project_select_nav_story_ideas_short">IDEE</string>
 	<string name="ideas_header_meta">%1$d IDEEN · %2$d TAGS</string>
-	<string name="ideas_list_empty">Noch keine Story-Ideen. Halten Sie Ihren ersten Geistesblitz fest.</string>
+	<string name="ideas_list_empty">Noch keine Story-Ideen. Halten Deinen ersten Geistesblitz fest.</string>
 	<string name="ideas_list_empty_archived">Keine archivierten Ideen.</string>
 	<string name="ideas_load_failed_label">COULDN'T READ IDEAS</string>
 	<string name="ideas_load_failed_message">Hammer couldn't read your ideas folder, so this list may be out of date or incomplete. Check that the folder exists and is accessible.</string>
