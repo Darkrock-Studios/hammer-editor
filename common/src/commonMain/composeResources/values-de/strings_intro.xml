@@ -5,9 +5,9 @@
 	<string name="intro_structure_title">In Szenen schreiben</string>
 	<string name="intro_structure_body">Unterteile Deine Geschichte in Szenen und sammle sie in Kapiteln. Umstellen der Handlung? Ziehe Szenen herum, um sie neu zu ordnen.</string>
 	<string name="intro_world_title">Erschaffe Deine Welt</string>
-	<string name="intro_world_body">Führe ein Lexikon Deiner Charaktere, Orte und Dinge, mit Notizen und Zeitleisten nebeneinander. Deine Szenen werden Verweise auf Einträge in Ihrer Enzyklopädie erkennen, sodass Du immer weist, wer wo erscheint.</string>
+	<string name="intro_world_body">Führe ein Lexikon Deiner Charaktere, Orte und Dinge, mit Notizen und Zeitleisten nebeneinander. Deine Szenen werden Verweise auf Einträge in Deinem Lexikon erkennen, sodass Du immer weißt, wer wo erscheint.</string>
 	<string name="intro_files_title">Deine Dateien, Deine Geschichte</string>
-	<string name="intro_files_body">Projekte sind reine Textdateien in normalen Ordnern auf Ihrer eigenen Festplatte. Hammer funktioniert offline und Du kannst sie öffnen, kopieren oder sichern wie Du möchtes. Keine Begrenzung.</string>
+	<string name="intro_files_body">Projekte sind reine Textdateien in normalen Ordnern auf Deiner eigenen Festplatte. Hammer funktioniert offline und Du kannst sie öffnen, kopieren oder sichern wie Du möchtest. Keine Begrenzung.</string>
 	<string name="intro_anywhere_title">Überall schreiben</string>
 	<string name="intro_anywhere_body">Hammer läuft auf Android, Desktop und iOS. Schalte die Synchronisierung ein, wenn Du möchtest, und mache auf Deinem Handy weiter, wo Du auf Deinem Laptop aufgehört hast.</string>
 	<string name="intro_example_title">Erst einmal umsehen</string>
