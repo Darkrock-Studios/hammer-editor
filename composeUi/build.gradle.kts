@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -163,6 +164,10 @@ kover {
 			}
 		}
 	}
+}
+
+tasks.named<Test>("desktopTest") {
+	testLogging.exceptionFormat = TestExceptionFormat.FULL
 }
 
 apply(from = "crowdin-screenshots.gradle.kts")
