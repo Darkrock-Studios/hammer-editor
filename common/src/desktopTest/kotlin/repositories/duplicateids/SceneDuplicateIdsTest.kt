@@ -142,6 +142,29 @@ class SceneDuplicateIdsTest : RationalizerTestBase() {
 	}
 
 	@Test
+	fun `Discarding a group keeps ignored folders whose names are taken`() = runTest {
+		write("scenes/0~Part~3/5-Old-99/0~Kept~40.md", "Kept")
+		write("scenes/0~Part~3/6-Mixed-98/0~Kept~41.md", "Kept")
+		write("scenes/1~Part Copy~3/5-Old-99/0~Lost~42.md", "Lost")
+		write("scenes/1~Part Copy~3/6-Mixed-98", "A file")
+		write("scenes/1~Part Copy~3/7-Alone-97.md", "Alone")
+		val set = onlySet(DuplicateIdKind.Scene)
+
+		rationalizer.resolve(set, keep = setOf(set.inUse.path), claimId = noIds)
+
+		assertEquals(
+			listOf(
+				"0~Part~3/5-Old-99.1/0~Lost~42.md",
+				"0~Part~3/5-Old-99/0~Kept~40.md",
+				"0~Part~3/6-Mixed-98.1",
+				"0~Part~3/6-Mixed-98/0~Kept~41.md",
+				"0~Part~3/7-Alone-97.md",
+			),
+			filesIn("scenes"),
+		)
+	}
+
+	@Test
 	fun `Scanning an empty project creates no directories`() = runTest {
 		rationalizer.resolveSafeDuplicates()
 
