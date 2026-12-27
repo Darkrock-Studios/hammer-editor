@@ -174,16 +174,17 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
-	fun `Clearing all sync baselines resets each project but keeps its id`() = scope.runTest {
+	fun `Clearing all sync baselines keeps each project's id and conflict baselines`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		val repo = projectsRepository()
 		val projectId = repo.listedProjectId(projectDef)
 		seedBaseline()
 
-		// A server change: whatever the project is uploaded to next has never seen it.
+		// The next server may be the same one, so an edit made until then must still conflict-check.
 		repo.clearAllSyncBaselines()
 
-		assertEquals(emptyMap(), readJournal().syncedHashes)
+		assertEquals(seededJournal.syncedHashes, readJournal().syncedHashes)
+		assertEquals(seededJournal.dirty, readJournal().dirty)
 		assertEquals(Instant.DISTANT_PAST, readJournal().lastSync)
 		assertNull(storedProjectData().lastSyncedHash)
 		assertEquals(ProjectData(authorName = "Author"), storedProjectData().data)

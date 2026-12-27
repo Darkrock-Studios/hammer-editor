@@ -380,7 +380,7 @@ class TimeLineRepository(
 	}
 
 	private suspend fun markForSynchronization(originalEvent: TimeLineEvent) {
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(originalEvent.id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(originalEvent.id)) {
 			syncJournal.markEntityAsDirty(originalEvent.id)
 		}
 	}

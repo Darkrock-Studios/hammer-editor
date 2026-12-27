@@ -147,7 +147,7 @@ class EncyclopediaRepository(
 	}
 
 	private suspend fun markForSynchronization(entryDef: EntryDef) {
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(entryDef.id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(entryDef.id)) {
 			syncJournal.markEntityAsDirty(entryDef.id)
 		}
 	}

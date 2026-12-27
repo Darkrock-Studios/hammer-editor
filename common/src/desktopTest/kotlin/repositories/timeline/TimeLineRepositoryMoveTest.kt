@@ -72,7 +72,7 @@ class TimeLineRepositoryMoveTest : BaseTest() {
 		every { globalSettingsRepo.globalSettingsUpdates } returns globalSettingsFlow
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		lifecycleCallbacks = mutableListOf()
 
@@ -320,7 +320,7 @@ class TimeLineRepositoryMoveTest : BaseTest() {
 
 	private fun dirtyIdsCollector(): MutableList<Int> {
 		val dirty = mutableListOf<Int>()
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(capture(dirty)) } returns Unit
 		return dirty

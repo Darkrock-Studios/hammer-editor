@@ -129,7 +129,7 @@ class SceneEditorRepositoryTestSimple : BaseTest() {
 		)
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		setupKoin()
 		sceneDatasource = SceneDatasource(projectDef, ffs)

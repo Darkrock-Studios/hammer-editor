@@ -137,7 +137,7 @@ class SceneEditorRepositoryOtherTest : BaseTest() {
 		statisticsRepository = mockk(relaxed = true)
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		//coEvery { projectSynchronizer.recordIdDeletion(any()) } just Runs
 
 		projectsRepo = mockk()

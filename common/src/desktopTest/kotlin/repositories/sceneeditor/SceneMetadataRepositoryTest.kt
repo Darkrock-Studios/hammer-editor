@@ -78,7 +78,7 @@ class SceneMetadataRepositoryTest : BaseTest() {
 				dataVersion = 1,
 			)
 		)
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 
@@ -175,7 +175,7 @@ class SceneMetadataRepositoryTest : BaseTest() {
 			)
 		)
 		coEvery { projectMetadataDatasource.loadMetadata(any()) } returns projectMetadata
-		coEvery { syncJournal.isServerSynchronized() } returns true
+		coEvery { syncJournal.recordsChanges() } returns true
 
 		val projDef = getProject1Def()
 		createProject(ffs, PROJECT_1_NAME)

@@ -394,10 +394,29 @@ class ClientSceneSynchronizer(
 
 	override fun getEntityType() = EntityType.Scene
 
+	/** The groups in [ids], each after the groups inside it. */
+	fun groupsInnermostFirst(ids: Set<Int>): List<Int> = groupNodes()
+		.filter { it.value.id in ids }
+		.sortedByDescending { sceneEditorRepository.rawTree.getBranch(it).size }
+		.map { it.value.id }
+
+	/** The groups in [groupIds] that hold one of [ids], at any depth. */
+	fun groupsHolding(ids: Set<Int>, groupIds: Set<Int>): Set<Int> = groupNodes()
+		.filter { group -> group.value.id in groupIds && group.any { it !== group && it.value.id in ids } }
+		.map { it.value.id }
+		.toSet()
+
+	private fun groupNodes() = sceneEditorRepository.rawTree.root().filter { it.value.type == SceneItem.Type.Group }
+
 	override suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
 		val sceneItem = sceneEditorRepository.getSceneItemFromId(id)
 		if (sceneItem != null) {
-			if (sceneEditorService.deleteScene(sceneItem, detachTimeline = false)) {
+			val deleted = if (sceneItem.type == SceneItem.Type.Group) {
+				sceneEditorService.deleteGroup(sceneItem)
+			} else {
+				sceneEditorService.deleteScene(sceneItem, detachTimeline = false)
+			}
+			if (deleted) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))

@@ -79,7 +79,7 @@ class SceneEditorRepositoryLoadTest : BaseTest() {
 		statisticsRepository = mockk()
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		projectsRepo = mockk()
 		every { projectsRepo.getProjectsDirectory() } returns

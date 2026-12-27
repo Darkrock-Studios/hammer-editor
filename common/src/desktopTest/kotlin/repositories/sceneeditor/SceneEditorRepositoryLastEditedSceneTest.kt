@@ -65,7 +65,7 @@ class SceneEditorRepositoryLastEditedSceneTest : BaseTest() {
 		statisticsRepository = mockk(relaxed = true)
 		projectMetadataDatasource = ProjectMetadataDatasource(ffs, toml)
 
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 	}

@@ -78,7 +78,7 @@ class IdAllocatorTest : BaseTest() {
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		setupForProject(getProjectDef(PROJECT_EMPTY_NAME))
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		idAllocator = IdAllocator(getProjectDef(PROJECT_EMPTY_NAME))
 		idAllocator.findNextId()
@@ -92,7 +92,7 @@ class IdAllocatorTest : BaseTest() {
 		createProject(ffs, PROJECT_1_NAME)
 		setupForProject(getProjectDef(PROJECT_1_NAME))
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		idAllocator = IdAllocator(getProject1Def())
 		idAllocator.findNextId()
@@ -106,7 +106,7 @@ class IdAllocatorTest : BaseTest() {
 		setupForProject(getProjectDef(PROJECT_1_NAME))
 
 		// Last real ID is 7 in "Test Project 1"
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.deletedIds() } returns setOf(8)
 
 		idAllocator = IdAllocator(getProject1Def())
@@ -122,7 +122,7 @@ class IdAllocatorTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		setupForProject(projDef)
 
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 
 		idAllocator = IdAllocator(projDef)
 		idAllocator.findNextId()

@@ -99,7 +99,7 @@ class ProjectSpellCheckSessionWordsTest : BaseTest() {
 		)
 		coEvery { globalSettingsDatasource.storeSettings(any()) } just Runs
 		coEvery { serverSettingsDatasource.loadServerSettings(any()) } returns null
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		coEvery { idAllocator.claimNextId() } answers { nextId++ }
 
 		val syncJournalDatasource = mockk<SyncJournalDatasource>(relaxed = true)

@@ -903,6 +903,63 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `deleteEntityLocal - deletes a group as a group`() = runTest {
+		val group = item(3, SceneItem.Type.Group)
+		val logs = mutableListOf<SyncLogMessage>()
+		every { sceneEditorRepository.getSceneItemFromId(3) } returns group
+		coEvery { sceneEditorService.deleteGroup(group) } returns true
+
+		defaultSceneSynchronizer().deleteEntityLocal(3, onLog = { logs.add(it) })
+
+		coVerify(exactly = 1) { sceneEditorService.deleteGroup(group) }
+		assertEquals(SyncLogLevel.INFO, logs.single().level)
+	}
+
+	@Test
+	fun `deleteEntityLocal - logs an error when a group cannot be deleted`() = runTest {
+		val group = item(3, SceneItem.Type.Group)
+		val logs = mutableListOf<SyncLogMessage>()
+		every { sceneEditorRepository.getSceneItemFromId(3) } returns group
+		coEvery { sceneEditorService.deleteGroup(group) } returns false
+
+		defaultSceneSynchronizer().deleteEntityLocal(3, onLog = { logs.add(it) })
+
+		assertEquals(SyncLogLevel.ERROR, logs.single().level)
+	}
+
+	@Test
+	fun `groupsInnermostFirst - lists only the asked groups, inner before outer`() {
+		plantNestedGroups()
+
+		assertEquals(listOf(3, 2, 1), defaultSceneSynchronizer().groupsInnermostFirst(setOf(1, 2, 3, 10, 99)))
+	}
+
+	@Test
+	fun `groupsHolding - finds the asked groups above an id at any depth`() {
+		plantNestedGroups()
+		val sync = defaultSceneSynchronizer()
+
+		assertEquals(setOf(1, 3), sync.groupsHolding(ids = setOf(10), groupIds = setOf(1, 3, 4)))
+		assertEquals(emptySet(), sync.groupsHolding(ids = setOf(3), groupIds = setOf(3)))
+	}
+
+	private fun item(id: Int, type: SceneItem.Type) =
+		SceneItem(projectDef = def, type = type, id = id, name = "Item $id", order = 0)
+
+	/** Groups 1 > 2 > 3 with scene 10 in the innermost, and the empty group 4 beside them. */
+	private fun plantNestedGroups() {
+		var parent = rootNode
+		for (id in 1..3) {
+			val node = TreeNode(item(id, SceneItem.Type.Group))
+			parent.addChild(node)
+			parent = node
+		}
+		parent.addChild(TreeNode(item(10, SceneItem.Type.Scene)))
+		rootNode.addChild(TreeNode(item(4, SceneItem.Type.Group)))
+		every { sceneEditorRepository.rawTree } returns tree
+	}
+
+	@Test
 	fun `deleteEntityLocal - falls back to deleting an archived scene`() = runTest {
 		val sceneId = 2
 		val archivedItem = SceneItem(

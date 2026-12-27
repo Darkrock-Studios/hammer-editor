@@ -28,6 +28,7 @@ class FetchLocalDataOperation(
 		return try {
 			state as InitialSyncOperationState
 
+			syncJournal.recordUntrackedIds()
 			val loadedSyncData = syncJournal.loadSyncData()
 			val entityState = if (state.onlyNew) {
 				null

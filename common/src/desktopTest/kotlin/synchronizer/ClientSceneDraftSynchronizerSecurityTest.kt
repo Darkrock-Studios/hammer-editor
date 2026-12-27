@@ -212,7 +212,7 @@ class ClientSceneDraftSynchronizerSecurityTest : BaseTest() {
 
 	@Test
 	fun `storing a downloaded draft does not mark it for upload`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 
 		newSynchronizer().storeEntity(draftEntity("n".repeat(ProjectNameValidator.MAX_LENGTH + 1)), "sync", {})

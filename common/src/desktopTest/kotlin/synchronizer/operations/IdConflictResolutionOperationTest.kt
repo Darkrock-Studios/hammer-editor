@@ -302,6 +302,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		clientData: ProjectSynchronizationData,
 		serverLastId: Int,
 		collatedDirty: List<EntityOriginalState> = emptyList(),
+		serverDeletedIds: Set<Int> = emptySet(),
 	): IdConflictResolutionState {
 		val state = CollateIdsState(
 			onlyNew = false,
@@ -312,11 +313,11 @@ class IdConflictResolutionOperationTest : BaseTest() {
 				lastSync = Instant.fromEpochSeconds(1234567),
 				lastId = serverLastId,
 				idSequence = emptyList(),
-				deletedIds = emptySet(),
+				deletedIds = serverDeletedIds,
 			),
 			collatedIds = CollateIdsState.CollatedIds(
-				combinedDeletions = emptySet(),
-				serverDeletedIds = emptySet(),
+				combinedDeletions = serverDeletedIds,
+				serverDeletedIds = serverDeletedIds,
 				newlyDeletedIds = emptySet(),
 				dirtyEntities = collatedDirty.toMutableList(),
 			),
@@ -429,6 +430,59 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		assertEquals(listOf(14, 15, 16, 13), data.newClientIds)
 		assertEquals(mapOf(13 to "synced-13"), data.clientSyncData.syncedHashes)
+	}
+
+	@Test
+	fun `A restored project keeps an entity the server deleted as a new one`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(5) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(5, 13) } coAnswers {
+			coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(5) } returns false
+			emptySet()
+		}
+		val restored = newIdsData(12).copy(newIds = emptyList(), verifyAllEntities = true)
+
+		val data = runResolution(op, restored, serverLastId = 12, serverDeletedIds = setOf(5, 6))
+
+		assertEquals(listOf(13), data.newClientIds)
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.deleteEntityLocal(any(), any()) }
+	}
+
+	@Test
+	fun `A deleted group that holds a new scene is kept as a new one`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 13
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(5) } returns true
+		every { mockSynchronizers.sceneSynchronizer.groupsHolding(setOf(13), setOf(5)) } returns setOf(5)
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(5, 14) } coAnswers {
+			coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(5) } returns false
+			emptySet()
+		}
+
+		val data = runResolution(op, newIdsData(13), serverLastId = 12, serverDeletedIds = setOf(5))
+
+		assertEquals(setOf(13, 14), data.newClientIds.toSet())
+	}
+
+	@Test
+	fun `Groups the server deleted are left for finalize`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		listOf(5, 6).forEach { coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(it) } returns true }
+		every { mockSynchronizers.sceneSynchronizer.groupsInnermostFirst(setOf(5, 6)) } returns listOf(5)
+		coEvery { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(any(), any()) } just Runs
+
+		runResolution(op, newIdsData(12).copy(newIds = emptyList()), serverLastId = 12, serverDeletedIds = setOf(5, 6))
+
+		coVerify(exactly = 1) { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(6, any()) }
+		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(5, any()) }
 	}
 
 	private fun newIdsData(vararg ids: Int) = ProjectSynchronizationData(

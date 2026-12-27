@@ -103,7 +103,7 @@ class TimelineServiceTest : BaseTest() {
 		nextId = 100
 		coEvery { idAllocator.claimNextId() } answers { nextId++ }
 		coEvery { idAllocator.findNextId() } just Runs
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
@@ -1300,7 +1300,7 @@ class TimelineServiceTest : BaseTest() {
 				milestone = true,
 			)
 		).event()
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 
 		val moved = service.moveToTimeline(event.id, backstory.id).event()
 
@@ -1427,7 +1427,7 @@ class TimelineServiceTest : BaseTest() {
 		service.datedStory()
 		val loose = service.createTimeline("Loose").def()
 		val event = service.createEvent(TimelineEventDraft(title = "Storm", start = date("year" to 2))).event()
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		var seen: TimeLineEvent? = null
 
 		val moved = service.moveToTimeline(event.id, loose.id) {

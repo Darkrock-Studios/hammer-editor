@@ -114,7 +114,7 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		super.setup()
 		MockKAnnotations.init(this, relaxUnitFun = true)
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		fileSystem = FakeFileSystem()
 		toml = createTomlSerializer()
@@ -347,7 +347,7 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 
 	@Test
 	fun `storeEntity does not mark a downloaded entry for upload`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		val sync = newSynchronizer()
 		val serverEntity = sync.createEntityForId(entry1().id).copy(text = "Server-updated text")

@@ -56,7 +56,7 @@ class SceneOrderRescanTest : BaseTest() {
 		val projectDef = getProjectDef(PROJECT_1_NAME)
 		val toml = createTomlSerializer()
 		val syncJournal: SyncJournal = mockk(relaxed = true)
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		val idAllocator: IdAllocator = mockk(relaxed = true)
 		coEvery { idAllocator.claimNextId() } returnsMany (100..400).toList()
 

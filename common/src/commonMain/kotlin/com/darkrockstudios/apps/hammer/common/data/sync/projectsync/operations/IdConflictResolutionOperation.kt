@@ -33,11 +33,16 @@ class IdConflictResolutionOperation(
 
 		state as CollateIdsState
 
+		val keptIds = findKeptIds(state)
+		// Journaled first, so a retry of a sync that stops partway still treats them as new.
+		keptIds.forEach { syncJournal.recordNewId(it) }
+		val clientSyncData = state.clientSyncData.copy(newIds = (state.clientSyncData.newIds + keptIds).distinct())
+
 		// Resolve ID conflicts
 		val changes = mutableListOf<EntityIdChange>()
 		val resolvedClientSyncData = try {
 			handleIdConflicts(
-				state.clientSyncData,
+				clientSyncData,
 				state.serverSyncData,
 				state.collatedIds.rewrittenIds,
 				state.collatedIds.dirtyEntities,
@@ -57,8 +62,11 @@ class IdConflictResolutionOperation(
 			).max()
 		val newClientIds = resolvedClientSyncData.newIds
 
-		// Handle IDs newly deleted on server
-		for (id in state.collatedIds.serverDeletedIds) {
+		// Handle IDs newly deleted on server. Groups wait for finalize: they may still hold scenes that
+		// the transfer has yet to move out.
+		val groupIds = entitySynchronizers.sceneSynchronizer
+			.groupsInnermostFirst(state.serverSyncData.deletedIds).toSet()
+		for (id in state.collatedIds.serverDeletedIds - groupIds) {
 			deleteEntityLocal(id, onLog)
 			yield()
 		}
@@ -72,6 +80,24 @@ class IdConflictResolutionOperation(
 		)
 
 		return CResult.success(newState)
+	}
+
+	/**
+	 * Entities deleted on the server that are kept here as new ones: every one in a restored project or
+	 * under a rebuilt journal, where the deletion may be what the user is undoing or was never of this
+	 * entity, and any group that still holds a new scene. Includes ids the journal already lists as
+	 * deleted: versions that failed to delete a group recorded it anyway.
+	 */
+	private suspend fun findKeptIds(state: CollateIdsState): Set<Int> {
+		val serverDeletedIds = state.serverSyncData.deletedIds
+		val newIds = state.clientSyncData.newIds.toSet()
+		return if (state.clientSyncData.verifyAllEntities) {
+			serverDeletedIds.filter { entitySynchronizers.clientHasEntity(it) }.toSet()
+		} else if (newIds.isEmpty() || serverDeletedIds.isEmpty()) {
+			emptySet()
+		} else {
+			entitySynchronizers.sceneSynchronizer.groupsHolding(newIds, serverDeletedIds)
+		}
 	}
 
 	private fun calculateLastClientIdWithoutNewIds(clientSyncData: ProjectSynchronizationData): Int {
@@ -96,10 +122,12 @@ class IdConflictResolutionOperation(
 	): ProjectSynchronizationData {
 
 		val lastClientIdWithoutNew = calculateLastClientIdWithoutNewIds(clientSyncData)
-		return if (serverSyncData.lastId > lastClientIdWithoutNew) {
+		// An interrupted sync can leave deletions above the last id the server recorded.
+		val lastUsedServerId = max(serverSyncData.lastId, serverSyncData.deletedIds.maxOrNull() ?: 0)
+		return if (lastUsedServerId > lastClientIdWithoutNew) {
 			if (clientSyncData.newIds.isNotEmpty()) {
 				// Checked before any re-ID, so a failed check leaves every entity where it was.
-				val checkedIds = clientSyncData.newIds.filter { it <= serverSyncData.lastId }
+				val checkedIds = clientSyncData.newIds.filter { it <= lastUsedServerId }
 				val ourHashes = mutableMapOf<Int, String>()
 				for (id in checkedIds) {
 					findOurServerHash(id, clientSyncData, serverSyncData)?.let { ourHashes[id] = it }
@@ -128,7 +156,7 @@ class IdConflictResolutionOperation(
 					)
 				}
 
-				var serverLastId = max(serverSyncData.lastId, clientMaxId)
+				var serverLastId = max(lastUsedServerId, clientMaxId)
 				val updatedNewIds = clientSyncData.newIds.toMutableList()
 				val updatedDirty = clientSyncData.dirty.toMutableList()
 

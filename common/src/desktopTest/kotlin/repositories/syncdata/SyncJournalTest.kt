@@ -608,25 +608,81 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
-	fun `Forgetting synced hashes does nothing without a server`() = runTest {
+	fun `A project that has synced is journaled while signed out`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
-		val projectDef = getProjectDef(PROJECT_2_NAME)
 		every { globalSettingsStore.isServerSynchronized() } returns false
-		val repo = createRepository(projectDef)
-		val syncData = ProjectSynchronizationData(
-			lastId = 26,
-			newIds = listOf(26),
-			lastSync = Instant.DISTANT_PAST,
-			dirty = emptyList(),
-			deletedIds = emptySet(),
-			syncedHashes = mapOf(26 to "synced-26"),
-		)
-		repo.saveSyncData(syncData)
+		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
+		repo.saveSyncData(emptyJournal(lastId = 26).copy(syncedHashes = mapOf(5 to "synced-5")))
 
-		repo.forgetSyncedHashes(setOf(26))
+		repo.recordNewId(27)
+		repo.markEntityAsDirty(5)
+		repo.recordIdDeletion(7)
 
-		assertEquals(syncData, repo.loadSyncData())
+		val stored = repo.loadSyncData()
+		assertEquals(listOf(27), stored.newIds)
+		assertEquals(listOf(EntityOriginalState(5, "synced-5")), stored.dirty)
+		assertEquals(setOf(7), stored.deletedIds)
 	}
+
+	@Test
+	fun `A project that never synced gets no journal while signed out`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		every { globalSettingsStore.isServerSynchronized() } returns false
+		val repo = createRepository(getProjectDef(PROJECT_EMPTY_NAME))
+
+		repo.recordNewId(27)
+		repo.markEntityAsDirty(5)
+		repo.recordIdDeletion(7)
+		repo.recordUntrackedIds()
+
+		assertFalse(datasource.syncDataExists())
+	}
+
+	@Test
+	fun `Only entities above the last ID with no record are taken for new ones`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		listOf(2, 4, 5, 6).forEach { writeNote(projectDef, it) }
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(
+			emptyJournal(lastId = 3).copy(newIds = listOf(4), syncedHashes = mapOf(5 to "downloaded-by-a-stopped-sync"))
+		)
+
+		repo.recordUntrackedIds()
+
+		assertEquals(listOf(4, 6), repo.loadSyncData().newIds)
+	}
+
+	@Test
+	fun `A restore that had no journal takes nothing for new`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
+		writeNote(projectDef, 1)
+		val repo = createRepository(projectDef)
+		repo.saveSyncData(emptyJournal(lastId = 0).copy(verifyAllEntities = true))
+
+		repo.recordUntrackedIds()
+
+		assertEquals(emptyList(), repo.loadSyncData().newIds)
+	}
+
+	@Test
+	fun `A first journal with nothing on disk has nothing to verify`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val repo = createRepository(getProjectDef(PROJECT_EMPTY_NAME))
+
+		assertTrue(repo.createSyncData())
+
+		assertFalse(repo.loadSyncData().verifyAllEntities)
+	}
+
+	private fun emptyJournal(lastId: Int) = ProjectSynchronizationData(
+		lastId = lastId,
+		newIds = emptyList(),
+		lastSync = Instant.DISTANT_PAST,
+		dirty = emptyList(),
+		deletedIds = emptySet(),
+	)
 
 	@Test
 	fun `Record deleted ID`() = runTest {

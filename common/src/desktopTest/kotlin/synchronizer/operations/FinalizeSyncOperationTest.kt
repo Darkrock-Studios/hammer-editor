@@ -611,6 +611,30 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertFalse(saved.verifyAllEntities)
 	}
 
+	@Test
+	fun `A group the server deleted is deleted once empty and recorded`() = runTest {
+		every { mockSynchronizers.sceneSynchronizer.groupsInnermostFirst(setOf(7)) } returnsMany listOf(listOf(7), emptyList())
+		coEvery { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(7, any()) } just Runs
+
+		val saved = finalizeFullSync(projectData)
+
+		coVerifyOrder {
+			mockSynchronizers.sceneSynchronizer.finalizeSync()
+			mockSynchronizers.sceneSynchronizer.deleteEntityLocal(7, any())
+		}
+		assertEquals(setOf(7, 8, 9), saved.deletedIds)
+	}
+
+	@Test
+	fun `A deleted group that still holds something is not recorded as deleted`() = runTest {
+		every { mockSynchronizers.sceneSynchronizer.groupsInnermostFirst(setOf(7)) } returns listOf(7)
+		coEvery { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(7, any()) } just Runs
+
+		val saved = finalizeFullSync(projectData)
+
+		assertEquals(setOf(8, 9), saved.deletedIds)
+	}
+
 	private val serverIdsWithout3 = beganResponse.idSequence - 3
 
 	/** What [SyncJournal.recordIdDeletion] writes for an entity the server knows. */
