@@ -319,7 +319,8 @@ class ReaderModeUiTest : BaseTest() {
 	}
 }
 
-private const val LONG_CHAPTER = 80
+// Must outlast two full pages at any font's row height, or the second stops short at the end.
+private const val LONG_CHAPTER = 160
 private const val LONG_SCENE_ID = 100
 
 private class FakeReader(initial: ReaderMode.State) : ReaderMode {
