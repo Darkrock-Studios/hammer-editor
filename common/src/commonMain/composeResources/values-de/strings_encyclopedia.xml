@@ -40,11 +40,11 @@
 	<string name="encyclopedia_entry_appears_in_empty">Noch in keiner Szene referenziert</string>
 	<string name="encyclopedia_create_entry_toast_name_too_short">Name des Eintrags darf nicht leer sein</string>
 	<string name="encyclopedia_create_entry_discard_title">Neuen Eintrag verwerfen?</string>
-	<string name="encyclopedia_create_entry_discard_message">Nichts was Sie eingegeben haben, bleibt erhalten.</string>
+	<string name="encyclopedia_create_entry_discard_message">Nichts was Du eingegeben hast, bleibt erhalten.</string>
 	<string name="encyclopedia_create_entry_discard_confirm">Verwerfen</string>
 	<string name="encyclopedia_create_entry_discard_keep">Bearbeitung fortsetzen</string>
 	<string name="encyclopedia_entry_load_error">Fehler: Laden des Eintrags fehlgeschlagen!</string>
-	<string name="encyclopedia_entry_body_empty_label">Klicken Sie hier, um Beschreibung einzugeben</string>
+	<string name="encyclopedia_entry_body_empty_label">Klicke hier, um Beschreibung einzugeben</string>
 	<string name="encyclopedia_entry_edit_cancel_button">Abbruch</string>
 	<string name="encyclopedia_entry_edit_save_button">Speichern</string>
 	<string name="encyclopedia_entry_edit_save_toast">Eintrag gespeichert</string>

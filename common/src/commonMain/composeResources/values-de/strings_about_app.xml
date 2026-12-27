@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="about_description">Ein einfaches Werkzeug zum Erstellen von Geschichten.</string>
-	<string name="about_community_studio_attribution">Hammer is made by Dark Rock Studios, alongside a family of other privacy-respecting, open source apps.</string>
+	<string name="about_community_studio_attribution">Hammer wird von Dark Rock Studios gemacht, zusammen mit einer Familie von anderen Open Source Apps, die Deine Privatsphäre respektieren.</string>
 	<string name="about_community_header">Community</string>
 	<string name="about_community_discord_link">Discord</string>
 	<string name="about_community_reddit_link">Reddit</string>
 	<string name="about_community_github_link">GitHub</string>
 	<string name="about_attribution_studio_button">Dark Rock Studios</string>
 	<string name="about_libraries_link">Open-Source-Bibliotheken</string>
-	<string name="about_libraries_desc">The open source projects Hammer is built with.</string>
+	<string name="about_libraries_desc">Die Open-Source-Projekte Hammer sind mit gebaut.</string>
 	<string name="about_libraries_view_button">Anzeigen</string>
 	<string name="about_group_credits">Credits</string>
-	<string name="about_studio_meet_button">Meet the studio</string>
+	<string name="about_studio_meet_button">Mehr zum Studio</string>
 	<string name="about_version_changes_button">Was ist neu</string>
-	<string name="about_version_github_button">Release on GitHub</string>
+	<string name="about_version_github_button">Release auf GitHub</string>
 	<string name="about_group_updates">Updates</string>
 	<string name="about_update_not_checked">Noch nicht geprüft.</string>
 	<string name="about_update_check_button">Nach Updates suchen</string>
@@ -32,18 +32,18 @@
 	<string name="changelog_dialog_close">Schließen</string>
 	<string name="update_dialog_release_notes_empty">Keine Versionshinweise vorhanden.</string>
 	<string name="update_dialog_open_release_button">Update herunterladen</string>
-	<string name="about_group_troubleshooting">Troubleshooting</string>
+	<string name="about_group_troubleshooting">Problembehandlung</string>
 	<string name="about_logs_row">Protokolle</string>
-	<string name="about_logs_row_share_desc">Share the log files when you report a problem.</string>
+	<string name="about_logs_row_share_desc">Teile die Protokolldateien, wenn Du ein Problem meldest.</string>
 	<string name="about_logs_open_button">Ordner öffnen</string>
 	<string name="about_logs_export_short_button">Exportieren</string>
 	<string name="about_diagnostics_row">Diagnose</string>
-	<string name="about_diagnostics_row_desc">Copies the startup details and recent log lines, ready to paste into a bug report.</string>
+	<string name="about_diagnostics_row_desc">Kopiert die Start-Details und die letzten Log-Zeilen, bereit zum Einfügen in eine Fehlermeldung.</string>
 	<string name="about_diagnostics_copy_button">Kopieren</string>
 	<string name="about_logs_no_logs">Keine Protokolldateien gefunden</string>
-	<string name="about_logs_export_success">Logs exported.</string>
-	<string name="about_logs_export_failed">Could not export the logs. See the log directory.</string>
-	<string name="about_logs_copy_diagnostics_button">Copy Diagnostics</string>
-	<string name="about_logs_copy_diagnostics_success">Diagnostics copied to the clipboard.</string>
-	<string name="about_logs_copy_diagnostics_failed">Could not copy the diagnostics.</string>
+	<string name="about_logs_export_success">Protokolle exportiert.</string>
+	<string name="about_logs_export_failed">Die Protokolle konnten nicht exportiert werden. Sieh in das Protokoll-Verzeichnis.</string>
+	<string name="about_logs_copy_diagnostics_button">Diagnosedaten kopieren</string>
+	<string name="about_logs_copy_diagnostics_success">Diagnosedaten in die Zwischenablage kopiert.</string>
+	<string name="about_logs_copy_diagnostics_failed">Diagnosedaten konnten nicht kopiert werden.</string>
 </resources>

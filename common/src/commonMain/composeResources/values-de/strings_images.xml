@@ -9,7 +9,7 @@
 	<string name="images_gallery_empty_title">Noch keine Bilder</string>
 	<string name="images_gallery_empty_message">Bild hinzufügen oder Bilddateien hierher ziehen.</string>
 	<string name="images_gallery_empty_unused">Jedes Bild wird verwendet.</string>
-	<string name="images_gallery_empty_search">Keine Bilder stimmen mit “%1$s ” überein.</string>
+	<string name="images_gallery_empty_search">Keine Bilder stimmen mit “%1$s” überein.</string>
 	<string name="images_gallery_search_placeholder">Nach Namen suchen</string>
 	<string name="images_gallery_search_clear">Suche leeren</string>
 	<string name="images_gallery_sort_label">Sortieren</string>
@@ -28,7 +28,7 @@
 	<string name="images_gallery_rename_title">Bild umbenennen</string>
 	<string name="images_gallery_rename_label">Name</string>
 	<string name="images_gallery_rename_button">Umbenennen</string>
-	<string name="images_gallery_delete_title">“%1$s ” löschen?</string>
+	<string name="images_gallery_delete_title">“%1$s” löschen?</string>
 	<string name="images_gallery_delete_unused">Nichts im Projekt verwendet dieses Bild.</string>
 	<string name="images_gallery_delete_used">This image is used in %1$d places. Deleting it takes it out of each of them.</string>
 	<string name="images_gallery_delete_usage_line">%1$s: %2$s</string>
