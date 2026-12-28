@@ -47,6 +47,11 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		}
 	}
 
+	private fun HeadlessClient.assertInsideGroup() {
+		val inside = assertNotNull(sceneEditor.rawTree.root().find { it.name == "Inside" })
+		assertEquals("Group", inside.parent?.value?.name)
+	}
+
 	private fun serverId(project: String): Long = assertNotNull(serverNumericProjectIdFor(project))
 
 	private suspend fun syncedClient(project: String): HeadlessClient {
@@ -134,6 +139,7 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		assertTrue(client.syncNoConflict())
 
 		assertEquals(setOf("synced", "inside"), client.allText())
+		client.assertInsideGroup()
 		assertConverged(project, client)
 		assertResyncSilent(client)
 	}
@@ -153,6 +159,7 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		assertTrue(client.syncNoConflict())
 
 		assertEquals(setOf("synced", "inside"), client.allText())
+		client.assertInsideGroup()
 		assertConverged(project, client)
 		assertResyncSilent(client)
 	}
@@ -174,6 +181,7 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		assertTrue(client.syncNoConflict())
 
 		assertEquals(setOf("synced", "inside"), client.allText())
+		client.assertInsideGroup()
 		assertConverged(project, client)
 		assertResyncSilent(client)
 	}
@@ -211,8 +219,9 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 
 		assertTrue(client.syncNoConflict())
 
-		val sceneId = assertNotNull(client.draftRepository.getDraftDef(draft.id)).sceneId
-		assertEquals("Reused", client.sceneEditor.getSceneItemFromId(sceneId)?.name)
+		val synced = assertNotNull(client.draftRepository.getDraftDef(draft.id))
+		assertEquals("Reused", client.sceneEditor.getSceneItemFromId(synced.sceneId)?.name)
+		assertEquals("draft text", client.draftRepository.loadDraftContent(synced))
 		assertConverged(project, client)
 		assertResyncSilent(client)
 	}
