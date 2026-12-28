@@ -14,7 +14,7 @@ import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
@@ -22,7 +22,6 @@ import com.darkrockstudios.apps.hammer.common.server.TermsOfServiceRequiredExcep
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
-import io.ktor.client.plugins.auth.providers.*
 import io.ktor.http.HttpStatusCode
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
@@ -58,6 +57,7 @@ class AccountUseCaseTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		coEvery { strRes.get(any()) } returns "Mocked error message"
+		every { httpClient.clearCachedTokens() } just Runs
 		every { globalSettingsStore.serverSettings } returns null
 	}
 
@@ -86,9 +86,6 @@ class AccountUseCaseTest : BaseTest() {
 		coEvery { accountApi.createAccount(any(), any(), any(), any()) } returns Result.success(token)
 		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
 
-		val bearerTokenSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
-
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -104,9 +101,6 @@ class AccountUseCaseTest : BaseTest() {
 
 		coVerify { accountApi.createAccount(hammerInk, settings.email, "password", "test-uuid", null) }
 		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
-
-		assertEquals(token.auth, bearerTokenSlot.captured.accessToken)
-		assertEquals(token.refresh, bearerTokenSlot.captured.refreshToken)
 
 		coVerify { globalSettingsStore.updateServerSettings(any()) }
 		assertEquals(
@@ -162,7 +156,6 @@ class AccountUseCaseTest : BaseTest() {
 
 		coVerify { accountApi.createAccount(any(), any(), any(), any(), any()) }
 		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 	}
 
@@ -193,7 +186,6 @@ class AccountUseCaseTest : BaseTest() {
 		coEvery {
 			accountApi.createAccount(any(), any(), any(), any(), acceptedTosVersion = "v1")
 		} returns Result.success(token)
-		every { httpClient.updateCredentials(any()) } just Runs
 
 		val usecase = createSut()
 
@@ -230,7 +222,6 @@ class AccountUseCaseTest : BaseTest() {
 			phoneSettings.copy(bearerToken = "watch-auth", refreshToken = "watch-refresh"),
 			result.data,
 		)
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 	}
 
@@ -259,16 +250,12 @@ class AccountUseCaseTest : BaseTest() {
 	@Test
 	fun `Applying paired settings adopts the session and stores it`() = runTest {
 		val watchSettings = phoneSettings.copy(bearerToken = "watch-auth", refreshToken = "watch-refresh")
-		val bearerTokenSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
 		val result = createSut().applyPairedSettings(watchSettings)
 
 		assertIs<ClientResult.Success<Unit>>(result)
-		assertEquals("watch-auth", bearerTokenSlot.captured.accessToken)
-		assertEquals("watch-refresh", bearerTokenSlot.captured.refreshToken)
 		assertEquals(watchSettings, settingsSlot.captured)
 	}
 
@@ -277,7 +264,6 @@ class AccountUseCaseTest : BaseTest() {
 		val result = createSut().applyPairedSettings(phoneSettings.copy(bearerToken = null))
 
 		assertIs<ClientResult.Failure<Unit>>(result)
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
 	}
 
@@ -285,7 +271,6 @@ class AccountUseCaseTest : BaseTest() {
 	fun `A plaintext server is stored as plaintext`() = runTest {
 		val token = Token(1, "test-auth", "test-refresh")
 		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
-		every { httpClient.updateCredentials(any()) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -316,9 +301,6 @@ class AccountUseCaseTest : BaseTest() {
 		coEvery { accountApi.createAccount(any(), any(), any(), any()) } returns Result.success(token)
 		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.success(token)
 
-		val bearerTokenSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
-
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -334,9 +316,6 @@ class AccountUseCaseTest : BaseTest() {
 
 		coVerify(exactly = 0) { accountApi.createAccount(any(), any(), any(), any(), any()) }
 		coVerify { accountApi.login(hammerInk, settings.email, "password", "test-uuid") }
-
-		assertEquals(token.auth, bearerTokenSlot.captured.accessToken)
-		assertEquals(token.refresh, bearerTokenSlot.captured.refreshToken)
 
 		coVerify { globalSettingsStore.updateServerSettings(any()) }
 		assertEquals(
@@ -387,7 +366,6 @@ class AccountUseCaseTest : BaseTest() {
 		assertEquals(challenge, mfaRequired.challenge)
 		assertNull(mfaRequired.error)
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 	}
 
 	@Test
@@ -395,8 +373,6 @@ class AccountUseCaseTest : BaseTest() {
 		loginNeedsSecondFactor()
 		val token = Token(1, "test-auth", "test-refresh")
 		coEvery { accountApi.loginMfa(hammerInk, "challenge-token", "123456", "test-uuid") } returns Result.success(token)
-		val bearerTokenSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(bearerTokenSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -405,7 +381,6 @@ class AccountUseCaseTest : BaseTest() {
 		val result = usecase.completeMfa("123456")
 
 		assertIs<ServerSetupResult.Success>(result)
-		assertEquals(token.auth, bearerTokenSlot.captured.accessToken)
 		assertEquals(
 			ServerSettings(
 				url = "hammer.ink",
@@ -425,7 +400,6 @@ class AccountUseCaseTest : BaseTest() {
 			mfaFailure(ApiErrorCode.MFA_CODE_INVALID, "That code did not work")
 		coEvery { accountApi.loginMfa(any(), any(), "123456", any()) } returns
 			Result.success(Token(1, "test-auth", "test-refresh"))
-		every { httpClient.updateCredentials(any()) } just Runs
 
 		val usecase = createSut()
 		usecase.logInToMfaAccount()

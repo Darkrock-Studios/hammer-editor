@@ -9,7 +9,6 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokens
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.FileAuthTokenDatasource
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.GlobalSettingsDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsFilesystemDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createHttpClient
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.url
@@ -28,8 +27,6 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.InMemoryGlobalSettingsDatasource
 import utils.TestStrRes
 import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
@@ -104,13 +102,12 @@ class AccountUseCaseReloginTest : BaseTest() {
 	}
 
 	private fun createStore(): GlobalSettingsStore {
-		val globalSettingsDatasource = mockk<GlobalSettingsDatasource>()
-		every { globalSettingsDatasource.loadSettings() } returns GlobalSettings(
+		val settings = GlobalSettings(
 			projectsDirectory = GlobalSettingsStore.defaultProjectDir().toString(),
 			installId = "install",
 		)
 		return GlobalSettingsStore(
-			globalSettingsDatasource,
+			InMemoryGlobalSettingsDatasource(settings),
 			ServerSettingsFilesystemDatasource(fileSystem, json),
 			SavedTokens(FileAuthTokenDatasource(fileSystem, json)),
 		)
@@ -170,6 +167,10 @@ class AccountUseCaseReloginTest : BaseTest() {
 		}
 		joinAll(first, second)
 	}
+
+	/** What a login to [url] saves when the server answers with [token] for user 9. */
+	private fun newSession(url: String) =
+		session.copy(url = url, userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
 
 	/** [createStore] reads the files again, as a restart after the app was killed would. */
 	private fun assertSaved(expected: ServerSettings?) {
@@ -242,9 +243,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		assertIs<ServerSetupResult.Success>(usecase.completeMfa("123456"))
 
 		assertEquals(listOf("other.example.com", "other.example.com"), requests.map { it.url.host })
-		assertSaved(
-			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
-		)
+		assertSaved(newSession("other.example.com"))
 	}
 
 	@Test
@@ -273,9 +272,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		usecase.testAuth()
 
 		assertTrue(store.serverIsSetup())
-		assertSaved(
-			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
-		)
+		assertSaved(newSession("other.example.com"))
 		assertEquals("Bearer new-auth", requests.single().headers[HttpHeaders.Authorization])
 		assertEquals(
 			AuthTokens("old-auth", "old-refresh"),
@@ -324,9 +321,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		loggedIn.complete(Unit)
 		oldRequest.join()
 
-		assertSaved(
-			session.copy(url = "other.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
-		)
+		assertSaved(newSession("other.example.com"))
 		requests.clear()
 		answer = { reply(HttpStatusCode.OK, "") }
 		usecase.testAuth()
@@ -355,9 +350,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 
 		logInDuringSave("first.example.com", cancelSave = true) { logIn(url = "first.example.com") }
 
-		assertSaved(
-			session.copy(url = "second.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
-		)
+		assertSaved(newSession("second.example.com"))
 	}
 
 	@Test
@@ -373,9 +366,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 
 		logInDuringSave(session.url, cancelSave = false) { httpClient.get { url(session, "/api/anything") } }
 
-		assertSaved(
-			session.copy(url = "second.example.com", userId = 9, bearerToken = "new-auth", refreshToken = "new-refresh")
-		)
+		assertSaved(newSession("second.example.com"))
 	}
 
 	@Test

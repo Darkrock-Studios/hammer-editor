@@ -9,13 +9,12 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import com.darkrockstudios.apps.hammer.common.data.toMsg
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
-import io.ktor.client.plugins.auth.providers.*
 
 class AccountReauthUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -88,9 +87,6 @@ class AccountReauthUseCase(
 	}
 
 	private fun storeSession(server: ServerSettings, token: Token) {
-		val bearerTokens = BearerTokens(accessToken = token.auth, refreshToken = token.refresh)
-		httpClient.updateCredentials(bearerTokens)
-
 		globalSettingsStore.updateServerSettings(
 			server.copy(
 				userId = token.userId,
@@ -98,6 +94,7 @@ class AccountReauthUseCase(
 				refreshToken = token.refresh,
 			)
 		)
+		httpClient.clearCachedTokens()
 	}
 
 	private fun displayMessage(exception: Throwable?): Msg =

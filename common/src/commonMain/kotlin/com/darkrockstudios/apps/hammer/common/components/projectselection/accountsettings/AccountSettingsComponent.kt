@@ -235,7 +235,7 @@ class AccountSettingsComponent(
 	}
 
 	private fun dropPendingSetup() {
-		if (pendingServerSetup != null) accountUseCase.cancelMfa()
+		accountUseCase.cancelMfa()
 		pendingServerSetup = null
 	}
 

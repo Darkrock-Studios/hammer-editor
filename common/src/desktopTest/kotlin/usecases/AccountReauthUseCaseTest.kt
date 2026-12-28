@@ -12,13 +12,12 @@ import com.darkrockstudios.apps.hammer.common.data.account.ReauthResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.http.HttpStatusCode
 import io.mockk.MockKAnnotations
 import io.mockk.Runs
@@ -30,6 +29,7 @@ import io.mockk.just
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import okio.IOException
 import org.junit.jupiter.api.AfterEach
@@ -72,6 +72,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		every { globalSettingsStore.serverSettings } returns existingServer
+		every { httpClient.clearCachedTokens() } just Runs
 	}
 
 	@AfterEach
@@ -101,22 +102,21 @@ class AccountReauthUseCaseTest : BaseTest() {
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
 		coEvery { accountApi.login(existingServer.address(), existingServer.email, "secret", "install-1") } returns Result.success(token)
 
-		val credentialsSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
 		val result = createSut().reauthenticate("secret")
 
 		assertIs<ReauthResult.Success>(result)
-		coVerify { globalSettingsStore.updateServerSettings(any()) }
+		verifyOrder {
+			globalSettingsStore.updateServerSettings(any())
+			httpClient.clearCachedTokens()
+		}
 		assertEquals("new-auth", settingsSlot.captured.bearerToken)
 		assertEquals("new-refresh", settingsSlot.captured.refreshToken)
 		// Unchanged server fields are preserved.
 		assertEquals(existingServer.url, settingsSlot.captured.url)
 		assertEquals(existingServer.ssl, settingsSlot.captured.ssl)
-		assertEquals("new-auth", credentialsSlot.captured.accessToken)
-		assertEquals("new-refresh", credentialsSlot.captured.refreshToken)
 	}
 
 	@Test
@@ -160,7 +160,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals(challenge, mfaRequired.challenge)
 		assertNull(mfaRequired.error)
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 	}
 
 	@Test
@@ -168,8 +167,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 		loginNeedsSecondFactor()
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
 		coEvery { accountApi.loginMfa(existingServer.address(), "challenge-token", "123456", "install-1") } returns Result.success(token)
-		val credentialsSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -178,7 +175,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 		val result = usecase.completeMfa("123456")
 
 		assertIs<ReauthResult.Success>(result)
-		assertEquals("new-auth", credentialsSlot.captured.accessToken)
 		assertEquals(existingServer.copy(bearerToken = "new-auth", refreshToken = "new-refresh"), settingsSlot.captured)
 	}
 
@@ -189,7 +185,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 			httpFailure("That code did not work", ApiErrorCode.MFA_CODE_INVALID)
 		coEvery { accountApi.loginMfa(any(), any(), "123456", any()) } returns
 			Result.success(Token(userId = 1, auth = "new-auth", refresh = "new-refresh"))
-		every { httpClient.updateCredentials(any()) } just Runs
 
 		val usecase = createSut()
 		usecase.reauthenticate("secret")

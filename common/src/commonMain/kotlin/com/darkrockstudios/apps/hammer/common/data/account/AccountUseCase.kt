@@ -12,7 +12,7 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUr
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.sessionSaveLock
 import com.darkrockstudios.apps.hammer.common.data.toMsg
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
@@ -20,7 +20,6 @@ import com.darkrockstudios.apps.hammer.common.server.TermsOfServiceRequiredExcep
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
-import io.ktor.client.plugins.auth.providers.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
@@ -31,7 +30,7 @@ class AccountUseCase(
 	private val httpClient: HttpClient,
 	private val strRes: StrRes,
 ) {
-	/** The challenge a login is waiting on, with the login it belongs to. */
+	/** The challenge a login is waiting on, with the server and account it belongs to. */
 	private var pendingMfa: PendingMfa? = null
 
 	/** Logs in or signs up, saving the server only once it has accepted the account. */
@@ -45,11 +44,11 @@ class AccountUseCase(
 	): ServerSetupResult {
 		pendingMfa = null
 		val installId = globalSettingsStore.ensureInstallId()
-		val login = PendingLogin(server = ParsedServerUrl(host = url, ssl = ssl), email = email)
+		val server = ParsedServerUrl(host = url, ssl = ssl)
 
 		val result = if (create) {
 			accountApi.createAccount(
-				server = login.server,
+				server = server,
 				email = email,
 				password = password,
 				installId = installId,
@@ -57,7 +56,7 @@ class AccountUseCase(
 			)
 		} else {
 			accountApi.login(
-				server = login.server,
+				server = server,
 				email = email,
 				password = password,
 				installId = installId,
@@ -65,13 +64,13 @@ class AccountUseCase(
 		}
 
 		return if (result.isSuccess) {
-			storeSession(login, result.getOrThrow())
+			storeSession(server, email, result.getOrThrow())
 			ServerSetupResult.Success
 		} else {
 			when (val exception = result.exceptionOrNull()) {
 				is TermsOfServiceRequiredException -> ServerSetupResult.TermsRequired(exception.challenge)
 				is MfaRequiredException -> {
-					pendingMfa = PendingMfa(exception.challenge, login)
+					pendingMfa = PendingMfa(exception.challenge, server, email)
 					ServerSetupResult.MfaRequired(exception.challenge)
 				}
 
@@ -92,14 +91,14 @@ class AccountUseCase(
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.loginMfa(
-			server = pending.login.server,
+			server = pending.server,
 			mfaToken = pending.challenge.token,
 			code = code,
 			installId = installId,
 		)
 
 		return if (result.isSuccess) {
-			storeSession(pending.login, result.getOrThrow())
+			storeSession(pending.server, pending.email, result.getOrThrow())
 			pendingMfa = null
 			ServerSetupResult.Success
 		} else {
@@ -118,11 +117,11 @@ class AccountUseCase(
 		pendingMfa = null
 	}
 
-	private suspend fun storeSession(login: PendingLogin, token: Token) {
+	private suspend fun storeSession(server: ParsedServerUrl, email: String, token: Token) {
 		val settings = ServerSettings(
-			ssl = login.server.ssl,
-			url = login.server.host,
-			email = login.email,
+			ssl = server.ssl,
+			url = server.host,
+			email = email,
 			userId = token.userId,
 			bearerToken = token.auth,
 			refreshToken = token.refresh,
@@ -134,12 +133,9 @@ class AccountUseCase(
 		}
 	}
 
-	/** Saved before the credentials, which are filed under whichever account is current. */
 	private fun adoptSession(settings: ServerSettings) {
 		globalSettingsStore.updateServerSettings(settings)
-		httpClient.updateCredentials(
-			BearerTokens(accessToken = settings.bearerToken.orEmpty(), refreshToken = settings.refreshToken)
-		)
+		httpClient.clearCachedTokens()
 	}
 
 	private suspend fun displayMessage(exception: Throwable?): Msg =
@@ -187,8 +183,7 @@ class AccountUseCase(
 		return accountApi.testAuth().isSuccess
 	}
 
-	private class PendingLogin(val server: ParsedServerUrl, val email: String)
-	private class PendingMfa(val challenge: MfaChallenge, val login: PendingLogin)
+	private class PendingMfa(val challenge: MfaChallenge, val server: ParsedServerUrl, val email: String)
 }
 
 sealed interface ServerSetupResult {

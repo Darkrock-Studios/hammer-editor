@@ -3,7 +3,6 @@ package server
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
 import com.darkrockstudios.apps.hammer.common.util.DeviceLocaleResolver
@@ -14,7 +13,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -48,13 +46,6 @@ class ApiTlsFailureTest : BaseTest() {
 
 		strRes = RecordingStrRes()
 		globalSettingsStore = mockk(relaxed = true)
-		every { globalSettingsStore.serverSettings } returns ServerSettings(
-			url = "homeserver:8080",
-			email = "user@example.com",
-			userId = -1L,
-			bearerToken = null,
-			refreshToken = null,
-		)
 
 		setupKoin(
 			module {

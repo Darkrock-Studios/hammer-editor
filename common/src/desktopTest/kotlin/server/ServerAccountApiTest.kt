@@ -43,14 +43,6 @@ class ServerAccountApiTest : BaseTest() {
 		super.setup()
 
 		globalSettingsStore = mockk(relaxed = true)
-		every { globalSettingsStore.serverSettings } returns ServerSettings(
-			ssl = false,
-			url = "example.com",
-			email = "user@example.com",
-			userId = -1L,
-			bearerToken = null,
-			refreshToken = null,
-		)
 
 		setupKoin(
 			module {

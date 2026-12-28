@@ -20,12 +20,9 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
-import io.ktor.util.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okio.IOException
-
-private val GlobalSettingsKey = AttributeKey<GlobalSettingsStore>("GlobalSettings")
 
 fun createHttpClient(
 	globalSettingsStore: GlobalSettingsStore,
@@ -33,7 +30,7 @@ fun createHttpClient(
 	engine: HttpClientEngineFactory<*> = getHttpPlatformEngine(),
 ): HttpClient {
 	val tokenRefreshClient = createRefreshClient(networkJson, engine)
-	val client = HttpClient(engine) {
+	return HttpClient(engine) {
 
 		install(Logging) {
 			logger = NapierHttpLogger()
@@ -60,7 +57,6 @@ fun createHttpClient(
 		install(Auth) {
 			bearer {
 				realm = AUTH_REALM
-				sendWithoutRequest { AuthCircuitBreaker !in it.attributes }
 				loadTokens {
 					loadTokens(globalSettingsStore)
 				}
@@ -70,10 +66,6 @@ fun createHttpClient(
 			}
 		}
 	}
-
-	client.attributes.put(GlobalSettingsKey, globalSettingsStore)
-
-	return client
 }
 
 private fun loadTokens(globalSettingsStore: GlobalSettingsStore): BearerTokens? {
@@ -232,24 +224,9 @@ private class NapierHttpLogger : Logger {
 	}
 }
 
-fun HttpClient.updateCredentials(credentials: BearerTokens) {
-	val repo = attributes.getOrNull(GlobalSettingsKey)
-
-	if (repo != null) {
-		repo.serverSettings?.let { old ->
-			repo.updateServerSettings(
-				old.copy(
-					bearerToken = credentials.accessToken,
-					refreshToken = credentials.refreshToken
-				)
-			)
-		}
-
-		// This clears the internal cache, forcing `loadTokens` to run again on the next request.
-		authProvider<BearerAuthProvider>()?.clearToken()
-	} else {
-		Napier.e("Failed to update credentials: GlobalSettingsStore not attached to HttpClient")
-	}
+/** Call after saving new tokens: the next request loads them from the settings. */
+fun HttpClient.clearCachedTokens() {
+	authProvider<BearerAuthProvider>()?.clearToken()
 }
 
 expect fun getHttpPlatformEngine(): HttpClientEngineFactory<*>
