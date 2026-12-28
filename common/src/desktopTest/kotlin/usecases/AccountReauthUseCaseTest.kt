@@ -37,7 +37,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -73,6 +72,10 @@ class AccountReauthUseCaseTest : BaseTest() {
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		every { globalSettingsStore.serverSettings } returns existingServer
 		every { httpClient.clearCachedTokens() } just Runs
+		every { globalSettingsStore.changeServerSettings(any()) } answers {
+			firstArg<(ServerSettings?) -> ServerSettings?>().invoke(existingServer)
+				?.also { globalSettingsStore.updateServerSettings(it) }
+		}
 	}
 
 	@AfterEach
@@ -142,12 +145,12 @@ class AccountReauthUseCaseTest : BaseTest() {
 	}
 
 	@Test
-	fun `reauthenticate throws when there is no server configured`() = runTest {
+	fun `reauthenticate fails when there is no server configured`() = runTest {
 		every { globalSettingsStore.serverSettings } returns null
 
-		assertFailsWith<IllegalStateException> {
-			createSut().reauthenticate("secret")
-		}
+		assertIs<ReauthResult.Failure>(createSut().reauthenticate("secret"))
+
+		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
 	}
 
 	@Test

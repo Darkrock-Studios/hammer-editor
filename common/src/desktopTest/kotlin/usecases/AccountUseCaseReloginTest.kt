@@ -1,7 +1,9 @@
 package usecases
 
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
+import com.darkrockstudios.apps.hammer.common.data.account.AccountReauthUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
+import com.darkrockstudios.apps.hammer.common.data.account.ReauthResult
 import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
@@ -62,6 +64,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private lateinit var httpClient: HttpClient
 	private lateinit var store: GlobalSettingsStore
 	private lateinit var usecase: AccountUseCase
+	private lateinit var reauth: AccountReauthUseCase
 
 	private val requests = mutableListOf<HttpRequestData>()
 	private val HttpRequestData.isTokenRefresh get() = "/refresh_token/" in url.encodedPath
@@ -90,7 +93,9 @@ class AccountUseCaseReloginTest : BaseTest() {
 		httpClient = createHttpClient(store, json, object : HttpClientEngineFactory<MockEngineConfig> {
 			override fun create(block: MockEngineConfig.() -> Unit): HttpClientEngine = engine
 		})
-		usecase = AccountUseCase(store, ServerAccountApi(httpClient, store, TestStrRes()), httpClient, TestStrRes())
+		val accountApi = ServerAccountApi(httpClient, store, TestStrRes())
+		usecase = AccountUseCase(store, accountApi, httpClient, TestStrRes())
+		reauth = AccountReauthUseCase(store, accountApi, httpClient)
 	}
 
 	@AfterEach
@@ -387,6 +392,60 @@ class AccountUseCaseReloginTest : BaseTest() {
 		duringSave(session.url, save = { refreshTokens() }) { store.deleteServerSettings() }
 
 		assertSaved(null)
+	}
+
+	@Test
+	fun `Signing in again does not undo a sign-out made meanwhile`() = runTest {
+		store.updateServerSettings(session)
+		answer = {
+			store.deleteServerSettings()
+			token()
+		}
+
+		assertIs<ReauthResult.Failure>(reauth.reauthenticate("password"))
+
+		assertSaved(null)
+	}
+
+	@Test
+	fun `Signing in again does not replace an account switched to meanwhile`() = runTest {
+		store.updateServerSettings(session)
+		answer = {
+			usecase.applyPairedSettings(newSession("other.example.com"))
+			token()
+		}
+
+		assertIs<ReauthResult.Failure>(reauth.reauthenticate("password"))
+
+		assertSaved(newSession("other.example.com"))
+	}
+
+	@Test
+	fun `Answering a second factor does not undo a sign-out made meanwhile`() = runTest {
+		store.updateServerSettings(session)
+		answer = { needsCode() }
+		assertIs<ReauthResult.MfaRequired>(reauth.reauthenticate("password"))
+		answer = {
+			store.deleteServerSettings()
+			token()
+		}
+
+		assertIs<ReauthResult.Failure>(reauth.completeMfa("123456"))
+
+		assertSaved(null)
+	}
+
+	@Test
+	fun `Signing in again works when the account's tokens were refreshed meanwhile`() = runTest {
+		store.updateServerSettings(session)
+		answer = {
+			store.updateServerSettings(session.copy(bearerToken = "late-auth", refreshToken = "late-refresh"))
+			token()
+		}
+
+		assertIs<ReauthResult.Success>(reauth.reauthenticate("password"))
+
+		assertSaved(session.copy(bearerToken = "new-auth", refreshToken = "new-refresh"))
 	}
 
 	@Test
