@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.sessionSaveLock
 import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -22,7 +23,6 @@ import io.ktor.client.*
 import io.ktor.client.plugins.auth.providers.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class AccountUseCase(
@@ -127,7 +127,7 @@ class AccountUseCase(
 			bearerToken = token.auth,
 			refreshToken = token.refresh,
 		)
-		sessionLock.withLock {
+		sessionSaveLock.withLock {
 			// A login cancelled while the server was answering must not take effect.
 			currentCoroutineContext().ensureActive()
 			adoptSession(settings)
@@ -189,11 +189,6 @@ class AccountUseCase(
 
 	private class PendingLogin(val server: ParsedServerUrl, val email: String)
 	private class PendingMfa(val challenge: MfaChallenge, val login: PendingLogin)
-
-	private companion object {
-		/** Shared, as each screen has its own use case. Cancelling can't stop a save under way, so the next login waits for it. */
-		val sessionLock = Mutex()
-	}
 }
 
 sealed interface ServerSetupResult {
