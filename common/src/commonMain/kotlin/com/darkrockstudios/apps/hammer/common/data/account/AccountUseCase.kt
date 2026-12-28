@@ -10,7 +10,6 @@ import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.sessionSaveLock
 import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -22,7 +21,6 @@ import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.withLock
 
 class AccountUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -126,9 +124,10 @@ class AccountUseCase(
 			bearerToken = token.auth,
 			refreshToken = token.refresh,
 		)
-		sessionSaveLock.withLock {
+		val login = currentCoroutineContext()
+		globalSettingsStore.withServerSettingsLocked {
 			// A login cancelled while the server was answering must not take effect.
-			currentCoroutineContext().ensureActive()
+			login.ensureActive()
 			adoptSession(settings)
 		}
 	}

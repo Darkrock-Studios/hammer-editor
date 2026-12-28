@@ -6,7 +6,6 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.sessionSaveLock
 import io.github.aakira.napier.Napier
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -20,7 +19,6 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okio.IOException
 
@@ -115,16 +113,17 @@ private suspend fun refreshToken(
 		if (result.isSuccess) {
 			val newTokens = result.getOrThrow()
 
-			sessionSaveLock.withLock {
+			globalSettingsStore.withServerSettingsLocked {
 				// A login or sign-out during the refresh ended the session these tokens belong to.
-				val current = globalSettingsStore.serverSettings?.takeIf { it.refreshToken == refreshToken } ?: return null
-				globalSettingsStore.updateServerSettings(
-					current.copy(
-						bearerToken = newTokens.auth,
-						refreshToken = newTokens.refresh
+				globalSettingsStore.serverSettings?.takeIf { it.refreshToken == refreshToken }?.let { current ->
+					globalSettingsStore.updateServerSettings(
+						current.copy(
+							bearerToken = newTokens.auth,
+							refreshToken = newTokens.refresh
+						)
 					)
-				)
-			}
+				}
+			} ?: return null
 
 			BearerTokens(
 				accessToken = newTokens.auth,

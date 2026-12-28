@@ -32,11 +32,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okio.IOException
 import okio.fakefilesystem.FakeFileSystem
@@ -48,12 +45,12 @@ import utils.BaseTest
 import utils.InMemoryGlobalSettingsDatasource
 import utils.TestStrRes
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 
 /** Logging in with real settings files and the app's real HTTP client; only the server is fake. */
 class AccountUseCaseReloginTest : BaseTest() {
@@ -142,30 +139,35 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private suspend fun logIn(url: String = session.url, create: Boolean = false) =
 		usecase.setupServer(url = url, email = session.email, password = "password", create = create)
 
-	/** Logs in to second.example.com while [save] is stuck half way through saving tokens for [url]. */
-	private suspend fun CoroutineScope.logInDuringSave(url: String, cancelSave: Boolean, save: suspend () -> Unit) {
+	/** Runs [meanwhile] on another thread while [save] is stuck half way through saving tokens for [url]. */
+	private suspend fun CoroutineScope.duringSave(
+		url: String,
+		save: suspend () -> Unit,
+		cancelSave: Boolean = false,
+		meanwhile: () -> Unit,
+	) {
 		val saving = CompletableDeferred<Unit>()
-		val answered = CompletableDeferred<Unit>()
 		val resume = CountDownLatch(1)
 		onTokensSaved = { if (it == url && saving.complete(Unit)) resume.await() }
-		val respond = answer
-		answer = { request ->
-			respond(request).also { if (request.url.host == "second.example.com") answered.complete(Unit) }
-		}
 
-		val first = launch(Dispatchers.IO) { save() }
-		val second = try {
+		val saver = launch(Dispatchers.IO) { save() }
+		val other = try {
 			saving.await()
-			if (cancelSave) first.cancel()
-			launch(Dispatchers.IO) { logIn(url = "second.example.com") }.also { second ->
-				answered.await()
-				// Real time for the login to be saved early, if nothing holds it back.
-				withContext(Dispatchers.Default) { withTimeoutOrNull(200.milliseconds) { second.join() } }
+			if (cancelSave) saver.cancel()
+			thread { meanwhile() }.also {
+				// It has either been held back or got through.
+				while (it.state == Thread.State.RUNNABLE) Thread.onSpinWait()
 			}
 		} finally {
 			resume.countDown()
 		}
-		joinAll(first, second)
+		saver.join()
+		other.join()
+	}
+
+	private suspend fun refreshTokens() {
+		answer = { if ("/refresh_token/" in it.url.encodedPath) token() else reply(HttpStatusCode.Unauthorized, "") }
+		httpClient.get { url(session, "/api/anything") }
 	}
 
 	/** What a login to [url] saves when the server answers with [token] for user 9. */
@@ -345,28 +347,32 @@ class AccountUseCaseReloginTest : BaseTest() {
 	}
 
 	@Test
-	fun `A login cancelled while it is being saved does not replace the one after it`() = runTest {
-		answer = { token(userId = if (it.url.host == "first.example.com") 8 else 9) }
-
-		logInDuringSave("first.example.com", cancelSave = true) { logIn(url = "first.example.com") }
+	fun `A login cancelled while it is being saved does not replace the account saved after it`() = runTest {
+		duringSave("first.example.com", save = { logIn(url = "first.example.com") }, cancelSave = true) {
+			usecase.applyPairedSettings(newSession("second.example.com"))
+		}
 
 		assertSaved(newSession("second.example.com"))
 	}
 
 	@Test
-	fun `A token refresh being saved does not replace an account logged in to meanwhile`() = runTest {
+	fun `A token refresh being saved does not replace a new account`() = runTest {
 		store.updateServerSettings(session)
-		answer = {
-			when {
-				"/refresh_token/" in it.url.encodedPath -> token(userId = 1)
-				it.url.encodedPath.endsWith("/login/") -> token(userId = 9)
-				else -> reply(HttpStatusCode.Unauthorized, "")
-			}
+
+		duringSave(session.url, save = { refreshTokens() }) {
+			usecase.applyPairedSettings(newSession("second.example.com"))
 		}
 
-		logInDuringSave(session.url, cancelSave = false) { httpClient.get { url(session, "/api/anything") } }
-
 		assertSaved(newSession("second.example.com"))
+	}
+
+	@Test
+	fun `A token refresh being saved does not undo a sign-out`() = runTest {
+		store.updateServerSettings(session)
+
+		duringSave(session.url, save = { refreshTokens() }) { store.deleteServerSettings() }
+
+		assertSaved(null)
 	}
 
 	@Test
