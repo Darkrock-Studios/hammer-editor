@@ -6,7 +6,6 @@ import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokens
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.FileAuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.ServerSettingsFilesystemDatasource
@@ -27,6 +26,8 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.mockk.every
+import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,9 +61,6 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private lateinit var store: GlobalSettingsStore
 	private lateinit var usecase: AccountUseCase
 
-	/** Runs while tokens are being saved, on the thread saving them. */
-	private var onTokensSaved: (url: String) -> Unit = {}
-
 	private val requests = mutableListOf<HttpRequestData>()
 	private var answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { token() }
 
@@ -81,7 +79,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		setupKoin(module { single { DeviceLocaleResolver() } })
 		fileSystem = FakeFileSystem()
 		json = createJsonSerializer()
-		store = createStore()
+		store = spyk(createStore())
 		val engine = MockEngine { request ->
 			requests += request
 			answer(request)
@@ -106,15 +104,8 @@ class AccountUseCaseReloginTest : BaseTest() {
 		return GlobalSettingsStore(
 			InMemoryGlobalSettingsDatasource(settings),
 			ServerSettingsFilesystemDatasource(fileSystem, json),
-			SavedTokens(FileAuthTokenDatasource(fileSystem, json)),
+			FileAuthTokenDatasource(fileSystem, json),
 		)
-	}
-
-	private inner class SavedTokens(private val files: AuthTokenDatasource) : AuthTokenDatasource by files {
-		override fun put(url: String, userId: Long, tokens: AuthTokens) {
-			files.put(url, userId, tokens)
-			onTokensSaved(url)
-		}
 	}
 
 	private fun MockRequestHandleScope.reply(status: HttpStatusCode, body: String) =
@@ -139,7 +130,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private suspend fun logIn(url: String = session.url, create: Boolean = false) =
 		usecase.setupServer(url = url, email = session.email, password = "password", create = create)
 
-	/** Runs [meanwhile] on another thread while [save] is stuck half way through saving tokens for [url]. */
+	/** Runs [meanwhile] on another thread while [save] has checked the account but not yet saved the one for [url]. */
 	private suspend fun CoroutineScope.duringSave(
 		url: String,
 		save: suspend () -> Unit,
@@ -148,7 +139,10 @@ class AccountUseCaseReloginTest : BaseTest() {
 	) {
 		val saving = CompletableDeferred<Unit>()
 		val resume = CountDownLatch(1)
-		onTokensSaved = { if (it == url && saving.complete(Unit)) resume.await() }
+		every { store.updateServerSettings(match { it.url == url }) } answers {
+			if (saving.complete(Unit)) resume.await()
+			callOriginal()
+		}
 
 		val saver = launch(Dispatchers.IO) { save() }
 		val other = try {
