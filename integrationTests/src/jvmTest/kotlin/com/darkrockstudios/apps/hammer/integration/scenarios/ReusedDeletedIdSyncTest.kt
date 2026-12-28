@@ -156,4 +156,44 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		assertConverged(project, client)
 		assertResyncSilent(client)
 	}
+
+	@Test
+	@Timeout(60)
+	fun `a scene uploads with its group when another device deleted the group`() = runBlocking {
+		val project = "reused in deleted group"
+		val client = syncedClient(project)
+		val group = assertNotNull(client.sceneEditor.createGroup(parent = null, groupName = "Group"))
+		assertTrue(client.sync())
+		val inside = client.scene("Inside", "inside", parent = group)
+		client.journalAsDeleted(inside.id)
+		takeIdsOnServer(project, inside.id)
+		database().execute("DELETE FROM story_entity WHERE project_id = ${serverId(project)} AND id = ${group.id};")
+		seedServerEntityDeletion(serverId(project), group.id.toLong())
+		seedServerEntityDeletion(serverId(project), inside.id.toLong())
+
+		assertTrue(client.syncNoConflict())
+
+		assertEquals(setOf("synced", "inside"), client.allText())
+		assertConverged(project, client)
+		assertResyncSilent(client)
+	}
+
+	@Test
+	@Timeout(60)
+	fun `another device's scene is kept when it replaced the deleted one`() = runBlocking {
+		val project = "reused replaced"
+		val client = syncedClient(project)
+		val reused = client.scene("Reused", "reused")
+		client.journalAsDeleted(reused.id)
+		// A sync that didn't finish uploaded the deleted scene, so its hash was kept with the deletion.
+		client.scope.get<SyncJournal>().recordSyncedHash(reused.id, "hash-of-the-deleted-scene")
+		takeIdsOnServer(project, reused.id)
+		seedServerEntity(serverId(project), E2eTestData.createTestScene(id = reused.id).copy(content = "other device"))
+
+		assertTrue(client.syncNoConflict())
+		assertEquals(setOf("synced", "reused", "other device"), client.allText())
+		// Fitting both into the scene order renumbers one, which the next sync uploads.
+		assertTrue(client.syncNoConflict())
+		assertConverged(project, client)
+	}
 }

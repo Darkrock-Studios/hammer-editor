@@ -1133,11 +1133,11 @@ flowchart TD
 
 An Entity that would keep its id is still re-IDed if it refers to a re-IDed one, directly or through others (`referencedIds`). Keeping it would upload it pointing at the re-IDed Entity: a Scene would leave a folder that another device renamed. A matching hash doesn't prove such an Entity is this device's either. Two devices can each place their own Scene on the timeline under the same ids, and the placements hash the same.
 
-An id with neither hash, or in the server's or the journal's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
+An id with neither hash, or in the server's or the journal's `deletedIds`, is re-IDed without asking. Other ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
 
-Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
+Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped, except for an id in the journal's `deletedIds`: that hash is of the deleted Entity, and the remote delete still checks it. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
 
-`IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
+`IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty (for a group, everything inside it is marked before the move) and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
 
 A project the server does not hold under its ID, whether it never synced or the server lost it, is
 created from inside `FetchServerData`: `begin_sync` answers `410` and the client creates the

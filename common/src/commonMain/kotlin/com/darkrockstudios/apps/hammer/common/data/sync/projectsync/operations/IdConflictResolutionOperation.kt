@@ -33,7 +33,8 @@ class IdConflictResolutionOperation(
 
 		state as CollateIdsState
 
-		val keptIds = findKeptIds(state) + findReusedIds(state)
+		val reusedIds = findReusedIds(state)
+		val keptIds = reusedIds + findKeptIds(state, reusedIds)
 		// Journaled first, so a retry of a sync that stops partway still treats them as new.
 		keptIds.forEach { syncJournal.recordNewId(it) }
 		val clientSyncData = state.clientSyncData.copy(newIds = (state.clientSyncData.newIds + keptIds).distinct())
@@ -85,12 +86,12 @@ class IdConflictResolutionOperation(
 	/**
 	 * Entities deleted on the server that are kept here as new ones: every one in a restored project or
 	 * under a rebuilt journal, where the deletion may be what the user is undoing or was never of this
-	 * entity, and any group that still holds a new scene. Includes ids the journal already lists as
+	 * entity, and any group that still holds a new scene or one of [reusedIds]. Includes ids the journal already lists as
 	 * deleted: versions that failed to delete a group recorded it anyway.
 	 */
-	private suspend fun findKeptIds(state: CollateIdsState): Set<Int> {
+	private suspend fun findKeptIds(state: CollateIdsState, reusedIds: Set<Int>): Set<Int> {
 		val serverDeletedIds = state.serverSyncData.deletedIds
-		val newIds = state.clientSyncData.newIds.toSet()
+		val newIds = state.clientSyncData.newIds.toSet() + reusedIds
 		return if (state.clientSyncData.verifyAllEntities) {
 			serverDeletedIds.filter { entitySynchronizers.clientHasEntity(it) }.toSet()
 		} else if (newIds.isEmpty() || serverDeletedIds.isEmpty()) {
@@ -160,9 +161,11 @@ class IdConflictResolutionOperation(
 				val clashingIds = withReferrers(checkedIds - ourHashes.keys, ourHashes.keys)
 				// Before the first re-ID: if the sync stops partway, a retry would keep a referrer that still
 				// matched its recorded hash, though it now points at a re-IDed entity.
-				syncJournal.forgetSyncedHashes(clashingIds)
+				// A deleted id's hash is of the entity it had when deleted, and the delete still checks it.
+				val staleHashIds = clashingIds - clientSyncData.deletedIds
+				syncJournal.forgetSyncedHashes(staleHashIds)
 				val syncedHashes =
-					recordKeptHashes(clientSyncData.syncedHashes - clashingIds, ourHashes - clashingIds)
+					recordKeptHashes(clientSyncData.syncedHashes - staleHashIds, ourHashes - clashingIds)
 
 				// New IDs must be assigned above both the server's last ID and any
 				// ID already present locally. If the server ever reports a lastId
@@ -256,6 +259,8 @@ class IdConflictResolutionOperation(
 	 */
 	private suspend fun reIdAndRecord(oldId: Int, newId: Int): EntityIdChange? = withContext(NonCancellable) {
 		syncJournal.recordNewId(newId)
+		// Marked before the move: a retry finds nothing at the old id, so it couldn't tell what to mark.
+		entitySynchronizers.sceneSynchronizer.idsInside(oldId).forEach { syncJournal.markEntityAsDirty(it) }
 		val change = entitySynchronizers.reIdEntry(oldId, newId)
 		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
 		syncJournal.recordReId(oldId, newId)

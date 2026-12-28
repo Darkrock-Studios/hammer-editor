@@ -387,7 +387,7 @@ class ClientSceneSynchronizer(
 	}
 
 	/** Everything inside group [id], at any depth: each one's path holds the group's id. */
-	private fun idsInside(id: Int): Set<Int> = groupNodes()
+	fun idsInside(id: Int): Set<Int> = groupNodes()
 		.filter { it.value.id == id }
 		.flatMap { group -> group.filter { it !== group }.map { it.value.id } }
 		.toSet()

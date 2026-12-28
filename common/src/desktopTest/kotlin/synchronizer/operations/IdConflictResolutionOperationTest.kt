@@ -518,6 +518,43 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		verify { mockSynchronizers.sceneSynchronizer.groupsHolding(setOf(1, 2, 3, 4, 7, 10), setOf(5)) }
 	}
 
+	@Test
+	fun `The hash kept with a deletion survives its id's reuse`() = runTest {
+		val journal = mockk<SyncJournal>(relaxed = true)
+		val op = createOperation(getProjectDef(PROJECT_2_NAME)) { journal }
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(5) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(5, 13) } returns emptySet()
+		val syncData = newIdsData(12)
+			.copy(newIds = emptyList(), deletedIds = setOf(5), syncedHashes = mapOf(5 to "deleted-hash"))
+
+		val data = runResolution(op, syncData, serverLastId = 12)
+
+		assertEquals(mapOf(5 to "deleted-hash"), data.clientSyncData.syncedHashes)
+		coVerify(exactly = 0) { journal.forgetSyncedHashes(match { 5 in it }) }
+	}
+
+	@Test
+	fun `What is inside a group is marked for upload before the group moves`() = runTest {
+		val journal = mockk<SyncJournal>(relaxed = true)
+		val op = createOperation(getProjectDef(PROJECT_2_NAME)) { journal }
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(12) } returns true
+		every { mockSynchronizers.sceneSynchronizer.idsInside(12) } returns setOf(3)
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(12, 13) } returns setOf(3)
+
+		runResolution(op, newIdsData(12), serverLastId = 12)
+
+		coVerifyOrder {
+			journal.markEntityAsDirty(3)
+			mockSynchronizers.sceneSynchronizer.reIdEntity(12, 13)
+		}
+	}
+
 	private fun newIdsData(vararg ids: Int) = ProjectSynchronizationData(
 		lastId = ids.max(),
 		newIds = ids.toList(),

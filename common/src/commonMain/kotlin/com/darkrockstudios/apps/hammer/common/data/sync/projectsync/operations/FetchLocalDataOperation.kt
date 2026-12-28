@@ -98,7 +98,8 @@ class FetchLocalDataOperation(
 	 * server-confirmed hash when the journal has one, else the dirty entry's frozen one, else the
 	 * local hash, which conflicts whenever the server holds anything other than the restored copy. An
 	 * entity whose hash already matches the server's is left out of the transfer and its dirty
-	 * entry is dropped at finalize. New ids are not in [entityState]; they upload as new anyway.
+	 * entry is dropped at finalize. New ids are not in [entityState]; they upload as new anyway, as do
+	 * those listed as deleted.
 	 *
 	 * The flag stays set until [FinalizeSyncOperation] completes the sync, so an id adopted during
 	 * the sync keeps these baselines (see [clearProjectSyncBaseline]).
@@ -111,6 +112,7 @@ class FetchLocalDataOperation(
 		val addedDirty = mutableListOf<EntityOriginalState>()
 		val addedBaselines = HashMap<Int, String>()
 		for (entity in entityState.entities) {
+			if (entity.id in syncData.deletedIds) continue
 			val baseline = syncData.syncedHashes[entity.id]
 				?: dirtyById[entity.id]?.originalHash
 				?: entity.hash
@@ -131,6 +133,8 @@ class FetchLocalDataOperation(
 		val additions = HashMap<Int, String>()
 		for (entity in entityState.entities) {
 			if (syncData.syncedHashes.containsKey(entity.id)) continue
+			// The entity reused the id. A baseline here would be taken for the deleted one's.
+			if (entity.id in syncData.deletedIds) continue
 			val baseline = if (entity.id in dirtyById) {
 				// A dirty entity's local hash is the edited content; its baseline is the frozen
 				// pre-edit hash from the dirty entry (null when unrecoverable).
