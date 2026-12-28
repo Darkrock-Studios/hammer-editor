@@ -21,6 +21,7 @@ import kotlin.time.Instant
 
 class SceneDraftsReIdSceneTest : BaseTest() {
 
+	private lateinit var ffs: FakeFileSystem
 	private lateinit var datasource: SceneDraftsDatasource
 
 	/** How many more moves succeed before one fails, or null for no limit. */
@@ -35,7 +36,7 @@ class SceneDraftsReIdSceneTest : BaseTest() {
 	@BeforeEach
 	override fun setup() {
 		super.setup()
-		val ffs = FakeFileSystem()
+		ffs = FakeFileSystem()
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		datasource = SceneDraftsDatasource(projectDef, object : ForwardingFileSystem(ffs) {
 			override fun atomicMove(source: Path, target: Path) {
@@ -70,6 +71,17 @@ class SceneDraftsReIdSceneTest : BaseTest() {
 		assertEquals(setOf(7, 8), datasource.getAllDrafts().map { it.id }.toSet())
 
 		datasource.reIdScene(oldId = 3, newId = 9)
+		assertEquals(listOf(7, 8), datasource.findDrafts(9).map { it.id })
+	}
+
+	@Test
+	fun `a file that isn't a draft moves with them under its own name`() = runTest {
+		val drafts = datasource.getDraftsDirectory().toOkioPath()
+		ffs.write(drafts / "3" / "notes.txt") { writeUtf8("keep me") }
+
+		datasource.reIdScene(oldId = 3, newId = 9)
+
+		assertEquals("keep me", ffs.read(drafts / "9" / "notes.txt") { readUtf8() })
 		assertEquals(listOf(7, 8), datasource.findDrafts(9).map { it.id })
 	}
 }
