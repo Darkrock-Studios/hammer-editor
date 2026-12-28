@@ -22,6 +22,7 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
+import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -33,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -139,16 +141,17 @@ class AccountUseCaseReloginTest : BaseTest() {
 	) {
 		val saving = CompletableDeferred<Unit>()
 		val resume = CountDownLatch(1)
+		val finished = CompletableDeferred<Unit>()
 		every { store.updateServerSettings(match { it.url == url }) } answers {
 			if (saving.complete(Unit)) resume.await()
 			callOriginal()
 		}
 
 		val saver = launch(Dispatchers.IO) { save() }
-		val other = try {
+		try {
 			saving.await()
 			if (cancelSave) saver.cancel()
-			thread { meanwhile() }.also {
+			thread { finished.completeWith(runCatching(meanwhile)) }.also {
 				// It has either been held back or got through.
 				while (it.state == Thread.State.RUNNABLE) Thread.onSpinWait()
 			}
@@ -156,7 +159,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 			resume.countDown()
 		}
 		saver.join()
-		other.join()
+		finished.await()
 	}
 
 	private suspend fun refreshTokens() {
@@ -322,6 +325,26 @@ class AccountUseCaseReloginTest : BaseTest() {
 		answer = { reply(HttpStatusCode.OK, "") }
 		usecase.testAuth()
 		assertEquals("Bearer new-auth", requests.single().headers[HttpHeaders.Authorization])
+	}
+
+	@Test
+	fun `A token refresh sends its token only to the server it belongs to`() = runTest {
+		store.updateServerSettings(session)
+		answer = {
+			if ("/refresh_token/" in it.url.encodedPath) {
+				token()
+			} else {
+				// The account changes right after the refresh first looks at it.
+				every { store.serverSettings } returnsMany listOf(session, newSession("other.example.com"))
+				reply(HttpStatusCode.Unauthorized, "")
+			}
+		}
+
+		httpClient.get { url(session, "/api/anything") }
+
+		val refresh = requests.single { "/refresh_token/" in it.url.encodedPath }
+		assertEquals(session.url, refresh.url.host)
+		assertEquals(session.refreshToken, (refresh.body as FormDataContent).formData["refreshToken"])
 	}
 
 	@Test

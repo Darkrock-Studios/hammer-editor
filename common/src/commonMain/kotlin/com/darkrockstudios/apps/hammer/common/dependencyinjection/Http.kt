@@ -67,8 +67,9 @@ fun createHttpClient(
 }
 
 private fun loadTokens(globalSettingsStore: GlobalSettingsStore): BearerTokens? {
-	val accessToken = globalSettingsStore.serverSettings?.bearerToken
-	val refreshToken = globalSettingsStore.serverSettings?.refreshToken
+	val serverSettings = globalSettingsStore.serverSettings
+	val accessToken = serverSettings?.bearerToken
+	val refreshToken = serverSettings?.refreshToken
 	Napier.d { "loadTokens" }
 	return if (accessToken != null && refreshToken != null) {
 		BearerTokens(
@@ -98,9 +99,9 @@ private suspend fun refreshToken(
 	client: HttpClient
 ): BearerTokens? {
 
-	val refreshToken = globalSettingsStore.serverSettings?.refreshToken
 	val serverSettings =
 		globalSettingsStore.serverSettings ?: throw IllegalStateException("No server URL")
+	val refreshToken = serverSettings.refreshToken
 	val installId = globalSettingsStore.ensureInstallId()
 	return if (refreshToken != null) {
 		val result = refreshTokenRequest(
