@@ -544,7 +544,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		coEvery { idAllocator.peekLastId() } returns 12
 		stubNobodyOwns()
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(12) } returns true
-		every { mockSynchronizers.sceneSynchronizer.idsInside(12) } returns setOf(3)
+		every { mockSynchronizers.sceneSynchronizer.idsHoldingIdOf(12) } returns setOf(3)
 		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(12, 13) } returns setOf(3)
 
 		runResolution(op, newIdsData(12), serverLastId = 12)

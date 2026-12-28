@@ -260,7 +260,7 @@ class IdConflictResolutionOperation(
 	private suspend fun reIdAndRecord(oldId: Int, newId: Int): EntityIdChange? = withContext(NonCancellable) {
 		syncJournal.recordNewId(newId)
 		// Marked before the move: a retry finds nothing at the old id, so it couldn't tell what to mark.
-		entitySynchronizers.sceneSynchronizer.idsInside(oldId).forEach { syncJournal.markEntityAsDirty(it) }
+		entitySynchronizers.sceneSynchronizer.idsHoldingIdOf(oldId).forEach { syncJournal.markEntityAsDirty(it) }
 		val change = entitySynchronizers.reIdEntry(oldId, newId)
 		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
 		syncJournal.recordReId(oldId, newId)

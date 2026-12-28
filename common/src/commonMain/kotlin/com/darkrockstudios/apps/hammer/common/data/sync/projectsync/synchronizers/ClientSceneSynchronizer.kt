@@ -377,20 +377,21 @@ class ClientSceneSynchronizer(
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		Napier.d("Re-Id Scene $oldId to $newId")
 
-		sceneEditorService.reIdScene(oldId, newId)
-
+		val dependentIds = idsHoldingIdOf(oldId)
+		// Before the scene: a retry only gets here again while the scene still has its old id.
 		draftRepository.reIdScene(
 			oldId = oldId,
 			newId = newId,
 		)
-		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE) + idsInside(newId)
+		sceneEditorService.reIdScene(oldId, newId)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE) + dependentIds
 	}
 
-	/** Everything inside group [id], at any depth: each one's path holds the group's id. */
-	fun idsInside(id: Int): Set<Int> = groupNodes()
+	/** What holds the id of scene or group [id]: its drafts, and everything inside it at any depth. */
+	fun idsHoldingIdOf(id: Int): Set<Int> = groupNodes()
 		.filter { it.value.id == id }
 		.flatMap { group -> group.filter { it !== group }.map { it.value.id } }
-		.toSet()
+		.toSet() + draftRepository.findDrafts(id).map { it.id }
 
 	override suspend fun finalizeSync() {
 		sceneEditorRepository.rationalizeTree()

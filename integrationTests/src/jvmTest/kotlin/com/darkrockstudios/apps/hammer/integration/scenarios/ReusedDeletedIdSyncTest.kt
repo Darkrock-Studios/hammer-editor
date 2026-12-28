@@ -196,4 +196,24 @@ class ReusedDeletedIdSyncTest : RoundTripTestBase() {
 		assertTrue(client.syncNoConflict())
 		assertConverged(project, client)
 	}
+
+	@Test
+	@Timeout(60)
+	fun `a scene uploads with the draft of it that has already synced`() = runBlocking {
+		val project = "reused with draft"
+		val client = syncedClient(project)
+		val reused = client.scene("Reused", "reused")
+		val draft = assertNotNull(client.draftRepository.saveDraft(reused, "Draft", "draft text"))
+		assertTrue(client.sync())
+		client.journalAsDeleted(reused.id)
+		database().execute("DELETE FROM story_entity WHERE project_id = ${serverId(project)} AND id = ${reused.id};")
+		seedServerEntityDeletion(serverId(project), reused.id.toLong())
+
+		assertTrue(client.syncNoConflict())
+
+		val sceneId = assertNotNull(client.draftRepository.getDraftDef(draft.id)).sceneId
+		assertEquals("Reused", client.sceneEditor.getSceneItemFromId(sceneId)?.name)
+		assertConverged(project, client)
+		assertResyncSilent(client)
+	}
 }

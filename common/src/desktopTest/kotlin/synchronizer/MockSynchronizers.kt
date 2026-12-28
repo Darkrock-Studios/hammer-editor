@@ -29,7 +29,7 @@ class MockSynchronizers(relaxed: Boolean) {
 		MockKAnnotations.init(this, relaxed = relaxed)
 		every { sceneSynchronizer.groupsInnermostFirst(any()) } returns emptyList()
 		every { sceneSynchronizer.groupsHolding(any(), any()) } returns emptySet()
-		every { sceneSynchronizer.idsInside(any()) } returns emptySet()
+		every { sceneSynchronizer.idsHoldingIdOf(any()) } returns emptySet()
 	}
 
 	val synchronizers = listOf(
