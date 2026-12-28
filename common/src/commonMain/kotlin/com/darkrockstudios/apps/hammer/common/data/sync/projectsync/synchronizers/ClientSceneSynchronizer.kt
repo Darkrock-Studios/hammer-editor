@@ -383,8 +383,14 @@ class ClientSceneSynchronizer(
 			oldId = oldId,
 			newId = newId,
 		)
-		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE) + idsInside(newId)
 	}
+
+	/** Everything inside group [id], at any depth: each one's path holds the group's id. */
+	private fun idsInside(id: Int): Set<Int> = groupNodes()
+		.filter { it.value.id == id }
+		.flatMap { group -> group.filter { it !== group }.map { it.value.id } }
+		.toSet()
 
 	override suspend fun finalizeSync() {
 		sceneEditorRepository.rationalizeTree()

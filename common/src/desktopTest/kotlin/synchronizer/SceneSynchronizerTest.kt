@@ -943,6 +943,13 @@ class SceneSynchronizerTest : BaseTest() {
 		assertEquals(emptySet(), sync.groupsHolding(ids = setOf(3), groupIds = setOf(3)))
 	}
 
+	@Test
+	fun `reIdEntity - returns everything inside a group`() = runTest {
+		plantNestedGroups()
+		// The tree already has the group under its new id once the service has re-IDed it.
+		assertEquals(setOf(3, 10), defaultSceneSynchronizer().reIdEntity(oldId = 9, newId = 2))
+	}
+
 	private fun item(id: Int, type: SceneItem.Type) =
 		SceneItem(projectDef = def, type = type, id = id, name = "Item $id", order = 0)
 
@@ -1078,6 +1085,7 @@ class SceneSynchronizerTest : BaseTest() {
 
 	@Test
 	fun `reIdEntity - returns the timeline events that place or reference the scene`() = runTest {
+		every { sceneEditorRepository.rawTree } returns tree
 		setupKoin()
 		val ffs = FakeFileSystem()
 		val toml = createTomlSerializer()
@@ -1106,6 +1114,7 @@ class SceneSynchronizerTest : BaseTest() {
 
 	@Test
 	fun `reIdEntity - re-ids the scene, its buffer and its drafts`() = runTest {
+		every { sceneEditorRepository.rawTree } returns tree
 		val sync = defaultSceneSynchronizer()
 		sync.reIdEntity(oldId = 4, newId = 9)
 

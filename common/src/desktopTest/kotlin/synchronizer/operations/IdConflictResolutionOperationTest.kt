@@ -485,6 +485,39 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(5, any()) }
 	}
 
+	@Test
+	fun `An entity whose id the journal lists as deleted is kept as a new one`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(5) } returns true
+		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) } returns emptySet()
+		val journal = newIdsData(12).copy(newIds = emptyList(), deletedIds = setOf(5))
+
+		// Below the id, as when the server never saw it.
+		val data = runResolution(op, journal, serverLastId = 4)
+
+		assertEquals(listOf(13), data.newClientIds)
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.reIdEntity(5, 13) }
+	}
+
+	@Test
+	fun `A group the journal lists as deleted is only kept for something that stays in it`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		every { mockSynchronizers.sceneSynchronizer.groupsInnermostFirst(setOf(5)) } returns listOf(5)
+		val journal = newIdsData(12).copy(newIds = emptyList(), deletedIds = setOf(5))
+
+		val data = runResolution(op, journal, serverLastId = 12, serverDeletedIds = setOf(5, 6))
+
+		assertEquals(emptyList(), data.newClientIds)
+		// Neither the group itself nor 6, which this sync deletes, counts as staying.
+		verify { mockSynchronizers.sceneSynchronizer.groupsHolding(setOf(1, 2, 3, 4, 7, 10), setOf(5)) }
+	}
+
 	private fun newIdsData(vararg ids: Int) = ProjectSynchronizationData(
 		lastId = ids.max(),
 		newIds = ids.toList(),
