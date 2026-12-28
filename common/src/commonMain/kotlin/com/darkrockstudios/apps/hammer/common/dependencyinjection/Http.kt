@@ -114,16 +114,10 @@ private suspend fun refreshToken(
 		if (result.isSuccess) {
 			val newTokens = result.getOrThrow()
 
-			globalSettingsStore.withServerSettingsLocked {
+			globalSettingsStore.changeServerSettings { current ->
 				// A login or sign-out during the refresh ended the session these tokens belong to.
-				globalSettingsStore.serverSettings?.takeIf { it.refreshToken == refreshToken }?.let { current ->
-					globalSettingsStore.updateServerSettings(
-						current.copy(
-							bearerToken = newTokens.auth,
-							refreshToken = newTokens.refresh
-						)
-					)
-				}
+				current?.takeIf { it.refreshToken == refreshToken }
+					?.copy(bearerToken = newTokens.auth, refreshToken = newTokens.refresh)
 			} ?: return null
 
 			BearerTokens(

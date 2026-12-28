@@ -125,15 +125,11 @@ class AccountUseCase(
 			refreshToken = token.refresh,
 		)
 		val login = currentCoroutineContext()
-		globalSettingsStore.withServerSettingsLocked {
+		globalSettingsStore.changeServerSettings {
 			// A login cancelled while the server was answering must not take effect.
 			login.ensureActive()
-			adoptSession(settings)
+			settings
 		}
-	}
-
-	private fun adoptSession(settings: ServerSettings) {
-		globalSettingsStore.updateServerSettings(settings)
 		httpClient.clearCachedTokens()
 	}
 
@@ -174,7 +170,8 @@ class AccountUseCase(
 			return CResult.failure(error = "Paired settings carry no session")
 		}
 
-		adoptSession(settings)
+		globalSettingsStore.updateServerSettings(settings)
+		httpClient.clearCachedTokens()
 		return CResult.success()
 	}
 

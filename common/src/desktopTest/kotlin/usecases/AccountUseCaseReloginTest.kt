@@ -34,9 +34,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okio.IOException
 import okio.fakefilesystem.FakeFileSystem
@@ -45,10 +45,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
+import utils.Gate
 import utils.InMemoryGlobalSettingsDatasource
 import utils.TestStrRes
-import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.thread
+import utils.ThreadedCall
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -64,6 +64,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 	private lateinit var usecase: AccountUseCase
 
 	private val requests = mutableListOf<HttpRequestData>()
+	private val HttpRequestData.isTokenRefresh get() = "/refresh_token/" in url.encodedPath
 	private var answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { token() }
 
 	private val session = ServerSettings(
@@ -139,31 +140,27 @@ class AccountUseCaseReloginTest : BaseTest() {
 		cancelSave: Boolean = false,
 		meanwhile: () -> Unit,
 	) {
-		val saving = CompletableDeferred<Unit>()
-		val resume = CountDownLatch(1)
-		val finished = CompletableDeferred<Unit>()
+		val gate = Gate()
 		every { store.updateServerSettings(match { it.url == url }) } answers {
-			if (saving.complete(Unit)) resume.await()
+			gate.hook()
 			callOriginal()
 		}
 
 		val saver = launch(Dispatchers.IO) { save() }
-		try {
-			saving.await()
+		val other = try {
+			// Off the test thread, which the save still needs.
+			withContext(Dispatchers.IO) { gate.awaitEntered() }
 			if (cancelSave) saver.cancel()
-			thread { finished.completeWith(runCatching(meanwhile)) }.also {
-				// It has either been held back or got through.
-				while (it.state == Thread.State.RUNNABLE) Thread.onSpinWait()
-			}
+			ThreadedCall(meanwhile).also { it.awaitFinishedOrParked() }
 		} finally {
-			resume.countDown()
+			gate.release()
 		}
 		saver.join()
-		finished.await()
+		other.result()
 	}
 
 	private suspend fun refreshTokens() {
-		answer = { if ("/refresh_token/" in it.url.encodedPath) token() else reply(HttpStatusCode.Unauthorized, "") }
+		answer = { if (it.isTokenRefresh) token() else reply(HttpStatusCode.Unauthorized, "") }
 		httpClient.get { url(session, "/api/anything") }
 	}
 
@@ -285,7 +282,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		store.updateServerSettings(session)
 		answer = {
 			when {
-				"/refresh_token/" in it.url.encodedPath -> token()
+				it.isTokenRefresh -> token()
 				it.headers[HttpHeaders.Authorization] == "Bearer new-auth" -> reply(HttpStatusCode.OK, "")
 				else -> reply(HttpStatusCode.Unauthorized, "")
 			}
@@ -303,7 +300,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		val loggedIn = CompletableDeferred<Unit>()
 		answer = {
 			when {
-				"/refresh_token/" in it.url.encodedPath -> {
+				it.isTokenRefresh -> {
 					refreshing.complete(Unit)
 					loggedIn.await()
 					reply(HttpStatusCode.OK, """{"userId":1,"auth":"late-auth","refresh":"late-refresh"}""")
@@ -331,7 +328,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 	fun `A token refresh sends its token only to the server it belongs to`() = runTest {
 		store.updateServerSettings(session)
 		answer = {
-			if ("/refresh_token/" in it.url.encodedPath) {
+			if (it.isTokenRefresh) {
 				token()
 			} else {
 				// The account changes right after the refresh first looks at it.
@@ -342,7 +339,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 
 		httpClient.get { url(session, "/api/anything") }
 
-		val refresh = requests.single { "/refresh_token/" in it.url.encodedPath }
+		val refresh = requests.single { it.isTokenRefresh }
 		assertEquals(session.url, refresh.url.host)
 		assertEquals(session.refreshToken, (refresh.body as FormDataContent).formData["refreshToken"])
 	}

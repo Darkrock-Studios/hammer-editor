@@ -89,10 +89,12 @@ class GlobalSettingsStore(
 			?.takeIf { it.userId >= 0 }
 			?.let { it.toServerSettings(authTokenDatasource.get(it.url, it.userId)) }
 
-	/** Lets [block] check the server settings and then save them, with no other change in between. */
-	fun <T> withServerSettingsLocked(block: () -> T): T = lock.withLock { block() }
+	/** Saves what [change] makes of the current server settings, with no other change in between. Null saves nothing. */
+	fun changeServerSettings(change: (ServerSettings?) -> ServerSettings?): ServerSettings? = lock.withLock {
+		change(serverSettings)?.also { updateServerSettings(it) }
+	}
 
-	fun updateServerSettings(settings: ServerSettings) = withServerSettingsLocked {
+	fun updateServerSettings(settings: ServerSettings) = lock.withLock {
 		serverSettingsDatasource.storeServerSettings(settings.toPersisted(), projectsDir())
 		authTokenDatasource.put(
 			settings.url,
@@ -106,7 +108,7 @@ class GlobalSettingsStore(
 
 	fun defaultProjectDir() = GlobalSettingsStore.defaultProjectDir().toHPath()
 
-	fun deleteServerSettings() = withServerSettingsLocked {
+	fun deleteServerSettings() = lock.withLock {
 		serverSettingsDatasource.removeServerSettings(projectsDir())
 			?.let { authTokenDatasource.remove(it.url, it.userId) }
 		dispatchServerSettingsUpdate(null)

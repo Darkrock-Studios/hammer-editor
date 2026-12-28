@@ -58,7 +58,9 @@ class AccountUseCaseTest : BaseTest() {
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		coEvery { strRes.get(any()) } returns "Mocked error message"
 		every { httpClient.clearCachedTokens() } just Runs
-		every { globalSettingsStore.withServerSettingsLocked<Any?>(any()) } answers { firstArg<() -> Any?>().invoke() }
+		every { globalSettingsStore.changeServerSettings(any()) } answers {
+			firstArg<(ServerSettings?) -> ServerSettings?>().invoke(null)?.also { globalSettingsStore.updateServerSettings(it) }
+		}
 		every { globalSettingsStore.serverSettings } returns null
 	}
 
