@@ -502,6 +502,43 @@ class ClientEncyclopediaSynchronizerTest : BaseTest() {
 		assertEquals(listOf(entry2().id to 7), remapper.remaps)
 	}
 
+	/** Leaves the files as they are when a re-ID stops after moving the entry's file. */
+	private fun moveEntryFileOnly(newId: Int) = fileSystem.atomicMove(
+		datasource.getEntryPath(entry2().toDef(projectDef)).toOkioPath(),
+		datasource.getEntryPath(entry2().copy(id = newId).toDef(projectDef)).toOkioPath(),
+	)
+
+	@Test
+	fun `finishReId replaces the old id in a moved entry and remaps references`() = runTest {
+		moveEntryFileOnly(7)
+		repository.loadEntriesImperative()
+		timeLineRepository.updateEvent(
+			TimeLineEvent(id = 20, order = 0, kind = TimelineKind.ENTRY, subject = entry2().id),
+			markForSync = false,
+		)
+		remapper.rewritten = setOf(3)
+
+		val referrers = newSynchronizer().finishReId(oldId = entry2().id, newId = 7)
+
+		assertEquals(setOf(3, 20), referrers)
+		assertEquals(entry2().copy(id = 7), datasource.loadEntry(datasource.getEntryPath(7)).entry)
+		assertEquals(7, timeLineRepository.loadTimeline().events.single().subject)
+	}
+
+	@Test
+	fun `finishReId leaves an unreadable entry as it is and still remaps references`() = runTest {
+		moveEntryFileOnly(7)
+		repository.loadEntriesImperative()
+		val path = datasource.getEntryPath(7).toOkioPath()
+		fileSystem.write(path) { writeUtf8("not an entry") }
+		remapper.rewritten = setOf(3)
+
+		val referrers = newSynchronizer().finishReId(oldId = entry2().id, newId = 7)
+
+		assertEquals(setOf(3), referrers)
+		assertEquals("not an entry", fileSystem.read(path) { readUtf8() })
+	}
+
 	@Test
 	fun `uploadEntity sends the entity and reports the synced hash on success`() = runTest {
 		val sync = newSynchronizer()

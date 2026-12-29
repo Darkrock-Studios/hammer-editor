@@ -348,7 +348,7 @@ class ProjectHomeComponentTest : ComponentTest() {
 
 	@Test
 	fun `Server settings are reflected as hasServer`() = runTest(mainTestDispatcher) {
-		every { globalSettingsStore.serverSettings } returns mockk<ServerSettings>()
+		every { globalSettingsStore.hasServer } returns true
 
 		val comp = newComponent()
 		context.resume()

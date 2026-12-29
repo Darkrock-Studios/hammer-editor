@@ -37,7 +37,7 @@ class SyncJournal(
 		return datasource.loadSyncDataOrNull()?.deletedIds ?: emptySet()
 	}
 
-	suspend fun shouldAutoSync(): Boolean = globalSettingsStore.serverIsSetup() &&
+	suspend fun shouldAutoSync(): Boolean = globalSettingsStore.hasServer &&
 		globalSettingsStore.globalSettings.automaticSyncing &&
 		networkConnectivity.hasActiveConnection() &&
 		needsSync()
@@ -189,15 +189,11 @@ class SyncJournal(
 		datasource.update { current -> current?.let(change) }
 			?: storeIfMissing(buildSyncData(atLeastLastId), change)
 
-	fun isServerSynchronized(): Boolean {
-		return globalSettingsStore.serverSettings != null
-	}
-
 	/**
 	 * Whether local changes are journaled. A project that has synced keeps recording while signed out:
 	 * a sync after signing back in would otherwise take its new entities for ones the server knows.
 	 */
-	fun recordsChanges(): Boolean = globalSettingsStore.isServerSynchronized() || datasource.syncDataExists()
+	fun recordsChanges(): Boolean = globalSettingsStore.hasServer || datasource.syncDataExists()
 
 	/**
 	 * Records as new the entities above the journal's last id that it has no record of. Versions that

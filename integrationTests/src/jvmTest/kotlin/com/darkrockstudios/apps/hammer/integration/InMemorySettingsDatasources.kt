@@ -31,8 +31,6 @@ class InMemoryServerSettingsDatasource : ServerSettingsDatasource {
 
 	private fun key(projectsDir: HPath): String = projectsDir.path
 
-	override fun serverIsSetup(projectsDir: HPath): Boolean = store.containsKey(key(projectsDir))
-
 	override fun loadServerSettings(projectsDir: HPath): PersistedServerSettings? = store[key(projectsDir)]
 
 	override fun storeServerSettings(settings: PersistedServerSettings, projectsDir: HPath) {

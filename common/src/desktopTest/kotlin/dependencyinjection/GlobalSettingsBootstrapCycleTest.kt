@@ -17,7 +17,6 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSeri
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.managedStorageRoots
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.ContainedFileSystem
-import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.spellcheck.LanguageUtil
 import com.darkrockstudios.libs.platformspellchecker.PlatformSpellCheckerFactory
 import io.mockk.mockk
@@ -152,8 +151,6 @@ class GlobalSettingsBootstrapCycleTest {
 	) : ServerSettingsDatasource {
 		var loadCalls = 0
 			private set
-
-		override fun serverIsSetup(projectsDir: HPath) = delegate.serverIsSetup(projectsDir)
 
 		override fun loadServerSettings(projectsDir: HPath): PersistedServerSettings? {
 			loadCalls++

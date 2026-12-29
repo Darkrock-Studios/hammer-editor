@@ -3,6 +3,7 @@ package usecases
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.common.data.closeProjectScope
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
@@ -40,6 +41,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var toml: Toml
 	private lateinit var synchronizer: ClientProjectSynchronizer
+	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var useCase: QuickNoteCaptureUseCase
 
 	@BeforeEach
@@ -50,7 +52,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 
 		val idAllocator = mockk<IdAllocator> { coEvery { claimNextId() } returns NEW_NOTE_ID }
-		val syncJournal = mockk<SyncJournal>(relaxed = true) { every { isServerSynchronized() } returns true }
+		val syncJournal = mockk<SyncJournal>(relaxed = true)
 		// The synchronizer is the server's side of this test.
 		synchronizer = mockk { coEvery { sync(any(), any(), any(), any(), any(), any(), any()) } returns true }
 
@@ -69,7 +71,8 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 
 		val projectsRepository = mockk<ProjectsRepository> { every { isSyncEnabled(projectDef) } returns true }
 		val networkConnectivity = mockk<NetworkConnectivity> { coEvery { hasActiveConnection() } returns true }
-		useCase = QuickNoteCaptureUseCase(projectsRepository, networkConnectivity)
+		globalSettingsStore = mockk { every { hasServer } returns true }
+		useCase = QuickNoteCaptureUseCase(projectsRepository, networkConnectivity, globalSettingsStore)
 	}
 
 	private suspend fun noteIsSaved(): Boolean =
@@ -82,6 +85,17 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 		assertTrue(saved)
 		assertTrue(noteIsSaved())
 		coVerify(exactly = 1) { synchronizer.sync(any(), any(), any(), any(), onlyNew = true, any(), any()) }
+	}
+
+	@Test
+	fun `a capture with no server set up saves the note and syncs nothing`() = runTest {
+		every { globalSettingsStore.hasServer } returns false
+
+		val saved = useCase(projectDef, NOTE_TEXT)
+
+		assertTrue(saved)
+		assertTrue(noteIsSaved())
+		coVerify(exactly = 0) { synchronizer.sync(any(), any(), any(), any(), any(), any(), any()) }
 	}
 
 	@Test

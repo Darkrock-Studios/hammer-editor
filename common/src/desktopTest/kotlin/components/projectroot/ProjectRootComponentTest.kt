@@ -436,7 +436,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `startProjectSync with nothing unsaved requests only the sync`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns false
 
 		val comp = newComponent()
@@ -451,7 +451,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `startProjectSync gates on unsaved scenes before the sync`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns true
 
 		val comp = newComponent()
@@ -469,7 +469,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `startProjectSync does nothing for local-only projects`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		every { sceneEditor.hasDirtyBuffers() } returns true
 
 		val comp = newComponent()
@@ -485,7 +485,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `Home sync action goes through the gate`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns true
 
 		val comp = newComponent()
@@ -502,7 +502,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `startProjectSync leaves a pending close request alone`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns true
 		coEvery { syncJournal.shouldAutoSync() } returns false
 
@@ -523,7 +523,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `Sync dialog closing clears a pending sync request`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns false
 
 		val comp = newComponent()
@@ -930,7 +930,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `No sync action, sync request or close sync when project sync is off`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns false
 		coEvery { syncJournal.shouldAutoSync() } returns true
 		projectSyncEnabled.value = false
@@ -951,7 +951,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `The sync action follows the project sync setting`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 
 		val comp = newComponent()
 		context.resume()
@@ -1028,7 +1028,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `F3 starts a sync for a server synchronized project`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { sceneEditor.hasDirtyBuffers() } returns false
 
 		val comp = newComponent()
@@ -1044,7 +1044,7 @@ class ProjectRootComponentTest : ComponentTest() {
 
 	@Test
 	fun `F3 is not handled for a local-only project`() = runTest(mainTestDispatcher) {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 
 		val comp = newComponent()
 		context.resume()

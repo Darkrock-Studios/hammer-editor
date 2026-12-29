@@ -281,7 +281,7 @@ class ProjectSelectionComponent(
 	}
 
 	/**
-	 * Settings stays alive in the back stack, holding a half-finished login's provisional account.
+	 * Settings stays alive in the back stack, and would come back with a half-finished login open.
 	 * Not tied to onStop, which also fires when a user switches apps to fetch a sign-in code.
 	 */
 	private fun closeServerSetup() {

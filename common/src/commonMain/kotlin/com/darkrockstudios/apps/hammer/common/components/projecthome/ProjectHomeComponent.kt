@@ -365,7 +365,7 @@ class ProjectHomeComponent(
 							totalEntryConnections = stats.totalEntryConnections,
 							wordCountGoal = stats.wordCountGoal,
 							writingActivity = derived,
-							hasServer = globalSettingsStore.serverSettings != null,
+							hasServer = globalSettingsStore.hasServer,
 							isLoadingStats = false
 						)
 					}
