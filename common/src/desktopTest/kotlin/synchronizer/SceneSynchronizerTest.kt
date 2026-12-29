@@ -1125,6 +1125,26 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `finishReId - moves what is left of the scene and returns what holds its id`() = runTest {
+		plantNestedGroups()
+		every { draftRepository.findDrafts(10) } returns
+			listOf(DraftDef(id = 20, sceneId = 10, draftTimestamp = Instant.fromEpochSeconds(1), draftName = "Draft"))
+
+		val dependents = defaultSceneSynchronizer().finishReId(oldId = 4, newId = 10)
+
+		assertEquals(setOf(20), dependents)
+		coVerify(exactly = 1) { draftRepository.reIdScene(oldId = 4, newId = 10) }
+		coVerify(exactly = 1) { sceneEditorService.finishReIdScene(4, 10) }
+	}
+
+	@Test
+	fun `reloadFromDisk - reloads the scene tree`() = runTest {
+		defaultSceneSynchronizer().reloadFromDisk()
+
+		coVerify(exactly = 1) { sceneEditorRepository.reloadTreeFromDisk() }
+	}
+
+	@Test
 	fun `reIdEntity - re-ids the scene, its buffer and its drafts`() = runTest {
 		every { sceneEditorRepository.rawTree } returns tree
 		val sync = defaultSceneSynchronizer()

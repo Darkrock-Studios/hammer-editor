@@ -128,6 +128,16 @@ class ClientNoteSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `a note has nothing left to finish once it has moved`() = runTest {
+		val synchronizer = newSynchronizer()
+
+		synchronizer.finishMovingFiles(oldId = 3, newId = 9)
+
+		assertEquals(emptySet(), synchronizer.finishReId(oldId = 3, newId = 9))
+		coVerify(exactly = 0) { notesRepository.reIdNote(any(), any()) }
+	}
+
+	@Test
 	fun `deleteEntityLocal deletes the note and logs`() = runTest {
 		val logs = mutableListOf<SyncLogMessage>()
 
