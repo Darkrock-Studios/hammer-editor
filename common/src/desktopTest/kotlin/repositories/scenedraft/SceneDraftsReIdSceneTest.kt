@@ -1,5 +1,6 @@
 package repositories.scenedraft
 
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
@@ -83,5 +84,23 @@ class SceneDraftsReIdSceneTest : BaseTest() {
 
 		assertEquals("keep me", ffs.read(drafts / "9" / "notes.txt") { readUtf8() })
 		assertEquals(listOf(7, 8), datasource.findDrafts(9).map { it.id })
+	}
+
+	@Test
+	fun `a draft downloaded under another scene replaces the copy under its old one`() = runTest {
+		datasource.insertSyncDraft(
+			ApiProjectEntity.SceneDraftEntity(
+				id = 7,
+				sceneId = 9,
+				created = draft(7).draftTimestamp,
+				name = "Draft 7",
+				content = "downloaded",
+			)
+		)
+
+		val stored = datasource.getAllDrafts().single { it.id == 7 }
+		assertEquals(9, stored.sceneId)
+		assertEquals("downloaded", datasource.loadDraftContent(stored))
+		assertEquals(listOf(8), datasource.findDrafts(3).map { it.id })
 	}
 }

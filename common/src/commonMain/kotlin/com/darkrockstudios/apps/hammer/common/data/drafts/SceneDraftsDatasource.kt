@@ -90,7 +90,10 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	/** Writes a draft downloaded by sync. Returns null, writing nothing, when no file can hold its name. */
+	/**
+	 * Writes a draft downloaded by sync, removing any copy under another scene: the scene's id may have
+	 * changed. Returns null, writing nothing, when no file can hold its name.
+	 */
 	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? {
 		val draftDef = draftEntity.toDraftDef()
 		if (!canWriteDraftName(draftDef)) return null
@@ -107,6 +110,10 @@ class SceneDraftsDatasource(
 		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
+		getSceneIdsThatHaveDrafts()
+			.flatMap { findDrafts(it) }
+			.filter { it.id == draftDef.id && it.sceneId != draftDef.sceneId }
+			.forEach { fileSystem.delete(getDraftPath(it).toOkioPath()) }
 
 		Napier.i { "Draft Saved: $path" }
 
