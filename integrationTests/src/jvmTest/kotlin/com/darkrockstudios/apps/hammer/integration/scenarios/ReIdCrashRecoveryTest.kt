@@ -112,10 +112,44 @@ class ReIdCrashRecoveryTest : RoundTripTestBase() {
 		val (client, scene) = clientWithDependents(project)
 		val newId = client.beginReId(EntityType.Scene, scene.id)
 		client.draftRepository.reIdScene(scene.id, newId)
-		// Another device used more ids before the retry.
-		takeIdsOnServer(project, newId - 1)
 
 		assertRecovers(project, reopen(client), newId)
+	}
+
+	@Test
+	@Timeout(60)
+	fun `a scene keeps every draft when only some of them moved`() = runBlocking {
+		val project = "crash between drafts"
+		val (client, scene) = clientWithDependents(project)
+		assertNotNull(client.draftRepository.saveDraft(scene, "Second", "second text"))
+		assertTrue(client.syncNoConflict(), "second draft's sync")
+		val newId = client.beginReId(EntityType.Scene, scene.id)
+		val unmoved = client.fileNamed("Second")
+		client.draftRepository.reIdScene(scene.id, newId)
+		fileSystem.createDirectories(unmoved.parent!!)
+		fileSystem.atomicMove(client.fileNamed("Second"), unmoved)
+		assertEquals(listOf("Second"), client.draftRepository.findDrafts(scene.id).map { it.draftName })
+		assertEquals(listOf("Draft"), client.draftRepository.findDrafts(newId).map { it.draftName })
+		// Another device used the new id and more before the retry, so the scene moves once more.
+		takeIdsOnServer(project, newId + 3)
+
+		val reopened = reopen(client)
+		assertTrue(reopened.syncNoConflict(), "the next sync")
+
+		val other = secondDeviceFor(reopened, "$project b")
+		assertTrue(other.syncNoConflict(), "another device's sync")
+		for (device in listOf(reopened, other)) {
+			val moved = device.sceneEditor.getScenes().single { it.name == "Moved" }
+			assertTrue(moved.id > newId + 3, "scene id ${moved.id}")
+			val drafts = device.draftRepository.findDrafts(moved.id)
+			assertEquals(
+				mapOf("Draft" to "draft text", "Second" to "second text"),
+				drafts.associate { it.draftName to device.draftRepository.loadDraftContent(it) },
+			)
+			assertEquals(2, device.draftRepository.getAllDrafts().size)
+		}
+		assertConverged(project, reopened, other)
+		assertResyncSilent(reopened)
 	}
 
 	@Test
