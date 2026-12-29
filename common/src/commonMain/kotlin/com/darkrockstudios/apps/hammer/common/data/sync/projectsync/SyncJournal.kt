@@ -91,25 +91,25 @@ class SyncJournal(
 		}
 	}
 
-	suspend fun pendingReId(): PendingReId? = datasource.loadSyncDataOrNull()?.pendingReId
+	suspend fun pendingReIds(): List<PendingReId> = datasource.loadSyncDataOrNull()?.pendingReIds.orEmpty()
 
 	/** Records [reId] before anything moves, so that it can be finished if it is interrupted. */
 	suspend fun beginReId(reId: PendingReId) {
 		if (recordsChanges().not()) return
 
-		updateInvalidatingProjectHash { syncData -> syncData.copy(pendingReId = reId) }
+		updateInvalidatingProjectHash { syncData -> syncData.copy(pendingReIds = syncData.pendingReIds + reId) }
 	}
 
-	/** Drops the pending re-ID without moving any record. */
-	suspend fun abandonReId() {
+	/** Drops the pending [reId] without moving any record. */
+	suspend fun abandonReId(reId: PendingReId) {
 		if (recordsChanges().not()) return
 
-		update { syncData -> syncData.copy(pendingReId = null) }
+		update { syncData -> syncData.copy(pendingReIds = syncData.pendingReIds - reId) }
 	}
 
 	/**
 	 * Moves the record of new entity [oldId] to [newId], which [recordNewId] has already claimed, and
-	 * ends the pending re-ID.
+	 * ends its pending re-ID.
 	 */
 	suspend fun recordReId(oldId: Int, newId: Int) {
 		if (recordsChanges().not()) return
@@ -119,7 +119,7 @@ class SyncJournal(
 				newIds = syncData.newIds - oldId,
 				// An entity edited after an interrupted re-ID moved it is already marked under its new id.
 				dirty = syncData.dirty.map { if (it.id == oldId) it.copy(id = newId) else it }.distinctBy { it.id },
-				pendingReId = null,
+				pendingReIds = syncData.pendingReIds.filterNot { it.oldId == oldId && it.newId == newId },
 			)
 		}
 	}

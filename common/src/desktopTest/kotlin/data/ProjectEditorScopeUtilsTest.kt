@@ -152,13 +152,13 @@ class ProjectEditorScopeUtilsTest : BaseTest() {
 
 	@Test
 	fun `an interrupted re-ID is finished before unsaved edits are restored`() = runTest {
-		coEvery { entityReIdService.hasInterrupted() } returns true
+		coEvery { entityReIdService.hasPending() } returns true
 
 		val scope = openProjectScope(projectDef)
 
 		coVerifyOrder {
 			sceneEditorService.initialize(restoreUnsavedEdits = false)
-			entityReIdService.finishInterruptedOnOpen(filesShareIds = false)
+			entityReIdService.finishPendingOnOpen(filesShareIds = false)
 			sceneEditorService.restoreUnsavedEdits()
 		}
 		closeProjectScope(scope, projectDef)
@@ -166,13 +166,13 @@ class ProjectEditorScopeUtilsTest : BaseTest() {
 
 	@Test
 	fun `an interrupted re-ID only moves its own files while files share an id`() = runTest {
-		coEvery { entityReIdService.hasInterrupted() } returns true
+		coEvery { entityReIdService.hasPending() } returns true
 		every { duplicateIdService.unresolved } returns MutableStateFlow(listOf(mockk()))
 
 		val scope = openProjectScope(projectDef)
 
 		coVerifyOrder {
-			entityReIdService.finishInterruptedOnOpen(filesShareIds = true)
+			entityReIdService.finishPendingOnOpen(filesShareIds = true)
 			sceneEditorService.restoreUnsavedEdits()
 		}
 		closeProjectScope(scope, projectDef)

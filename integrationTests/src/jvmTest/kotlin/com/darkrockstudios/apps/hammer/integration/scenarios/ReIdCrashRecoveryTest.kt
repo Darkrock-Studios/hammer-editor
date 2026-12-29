@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Each test leaves the files as they are when the app stops partway through a re-ID. */
@@ -83,7 +82,7 @@ class ReIdCrashRecoveryTest : RoundTripTestBase() {
 		assertTrue(client.syncNoConflict(), "the next sync")
 
 		client.assertSceneWhole(newId)
-		assertNull(client.scope.get<SyncJournal>().pendingReId())
+		assertEquals(emptyList(), client.scope.get<SyncJournal>().pendingReIds())
 		val other = secondDeviceFor(client, "$project b")
 		assertTrue(other.syncNoConflict(), "another device's sync")
 		other.assertSceneWhole(newId)
@@ -230,7 +229,7 @@ class ReIdCrashRecoveryTest : RoundTripTestBase() {
 		assertTrue(reopened.syncNoConflict(), "the next sync")
 
 		assertEquals("newer", reopened.sceneEditorService.loadSceneMetadata(newId).outline)
-		assertNull(reopened.scope.get<SyncJournal>().pendingReId())
+		assertEquals(emptyList(), reopened.scope.get<SyncJournal>().pendingReIds())
 	}
 
 	@Test

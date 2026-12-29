@@ -129,7 +129,7 @@ class PrepareForSyncOperationTest : BaseTest() {
 
 		// Finishing a re-ID changes which ids are in use.
 		coVerifyOrder {
-			entityReIdService.finishInterrupted()
+			entityReIdService.finishPending()
 			idAllocator.findNextId()
 		}
 		coVerify { syncJournal.createSyncData() }

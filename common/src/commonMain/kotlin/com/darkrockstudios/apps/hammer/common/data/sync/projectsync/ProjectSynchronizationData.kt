@@ -72,8 +72,11 @@ data class ProjectSynchronizationData(
 	 * The flag is cleared when that full sync completes.
 	 */
 	val verifyAllEntities: Boolean = false,
-	/** The re-ID under way. Still set after the sync ends, it was interrupted; see [EntityReIdService]. */
-	val pendingReId: PendingReId? = null,
+	/**
+	 * The re-ID under way, or those the next open or sync has to finish: one that was interrupted, or the
+	 * ones Migration6_7 asks for. See [EntityReIdService].
+	 */
+	val pendingReIds: List<PendingReId> = emptyList(),
 )
 
 /** The entity of [type] moving from [oldId] to [newId]. */

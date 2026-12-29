@@ -1139,7 +1139,7 @@ Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dro
 
 `IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty (a scene's drafts and everything inside a group are marked before the move) and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
 
-A re-ID touches several files: a Scene's drafts, metadata, unsaved text and timeline placements all hold its id. So it is journaled as `pendingReId` before anything moves, and cleared once everything has. If the app stops in between, the next open or sync of the project finishes the move to the same new id and marks everything that refers to that id dirty. Until then no new Entity is given it.
+A re-ID touches several files: a Scene's drafts, metadata, unsaved text and timeline placements all hold its id. So it is journaled in `pendingReIds` before anything moves, and cleared once everything has. If the app stops in between, the next open or sync of the project finishes the move to the same new id and marks everything that refers to that id dirty. Until then no new Entity is given it.
 
 A project the server does not hold under its ID, whether it never synced or the server lost it, is
 created from inside `FetchServerData`: `begin_sync` answers `410` and the client creates the
@@ -1221,6 +1221,10 @@ above the journal's `lastId` that it has no record of are journaled as new befor
 that recorded nothing while signed out left them behind. Removing or changing the server keeps the
 conflict baselines, so an edit made while signed out conflicts with another device's instead of
 overwriting it. An Entity that was synced, then deleted on another device, is still deleted.
+
+Those versions could also give an id in the journal's `deletedIds` to a new Entity, which sync then
+skips. Data version 7 (`Migration6_7`) adds each one to `pendingReIds` once, so the next open or sync
+Re-IDs it. The recorded deletion still applies to the old id.
 
 **Deleted groups** The scenes another device moved out of a group before deleting it only leave it
 when the sync finalizes, so deleted groups are removed then, innermost first. One that is still not

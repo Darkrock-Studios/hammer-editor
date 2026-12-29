@@ -32,7 +32,7 @@ class PrepareForSyncOperation(
 			return CResult.failure(DuplicateIdFilesException(strRes.get(Res.string.sync_log_duplicate_ids)))
 		}
 
-		entityReIdService.finishInterrupted()
+		entityReIdService.finishPending()
 
 		idAllocator.findNextId()
 
