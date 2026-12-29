@@ -90,7 +90,10 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	/** Writes a draft downloaded by sync. Returns null, writing nothing, when no file can hold its name. */
+	/**
+	 * Writes a draft downloaded by sync, removing any copy under another scene: the scene's id may have
+	 * changed. Returns null, writing nothing, when no file can hold its name.
+	 */
 	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? {
 		val draftDef = draftEntity.toDraftDef()
 		if (!canWriteDraftName(draftDef)) return null
@@ -107,6 +110,10 @@ class SceneDraftsDatasource(
 		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
+		getSceneIdsThatHaveDrafts()
+			.flatMap { findDrafts(it) }
+			.filter { it.id == draftDef.id && it.sceneId != draftDef.sceneId }
+			.forEach { fileSystem.delete(getDraftPath(it).toOkioPath()) }
 
 		Napier.i { "Draft Saved: $path" }
 
@@ -207,21 +214,22 @@ class SceneDraftsDatasource(
 		fileSystem.atomicMove(oldPath, newPath)
 	}
 
+	/**
+	 * Moves each draft straight to its new directory and name: one that stops partway leaves every draft
+	 * where it can be found, and running it again moves the rest.
+	 */
 	suspend fun reIdScene(oldId: Int, newId: Int) {
 		val draftsDir = getSceneDraftsDirectory(oldId).toOkioPath()
 		// Scenes with no drafts have no directory to move
 		if (!fileSystem.exists(draftsDir)) return
 		val newDraftsDir = getSceneDraftsDirectory(newId).toOkioPath()
 
-		fileSystem.atomicMove(draftsDir, newDraftsDir)
-
-		fileSystem.list(newDraftsDir).forEach { path: Path ->
-			parseDraftFileName(path.name)?.let { draftDef ->
-				val updatedDef = draftDef.copy(sceneId = newId)
-				val newPath = getDraftPath(updatedDef).toOkioPath()
-				fileSystem.atomicMove(path, newPath)
-			}
+		fileSystem.createDirectories(newDraftsDir)
+		fileSystem.list(draftsDir).forEach { path: Path ->
+			val newName = parseDraftFileName(path.name)?.let { getFilename(it.copy(sceneId = newId)) } ?: path.name
+			fileSystem.atomicMove(path, newDraftsDir / newName)
 		}
+		fileSystem.delete(draftsDir)
 	}
 
 	fun getDraftsDirectory(): HPath = getDraftsDirectory(projectDef, fileSystem)

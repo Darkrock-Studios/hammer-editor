@@ -22,6 +22,7 @@ class IdConflictResolutionOperation(
 	private val syncStatisticsRefresher: SyncStatisticsRefresher,
 	private val syncJournal: SyncJournal,
 	private val serverProjectApi: ServerProjectApi,
+	private val entityReIdService: EntityReIdService,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -178,7 +179,7 @@ class IdConflictResolutionOperation(
 						syncStatisticsRefresher.contentChanged()
 
 						// Re-ID this currently local only Entity
-						reIdAndRecord(id, newId)?.let(changes::add)
+						entityReIdService.reId(id, newId)?.let(changes::add)
 						updatedNewIds[ii] = newId
 						reassigned[id] = newId
 
@@ -222,19 +223,6 @@ class IdConflictResolutionOperation(
 		} else {
 			clientSyncData
 		}
-	}
-
-	/**
-	 * Keeps the journal in step with the files, even if the sync never reaches [FinalizeSyncOperation].
-	 * [newId] is recorded before the entity moves to it: otherwise another device's entity with that
-	 * id could be downloaded over it. An id left recorded with no entity is harmless.
-	 */
-	private suspend fun reIdAndRecord(oldId: Int, newId: Int): EntityIdChange? = withContext(NonCancellable) {
-		syncJournal.recordNewId(newId)
-		val change = entitySynchronizers.reIdEntry(oldId, newId)
-		change?.rewrittenReferrers?.forEach { syncJournal.markEntityAsDirty(it) }
-		syncJournal.recordReId(oldId, newId)
-		change
 	}
 
 	/**

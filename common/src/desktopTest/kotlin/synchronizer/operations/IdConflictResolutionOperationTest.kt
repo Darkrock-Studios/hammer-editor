@@ -95,13 +95,16 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		createJournal: () -> SyncJournal = { mockk(relaxed = true) },
 	): IdConflictResolutionOperation {
 		configureKoin(projectDef)
+		val entitySynchronizers = EntitySynchronizers(projectDef)
+		val syncJournal = createJournal()
 		return IdConflictResolutionOperation(
 			projectDef = projectDef,
 			idAllocator = idAllocator,
-			entitySynchronizers = EntitySynchronizers(projectDef),
+			entitySynchronizers = entitySynchronizers,
 			syncStatisticsRefresher = syncStatisticsRefresher,
-			syncJournal = createJournal(),
+			syncJournal = syncJournal,
 			serverProjectApi = serverProjectApi,
+			entityReIdService = EntityReIdService(projectDef, entitySynchronizers, syncJournal, syncStatisticsRefresher),
 		)
 	}
 
@@ -483,6 +486,25 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		coVerify(exactly = 1) { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(6, any()) }
 		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.deleteEntityLocal(5, any()) }
+	}
+
+	@Test
+	fun `What is inside a group is marked for upload before the group moves`() = runTest {
+		val journal = mockk<SyncJournal>(relaxed = true)
+		val op = createOperation(getProjectDef(PROJECT_2_NAME)) { journal }
+		coEvery { idAllocator.findNextId() } just Runs
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(12) } returns true
+		every { mockSynchronizers.sceneSynchronizer.idsHoldingIdOf(12) } returns setOf(3)
+		coEvery { mockSynchronizers.sceneSynchronizer.reIdEntity(12, 13) } returns setOf(3)
+
+		runResolution(op, newIdsData(12), serverLastId = 12)
+
+		coVerifyOrder {
+			journal.markEntityAsDirty(3)
+			mockSynchronizers.sceneSynchronizer.reIdEntity(12, 13)
+		}
 	}
 
 	private fun newIdsData(vararg ids: Int) = ProjectSynchronizationData(

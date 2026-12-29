@@ -3,9 +3,11 @@ package repositories.id
 import PROJECT_1_NAME
 import PROJECT_2_NAME
 import PROJECT_EMPTY_NAME
+import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.*
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.PendingReId
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import createProject
@@ -114,6 +116,22 @@ class IdAllocatorTest : BaseTest() {
 
 		assertEquals(9, idAllocator.claimNextId(), "Failed to find last entity ID")
 		coVerify { syncJournal.recordNewId(9) }
+	}
+
+	@Test
+	fun `findNextId leaves the id of an interrupted re-ID unused`() = runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		setupForProject(getProjectDef(PROJECT_1_NAME))
+
+		// Last real ID is 7 in "Test Project 1"
+		every { syncJournal.recordsChanges() } returns true
+		coEvery { syncJournal.deletedIds() } returns emptySet()
+		coEvery { syncJournal.pendingReId() } returns PendingReId(EntityType.Scene, oldId = 3, newId = 8)
+
+		idAllocator = IdAllocator(getProject1Def())
+		idAllocator.findNextId()
+
+		assertEquals(9, idAllocator.claimNextId())
 	}
 
 	@Test

@@ -263,7 +263,7 @@ class SceneRepository(
 
 		sceneDatasource.moveScene(oldPath, newPath)
 
-		sceneMetadataDatasource.reIdSceneMetadata(oldId = oldId, newId = newId)
+		reIdSceneMetadata(oldId, newId)
 
 		// Only update tree if the scene is not archived (archived scenes aren't in the tree)
 		if (!oldScene.archived) {
@@ -274,6 +274,9 @@ class SceneRepository(
 			reloadScenes()
 		}
 	}
+
+	fun reIdSceneMetadata(oldId: Int, newId: Int) =
+		sceneMetadataDatasource.reIdSceneMetadata(oldId = oldId, newId = newId)
 
 	fun getScenePathSegments(path: HPath): ScenePathSegments {
 		val parentPath = path.toOkioPath()

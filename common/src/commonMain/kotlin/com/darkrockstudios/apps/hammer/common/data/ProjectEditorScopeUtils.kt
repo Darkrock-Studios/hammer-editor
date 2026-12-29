@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data
 
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
@@ -115,12 +116,18 @@ suspend fun initializeProjectScope(projectDef: ProjectDef, temporary: Boolean = 
 		// Creates the service (activating its autosave side-effect subscription from project open)
 		// and runs the scene-editor init sequence: tree, then content (autosave), then metadata.
 		val sceneEditorService: SceneEditorService = projScope.get()
+		val entityReIdService: EntityReIdService = projScope.get()
+		val reIdInterrupted = entityReIdService.hasInterrupted()
 		// Unsaved edits belong to editors; a temporary scope must neither restore nor discard them.
-		sceneEditorService.initialize(restoreUnsavedEdits = !temporary)
+		// An interrupted re-ID can leave them under a scene's old id, so they wait until it is finished.
+		sceneEditorService.initialize(restoreUnsavedEdits = !temporary && !reIdInterrupted)
 
 		val timeLineRepository: TimeLineRepository = projScope.get { parametersOf(projectDef) }
 		timeLineRepository.initialize()
 
+		if (reIdInterrupted) {
+			entityReIdService.finishInterruptedOnOpen(filesShareIds = duplicateIdService.unresolved.value.isNotEmpty())
+		}
 		duplicateIdService.resolveCrossTypeIds()
 
 		// Skipped for temporary scopes (background sync, import): loading session words

@@ -648,6 +648,26 @@ class SceneEditorServiceTest : BaseTest() {
 		coVerify { statisticsRepository.markDirty() }
 	}
 
+	@Test
+	fun `Finishing the re-id of a scene that had moved brings its metadata and unsaved text`() =
+		runTest(mainTestDispatcher) {
+			createProject(ffs, PROJECT_1_NAME)
+			val scenes = getProject1Def().path.toOkioPath() / SceneDatasource.SCENE_DIRECTORY
+			ffs.atomicMove(scenes / "2~Scene ID 6~6.md", scenes / "2~Scene ID 6~50.md")
+			ffs.write(scenes / ".metadata" / "scene-6-metadata.toml") { writeUtf8("outline = \"outline\"\nnotes = \"\"\n") }
+			ffs.createDirectories(scenes / SceneDatasource.BUFFER_DIRECTORY)
+			ffs.write(scenes / SceneDatasource.BUFFER_DIRECTORY / "6.md") { writeUtf8("unsaved") }
+			val service = createService(getProject1Def())
+			service.initialize()
+
+			service.finishReIdScene(oldId = 6, newId = 50)
+
+			assertEquals("outline", service.loadSceneMetadata(50).outline)
+			val buffer = assertNotNull(service.getSceneBuffer(sceneItem(50, 2)))
+			assertTrue(buffer.dirty)
+			assertEquals("unsaved", buffer.content.coerceMarkdown())
+		}
+
 	// endregion
 
 	// region Metadata

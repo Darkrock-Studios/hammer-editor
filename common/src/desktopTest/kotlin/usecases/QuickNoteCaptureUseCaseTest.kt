@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.common.data.openProjectScope
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -58,6 +59,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 		setupKoin(module {
 			scope<ProjectDefScope> {
 				scoped<DuplicateIdService> { mockk(relaxed = true) }
+				scoped<EntityReIdService> { mockk(relaxed = true) }
 				scoped<SceneEditorService> { mockk(relaxed = true) }
 				scoped<TimeLineRepository> { mockk(relaxed = true) }
 				scoped<ProjectSpellCheckService> { mockk(relaxed = true) }

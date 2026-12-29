@@ -93,6 +93,16 @@ class SceneEditorService(
 	/** Re-ids a scene, taking its unsaved buffer with it. */
 	suspend fun reIdScene(oldId: Int, newId: Int) {
 		sceneEditorRepository.reIdScene(oldId, newId)
+		moveUnsavedText(oldId, newId)
+	}
+
+	/** Does what is left of a [reIdScene] interrupted after the scene's file moved. */
+	suspend fun finishReIdScene(oldId: Int, newId: Int) {
+		sceneEditorRepository.reIdSceneMetadata(oldId, newId)
+		moveUnsavedText(oldId, newId)
+	}
+
+	private suspend fun moveUnsavedText(oldId: Int, newId: Int) {
 		sceneContentRepository.reIdBuffer(oldId, newId)
 		writingSessionTracker.reIdBaseline(oldId, newId)
 		// Outside text that reached the moved buffer before its anchor moved.
