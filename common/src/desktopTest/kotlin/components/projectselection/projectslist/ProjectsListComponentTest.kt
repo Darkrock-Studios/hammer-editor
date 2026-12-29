@@ -70,6 +70,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -129,6 +130,9 @@ class ProjectsListComponentTest : ComponentTest() {
 	}
 
 	private val projectDefA = ProjectDef(testProjectId("Alpha"), "Alpha", HPath("/projects/Alpha", "Alpha", false))
+
+	private val tokenlessServer =
+		ServerSettings(url = "example.test", email = "a@example.test", userId = 1, bearerToken = null, refreshToken = null)
 
 	private val fixedNow = Instant.fromEpochSeconds(1_000_000)
 
@@ -246,6 +250,53 @@ class ProjectsListComponentTest : ComponentTest() {
 
 		assertEquals("/somewhere/projects", comp.state.value.projectsPath.path)
 		assertTrue(comp.state.value.isServerSynced)
+	}
+
+	@Test
+	fun `the server-synced flag follows a server being set up and removed`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertFalse(comp.state.value.isServerSynced)
+
+		serverSettingsUpdates.emit(tokenlessServer)
+		advanceUntilIdle()
+		assertTrue(comp.state.value.isServerSynced)
+
+		serverSettingsUpdates.emit(null)
+		advanceUntilIdle()
+		assertFalse(comp.state.value.isServerSynced)
+	}
+
+	@Test
+	fun `opening the list syncs when a server is set up`() = runTest(mainTestDispatcher) {
+		every { globalSettingsStore.hasServer } returns true
+
+		val comp = openListWithAutoSync()
+
+		assertIs<ProjectsList.ModalDestination.ProjectSync>(comp.modalRouterState.value.child?.instance)
+	}
+
+	@Test
+	fun `opening the list does not sync with no server`() = runTest(mainTestDispatcher) {
+		every { globalSettingsStore.hasServer } returns false
+
+		val comp = openListWithAutoSync()
+
+		assertIs<ProjectsList.ModalDestination.None>(comp.modalRouterState.value.child?.instance)
+	}
+
+	private suspend fun TestScope.openListWithAutoSync(): ProjectsListComponent {
+		globalSettings = globalSettings.copy(automaticSyncing = true)
+		coEvery { networkConnectivity.hasActiveConnection() } returns true
+		every { synchronizer.initialSync } returns false
+		coEvery { synchronizer.syncProjects(any(), any(), any(), any()) } returns false
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		settingsUpdates.emit(globalSettings)
+		advanceUntilIdle()
+		return comp
 	}
 
 	@Test

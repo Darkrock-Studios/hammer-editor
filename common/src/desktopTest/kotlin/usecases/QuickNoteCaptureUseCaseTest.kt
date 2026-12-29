@@ -40,6 +40,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 	private lateinit var ffs: FakeFileSystem
 	private lateinit var toml: Toml
 	private lateinit var synchronizer: ClientProjectSynchronizer
+	private lateinit var globalSettingsStore: GlobalSettingsStore
 	private lateinit var useCase: QuickNoteCaptureUseCase
 
 	@BeforeEach
@@ -68,7 +69,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 
 		val projectsRepository = mockk<ProjectsRepository> { every { isSyncEnabled(projectDef) } returns true }
 		val networkConnectivity = mockk<NetworkConnectivity> { coEvery { hasActiveConnection() } returns true }
-		val globalSettingsStore = mockk<GlobalSettingsStore> { every { hasServer } returns true }
+		globalSettingsStore = mockk { every { hasServer } returns true }
 		useCase = QuickNoteCaptureUseCase(projectsRepository, networkConnectivity, globalSettingsStore)
 	}
 
@@ -82,6 +83,17 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 		assertTrue(saved)
 		assertTrue(noteIsSaved())
 		coVerify(exactly = 1) { synchronizer.sync(any(), any(), any(), any(), onlyNew = true, any(), any()) }
+	}
+
+	@Test
+	fun `a capture with no server set up saves the note and syncs nothing`() = runTest {
+		every { globalSettingsStore.hasServer } returns false
+
+		val saved = useCase(projectDef, NOTE_TEXT)
+
+		assertTrue(saved)
+		assertTrue(noteIsSaved())
+		coVerify(exactly = 0) { synchronizer.sync(any(), any(), any(), any(), any(), any(), any()) }
 	}
 
 	@Test
