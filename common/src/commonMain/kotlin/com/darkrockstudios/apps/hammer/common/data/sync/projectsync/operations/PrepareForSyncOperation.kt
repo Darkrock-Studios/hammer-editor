@@ -18,6 +18,7 @@ class PrepareForSyncOperation(
 	private val syncJournal: SyncJournal,
 	private val duplicateIdService: DuplicateIdService,
 	private val strRes: StrRes,
+	private val entityReIdService: EntityReIdService,
 ) : SyncOperation(projectDef) {
 	override suspend fun execute(
 		state: SyncOperationState,
@@ -30,6 +31,8 @@ class PrepareForSyncOperation(
 		if (duplicateIdService.hasDuplicates()) {
 			return CResult.failure(DuplicateIdFilesException(strRes.get(Res.string.sync_log_duplicate_ids)))
 		}
+
+		entityReIdService.finishInterrupted()
 
 		idAllocator.findNextId()
 

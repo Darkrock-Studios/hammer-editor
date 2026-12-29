@@ -1139,6 +1139,8 @@ Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dro
 
 `IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty (a scene's drafts and everything inside a group are marked before the move) and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
 
+A re-ID touches several files: a Scene's drafts, metadata, unsaved text and timeline placements all hold its id. So it is journaled as `pendingReId` before anything moves, and cleared once everything has. If the app stops in between, the next open or sync of the project finishes the move to the same new id and marks everything that refers to that id dirty. Until then no new Entity is given it.
+
 A project the server does not hold under its ID, whether it never synced or the server lost it, is
 created from inside `FetchServerData`: `begin_sync` answers `410` and the client creates the
 project and retries once (see [Unknown project](#unknown-project-410-gone)). Account sync has

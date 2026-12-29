@@ -234,6 +234,9 @@ class EncyclopediaRepository(
 		loadEntriesImperative()
 	}
 
+	/** Does what is left of a [reIdEntry] interrupted after the entry's file moved. */
+	fun finishReIdEntry(newId: Int) = datasource.finishReIdEntry(newId)
+
 	/** Appends image [imageId] to the entry's images; false when the entry already has it. */
 	suspend fun addEntryImage(entryDef: EntryDef, imageId: Int): Boolean =
 		changeImages(entryDef) { images -> if (imageId in images) images else images + imageId }

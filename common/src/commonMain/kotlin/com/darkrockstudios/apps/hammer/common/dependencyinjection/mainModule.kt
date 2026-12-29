@@ -111,6 +111,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountU
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.ClientIdeasSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.ideassync.IdeasSyncDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectCreateResolver
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSyncGateRepository
@@ -452,6 +453,7 @@ val mainModule = module {
 		scoped<ResolveDuplicateIdUseCase>()
 
 		scoped<EntitySynchronizers>()
+		scoped<EntityReIdService>()
 	}
 }
 

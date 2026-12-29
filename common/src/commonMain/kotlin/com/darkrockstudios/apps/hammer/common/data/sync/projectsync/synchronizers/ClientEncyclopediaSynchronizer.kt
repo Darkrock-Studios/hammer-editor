@@ -63,9 +63,17 @@ class ClientEncyclopediaSynchronizer(
 
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		encyclopediaRepository.reIdEntry(oldId, newId)
-		return referenceRemapper.remapEntryReferences(oldId, newId) +
-			timelineReferenceRemapper.remap(oldId, newId, TimelineKind.ENTRY)
+		return remapReferences(oldId, newId)
 	}
+
+	override suspend fun finishReId(oldId: Int, newId: Int): Set<Int> {
+		encyclopediaRepository.finishReIdEntry(newId)
+		return remapReferences(oldId, newId)
+	}
+
+	private suspend fun remapReferences(oldId: Int, newId: Int): Set<Int> =
+		referenceRemapper.remapEntryReferences(oldId, newId) +
+			timelineReferenceRemapper.remap(oldId, newId, TimelineKind.ENTRY)
 
 	override suspend fun finalizeSync() {
 		encyclopediaRepository.loadEntriesImperative()

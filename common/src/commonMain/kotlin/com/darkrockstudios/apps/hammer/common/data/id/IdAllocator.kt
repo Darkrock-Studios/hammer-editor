@@ -36,6 +36,7 @@ class IdAllocator(private val projectDef: ProjectDef) : ProjectScoped {
 				syncJournal.deletedIds().maxOrNull()?.let { maxDeletedId ->
 					lastId = max(lastId, maxDeletedId)
 				}
+				syncJournal.pendingReId()?.let { lastId = max(lastId, it.newId) }
 			}
 
 			nextId = if (lastId < 0) {

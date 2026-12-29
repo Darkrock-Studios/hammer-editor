@@ -95,13 +95,16 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		createJournal: () -> SyncJournal = { mockk(relaxed = true) },
 	): IdConflictResolutionOperation {
 		configureKoin(projectDef)
+		val entitySynchronizers = EntitySynchronizers(projectDef)
+		val syncJournal = createJournal()
 		return IdConflictResolutionOperation(
 			projectDef = projectDef,
 			idAllocator = idAllocator,
-			entitySynchronizers = EntitySynchronizers(projectDef),
+			entitySynchronizers = entitySynchronizers,
 			syncStatisticsRefresher = syncStatisticsRefresher,
-			syncJournal = createJournal(),
+			syncJournal = syncJournal,
 			serverProjectApi = serverProjectApi,
+			entityReIdService = EntityReIdService(projectDef, entitySynchronizers, syncJournal, syncStatisticsRefresher),
 		)
 	}
 

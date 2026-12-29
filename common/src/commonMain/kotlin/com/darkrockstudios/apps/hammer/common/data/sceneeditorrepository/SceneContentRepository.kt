@@ -417,7 +417,13 @@ class SceneContentRepository(
 		}
 		// Joined, so a temp save already writing cannot recreate the old file after the move.
 		pendingSave?.cancelAndJoin()
-		tempFileLock.withLock { sceneDatasource.reIdTempSceneBuffer(oldId, newId) }
+		tempFileLock.withLock {
+			sceneDatasource.reIdTempSceneBuffer(oldId, newId)
+			// Restoring skipped a file whose scene had already moved, and closing clears files left unrestored.
+			if (buffer == null && tempBuffersRestored.value && !hasDirtyBuffer(newId)) {
+				sceneDatasource.getSceneTempBufferContents().find { it.scene.id == newId }?.let(::restoreTempBuffer)
+			}
+		}
 		if (buffer?.dirty == true) launchSaveJob(buffer.content.scene)
 	}
 
@@ -479,13 +485,13 @@ class SceneContentRepository(
 	fun restoreTempBuffers() = tempFileLock.withLock {
 		// Under the lock, so a rewrite of unrestored edits lands either before this reads them or not at all.
 		if (!tempBuffersRestored.compareAndSet(expect = false, update = true)) return@withLock
-		for (content in sceneDatasource.getSceneTempBufferContents()) {
-			sceneBuffersLock.withLock {
-				val revision = lastRevision.incrementAndGet()
-				onExternalContentApplied?.invoke(content, revision)
-				updateSceneBuffer(SceneBuffer(content, true, UpdateSource.Repository), revision)
-			}
-		}
+		sceneDatasource.getSceneTempBufferContents().forEach(::restoreTempBuffer)
+	}
+
+	private fun restoreTempBuffer(content: SceneContent) = sceneBuffersLock.withLock {
+		val revision = lastRevision.incrementAndGet()
+		onExternalContentApplied?.invoke(content, revision)
+		updateSceneBuffer(SceneBuffer(content, true, UpdateSource.Repository), revision)
 	}
 
 	private fun clearTempScene(sceneItem: SceneItem) = tempFileLock.withLock { sceneDatasource.clearTempScene(sceneItem) }

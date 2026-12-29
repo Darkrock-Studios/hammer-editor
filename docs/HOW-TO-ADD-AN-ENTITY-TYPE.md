@@ -263,6 +263,9 @@ them dirty after a cross-type renumber. Per type:
   unrewritten copy over the rewrite.
 - Rename or move the entity first, then rewrite, so a reference never points at an id with no
   entity (`ClientImageSynchronizer.reIdEntity`).
+- `finishReId` repeats every step after the entity's own move, for a re-ID the app stopped partway
+  through. Each step must be safe to run again. Leaving it out is **Silent**: referrers keep the old id.
+  A type stored in more than one file moves the rest of them in `finishMovingFiles`.
 - Write through whatever owns the live state, never the datasource behind it: a loaded scene
   through `SceneEditorService.rewriteSceneText` (an open editor's next save would undo a file
   write), project data through `ProjectDataRepository.updateData` (its sync reads the cache).

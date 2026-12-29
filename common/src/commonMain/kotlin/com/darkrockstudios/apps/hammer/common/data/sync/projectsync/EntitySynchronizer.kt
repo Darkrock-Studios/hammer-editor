@@ -18,6 +18,10 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	val conflictResolution = Channel<T>()
 
 	abstract suspend fun prepareForSync()
+
+	/** Reloads what an interrupted re-ID may have changed on disk behind the loaded copy. */
+	open suspend fun reloadFromDisk() = prepareForSync()
+
 	abstract suspend fun ownsEntity(id: Int): Boolean
 	abstract suspend fun getEntityHash(id: Int): String?
 	abstract suspend fun createEntityForId(id: Int): T
@@ -99,6 +103,16 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	 * content this changed (references rewritten to [newId]), which must be uploaded in the same sync.
 	 */
 	abstract suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int>
+
+	/**
+	 * Does what is left of a [reIdEntity] interrupted after the entity got [newId]; returns the same.
+	 * Any type that others refer to, or that is stored in more than one file, needs its own.
+	 */
+	open suspend fun finishReId(oldId: Int, newId: Int): Set<Int> = emptySet()
+
+	/** The part of [finishReId] that moves the entity's own files, for a type that has more than one. */
+	open suspend fun finishMovingFiles(oldId: Int, newId: Int) = Unit
+
 	abstract suspend fun finalizeSync()
 	abstract fun getEntityType(): EntityType
 	abstract suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog)

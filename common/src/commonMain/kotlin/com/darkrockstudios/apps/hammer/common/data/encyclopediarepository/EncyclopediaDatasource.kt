@@ -132,6 +132,21 @@ class EncyclopediaDatasource(
 		}
 	}
 
+	/** The file moves before its content is replaced, so an interrupted [reIdEntry] can leave the old id inside. */
+	fun finishReIdEntry(newId: Int) {
+		val path = getEntryPath(newId)
+		val content = try {
+			loadEntry(path).entry
+		} catch (e: EntryLoadError) {
+			Napier.w("Re-id to entry $newId leaves its unreadable content", e)
+			return
+		}
+		if (content.id == newId) return
+		fileSystem.writeAtomically(path.toOkioPath()) {
+			writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
+		}
+	}
+
 	fun getEntryDef(entryPath: HPath): EntryDef {
 		return getEntryDefFromFilename(entryPath.name, projectDef)
 	}

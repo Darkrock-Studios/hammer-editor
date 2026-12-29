@@ -22,6 +22,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountL
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityConflictHandler
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -109,6 +110,7 @@ class SyncAccountUseCaseTest : BaseTest() {
 				}
 				scoped { params -> ProjectDataConflictBroker(params.get()) }
 				scoped<DuplicateIdService> { mockk(relaxed = true) }
+				scoped<EntityReIdService> { mockk(relaxed = true) }
 				scoped<SceneEditorService> { mockk(relaxed = true) }
 				scoped<TimeLineRepository> { mockk(relaxed = true) }
 			}
