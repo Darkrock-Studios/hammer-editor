@@ -117,7 +117,7 @@ class ProjectSelectionComponentTest : BaseTest() {
 		every { projectsRepository.getProjectsDirectory() } returns projectsDir.toHPath()
 		ffs.createDirectories(projectsDir)
 
-		every { projectsSynchronizer.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 
 		globalSettingsUpdates = mockk()
 		coEvery { globalSettingsUpdates.collect(any()) } just Awaits

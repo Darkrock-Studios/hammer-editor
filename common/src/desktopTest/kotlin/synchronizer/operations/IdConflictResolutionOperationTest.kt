@@ -594,7 +594,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 		}
 		coEvery { idAllocator.peekLastId() } returns 11
 		stubNobodyOwns()

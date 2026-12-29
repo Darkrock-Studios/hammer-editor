@@ -222,7 +222,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		assertIs<ServerSetupResult.MfaRequired>(logIn())
 
 		assertSaved(null)
-		assertFalse(store.serverIsSetup())
+		assertFalse(store.hasServer)
 	}
 
 	@Test
@@ -232,7 +232,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		assertIs<ServerSetupResult.TermsRequired>(logIn(create = true))
 
 		assertSaved(null)
-		assertFalse(store.serverIsSetup())
+		assertFalse(store.hasServer)
 	}
 
 	@Test
@@ -272,7 +272,7 @@ class AccountUseCaseReloginTest : BaseTest() {
 		requests.clear()
 		usecase.testAuth()
 
-		assertTrue(store.serverIsSetup())
+		assertTrue(store.hasServer)
 		assertSaved(newSession("other.example.com"))
 		assertEquals("Bearer new-auth", requests.single().headers[HttpHeaders.Authorization])
 		assertEquals(
@@ -455,6 +455,6 @@ class AccountUseCaseReloginTest : BaseTest() {
 		val restarted = createStore()
 
 		assertNull(restarted.serverSettings)
-		assertFalse(restarted.serverIsSetup())
+		assertFalse(restarted.hasServer)
 	}
 }

@@ -212,7 +212,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		lateinit var journal: SyncJournal
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 				.also { journal = it }
 		}
 		journalFile.saveSyncData(projectData)
@@ -297,7 +297,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 		}
 		journalFile.saveSyncData(projectData.copy(syncedHashes = mapOf(1 to "hash-1"), cachedProjectHash = "cached"))
 		val clearedJournal = projectData.copy(

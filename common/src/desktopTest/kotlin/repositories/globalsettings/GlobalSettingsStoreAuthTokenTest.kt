@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.writeJson
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokenDatasource
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.AuthTokens
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.datasource.FileAuthTokenDatasource
@@ -110,7 +111,11 @@ class GlobalSettingsStoreAuthTokenTest : BaseTest() {
 		fileSystem.createDirectories(projectsDir)
 		fileSystem.writeJson(serverJson, json, tokenless.toPersisted())
 
-		assertEquals(tokenless, createStore().serverSettings)
+		val store = createStore()
+
+		assertEquals(tokenless, store.serverSettings)
+		assertTrue(store.hasServer)
+		assertFalse(store.serverSettings.isSignedIn())
 	}
 
 	@Test

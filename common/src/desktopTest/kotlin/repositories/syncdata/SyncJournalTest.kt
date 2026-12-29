@@ -98,22 +98,6 @@ class SyncJournalTest : BaseTest() {
 		)
 	}
 
-	@Test
-	fun `Check if server is synchronized`() {
-		every { globalSettingsStore.serverSettings } returns mockk()
-
-		val repo = createRepository(getProject1Def())
-		assertTrue(repo.isServerSynchronized())
-	}
-
-	@Test
-	fun `Check that server is not synchronized`() {
-		every { globalSettingsStore.serverSettings } returns null
-
-		val repo = createRepository(getProject1Def())
-		assertFalse(repo.isServerSynchronized())
-	}
-
 	private fun writeNote(projectDef: ProjectDef, id: Int) {
 		val path = NotesDatasource.getNotePath(id, projectDef, ffs).toOkioPath()
 		ffs.createDirectories(path.parent!!)
@@ -127,7 +111,7 @@ class SyncJournalTest : BaseTest() {
 		writeNote(projectDef, 1)
 		writeNote(projectDef, 3)
 
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
 		val repo = createRepository(projectDef)
 		val path = syncPath(projectDef)
@@ -161,7 +145,7 @@ class SyncJournalTest : BaseTest() {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		ffs.delete(syncPath(projectDef))
 
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
 		val repo = createRepository(projectDef)
 		assertTrue(repo.createSyncData())
@@ -180,7 +164,7 @@ class SyncJournalTest : BaseTest() {
 		val archivedDir = SceneDatasource.getArchivedDirectory(projectDef, ffs).toOkioPath()
 		ffs.write(archivedDir / "Archived Scene~25.md") { writeUtf8("") }
 
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
 		val repo = createRepository(projectDef)
 		assertTrue(repo.createSyncData())
@@ -232,7 +216,7 @@ class SyncJournalTest : BaseTest() {
 		ffs.createDirectories(timelinePath.parent!!)
 		ffs.write(timelinePath) { writeUtf8("not = [valid toml") }
 
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
 		val repo = createRepository(projectDef)
 		assertTrue(repo.createSyncData())
@@ -249,7 +233,7 @@ class SyncJournalTest : BaseTest() {
 		writeNote(projectDef, 1)
 		writeNote(projectDef, 3)
 
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 
 		val repo = createRepository(projectDef)
 		// Entity 5 was the newest and is already gone from disk
@@ -267,7 +251,7 @@ class SyncJournalTest : BaseTest() {
 		writeNote(projectDef, 1)
 		writeNote(projectDef, 3)
 
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 
 		val repo = createRepository(projectDef)
 		// IDs 4 and 5 were claimed and deleted before the journal existed
@@ -360,7 +344,7 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
 		val repo = createRepository(projectDef)
 		val path = syncPath(projectDef)
@@ -377,7 +361,7 @@ class SyncJournalTest : BaseTest() {
 		runTest {
 			createProject(ffs, PROJECT_2_NAME)
 			val projectDef = getProjectDef(PROJECT_2_NAME)
-			every { globalSettingsStore.serverSettings } returns mockk()
+			every { globalSettingsStore.hasServer } returns true
 
 			val repo = createRepository(projectDef)
 			val path = syncPath(projectDef)
@@ -391,7 +375,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Check if Entity is Dirty`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.serverSettings } returns mockk()
+		every { globalSettingsStore.hasServer } returns true
 
 		val repo = createRepository(projectDef)
 		val path = syncPath(projectDef)
@@ -416,7 +400,7 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		writeDirtyData(syncPath(projectDef))
-		every { globalSettingsStore.serverIsSetup() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns true
 		coEvery { networkConnectivity.hasActiveConnection() } returns true
 
@@ -439,7 +423,7 @@ class SyncJournalTest : BaseTest() {
 				deletedIds = setOf(2, 4)
 			)
 		)
-		every { globalSettingsStore.serverIsSetup() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns true
 		coEvery { networkConnectivity.hasActiveConnection() } returns true
 
@@ -453,7 +437,7 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		writeDirtyData(syncPath(projectDef))
-		every { globalSettingsStore.serverIsSetup() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns true
 		coEvery { networkConnectivity.hasActiveConnection() } returns false
 
@@ -467,7 +451,7 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		writeDirtyData(syncPath(projectDef))
-		every { globalSettingsStore.serverIsSetup() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns false
 		coEvery { networkConnectivity.hasActiveConnection() } returns true
 
@@ -481,7 +465,7 @@ class SyncJournalTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		writeDirtyData(syncPath(projectDef))
-		every { globalSettingsStore.serverIsSetup() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		every { globalSettingsStore.globalSettings.automaticSyncing } returns true
 		coEvery { networkConnectivity.hasActiveConnection() } returns true
 
@@ -507,7 +491,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Mark Entity Dirty uses the server-confirmed hash as the baseline`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		// The baseline is the hash the server last confirmed, not a value re-derived now.
@@ -525,7 +509,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Mark Entity Dirty with no synced hash records a null baseline`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		// No prior sync for this entity: the server never confirmed a hash, so the baseline is
@@ -543,7 +527,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Record new ID, once each`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val newId1 = 26
 		val newId2 = 27
 
@@ -564,7 +548,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Record re-ID moves the new entity and its dirty record to the new ID`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 		repo.saveSyncData(
 			ProjectSynchronizationData(
@@ -588,7 +572,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Forgetting synced hashes drops only those given`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 		val syncData = ProjectSynchronizationData(
 			lastId = 27,
@@ -610,7 +594,7 @@ class SyncJournalTest : BaseTest() {
 	@Test
 	fun `A project that has synced is journaled while signed out`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
 		repo.saveSyncData(emptyJournal(lastId = 26).copy(syncedHashes = mapOf(5 to "synced-5")))
 
@@ -627,7 +611,7 @@ class SyncJournalTest : BaseTest() {
 	@Test
 	fun `A project that never synced gets no journal while signed out`() = runTest {
 		createProject(ffs, PROJECT_EMPTY_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		val repo = createRepository(getProjectDef(PROJECT_EMPTY_NAME))
 
 		repo.recordNewId(27)
@@ -688,7 +672,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Record deleted ID`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val newId1 = 14
 		val newId2 = 16
 
@@ -712,7 +696,7 @@ class SyncJournalTest : BaseTest() {
 		// wedged sync with "Entity X not found for reId".
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		repo.saveSyncData(
@@ -737,7 +721,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Record deleted ID of a new entity a failed sync uploaded keeps its hash to delete it with`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 		repo.saveSyncData(
 			ProjectSynchronizationData(
@@ -762,7 +746,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Forgetting a deletion drops it and its synced hash`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 		val syncData = ProjectSynchronizationData(
 			lastId = 27,
@@ -786,7 +770,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Load sync data`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		val loadedData = repo.loadSyncData()
@@ -808,7 +792,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Save sync data`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		val newData = ProjectSynchronizationData(
@@ -832,7 +816,7 @@ class SyncJournalTest : BaseTest() {
 	fun `Get Deleted IDs`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
-		every { globalSettingsStore.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(projectDef)
 
 		val deletedIds = repo.deletedIds()

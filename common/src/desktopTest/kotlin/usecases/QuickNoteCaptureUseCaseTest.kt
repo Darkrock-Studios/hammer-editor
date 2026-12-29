@@ -3,6 +3,7 @@ package usecases
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.common.data.closeProjectScope
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
@@ -49,7 +50,7 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 		createProject(ffs, PROJECT_2_NAME)
 
 		val idAllocator = mockk<IdAllocator> { coEvery { claimNextId() } returns NEW_NOTE_ID }
-		val syncJournal = mockk<SyncJournal>(relaxed = true) { every { isServerSynchronized() } returns true }
+		val syncJournal = mockk<SyncJournal>(relaxed = true)
 		// The synchronizer is the server's side of this test.
 		synchronizer = mockk { coEvery { sync(any(), any(), any(), any(), any(), any(), any()) } returns true }
 
@@ -67,7 +68,8 @@ class QuickNoteCaptureUseCaseTest : BaseTest() {
 
 		val projectsRepository = mockk<ProjectsRepository> { every { isSyncEnabled(projectDef) } returns true }
 		val networkConnectivity = mockk<NetworkConnectivity> { coEvery { hasActiveConnection() } returns true }
-		useCase = QuickNoteCaptureUseCase(projectsRepository, networkConnectivity)
+		val globalSettingsStore = mockk<GlobalSettingsStore> { every { hasServer } returns true }
+		useCase = QuickNoteCaptureUseCase(projectsRepository, networkConnectivity, globalSettingsStore)
 	}
 
 	private suspend fun noteIsSaved(): Boolean =
