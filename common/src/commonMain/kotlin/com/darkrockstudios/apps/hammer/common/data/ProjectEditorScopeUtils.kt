@@ -117,16 +117,16 @@ suspend fun initializeProjectScope(projectDef: ProjectDef, temporary: Boolean = 
 		// and runs the scene-editor init sequence: tree, then content (autosave), then metadata.
 		val sceneEditorService: SceneEditorService = projScope.get()
 		val entityReIdService: EntityReIdService = projScope.get()
-		val reIdInterrupted = entityReIdService.hasInterrupted()
+		val reIdPending = entityReIdService.hasPending()
 		// Unsaved edits belong to editors; a temporary scope must neither restore nor discard them.
-		// An interrupted re-ID can leave them under a scene's old id, so they wait until it is finished.
-		sceneEditorService.initialize(restoreUnsavedEdits = !temporary && !reIdInterrupted)
+		// A pending re-ID can leave them under a scene's old id, so they wait until it is finished.
+		sceneEditorService.initialize(restoreUnsavedEdits = !temporary && !reIdPending)
 
 		val timeLineRepository: TimeLineRepository = projScope.get { parametersOf(projectDef) }
 		timeLineRepository.initialize()
 
-		if (reIdInterrupted) {
-			entityReIdService.finishInterruptedOnOpen(filesShareIds = duplicateIdService.unresolved.value.isNotEmpty())
+		if (reIdPending) {
+			entityReIdService.finishPendingOnOpen(filesShareIds = duplicateIdService.unresolved.value.isNotEmpty())
 		}
 		duplicateIdService.resolveCrossTypeIds()
 

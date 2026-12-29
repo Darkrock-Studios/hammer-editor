@@ -119,19 +119,22 @@ class IdAllocatorTest : BaseTest() {
 	}
 
 	@Test
-	fun `findNextId leaves the id of an interrupted re-ID unused`() = runTest {
+	fun `findNextId leaves the ids of pending re-IDs unused`() = runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		setupForProject(getProjectDef(PROJECT_1_NAME))
 
 		// Last real ID is 7 in "Test Project 1"
 		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.deletedIds() } returns emptySet()
-		coEvery { syncJournal.pendingReId() } returns PendingReId(EntityType.Scene, oldId = 3, newId = 8)
+		coEvery { syncJournal.pendingReIds() } returns listOf(
+			PendingReId(EntityType.Scene, oldId = 3, newId = 9),
+			PendingReId(EntityType.Scene, oldId = 4, newId = 8),
+		)
 
 		idAllocator = IdAllocator(getProject1Def())
 		idAllocator.findNextId()
 
-		assertEquals(9, idAllocator.claimNextId())
+		assertEquals(10, idAllocator.claimNextId())
 	}
 
 	@Test

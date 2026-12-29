@@ -20,7 +20,6 @@ import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class EntityReIdServiceTest : BaseTest() {
@@ -72,7 +71,7 @@ class EntityReIdServiceTest : BaseTest() {
 			lastSync = Instant.DISTANT_PAST,
 			dirty = emptyList(),
 			deletedIds = emptySet(),
-			pendingReId = pendingReId,
+			pendingReIds = listOfNotNull(pendingReId),
 		)
 	)
 
@@ -88,16 +87,16 @@ class EntityReIdServiceTest : BaseTest() {
 	fun `a re-ID is journaled before anything moves, until it is done`() = runTest {
 		journalOf(null)
 		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(11) } returns true
-		var whileMoving: PendingReId? = null
+		var whileMoving = emptyList<PendingReId>()
 		coEvery { mocks.encyclopediaSynchronizer.reIdEntity(11, 12) } coAnswers {
-			whileMoving = journal.pendingReId()
+			whileMoving = journal.pendingReIds()
 			setOf(5)
 		}
 
 		service.reId(11, 12)
 
-		assertEquals(pending, whileMoving)
-		assertNull(journal.pendingReId())
+		assertEquals(listOf(pending), whileMoving)
+		assertEquals(emptyList(), journal.pendingReIds())
 		assertEquals(listOf(12), journal.loadSyncData().newIds)
 	}
 
@@ -109,7 +108,7 @@ class EntityReIdServiceTest : BaseTest() {
 
 		assertFailsWith<IOException> { service.reId(11, 12) }
 
-		assertEquals(pending, journal.pendingReId())
+		assertEquals(listOf(pending), journal.pendingReIds())
 	}
 
 	@Test
@@ -118,9 +117,9 @@ class EntityReIdServiceTest : BaseTest() {
 		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(11) } returns true
 		coEvery { mocks.encyclopediaSynchronizer.reIdEntity(11, 12) } returns setOf(5)
 
-		service.finishInterrupted()
+		service.finishPending()
 
-		assertNull(journal.pendingReId())
+		assertEquals(emptyList(), journal.pendingReIds())
 		assertEquals(listOf(12), journal.loadSyncData().newIds)
 		assertEquals(setOf(5), dirtyIds())
 		assertEquals(listOf(EntityIdChange(EntityType.EncyclopediaEntry, 11, 12, setOf(5))), told)
@@ -136,7 +135,7 @@ class EntityReIdServiceTest : BaseTest() {
 		coEvery { mocks.noteSynchronizer.ownsEntity(7) } returns true
 		coEvery { mocks.noteSynchronizer.createEntityForId(7) } throws IOException("unreadable")
 
-		service.finishInterrupted()
+		service.finishPending()
 
 		assertEquals(setOf(5, 6), dirtyIds())
 		coVerify(exactly = 0) { mocks.encyclopediaSynchronizer.reIdEntity(any(), any()) }
@@ -150,7 +149,7 @@ class EntityReIdServiceTest : BaseTest() {
 		journal.markEntityAsDirty(11)
 		journal.markEntityAsDirty(12)
 
-		service.finishInterrupted()
+		service.finishPending()
 
 		assertEquals(listOf(12), journal.loadSyncData().dirty.map { it.id })
 	}
@@ -161,20 +160,37 @@ class EntityReIdServiceTest : BaseTest() {
 		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(12) } returns true
 		coEvery { mocks.encyclopediaSynchronizer.finishMovingFiles(11, 12) } just Runs
 
-		service.finishInterruptedOnOpen(filesShareIds = true)
+		service.finishPendingOnOpen(filesShareIds = true)
 
 		coVerify { mocks.encyclopediaSynchronizer.finishMovingFiles(11, 12) }
 		coVerify(exactly = 0) { mocks.encyclopediaSynchronizer.finishReId(any(), any()) }
-		assertEquals(pending, journal.pendingReId())
+		assertEquals(listOf(pending), journal.pendingReIds())
+	}
+
+	@Test
+	fun `every pending re-ID is finished, except one that fails`() = runTest {
+		val other = PendingReId(EntityType.Note, oldId = 8, newId = 13)
+		journalOf(pending)
+		journal.beginReId(other)
+		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(11) } returns true
+		coEvery { mocks.encyclopediaSynchronizer.reIdEntity(11, 12) } returns emptySet()
+		coEvery { mocks.noteSynchronizer.ownsEntity(8) } returns true
+		coEvery { mocks.noteSynchronizer.reIdEntity(8, 13) } throws IOException("stopped") andThen emptySet()
+
+		assertFailsWith<IOException> { service.finishPending() }
+		assertEquals(listOf(other), journal.pendingReIds())
+
+		service.finishPending()
+		assertEquals(emptyList(), journal.pendingReIds())
 	}
 
 	@Test
 	fun `an entity deleted since is forgotten`() = runTest {
 		journalOf(pending)
 
-		service.finishInterrupted()
+		service.finishPending()
 
-		assertNull(journal.pendingReId())
+		assertEquals(emptyList(), journal.pendingReIds())
 		assertEquals(emptyList(), told)
 	}
 
@@ -184,9 +200,9 @@ class EntityReIdServiceTest : BaseTest() {
 		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(11) } returns true
 		coEvery { mocks.noteSynchronizer.ownsEntity(12) } returns true
 
-		service.finishInterrupted()
+		service.finishPending()
 
-		assertNull(journal.pendingReId())
+		assertEquals(emptyList(), journal.pendingReIds())
 		assertEquals(listOf(11, 12), journal.loadSyncData().newIds)
 		coVerify(exactly = 0) { mocks.encyclopediaSynchronizer.reIdEntity(any(), any()) }
 	}
@@ -197,8 +213,8 @@ class EntityReIdServiceTest : BaseTest() {
 		coEvery { mocks.encyclopediaSynchronizer.ownsEntity(11) } returns true
 		coEvery { mocks.encyclopediaSynchronizer.reIdEntity(11, 12) } throws IOException("stopped")
 
-		service.finishInterruptedOnOpen(filesShareIds = false)
+		service.finishPendingOnOpen(filesShareIds = false)
 
-		assertEquals(pending, journal.pendingReId())
+		assertEquals(listOf(pending), journal.pendingReIds())
 	}
 }
