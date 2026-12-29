@@ -57,3 +57,6 @@
     public void trace(...);
     public void debug(...);
 }
+
+# cryptohash's uint128 dependency uses this class, which Android lacks. The hashes Hammer uses never load uint128.
+-dontwarn java.lang.Runtime$Version
