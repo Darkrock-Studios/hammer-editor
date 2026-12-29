@@ -21,7 +21,6 @@ private val fakeGlobalSettingsDatasource = object : GlobalSettingsDatasource {
 }
 
 private val fakeServerSettingsDatasource = object : ServerSettingsDatasource {
-	override fun serverIsSetup(projectsDir: HPath): Boolean = false
 	override fun loadServerSettings(projectsDir: HPath): PersistedServerSettings? = null
 	override fun storeServerSettings(settings: PersistedServerSettings, projectsDir: HPath) {}
 	override fun removeServerSettings(projectsDir: HPath): PersistedServerSettings? = null

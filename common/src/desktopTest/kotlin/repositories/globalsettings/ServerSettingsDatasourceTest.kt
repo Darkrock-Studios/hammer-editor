@@ -10,7 +10,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
@@ -95,26 +94,6 @@ class ServerSettingsDatasourceTest : BaseTest() {
 		val loaded = createDatasource().loadServerSettings(projectsDir())
 
 		assertFalse(loaded!!.plaintext)
-	}
-
-	@Test
-	fun `Check if Server is setup when none is`() = runTest {
-		val datasource = createDatasource()
-
-		val isSetup = datasource.serverIsSetup(projectsDir())
-
-		assertFalse(isSetup)
-	}
-
-	@Test
-	fun `Check if Server is setup when one is`() = runTest {
-		val datasource = createDatasource()
-
-		datasource.storeServerSettings(createAccount(), projectsDir())
-
-		val isSetup = datasource.serverIsSetup(projectsDir())
-
-		assertTrue(isSetup)
 	}
 
 	@Test

@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
@@ -34,6 +35,7 @@ import kotlin.test.assertTrue
 
 class ServerAccountApiTest : BaseTest() {
 
+	private val server = ParsedServerUrl(host = "example.com", ssl = false)
 	private lateinit var globalSettingsStore: GlobalSettingsStore
 
 	@BeforeEach
@@ -41,14 +43,6 @@ class ServerAccountApiTest : BaseTest() {
 		super.setup()
 
 		globalSettingsStore = mockk(relaxed = true)
-		every { globalSettingsStore.serverSettings } returns ServerSettings(
-			ssl = false,
-			url = "example.com",
-			email = "user@example.com",
-			userId = -1L,
-			bearerToken = null,
-			refreshToken = null,
-		)
 
 		setupKoin(
 			module {
@@ -77,7 +71,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertTrue(result.isSuccess)
 		assertEquals("auth-token", result.getOrThrow().auth)
@@ -95,7 +89,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertTrue(result.isFailure)
 		val exception = assertIs<TermsOfServiceRequiredException>(result.exceptionOrNull())
@@ -143,7 +137,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.createAccount("user@example.com", "password", "install-id")
+		val result = api.createAccount(server, "user@example.com", "password", "install-id")
 
 		assertTrue(result.isFailure)
 		assertIs<HttpFailureException>(result.exceptionOrNull())
@@ -161,7 +155,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.login("user@example.com", "password", "install-id")
+		val result = api.login(server, "user@example.com", "password", "install-id")
 
 		val exception = assertIs<MfaRequiredException>(result.exceptionOrNull())
 		assertEquals(MfaChallenge(token = "challenge-token", methods = listOf("totp", "recovery")), exception.challenge)
@@ -178,7 +172,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.login("user@example.com", "password", "install-id")
+		val result = api.login(server, "user@example.com", "password", "install-id")
 
 		val exception = assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertEquals(ApiErrorCode.INVALID_CREDENTIALS, exception.error.errorCode)
@@ -199,7 +193,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.loginMfa(mfaToken = "challenge-token", code = "123456", installId = "install-id")
+		val result = api.loginMfa(server, mfaToken = "challenge-token", code = "123456", installId = "install-id")
 
 		assertEquals("/api/account/login/mfa", requestPath)
 		assertEquals("challenge-token", form?.formData?.get("mfaToken"))
@@ -219,7 +213,7 @@ class ServerAccountApiTest : BaseTest() {
 		}
 		val api = createApi(engine)
 
-		val result = api.loginMfa(mfaToken = "challenge-token", code = "000000", installId = "install-id")
+		val result = api.loginMfa(server, mfaToken = "challenge-token", code = "000000", installId = "install-id")
 
 		val exception = assertIs<HttpFailureException>(result.exceptionOrNull())
 		assertEquals(ApiErrorCode.MFA_CODE_INVALID, exception.error.errorCode)

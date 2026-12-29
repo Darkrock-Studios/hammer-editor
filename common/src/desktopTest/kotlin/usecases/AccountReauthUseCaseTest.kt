@@ -11,13 +11,13 @@ import com.darkrockstudios.apps.hammer.common.data.account.AccountReauthUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ReauthResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.http.HttpStatusCode
 import io.mockk.MockKAnnotations
 import io.mockk.Runs
@@ -29,6 +29,7 @@ import io.mockk.just
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import okio.IOException
 import org.junit.jupiter.api.AfterEach
@@ -36,7 +37,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -71,6 +71,11 @@ class AccountReauthUseCaseTest : BaseTest() {
 		MockKAnnotations.init(this, relaxUnitFun = true)
 		mockkStatic("com.darkrockstudios.apps.hammer.common.dependencyinjection.HttpKt")
 		every { globalSettingsStore.serverSettings } returns existingServer
+		every { httpClient.clearCachedTokens() } just Runs
+		every { globalSettingsStore.changeServerSettings(any()) } answers {
+			firstArg<(ServerSettings?) -> ServerSettings?>().invoke(existingServer)
+				?.also { globalSettingsStore.updateServerSettings(it) }
+		}
 	}
 
 	@AfterEach
@@ -92,35 +97,34 @@ class AccountReauthUseCaseTest : BaseTest() {
 	)
 
 	private fun loginNeedsSecondFactor() {
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(MfaRequiredException(challenge))
 	}
 
 	@Test
 	fun `reauthenticate stores the new tokens on success`() = runTest {
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
-		coEvery { accountApi.login(existingServer.email, "secret", "install-1") } returns Result.success(token)
+		coEvery { accountApi.login(existingServer.address(), existingServer.email, "secret", "install-1") } returns Result.success(token)
 
-		val credentialsSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
 		val result = createSut().reauthenticate("secret")
 
 		assertIs<ReauthResult.Success>(result)
-		coVerify { globalSettingsStore.updateServerSettings(any()) }
+		verifyOrder {
+			globalSettingsStore.updateServerSettings(any())
+			httpClient.clearCachedTokens()
+		}
 		assertEquals("new-auth", settingsSlot.captured.bearerToken)
 		assertEquals("new-refresh", settingsSlot.captured.refreshToken)
 		// Unchanged server fields are preserved.
 		assertEquals(existingServer.url, settingsSlot.captured.url)
 		assertEquals(existingServer.ssl, settingsSlot.captured.ssl)
-		assertEquals("new-auth", credentialsSlot.captured.accessToken)
-		assertEquals("new-refresh", credentialsSlot.captured.refreshToken)
 	}
 
 	@Test
 	fun `reauthenticate returns the server message on auth failure`() = runTest {
-		coEvery { accountApi.login(any(), any(), any()) } returns httpFailure("Bad password")
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns httpFailure("Bad password")
 
 		val result = createSut().reauthenticate("wrong")
 
@@ -131,7 +135,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 
 	@Test
 	fun `reauthenticate falls back to the unknown error message for non-http failures`() = runTest {
-		coEvery { accountApi.login(any(), any(), any()) } returns Result.failure(IOException())
+		coEvery { accountApi.login(any(), any(), any(), any()) } returns Result.failure(IOException())
 
 		val result = createSut().reauthenticate("wrong")
 
@@ -141,12 +145,12 @@ class AccountReauthUseCaseTest : BaseTest() {
 	}
 
 	@Test
-	fun `reauthenticate throws when there is no server configured`() = runTest {
+	fun `reauthenticate fails when there is no server configured`() = runTest {
 		every { globalSettingsStore.serverSettings } returns null
 
-		assertFailsWith<IllegalStateException> {
-			createSut().reauthenticate("secret")
-		}
+		assertIs<ReauthResult.Failure>(createSut().reauthenticate("secret"))
+
+		coVerify(exactly = 0) { accountApi.login(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -159,16 +163,13 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals(challenge, mfaRequired.challenge)
 		assertNull(mfaRequired.error)
 		coVerify(exactly = 0) { globalSettingsStore.updateServerSettings(any()) }
-		coVerify(exactly = 0) { httpClient.updateCredentials(any()) }
 	}
 
 	@Test
 	fun `completing the second factor stores the new tokens`() = runTest {
 		loginNeedsSecondFactor()
 		val token = Token(userId = 1, auth = "new-auth", refresh = "new-refresh")
-		coEvery { accountApi.loginMfa("challenge-token", "123456", "install-1") } returns Result.success(token)
-		val credentialsSlot = slot<BearerTokens>()
-		every { httpClient.updateCredentials(credentials = capture(credentialsSlot)) } just Runs
+		coEvery { accountApi.loginMfa(existingServer.address(), "challenge-token", "123456", "install-1") } returns Result.success(token)
 		val settingsSlot = slot<ServerSettings>()
 		every { globalSettingsStore.updateServerSettings(settings = capture(settingsSlot)) } just Runs
 
@@ -177,18 +178,16 @@ class AccountReauthUseCaseTest : BaseTest() {
 		val result = usecase.completeMfa("123456")
 
 		assertIs<ReauthResult.Success>(result)
-		assertEquals("new-auth", credentialsSlot.captured.accessToken)
 		assertEquals(existingServer.copy(bearerToken = "new-auth", refreshToken = "new-refresh"), settingsSlot.captured)
 	}
 
 	@Test
 	fun `a wrong code keeps the challenge open with the server message`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), "000000", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "000000", any()) } returns
 			httpFailure("That code did not work", ApiErrorCode.MFA_CODE_INVALID)
-		coEvery { accountApi.loginMfa(any(), "123456", any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), "123456", any()) } returns
 			Result.success(Token(userId = 1, auth = "new-auth", refresh = "new-refresh"))
-		every { httpClient.updateCredentials(any()) } just Runs
 
 		val usecase = createSut()
 		usecase.reauthenticate("secret")
@@ -199,13 +198,13 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals("That code did not work", assertIs<ClientMessage.Literal>(stillRequired.error).text())
 
 		assertIs<ReauthResult.Success>(usecase.completeMfa("123456"))
-		coVerify(exactly = 2) { accountApi.loginMfa("challenge-token", any(), "install-1") }
+		coVerify(exactly = 2) { accountApi.loginMfa(existingServer.address(), "challenge-token", any(), "install-1") }
 	}
 
 	@Test
 	fun `a failure other than a wrong code abandons the challenge`() = runTest {
 		loginNeedsSecondFactor()
-		coEvery { accountApi.loginMfa(any(), any(), any()) } returns
+		coEvery { accountApi.loginMfa(any(), any(), any(), any()) } returns
 			httpFailure("Account pending deletion", ApiErrorCode.ACCOUNT_PENDING_DELETION)
 
 		val usecase = createSut()
@@ -216,7 +215,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 		assertEquals("Account pending deletion", assertIs<ClientMessage.Literal>(failure.displayMessage).text())
 
 		assertIs<ReauthResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 1) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -224,7 +223,7 @@ class AccountReauthUseCaseTest : BaseTest() {
 		val result = createSut().completeMfa("123456")
 
 		assertIs<ReauthResult.Failure>(result)
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 
 	@Test
@@ -236,6 +235,6 @@ class AccountReauthUseCaseTest : BaseTest() {
 		usecase.cancelMfa()
 
 		assertIs<ReauthResult.Failure>(usecase.completeMfa("123456"))
-		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any()) }
+		coVerify(exactly = 0) { accountApi.loginMfa(any(), any(), any(), any()) }
 	}
 }

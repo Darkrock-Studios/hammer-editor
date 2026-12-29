@@ -2,7 +2,6 @@ package components.projectselection
 
 import com.arkivanov.decompose.DefaultComponentContext
 import com.arkivanov.essenty.lifecycle.LifecycleRegistry
-import com.arkivanov.essenty.lifecycle.destroy
 import com.arkivanov.essenty.lifecycle.resume
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
@@ -413,24 +412,6 @@ class AccountSettingsComponentTest : BaseTest() {
 	}
 
 	@Test
-	fun `Provisional settings from an unfinished setup do not read as configured`() = runTest {
-		serverSettingsUpdates.emit(
-			ServerSettings(
-				url = "example.com",
-				email = "writer@example.com",
-				userId = -1L,
-				bearerToken = null,
-				refreshToken = null,
-			)
-		)
-
-		val component = newComponent()
-		advanceUntilIdle()
-
-		assertFalse(component.state.value.serverIsConfigured)
-	}
-
-	@Test
 	fun `Removing the server no longer reads as configured`() = runTest {
 		serverSettingsUpdates.emit(
 			ServerSettings(
@@ -771,7 +752,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		component.logIn(replaceLocalContent = true)
 		advanceUntilIdle()
 
-		verify(exactly = 0) { accountUseCase.abandonSetup() }
 		assertEquals(emptyList(), localProjectNames())
 	}
 
@@ -815,7 +795,7 @@ class AccountSettingsComponentTest : BaseTest() {
 		advanceUntilIdle()
 
 		assertNull(component.state.value.tosChallenge)
-		verify { accountUseCase.abandonSetup() }
+		verify { accountUseCase.cancelMfa() }
 		// Only the initial challenge attempt ran; declining never resubmits.
 		coVerify(exactly = 1) { accountUseCase.setupServer(any(), any(), any(), any(), any()) }
 	}
@@ -849,7 +829,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertTrue(component.state.value.serverSetup)
 		assertFalse(component.state.value.serverWorking)
 		assertNull(component.state.value.serverError)
-		verify(exactly = 0) { accountUseCase.abandonSetup() }
 	}
 
 	@Test
@@ -867,7 +846,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertFalse(component.state.value.serverSetup)
 		assertFalse(component.state.value.serverWorking)
 		coVerify { accountUseCase.completeMfa("123456") }
-		verify(exactly = 0) { accountUseCase.abandonSetup() }
 	}
 
 	@Test
@@ -931,7 +909,7 @@ class AccountSettingsComponentTest : BaseTest() {
 	}
 
 	@Test
-	fun `Backing out of the second factor returns to the password step and drops the provisional settings`() = runTest {
+	fun `Backing out of the second factor returns to the password step and drops the challenge`() = runTest {
 		setupNeedsSecondFactor()
 
 		val component = newComponent()
@@ -942,7 +920,7 @@ class AccountSettingsComponentTest : BaseTest() {
 
 		assertNull(component.state.value.mfaChallenge)
 		assertTrue(component.state.value.serverSetup)
-		verify { accountUseCase.abandonSetup() }
+		verify { accountUseCase.cancelMfa() }
 	}
 
 	@Test
@@ -957,31 +935,7 @@ class AccountSettingsComponentTest : BaseTest() {
 
 		assertNull(component.state.value.mfaChallenge)
 		assertFalse(component.state.value.serverSetup)
-		verify { accountUseCase.abandonSetup() }
-	}
-
-	@Test
-	fun `Leaving settings during the second factor abandons the login`() = runTest {
-		setupNeedsSecondFactor()
-
-		val component = newComponent()
-		component.openAndLogIn()
-		advanceUntilIdle()
-		lifecycle.destroy()
-
-		verify { accountUseCase.abandonSetup() }
-	}
-
-	@Test
-	fun `Leaving settings after a finished login keeps it`() = runTest {
-		setupSucceeds()
-
-		val component = newComponent()
-		component.openAndLogIn()
-		advanceUntilIdle()
-		lifecycle.destroy()
-
-		verify(exactly = 0) { accountUseCase.abandonSetup() }
+		verify { accountUseCase.cancelMfa() }
 	}
 
 	private companion object {
