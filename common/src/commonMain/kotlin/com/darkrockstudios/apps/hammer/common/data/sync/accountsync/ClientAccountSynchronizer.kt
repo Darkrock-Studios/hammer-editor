@@ -64,10 +64,6 @@ class ClientAccountSynchronizer(
 	private val placer = LocalProjectPlacer(projectsRepository, strRes)
 	private val parker = SharedProjectParker(projectsRepository, accountSyncDatasource)
 
-	fun isServerSynchronized(): Boolean {
-		return (globalSettingsStore.serverSettings?.userId ?: -1) > -1
-	}
-
 	suspend fun shouldAutoSync(): Boolean =
 		globalSettingsStore.globalSettings.automaticSyncing &&
 			networkConnectivity.hasActiveConnection()

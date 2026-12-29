@@ -70,6 +70,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -130,6 +131,9 @@ class ProjectsListComponentTest : ComponentTest() {
 
 	private val projectDefA = ProjectDef(testProjectId("Alpha"), "Alpha", HPath("/projects/Alpha", "Alpha", false))
 
+	private val tokenlessServer =
+		ServerSettings(url = "example.test", email = "a@example.test", userId = 1, bearerToken = null, refreshToken = null)
+
 	private val fixedNow = Instant.fromEpochSeconds(1_000_000)
 
 	private val trilogy = GroupDef(
@@ -183,7 +187,7 @@ class ProjectsListComponentTest : ComponentTest() {
 		every { globalSettingsStore.globalSettings } answers { globalSettings }
 		every { globalSettingsStore.globalSettingsUpdates } returns settingsUpdates
 		every { globalSettingsStore.serverSettingsUpdates } returns serverSettingsUpdates
-		every { synchronizer.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		// loadProjectList runs after most mutations; default to no projects (parallelMap no-ops on empty).
 		every { projectsRepository.getProjectTree(any()) } returns ProjectTree.EMPTY
 		every { projectsRepository.getProjects(any()) } returns emptyList()
@@ -192,7 +196,7 @@ class ProjectsListComponentTest : ComponentTest() {
 			single { globalSettingsStore }
 			single { projectsRepository }
 			single { synchronizer }
-			single { ProjectsService(get(), get()) }
+			single { ProjectsService(get(), get(), get()) }
 			single { networkConnectivity }
 			single { statsReader }
 			single { reauthUseCase }
@@ -240,12 +244,59 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `initial state reflects the projects directory and server-synced flag`() = runTest(mainTestDispatcher) {
 		globalSettings = globalSettings.copy(projectsDirectory = "/somewhere/projects")
-		every { synchronizer.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 
 		val comp = newComponent()
 
 		assertEquals("/somewhere/projects", comp.state.value.projectsPath.path)
 		assertTrue(comp.state.value.isServerSynced)
+	}
+
+	@Test
+	fun `the server-synced flag follows a server being set up and removed`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		assertFalse(comp.state.value.isServerSynced)
+
+		serverSettingsUpdates.emit(tokenlessServer)
+		advanceUntilIdle()
+		assertTrue(comp.state.value.isServerSynced)
+
+		serverSettingsUpdates.emit(null)
+		advanceUntilIdle()
+		assertFalse(comp.state.value.isServerSynced)
+	}
+
+	@Test
+	fun `opening the list syncs when a server is set up`() = runTest(mainTestDispatcher) {
+		every { globalSettingsStore.hasServer } returns true
+
+		val comp = openListWithAutoSync()
+
+		assertIs<ProjectsList.ModalDestination.ProjectSync>(comp.modalRouterState.value.child?.instance)
+	}
+
+	@Test
+	fun `opening the list does not sync with no server`() = runTest(mainTestDispatcher) {
+		every { globalSettingsStore.hasServer } returns false
+
+		val comp = openListWithAutoSync()
+
+		assertIs<ProjectsList.ModalDestination.None>(comp.modalRouterState.value.child?.instance)
+	}
+
+	private suspend fun TestScope.openListWithAutoSync(): ProjectsListComponent {
+		globalSettings = globalSettings.copy(automaticSyncing = true)
+		coEvery { networkConnectivity.hasActiveConnection() } returns true
+		every { synchronizer.initialSync } returns false
+		coEvery { synchronizer.syncProjects(any(), any(), any(), any()) } returns false
+		val comp = newComponent()
+		context.resume()
+		advanceUntilIdle()
+		settingsUpdates.emit(globalSettings)
+		advanceUntilIdle()
+		return comp
 	}
 
 	@Test
@@ -262,7 +313,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `createProject success creates locally and clears the dialog without queueing a server create`() =
 		runTest(mainTestDispatcher) {
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			every { projectsRepository.createProject("Novel", any(), any()) } returns CResult.success(projectDefA)
 			val comp = newComponent()
 			comp.onProjectNameUpdate("Novel")
@@ -415,7 +466,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `confirmImportDialog leaves the dialog open and does not sync when project creation fails`() =
 		runTest(mainTestDispatcher) {
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			every { projectsRepository.createProject("Draft", any(), any()) } returns
 				CResult.failure(error = "exists", displayMessage = "Project already exists".toMsg())
 			val comp = newComponent()
@@ -549,7 +600,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `The delete dialog offers the server copy only for a project with sync off the server holds`() =
 		runTest(mainTestDispatcher) {
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			coEvery { synchronizer.hasProjectBaseline(projectDefA) } returns true
 			val comp = newComponent()
 
@@ -588,7 +639,7 @@ class ProjectsListComponentTest : ComponentTest() {
 
 	@Test
 	fun `deleteProject queues the server delete even with no server configured`() = runTest(mainTestDispatcher) {
-		every { synchronizer.isServerSynchronized() } returns false
+		every { globalSettingsStore.hasServer } returns false
 		every { projectsRepository.deleteProject(projectDefA) } returns true
 		val comp = newComponent()
 
@@ -717,7 +768,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `successful reauthentication after an unauthorized sync starts a new sync`() =
 		runTest(mainTestDispatcher) {
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			var syncCalls = 0
 			coEvery { synchronizer.syncProjects(any(), any(), any(), any()) } coAnswers {
 				syncCalls++
@@ -746,7 +797,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	fun `a project the server reports unchanged shows as complete in the sync dialog`() =
 		runTest(mainTestDispatcher) {
 			globalSettings = globalSettings.copy(autoCloseSyncDialog = false)
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			every { projectsRepository.getProjects(any()) } returns listOf(projectDefA)
 			every { projectsRepository.getProjectTree(any()) } returns flatTree(projectDefA)
 			every { projectsRepository.loadProjectMetadata(projectDefA) } returns
@@ -767,7 +818,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `cancelling a sync relists the projects so their ids match what the sync changed`() =
 		runTest(mainTestDispatcher) {
-			every { synchronizer.isServerSynchronized() } returns true
+			every { globalSettingsStore.hasServer } returns true
 			val adopted = projectDefA.copy(id = testProjectId("Adopted"))
 			var onDisk = listOf(projectDefA)
 			every { projectsRepository.getProjects(any()) } answers { onDisk }
@@ -1115,7 +1166,7 @@ class ProjectsListComponentTest : ComponentTest() {
 	@Test
 	fun `a shared project is neither moved nor renamed`() = runTest(mainTestDispatcher) {
 		every { projectsRepository.getOwner(projectDefA) } returns ProjectOwner(7L, "Alice")
-		every { synchronizer.isServerSynchronized() } returns true
+		every { globalSettingsStore.hasServer } returns true
 		val comp = newComponent()
 
 		comp.moveProject(projectDefA, trilogy)

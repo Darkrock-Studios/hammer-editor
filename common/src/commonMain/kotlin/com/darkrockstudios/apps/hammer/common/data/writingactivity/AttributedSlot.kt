@@ -18,7 +18,7 @@ data class AttributedSlot(
 )
 
 /** The signed-in account whose writing activity this device records, or null with none. */
-fun activityViewerId(serverSettings: ServerSettings?): Long? = serverSettings?.userId?.takeIf { it >= 0 }
+fun activityViewerId(serverSettings: ServerSettings?): Long? = serverSettings?.userId
 
 /** The owner of a project: [sharedOwner] for a shared one, else the signed-in account. */
 fun activityOwner(sharedOwner: ProjectOwner?, serverSettings: ServerSettings?): ProjectOwner? =

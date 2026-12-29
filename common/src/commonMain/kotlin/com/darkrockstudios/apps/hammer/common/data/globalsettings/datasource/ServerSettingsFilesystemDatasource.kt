@@ -15,10 +15,6 @@ class ServerSettingsFilesystemDatasource(
 	private val json: Json,
 ) : ServerSettingsDatasource {
 
-	override fun serverIsSetup(projectsDir: HPath): Boolean {
-		return fileSystem.exists(getServerSettingsPath(projectsDir).toOkioPath())
-	}
-
 	override fun loadServerSettings(projectsDir: HPath): PersistedServerSettings? {
 		val path = getServerSettingsPath(projectsDir).toOkioPath()
 		Napier.i { "Loading Server Settings from: $path" }

@@ -153,7 +153,7 @@ class AccountSettingsComponent(
 							currentUserId = settings?.userId,
 							currentUrl = settings?.url,
 							currentEmail = settings?.email,
-							serverIsConfigured = settings != null && settings.userId >= 0,
+							serverIsConfigured = settings != null,
 							serverIsLoggedIn = settings?.bearerToken?.isNotBlank() == true,
 						)
 					}
@@ -220,7 +220,7 @@ class AccountSettingsComponent(
 	override fun cancelServerSetup() {
 		cancelSetupJob()
 		cleanUpServerSetup()
-		abandonPendingSetup()
+		dropPendingSetup()
 		promptedSetup = null
 		_state.getAndUpdate {
 			it.copy(
@@ -234,15 +234,9 @@ class AccountSettingsComponent(
 		}
 	}
 
-	/** A pending setup means setupServer already persisted provisional settings. */
-	private fun abandonPendingSetup() {
-		if (pendingServerSetup != null) accountUseCase.abandonSetup()
+	private fun dropPendingSetup() {
+		accountUseCase.cancelMfa()
 		pendingServerSetup = null
-	}
-
-	override fun onDestroy() {
-		super.onDestroy()
-		abandonPendingSetup()
 	}
 
 	private fun cleanUpServerSetup() {
@@ -405,8 +399,7 @@ class AccountSettingsComponent(
 				password = password,
 				create = create,
 				replaceLocalContent = replaceLocalContent,
-				// Captured now: AccountUseCase writes provisional settings, so by the time the
-				// result comes back the state already names the server being logged in to.
+				// Captured now: by the time a success comes back, the state names the new server.
 				sameServer = current.currentUrl == cleanUrl && current.currentEmail == cleanEmail,
 			)
 
@@ -505,7 +498,7 @@ class AccountSettingsComponent(
 	}
 
 	override fun declineTos() {
-		abandonPendingSetup()
+		dropPendingSetup()
 		_state.getAndUpdate {
 			it.copy(
 				tosChallenge = null,
@@ -539,7 +532,7 @@ class AccountSettingsComponent(
 		if (_state.value.mfaChallenge == null) return
 
 		cancelSetupJob()
-		abandonPendingSetup()
+		dropPendingSetup()
 		_state.getAndUpdate {
 			it.copy(
 				mfaChallenge = null,
@@ -565,8 +558,6 @@ class AccountSettingsComponent(
 		withContext(mainDispatcher) {
 			when (result) {
 				is ServerSetupResult.Success -> withContext(NonCancellable) {
-					// Cleared before the wipe suspends: cancelServerSetup() abandons the
-					// login whenever a setup is pending, and these tokens are now valid.
 					pendingServerSetup = null
 					// The local wipe waits until the account is confirmed: a bad password, an
 					// unreachable server or a declined ToS must never cost the user their work.

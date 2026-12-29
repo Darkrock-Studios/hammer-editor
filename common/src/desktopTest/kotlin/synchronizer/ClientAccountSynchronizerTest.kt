@@ -426,18 +426,6 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `isServerSynchronized true when a user id is present`() {
-		every { globalSettingsStore.serverSettings } returns serverSettings(userId = 5)
-		assertTrue(createSynchronizer().isServerSynchronized())
-	}
-
-	@Test
-	fun `isServerSynchronized false when there are no server settings`() {
-		every { globalSettingsStore.serverSettings } returns null
-		assertFalse(createSynchronizer().isServerSynchronized())
-	}
-
-	@Test
 	fun `shouldAutoSync true when enabled and connected`() = runTest {
 		every { globalSettingsStore.globalSettings } returns
 			GlobalSettings(projectsDirectory = "/projects", automaticSyncing = true)

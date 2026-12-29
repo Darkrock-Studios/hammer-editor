@@ -58,7 +58,7 @@ class EntityReIdServiceTest : BaseTest() {
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		journal = SyncJournal(
 			projectDef,
-			mockk { every { isServerSynchronized() } returns true },
+			mockk { every { hasServer } returns true },
 			mockk(),
 			SyncJournalDatasource(projectDef, ffs, createJsonSerializer()),
 		)

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.operations.core
 import com.darkrockstudios.apps.hammer.base.http.storyideas.StoryIdea
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
@@ -85,8 +86,7 @@ private class SyncRunOperation : Operation<SyncRunInput, SyncRunResult> {
 	}
 
 	override suspend fun run(context: OperationContext, input: SyncRunInput): SyncRunResult {
-		val settings = koinGet<GlobalSettingsStore>().serverSettings
-		if (settings == null || settings.userId < 0 || settings.bearerToken == null) {
+		if (!koinGet<GlobalSettingsStore>().serverSettings.isSignedIn()) {
 			throw OperationException(OperationException.Kind.Unauthorized, "Not logged in. Run 'hammer account login' first.")
 		}
 		val only = input.project?.let(context.projects::resolve)

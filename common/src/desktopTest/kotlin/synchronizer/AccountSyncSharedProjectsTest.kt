@@ -21,7 +21,6 @@ import com.darkrockstudios.apps.hammer.sync_log_account_project_parked
 import com.darkrockstudios.apps.hammer.sync_log_account_project_resumed
 import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
-import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.isFailure
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
@@ -47,7 +46,6 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 	private val sharedId = ProjectId.randomUUID()
 	private val alice = ProjectOwner(7L, "Alice")
 	private val listing = ApiProjectDefinition("Shared", sharedId, ownerId = alice.id, ownerName = alice.name)
-	private val signedIn = ServerSettings(url = "example.test", email = "a@example.test", userId = 1, bearerToken = null, refreshToken = null)
 	private val journalJson =
 		"""{"lastId":3,"newIds":[3],"lastSync":"2025-01-01T00:00:00Z","dirty":[],"deletedIds":[]}"""
 
@@ -140,7 +138,7 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 		val def = sharedAndSynced()
 		coEvery { serverProjectsApi.deleteProject(sharedId, "sync-1") } returns Result.success("ok")
 
-		assertTrue(ProjectsService(repo, synchronizer()).leaveProject(def))
+		assertTrue(ProjectsService(repo, synchronizer(), globalSettingsStore).leaveProject(def))
 		assertTrue(sync())
 		serverLists()
 		assertTrue(sync())
@@ -157,7 +155,7 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 	fun `a project left and then shared again resumes`() = runTest {
 		val def = sharedAndSynced()
 		coEvery { serverProjectsApi.deleteProject(sharedId, "sync-1") } returns Result.success("ok")
-		assertTrue(ProjectsService(repo, synchronizer()).leaveProject(def))
+		assertTrue(ProjectsService(repo, synchronizer(), globalSettingsStore).leaveProject(def))
 		assertTrue(sync())
 		serverLists()
 		assertTrue(sync())
@@ -179,7 +177,7 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 
 		assertNull(repo.getOwner(def))
 		assertTrue(repo.isSyncEnabled(def))
-		assertFalse(ProjectsService(repo, synchronizer()).offersLeave(def))
+		assertFalse(ProjectsService(repo, synchronizer(), globalSettingsStore).offersLeave(def))
 		assertTrue(sharedId in accountSyncDatasource.load().projectBaselines)
 		assertFalse(strRes.calls.any { it.first == Res.string.sync_log_account_project_parked })
 	}
@@ -212,9 +210,9 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 
 	@Test
 	fun `a syncing shared project is not renamed or moved, and a parked one is`() = runTest {
-		every { globalSettingsStore.serverSettings } returns signedIn
+		every { globalSettingsStore.hasServer } returns true
 		val def = sharedAndSynced()
-		val service = ProjectsService(repo, synchronizer())
+		val service = ProjectsService(repo, synchronizer(), globalSettingsStore)
 
 		assertTrue(isFailure(service.renameProject(def, "Mine")))
 		assertTrue(isFailure(service.moveProject(def, null)))
@@ -228,9 +226,9 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 	@Test
 	fun `with no server a shared project is renamed`() = runTest {
 		val def = sharedAndSynced()
-		every { globalSettingsStore.serverSettings } returns null
+		every { globalSettingsStore.hasServer } returns false
 
-		assertTrue(isSuccess(ProjectsService(repo, synchronizer()).renameProject(def, "Mine")))
+		assertTrue(isSuccess(ProjectsService(repo, synchronizer(), globalSettingsStore).renameProject(def, "Mine")))
 	}
 
 	@Test
@@ -238,7 +236,7 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 		val def = sharedAndSynced()
 		assertTrue(repo.setSyncEnabled(def, false))
 
-		assertTrue(ProjectsService(repo, synchronizer()).deleteProject(def, alsoDeleteOnServer = true))
+		assertTrue(ProjectsService(repo, synchronizer(), globalSettingsStore).deleteProject(def, alsoDeleteOnServer = true))
 
 		assertFalse(ffs.exists(def.path.toOkioPath()))
 		assertTrue(accountSyncDatasource.load().projectsToDelete.isEmpty())
@@ -253,7 +251,7 @@ class AccountSyncSharedProjectsTest : ProjectsDirSyncTest() {
 				error = HttpResponseError(error = "Forbidden", displayMessage = "nope", errorCode = ApiErrorCode.NOT_MEMBER),
 			)
 		)
-		assertTrue(ProjectsService(repo, synchronizer()).leaveProject(def))
+		assertTrue(ProjectsService(repo, synchronizer(), globalSettingsStore).leaveProject(def))
 
 		assertTrue(sync())
 		serverLists()
