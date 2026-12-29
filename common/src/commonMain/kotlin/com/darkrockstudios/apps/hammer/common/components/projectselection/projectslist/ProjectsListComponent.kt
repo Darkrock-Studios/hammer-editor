@@ -142,7 +142,7 @@ class ProjectsListComponent(
 		ProjectsList.State(
 			projects = emptyList(),
 			projectsPath = HPath(globalSettingsStore.globalSettings.projectsDirectory, "", true),
-			isServerSynced = projectsSynchronizer.isServerSynchronized(),
+			isServerSynced = globalSettingsStore.hasServer,
 		)
 	}
 	override val state: Value<ProjectsList.State> = _state
@@ -172,7 +172,7 @@ class ProjectsListComponent(
 				withContext(dispatcherMain) {
 					_state.getAndUpdate {
 						it.copy(
-							isServerSynced = settings?.url != null,
+							isServerSynced = settings != null,
 						)
 					}
 				}
@@ -212,7 +212,7 @@ class ProjectsListComponent(
 		scope.launch {
 			globalSettingsStore.globalSettingsUpdates.first().let { settings ->
 				if (
-					projectsSynchronizer.isServerSynchronized() &&
+					globalSettingsStore.hasServer &&
 					settings.automaticSyncing &&
 					networkConnectivity.hasActiveConnection() &&
 					projectsSynchronizer.initialSync.not()
@@ -236,7 +236,7 @@ class ProjectsListComponent(
 					"",
 					true
 				),
-				isServerSynced = projectsSynchronizer.isServerSynchronized()
+				isServerSynced = globalSettingsStore.hasServer
 			)
 		}
 	}

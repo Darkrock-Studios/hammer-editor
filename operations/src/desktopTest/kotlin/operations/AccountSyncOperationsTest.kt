@@ -167,6 +167,22 @@ class AccountSyncOperationsTest {
 	}
 
 	@Test
+	fun `login refuses the same host over another scheme, and allows the same server again`() = runTest {
+		every { settings.serverSettings } returns loggedIn
+		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns ServerSetupResult.Success
+		val credentials = arrayOf("email" to JsonPrimitive("ada@example.com"), "password" to JsonPrimitive("x"))
+
+		val refused = assertFailsWith<OperationException> {
+			dispatch("account.login", "url" to JsonPrimitive("http://hammer.ink"), *credentials)
+		}
+		assertEquals(OperationException.Kind.InvalidInput, refused.kind)
+		coVerify(exactly = 0) { account.setupServer(any(), any(), any(), any(), any(), any()) }
+
+		val status = dispatch("account.login", "url" to JsonPrimitive("https://hammer.ink"), *credentials)
+		assertEquals(JsonPrimitive(true), status["loggedIn"])
+	}
+
+	@Test
 	fun `an unreachable server is a failure, not a rejected login`() = runTest {
 		coEvery { account.setupServer(any(), any(), any(), false, any(), any()) } returns
 			ServerSetupResult.Failure(null, java.net.ConnectException("Connection refused"))

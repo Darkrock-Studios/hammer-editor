@@ -143,7 +143,7 @@ class AccountUseCase(
 	 */
 	suspend fun pairInstall(newInstallId: String): CResult<ServerSettings> {
 		val current = globalSettingsStore.serverSettings
-		if (current == null || current.userId < 0) {
+		if (current == null) {
 			return CResult.failure(error = "No signed-in server to pair with")
 		}
 

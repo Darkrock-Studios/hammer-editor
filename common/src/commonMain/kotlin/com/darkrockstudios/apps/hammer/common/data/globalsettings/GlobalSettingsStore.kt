@@ -55,6 +55,9 @@ class GlobalSettingsStore(
 	var serverSettings: ServerSettings?
 		private set
 
+	/** A sync server is set up. Says nothing of whether it still accepts the session: see [isSignedIn]. */
+	val hasServer: Boolean get() = serverSettings != null
+
 	init {
 		globalSettings = globalSettingsDatasource.loadSettings()
 		_globalSettingsUpdates.tryEmit(globalSettings)
@@ -75,8 +78,6 @@ class GlobalSettingsStore(
 			}
 		}
 	}
-
-	fun isServerSynchronized(): Boolean = (serverSettings != null)
 
 	private fun dispatchSettingsUpdate(settings: GlobalSettings) {
 		globalSettings = settings
@@ -103,8 +104,6 @@ class GlobalSettingsStore(
 		)
 		dispatchServerSettingsUpdate(settings)
 	}
-
-	fun serverIsSetup(): Boolean = serverSettings != null
 
 	fun defaultProjectDir() = GlobalSettingsStore.defaultProjectDir().toHPath()
 

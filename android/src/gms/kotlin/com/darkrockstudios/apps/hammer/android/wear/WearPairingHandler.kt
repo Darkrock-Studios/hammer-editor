@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.android.wear
 
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.pairing.PairErrorCode
 import com.darkrockstudios.apps.hammer.common.data.pairing.PairRequest
@@ -16,10 +17,7 @@ class WearPairingHandler(
 	private val pairInstall: suspend (installId: String) -> CResult<ServerSettings>,
 	private val responder: PairingResponder,
 ) {
-	fun isSignedIn(): Boolean {
-		val settings = serverSettings() ?: return false
-		return settings.userId >= 0 && !settings.bearerToken.isNullOrBlank()
-	}
+	fun isSignedIn(): Boolean = serverSettings().isSignedIn()
 
 	suspend fun approve(nodeId: String, request: PairRequest): PairResponse {
 		val response = when {

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.operations.core
 import com.darkrockstudios.apps.hammer.common.data.account.AccountUseCase
 import com.darkrockstudios.apps.hammer.common.data.account.ServerSetupResult
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.isSignedIn
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.parseServerUrl
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
@@ -27,7 +28,7 @@ internal fun accountOperations(): List<Operation<*, *>> = listOf(
 		scope = OperationScope.Account,
 	) { input ->
 		val settings = koinGet<GlobalSettingsStore>().serverSettings
-		val loggedIn = settings != null && settings.userId > -1 && settings.bearerToken != null
+		val loggedIn = settings.isSignedIn()
 		AccountStatus(
 			server = settings?.url,
 			ssl = settings?.ssl,
@@ -44,7 +45,7 @@ internal fun accountOperations(): List<Operation<*, *>> = listOf(
 	) { input ->
 		val server = parseServerUrl(input.url)
 		val current = koinGet<GlobalSettingsStore>().serverSettings
-		if (current != null && current.userId > -1 && (current.url != server.host || current.ssl != server.ssl)) {
+		if (current != null && (current.url != server.host || current.ssl != server.ssl)) {
 			// Sync state records what the old server confirmed; carrying it to another server confuses both.
 			invalidInput("Logged in to ${current.url}. Run 'hammer account logout' first, as the app requires.")
 		}

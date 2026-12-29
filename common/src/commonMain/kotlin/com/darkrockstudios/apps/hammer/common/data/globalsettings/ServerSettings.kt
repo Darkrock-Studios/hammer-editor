@@ -21,5 +21,4 @@ data class ServerSettings(
 
 fun ServerSettings.address() = ParsedServerUrl(host = url, ssl = ssl)
 
-fun ServerSettings?.isSignedIn(): Boolean =
-	this != null && userId >= 0 && !bearerToken.isNullOrBlank()
+fun ServerSettings?.isSignedIn(): Boolean = !this?.bearerToken.isNullOrBlank()

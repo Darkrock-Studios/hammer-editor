@@ -1,11 +1,11 @@
 package com.darkrockstudios.apps.hammer.common.data.notesrepository
 
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.isProjectOpenForEditing
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjectSynchronizer
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.temporaryProjectTask
 import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
@@ -18,6 +18,7 @@ import org.koin.core.scope.Scope
 class QuickNoteCaptureUseCase(
 	private val projectsRepository: ProjectsRepository,
 	private val networkConnectivity: NetworkConnectivity,
+	private val globalSettingsStore: GlobalSettingsStore,
 ) : KoinComponent {
 
 	/** Returns whether the note was saved. */
@@ -45,8 +46,7 @@ class QuickNoteCaptureUseCase(
 			return
 		}
 
-		val syncJournal: SyncJournal = projectScope.get()
-		if (!syncJournal.isServerSynchronized() || !projectsRepository.isSyncEnabled(projectDef)) return
+		if (!globalSettingsStore.hasServer || !projectsRepository.isSyncEnabled(projectDef)) return
 
 		val synchronizer: ClientProjectSynchronizer = projectScope.get()
 		val success = synchronizer.sync(
