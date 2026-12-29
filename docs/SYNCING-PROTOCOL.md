@@ -1133,9 +1133,9 @@ flowchart TD
 
 An Entity that would keep its id is still re-IDed if it refers to a re-IDed one, directly or through others (`referencedIds`). Keeping it would upload it pointing at the re-IDed Entity: a Scene would leave a folder that another device renamed. A matching hash doesn't prove such an Entity is this device's either. Two devices can each place their own Scene on the timeline under the same ids, and the placements hash the same.
 
-An id with neither hash, or in the server's or the journal's `deletedIds`, is re-IDed without asking. Other ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
+An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
 
-Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped, except for an id in the journal's `deletedIds`: that hash is of the deleted Entity, and the remote delete still checks it. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
+Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
 
 `IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty (a scene's drafts and everything inside a group are marked before the move) and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
 
@@ -1221,10 +1221,6 @@ above the journal's `lastId` that it has no record of are journaled as new befor
 that recorded nothing while signed out left them behind. Removing or changing the server keeps the
 conflict baselines, so an edit made while signed out conflicts with another device's instead of
 overwriting it. An Entity that was synced, then deleted on another device, is still deleted.
-
-Those versions could also give an id in the journal's `deletedIds` to a new Entity. A full sync treats
-a local Entity with such an id as new and Re-IDs it, and the recorded deletion still applies to the
-old id. A group is only kept if something in it isn't moved out or deleted by the same sync.
 
 **Deleted groups** The scenes another device moved out of a group before deleting it only leave it
 when the sync finalizes, so deleted groups are removed then, innermost first. One that is still not

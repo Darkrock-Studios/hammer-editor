@@ -34,8 +34,7 @@ class IdConflictResolutionOperation(
 
 		state as CollateIdsState
 
-		val reusedIds = findReusedIds(state)
-		val keptIds = reusedIds + findKeptIds(state, reusedIds)
+		val keptIds = findKeptIds(state)
 		// Journaled first, so a retry of a sync that stops partway still treats them as new.
 		keptIds.forEach { syncJournal.recordNewId(it) }
 		val clientSyncData = state.clientSyncData.copy(newIds = (state.clientSyncData.newIds + keptIds).distinct())
@@ -87,12 +86,12 @@ class IdConflictResolutionOperation(
 	/**
 	 * Entities deleted on the server that are kept here as new ones: every one in a restored project or
 	 * under a rebuilt journal, where the deletion may be what the user is undoing or was never of this
-	 * entity, and any group that still holds a new scene or one of [reusedIds]. Includes ids the journal already lists as
+	 * entity, and any group that still holds a new scene. Includes ids the journal already lists as
 	 * deleted: versions that failed to delete a group recorded it anyway.
 	 */
-	private suspend fun findKeptIds(state: CollateIdsState, reusedIds: Set<Int>): Set<Int> {
+	private suspend fun findKeptIds(state: CollateIdsState): Set<Int> {
 		val serverDeletedIds = state.serverSyncData.deletedIds
-		val newIds = state.clientSyncData.newIds.toSet() + reusedIds
+		val newIds = state.clientSyncData.newIds.toSet()
 		return if (state.clientSyncData.verifyAllEntities) {
 			serverDeletedIds.filter { entitySynchronizers.clientHasEntity(it) }.toSet()
 		} else if (newIds.isEmpty() || serverDeletedIds.isEmpty()) {
@@ -100,28 +99,6 @@ class IdConflictResolutionOperation(
 		} else {
 			entitySynchronizers.sceneSynchronizer.groupsHolding(newIds, serverDeletedIds)
 		}
-	}
-
-	/**
-	 * Local entities whose ids the journal lists as deleted, which every later step would skip. Versions
-	 * that ignored the journal while signed out gave deleted ids to new entities. A group may instead be
-	 * one that failed to delete, so it only counts if something in it is staying. Empty in a lite sync,
-	 * which doesn't list the local entities.
-	 */
-	private fun findReusedIds(state: CollateIdsState): Set<Int> {
-		val clientSyncData = state.clientSyncData
-		val localIds = state.entityState?.entities.orEmpty().map { it.id }.toSet()
-		val reusedIds = localIds intersect clientSyncData.deletedIds
-		if (reusedIds.isEmpty() || clientSyncData.verifyAllEntities) return reusedIds
-
-		val sceneSynchronizer = entitySynchronizers.sceneSynchronizer
-		val groupIds = sceneSynchronizer.groupsInnermostFirst(reusedIds).toSet()
-		val entityIds = reusedIds - groupIds
-		// The transfer moves or deletes these to match the server.
-		val changingIds = state.serverSyncData.deletedIds +
-			(state.serverSyncData.idSequence - clientSyncData.dirty.map { it.id }.toSet())
-		val stayingIds = localIds - groupIds - changingIds + entityIds + clientSyncData.newIds
-		return entityIds + sceneSynchronizer.groupsHolding(stayingIds, groupIds)
 	}
 
 	private fun calculateLastClientIdWithoutNewIds(clientSyncData: ProjectSynchronizationData): Int {
@@ -148,13 +125,10 @@ class IdConflictResolutionOperation(
 		val lastClientIdWithoutNew = calculateLastClientIdWithoutNewIds(clientSyncData)
 		// An interrupted sync can leave deletions above the last id the server recorded.
 		val lastUsedServerId = max(serverSyncData.lastId, serverSyncData.deletedIds.maxOrNull() ?: 0)
-		val hasReusedIds = clientSyncData.newIds.any { it in clientSyncData.deletedIds }
-		return if (lastUsedServerId > lastClientIdWithoutNew || hasReusedIds) {
+		return if (lastUsedServerId > lastClientIdWithoutNew) {
 			if (clientSyncData.newIds.isNotEmpty()) {
 				// Checked before any re-ID, so a failed check leaves every entity where it was.
-				val checkedIds = clientSyncData.newIds.filter {
-					it <= lastUsedServerId || it in clientSyncData.deletedIds
-				}
+				val checkedIds = clientSyncData.newIds.filter { it <= lastUsedServerId }
 				val ourHashes = mutableMapOf<Int, String>()
 				for (id in checkedIds) {
 					findOurServerHash(id, clientSyncData, serverSyncData)?.let { ourHashes[id] = it }
@@ -162,11 +136,9 @@ class IdConflictResolutionOperation(
 				val clashingIds = withReferrers(checkedIds - ourHashes.keys, ourHashes.keys)
 				// Before the first re-ID: if the sync stops partway, a retry would keep a referrer that still
 				// matched its recorded hash, though it now points at a re-IDed entity.
-				// A deleted id's hash is of the entity it had when deleted, and the delete still checks it.
-				val staleHashIds = clashingIds - clientSyncData.deletedIds
-				syncJournal.forgetSyncedHashes(staleHashIds)
+				syncJournal.forgetSyncedHashes(clashingIds)
 				val syncedHashes =
-					recordKeptHashes(clientSyncData.syncedHashes - staleHashIds, ourHashes - clashingIds)
+					recordKeptHashes(clientSyncData.syncedHashes - clashingIds, ourHashes - clashingIds)
 
 				// New IDs must be assigned above both the server's last ID and any
 				// ID already present locally. If the server ever reports a lastId
@@ -257,15 +229,15 @@ class IdConflictResolutionOperation(
 	 * The hash of the server's copy of new entity [id] if it is this device's, uploaded by a sync that
 	 * then failed, else null. A copy matches by its recorded hash, or by the local hash when an upload's
 	 * response may have been lost. A copy that has changed since could be another device's entity, so it
-	 * doesn't count, nor does one this device deleted. Throws if the server can't be asked. Only for ids
-	 * up to the server's last id: another device could still upload its own entity over a later one.
+	 * doesn't count. Throws if the server can't be asked. Only for ids up to the server's last id:
+	 * another device could still upload its own entity over a later one.
 	 */
 	private suspend fun findOurServerHash(
 		id: Int,
 		clientSyncData: ProjectSynchronizationData,
 		serverSyncData: ProjectSynchronizationBegan,
 	): String? {
-		if (id in serverSyncData.deletedIds || id in clientSyncData.deletedIds) return null
+		if (id in serverSyncData.deletedIds) return null
 		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id) ?: return null
 		val result = serverProjectApi.downloadEntity(projectDef.id, id, hash, serverSyncData.syncId)
 		return when (val error = result.exceptionOrNull()) {

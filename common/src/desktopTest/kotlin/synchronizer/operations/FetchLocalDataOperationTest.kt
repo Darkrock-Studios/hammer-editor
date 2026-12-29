@@ -379,40 +379,6 @@ class FetchLocalDataOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `An entity whose id is recorded as deleted gets no baseline and no dirty mark`() = runTest {
-		for (restored in listOf(false, true)) {
-			val op = createOperation(getProjectDef(PROJECT_2_NAME))
-			val journal = journaledFrom(
-				ProjectSynchronizationData(
-					lastId = 2,
-					newIds = emptyList(),
-					lastSync = Instant.fromEpochSeconds(123456),
-					dirty = emptyList(),
-					deletedIds = setOf(2),
-					syncedHashes = mapOf(1 to "hash-1"),
-					verifyAllEntities = restored,
-				)
-			)
-			stubSceneHashes(1, 2)
-
-			val result = op.execute(
-				state = InitialSyncOperationState(false),
-				onProgress = mockk(relaxed = true),
-				onLog = mockk(relaxed = true),
-				onConflict = mockk(relaxed = true),
-				onComplete = mockk(relaxed = true),
-			)
-
-			assertTrue(isSuccess(result))
-			val data = assertIs<FetchLocalDataState>(result.data).clientSyncData
-			val dirty = if (restored) listOf(EntityOriginalState(1, "hash-1")) else emptyList()
-			assertEquals(dirty, data.dirty)
-			assertEquals(mapOf(1 to "hash-1"), data.syncedHashes)
-			assertEquals(data, journal())
-		}
-	}
-
-	@Test
 	fun `A lite sync leaves a restored project's check for the next full sync`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 
