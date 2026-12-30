@@ -4,12 +4,14 @@ import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
+import com.darkrockstudios.apps.hammer.project.EntityNotFound
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.serializer
+import org.slf4j.LoggerFactory
 import kotlin.reflect.KClass
 
 @OptIn(InternalSerializationApi::class)
@@ -139,7 +141,14 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 
 	private suspend fun loadStored(owner: OwnerId, projectDef: ProjectDefinition, entityId: Int): T? {
 		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
-		return if (isSuccess(result)) result.data else null
+		if (isSuccess(result)) return result.data
+
+		if (result.exception !is EntityNotFound) {
+			// Only the type: a parse failure's message can quote the writer's text.
+			val cause = result.exception?.let { it::class.simpleName }
+			logger.warn("Could not read stored entity $entityId, saving without merging it: $cause")
+		}
+		return null
 	}
 
 	suspend fun deleteEntity(
@@ -173,5 +182,9 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 			.map { it.id }
 
 		return entitiesIds
+	}
+
+	private companion object {
+		val logger = LoggerFactory.getLogger(ServerEntitySynchronizer::class.java)
 	}
 }

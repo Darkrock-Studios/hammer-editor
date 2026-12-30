@@ -80,7 +80,7 @@ class EntityHashSensitivityTest {
 		// Adding a field anywhere in the tree expands this set, failing the coverage assertion
 		// until a mutation is declared - which then fails the sensitivity loop until the hasher
 		// is updated. No silent passes.
-		val declared = leafPaths(spec.serializer.descriptor) - EXEMPT_FIELDS
+		val declared = leafPaths(spec.serializer.descriptor) - EXEMPT_FIELDS - spec.exemptFields
 		assertEquals(
 			declared, spec.mutations.keys,
 			"Mutations for ${spec.klass.simpleName} are out of sync with its @Serializable descriptor. " +
@@ -131,6 +131,8 @@ class EntityHashSensitivityTest {
 		private val base: T,
 		private val hashOf: (T) -> String,
 		val mutations: Map<String, T>,
+		/** Fields of this DTO alone that its hash leaves out on purpose. */
+		val exemptFields: Set<String> = emptySet(),
 	) {
 		val baseHash: String get() = hashOf(base)
 		fun mutatedHashes(): Map<String, String> = mutations.mapValues { hashOf(it.value) }
@@ -202,6 +204,8 @@ class EntityHashSensitivityTest {
 				"created" to base.copy(created = Instant.fromEpochMilliseconds(1_000_000)),
 				"tags" to base.copy(tags = setOf("different")),
 			),
+			// The property bag has its own hash (PropertyBagHasher).
+			exemptFields = setOf("props"),
 		)
 	}
 
@@ -377,9 +381,7 @@ class EntityHashSensitivityTest {
 	companion object {
 		// `type` is the polymorphic discriminator on ApiProjectEntity - effectively constant for a
 		// given subclass and not meaningfully mutable.
-		//
-		// `props` is a note's property bag, which has its own hash (PropertyBagHasher).
-		private val EXEMPT_FIELDS = setOf("type", "props")
+		private val EXEMPT_FIELDS = setOf("type")
 
 		// Recurse into nested classes only when they're our own DTOs; Instant, enums and
 		// collections must stay leaves.
