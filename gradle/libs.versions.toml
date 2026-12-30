@@ -55,6 +55,7 @@ kmpZip = "2.1.0"
 coroutines = "1.11.0"
 datetime = "0.8.0"
 napier = "2.7.1"
+kermit = "2.2.0"
 jetbrains_compose = "1.13.0"
 compose_compiler_report_generator = "1.5.0"
 composeai_preview = "2.115.4"
@@ -115,9 +116,9 @@ multiplatform_settings = "1.3.0"
 korge-core = "6.0.0"
 bouncycastle = "1.87"
 
-compose-texteditor = "3.7.1"
+compose-texteditor = "3.8.0"
 kotlin-multiplatform-diff = "1.4.0"
-platform-spellcheckerkt = "1.5.0"
+platform-spellcheckerkt = "1.6.0"
 nucleus = "3.0.9"
 colorpicker-compose = "1.3.0"
 material-kolor = "5.0.1"
@@ -207,6 +208,7 @@ kotlinx_html = { module = "org.jetbrains.kotlinx:kotlinx-html", version.ref = "k
 material = { module = "com.google.android.material:material", version.ref = "material" }
 filekit_dialogs_compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 napier = { group = "io.github.aakira", name = "napier", version.ref = "napier" }
+kermit = { group = "co.touchlab", name = "kermit", version.ref = "kermit" }
 
 decompose = { group = "com.arkivanov.decompose", name = "decompose", version.ref = "decompose" }
 decompose_compose = { group = "com.arkivanov.decompose", name = "extensions-compose", version.ref = "decompose" }

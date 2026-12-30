@@ -16,6 +16,7 @@ fun debugBuild() {
 	// lifetime of the app, matching Android's applicationScope.
 	val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 	Napier.base(FileLogger(scope = scope))
+	routeKermitToNapier()
 	installGlobalExceptionHandler()
 }
 

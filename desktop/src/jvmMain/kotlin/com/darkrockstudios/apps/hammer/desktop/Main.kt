@@ -36,6 +36,7 @@ import com.darkrockstudios.apps.hammer.common.getConfigDirectory
 import com.darkrockstudios.apps.hammer.common.getInDevelopmentMode
 import com.darkrockstudios.apps.hammer.common.getLogDirectory
 import com.darkrockstudios.apps.hammer.common.logStartupBanner
+import com.darkrockstudios.apps.hammer.common.routeKermitToNapier
 import com.darkrockstudios.apps.hammer.common.setInDevelopmentMode
 import com.darkrockstudios.apps.hammer.common.startupBanner
 import com.darkrockstudios.apps.hammer.desktop.aboutlibraries.aboutLibrariesModule
@@ -96,6 +97,7 @@ private fun setupLogging(appScope: CoroutineScope) {
 	}
 
 	Napier.base(DebugAntilog(handler = listOf(consoleHandler, FileLogger(scope = appScope))))
+	routeKermitToNapier()
 }
 
 /**
@@ -151,6 +153,7 @@ private fun runCli(args: List<String>): Int {
 	val logScope = CoroutineScope(Dispatchers.IO)
 	val logger = FileLogger(scope = logScope)
 	Napier.base(DebugAntilog(handler = listOf(logger)))
+	routeKermitToNapier()
 	val code = Cli.run(args)
 	logger.close()
 	runBlocking { withTimeoutOrNull(2.seconds) { logScope.coroutineContext.job.children.forEach { it.join() } } }
