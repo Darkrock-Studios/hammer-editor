@@ -1,6 +1,5 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
-import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_HEADER
@@ -261,15 +260,14 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertTrue(a.syncNoConflict(), "A creates the project")
 		val b = secondDeviceFor(a, "note bag B")
 		assertTrue(b.syncNoConflict(), "B downloads the project")
-		val board = BoardDef(id = "0a1b2c3d", name = "Plot", at = 1)
-		a.scope.get<ProjectDataRepository>().updateData { it.copy(boards = listOf(board)) }
+		a.setBoard("0a1b2c3d", "Plot")
 		b.scope.get<ProjectDataRepository>().updateData { it.copy(theme = theme) }
 
 		val conflicts = listOf(a, b, a).flatMap { it.syncResolvingProjectData() }
 
 		assertEquals(emptyList(), conflicts)
 		for (device in listOf(a, b)) {
-			assertEquals(listOf(board), device.projectData().boards)
+			assertEquals(mapOf<String, String?>("0a1b2c3d" to "Plot"), device.boards())
 			assertEquals(theme, device.projectData().theme)
 		}
 		assertResyncMovesNothing(a)

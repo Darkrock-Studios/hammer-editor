@@ -26,14 +26,8 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 	/** Why [entity] must not be stored, or null when it may be. Runs before the conflict check. */
 	protected open fun validate(entity: T): Exception? = null
 
-	/** Whether a save has to load the stored entity for [mergeStored]. */
-	protected open val mergesStored: Boolean = false
-
-	/**
-	 * What to store when [incoming] is saved over [stored]. [stored] is null when there is no readable
-	 * entity of this type, or when [mergesStored] is false.
-	 */
-	protected open fun mergeStored(stored: T?, incoming: T): T = incoming
+	/** What to store when [incoming] is saved. A type that merges reads the stored entity with [loadStored]. */
+	protected open suspend fun mergeStored(owner: OwnerId, projectDef: ProjectDefinition, incoming: T): T = incoming
 
 	/** Shapes a stored entity for the client. */
 	protected open fun outgoing(entity: T): T = entity
@@ -121,8 +115,7 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 			force,
 		)
 		return if (conflict == null) {
-			val stored = if (mergesStored) loadStored(owner, projectDef, entity.id) else null
-			val merged = mergeStored(stored, entity)
+			val merged = mergeStored(owner, projectDef, entity)
 			datasource.storeEntity(owner, projectDef, merged, entityType, entityClazz.serializer())
 		} else {
 			SResult.failure(conflict)
@@ -139,7 +132,8 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 		return if (isSuccess(result)) SResult.success(outgoing(result.data)) else result
 	}
 
-	private suspend fun loadStored(owner: OwnerId, projectDef: ProjectDefinition, entityId: Int): T? {
+	/** Null when there is no readable entity of this type. */
+	protected suspend fun loadStored(owner: OwnerId, projectDef: ProjectDefinition, entityId: Int): T? {
 		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
 		if (isSuccess(result)) return result.data
 

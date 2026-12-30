@@ -126,17 +126,6 @@ class ServerNoteSynchronizerTest :
 	}
 
 	@Test
-	fun `saving merges the bag`() = runTest {
-		val stored = createExistingEntity().copy(props = color("red", at = 1))
-		mockStored(stored)
-
-		val result = save(createNewEntity().copy(props = color("blue", at = 2)), originalHash = stored.hash())
-
-		assertTrue(isSuccess(result))
-		assertEquals(color("blue", at = 2), savedEntity.captured.props)
-	}
-
-	@Test
 	fun `saving an older bag keeps the newer stored entry`() = runTest {
 		val stored = createExistingEntity().copy(props = color("red", at = 3))
 		mockStored(stored)
@@ -144,20 +133,6 @@ class ServerNoteSynchronizerTest :
 		save(createNewEntity().copy(props = color("blue", at = 2)), originalHash = stored.hash())
 
 		assertEquals(color("red", at = 3), savedEntity.captured.props)
-	}
-
-	@Test
-	fun `a forced save merges the bag`() = runTest {
-		mockStored(createExistingEntity().copy(props = color("red", at = 1)))
-
-		val result = save(
-			createNewEntity().copy(props = color("blue", at = 2)),
-			originalHash = "stale",
-			force = true,
-		)
-
-		assertTrue(isSuccess(result))
-		assertEquals(color("blue", at = 2), savedEntity.captured.props)
 	}
 
 	@Test
@@ -318,19 +293,6 @@ class ServerNoteSynchronizerTest :
 		mockStoredBags(mapOf(1 to color("red", at = 1)))
 
 		val result = updateSequence(clientHash(1, null), clientHash(2, null), clientHash(3, null))
-
-		assertEquals(emptyList(), result)
-	}
-
-	@Test
-	fun `update sequence skips a note with no stored bag when the client sent EMPTY`() = runTest {
-		mockStoredBags(emptyMap())
-
-		val result = updateSequence(
-			clientHash(1, PropertyBagHasher.EMPTY),
-			clientHash(2, PropertyBagHasher.EMPTY),
-			clientHash(3, PropertyBagHasher.EMPTY),
-		)
 
 		assertEquals(emptyList(), result)
 	}

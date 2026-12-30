@@ -444,6 +444,11 @@ class EntityTransferOperationTest : BaseTest() {
 		)
 	}
 
+	private fun assertTransferred(expected: Boolean, result: CResult<SyncOperationState>) {
+		assertTrue(isSuccess(result))
+		assertEquals(expected, assertIs<EntityTransferState>(result.data).allSuccess)
+	}
+
 	@Test
 	fun `a download sends the local bag hash`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
@@ -497,8 +502,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		val result = op.run(singleDownloadState(4))
 
-		assertTrue(isSuccess(result))
-		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertTransferred(true, result)
 		verifyNoteUploads(1)
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(any(), any()) }
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
@@ -525,8 +529,7 @@ class EntityTransferOperationTest : BaseTest() {
 			onComplete = {},
 		)
 
-		assertTrue(isSuccess(result))
-		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertTransferred(true, result)
 		verifyNoteUploads(1)
 		assertEquals(emptyList(), shownToUser)
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
@@ -558,10 +561,10 @@ class EntityTransferOperationTest : BaseTest() {
 
 		val result = op.run(singleDownloadState(4))
 
-		assertTrue(isSuccess(result))
-		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertTransferred(true, result)
 		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeBag(note) }
 		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) }
+		coVerify(exactly = 0) { syncStatisticsRefresher.contentChanged() }
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
 	}
 
@@ -589,11 +592,6 @@ class EntityTransferOperationTest : BaseTest() {
 			maxId = id,
 			newClientIds = newClientIds,
 		)
-	}
-
-	private fun assertTransferred(expected: Boolean, result: CResult<SyncOperationState>) {
-		assertTrue(isSuccess(result))
-		assertEquals(expected, assertIs<EntityTransferState>(result.data).allSuccess)
 	}
 
 	@Test
@@ -726,16 +724,6 @@ class EntityTransferOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `a note whose text matches the server's leaves the statistics alone`() = runTest {
-		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		serveNote(serverBag = redBag, localBag = redBag)
-
-		op.run(singleDownloadState(4))
-
-		coVerify(exactly = 0) { syncStatisticsRefresher.contentChanged() }
-	}
-
-	@Test
 	fun `a note whose text differs from the server's is stored whole`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		val note = serveNote(serverBag = redBag, localBag = redBag)
@@ -756,8 +744,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		val result = op.run(singleDownloadState(4))
 
-		assertTrue(isSuccess(result))
-		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertTransferred(false, result)
 		coVerify(exactly = 0) { syncJournal.recordSyncedHash(any(), any()) }
 	}
 
@@ -793,8 +780,7 @@ class EntityTransferOperationTest : BaseTest() {
 			syncJournal.recordSyncedHash(any(), any())
 			syncStatisticsRefresher.contentChanged()
 		}
-		assertTrue(isSuccess(result))
-		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		assertTransferred(true, result)
 	}
 
 	private fun serveScene(sceneId: Int) {

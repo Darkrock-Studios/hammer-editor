@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import listedProjectId
+import okio.FileSystem
 import okio.ForwardingFileSystem
 import okio.IOException
 import okio.Path
@@ -205,6 +206,13 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 
 	private fun readJournal(): ProjectSynchronizationData = ffs.read(journalPath) { json.decodeFromString(readUtf8()) }
 
+	/** Backs the project up and restores that backup through [restoreFs], at [restoredAt]. */
+	private suspend fun backUpAndRestore(restoreFs: FileSystem = ffs) {
+		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
+		val backups = backupService(projectsRepository(restoreFs), restoreFs, restoredAt)
+		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+	}
+
 	private fun placedOnA(at: Long): PropertyBag = mapOf("board" to mapOf("place:a" to PropertyEntry("1,2,0", at)))
 
 	@Test
@@ -225,10 +233,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeBoards(BoardDef("a", "Plot", 10), BoardDef("b", "Cast", later), BoardDef("gone", null, 20))
 		writeJournal()
 		val before = readNote(notePath(1))
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+		backUpAndRestore()
 
 		assertEquals(
 			before.copy(
@@ -283,15 +288,10 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeBoards(BoardDef("a", "Plot", 10), BoardDef("b", "Cast", 10))
 		// The backup was taken while an earlier restore was waiting for its first sync.
 		writeJournal(syncedJournal.copy(restoredBoards = RestoredBoards(5, setOf("old"))))
-		val repo = projectsRepository()
-		val firstBackups = backupService(repo, now = restoredAt)
-		assertEquals(
-			BackupRestoreResult.Restored,
-			firstBackups.restoreBackup(assertNotNull(firstBackups.createBackup(projectDef))),
-		)
+		backUpAndRestore()
 		assertEquals(RestoredBoards(at, setOf("a", "b")), readJournal().restoredBoards)
 		writeBoards(BoardDef("a", "Plot", at), BoardDef("b", null, at + 5))
-		val secondBackups = backupService(repo, now = Instant.fromEpochMilliseconds(at + 60_000))
+		val secondBackups = backupService(projectsRepository(), now = Instant.fromEpochMilliseconds(at + 60_000))
 		val secondBackup = assertNotNull(secondBackups.createBackup(projectDef))
 
 		assertEquals(BackupRestoreResult.Restored, secondBackups.restoreBackup(secondBackup))
@@ -310,10 +310,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		val settings = "[data]\nauthorName = \"Author\"\n# By hand\n"
 		ffs.write(settingsPath) { writeUtf8(settings) }
 		writeJournal()
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+		backUpAndRestore()
 
 		assertEquals(note, ffs.read(notePath(1)) { readUtf8() })
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
@@ -325,10 +322,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		createProject(ffs, PROJECT_1_NAME)
 		writeNote(1, placedOnA(10))
 		writeBoards(BoardDef("a", "Plot", 10))
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+		backUpAndRestore()
 
 		assertEquals(placedOnA(at), readBag(1))
 		assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
@@ -355,7 +349,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeBoards(BoardDef("a", "Plot", 10))
 		writeJournal()
 		val settings = ffs.read(settingsPath) { readUtf8() }
-		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
 		val locked = object : ForwardingFileSystem(ffs) {
 			override fun source(file: Path): Source {
 				if (file == settingsPath) throw IOException("locked")
@@ -363,9 +356,8 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			}
 		}
 
-		val result = backupService(projectsRepository(locked), locked, restoredAt).restoreBackup(backup)
+		backUpAndRestore(locked)
 
-		assertEquals(BackupRestoreResult.Restored, result)
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
 		assertEquals(placedOnA(at), readBag(1))
 		assertEquals(RestoredBoards(at, emptySet()), readJournal().restoredBoards)
@@ -378,7 +370,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeBoards(BoardDef("a", "Plot", 10))
 		writeJournal()
 		val settings = ffs.read(settingsPath) { readUtf8() }
-		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
 		val locked = object : ForwardingFileSystem(ffs) {
 			override fun sink(file: Path, mustCreate: Boolean): Sink {
 				if (file == settingsPath) throw IOException("locked")
@@ -386,9 +377,8 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			}
 		}
 
-		val result = backupService(projectsRepository(locked), locked, restoredAt).restoreBackup(backup)
+		backUpAndRestore(locked)
 
-		assertEquals(BackupRestoreResult.Restored, result)
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
 		assertEquals(placedOnA(at), readBag(1))
 		assertEquals(RestoredBoards(at, emptySet()), readJournal().restoredBoards)
@@ -400,10 +390,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeNote(1, placedOnA(10))
 		ffs.write(settingsPath) { writeUtf8("[data\nboards = oops") }
 		writeJournal()
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+		backUpAndRestore()
 
 		assertFalse(ffs.exists(settingsPath))
 		val aside = ffs.list(projectDir).single { it.name.startsWith(ProjectDataDatasource.CORRUPT_PREFIX) }
@@ -418,7 +405,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		ffs.write(notePath(1)) { writeUtf8("[note\nnot toml") }
 		writeBoards(BoardDef("a", "Plot", 10))
 		writeJournal()
-		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
 		val locked = object : ForwardingFileSystem(ffs) {
 			override fun source(file: Path): Source {
 				if (file == notePath(2)) throw IOException("locked")
@@ -431,9 +417,8 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			}
 		}
 
-		val result = backupService(projectsRepository(locked), locked, restoredAt).restoreBackup(backup)
+		backUpAndRestore(locked)
 
-		assertEquals(BackupRestoreResult.Restored, result)
 		assertEquals("[note\nnot toml", ffs.read(notePath(1)) { readUtf8() })
 		assertEquals(placedOnA(10), readBag(2))
 		assertEquals(placedOnA(10), readBag(3))
@@ -451,10 +436,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		val copy = notePath(7)
 		writeNote(1, placedOnA(10))
 		writeNote(1, placedOnA(20), path = copy)
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
+		backUpAndRestore()
 
 		assertEquals(placedOnA(at), readBag(1))
 		assertEquals(placedOnA(at), readNote(copy).props)
@@ -466,7 +448,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeNote(1, placedOnA(10))
 		writeBoards(BoardDef("a", "Plot", 10))
 		writeJournal(syncedJournal.copy(restoredBoards = RestoredBoards(5, setOf("old"))))
-		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
 		val stops = object : ForwardingFileSystem(ffs) {
 			override fun atomicMove(source: Path, target: Path) {
 				check(target != notePath(1)) { "stopped" }
@@ -474,9 +455,8 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			}
 		}
 
-		val result = backupService(projectsRepository(stops), stops, restoredAt).restoreBackup(backup)
+		backUpAndRestore(stops)
 
-		assertEquals(BackupRestoreResult.Restored, result)
 		assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
 		// Without the layout in place, the record would only take away the server's newer one.
 		assertNull(readJournal().restoredBoards)

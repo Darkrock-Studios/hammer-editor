@@ -319,6 +319,8 @@ class NotesRepositoryTest : BaseTest() {
 		}
 	}
 
+	private val redBag: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
+
 	/** A loaded repository whose journal accepts bag changes and records nothing else. */
 	private fun TestScope.createLoadedRepository(fileSystem: FileSystem = ffs): NotesRepository {
 		createProject(ffs, PROJECT_2_NAME)
@@ -575,10 +577,9 @@ class NotesRepositoryTest : BaseTest() {
 		repo.setProperty(12, "board", "place:0a1b2c3d", "1,2,0")
 		val held = repo.findNoteForId(12)!!
 		val otherNote = held.copy(created = held.created + 1.seconds, content = "Another note")
-		val incoming: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
 
-		repo.storeSynced(otherNote, incoming)
-		assertEquals(otherNote.copy(props = incoming), storedNote(12))
+		repo.storeSynced(otherNote, redBag)
+		assertEquals(otherNote.copy(props = redBag), storedNote(12))
 
 		repo.storeSynced(held, incoming = null)
 		assertEquals(emptyMap(), storedNote(12).props)
@@ -598,12 +599,11 @@ class NotesRepositoryTest : BaseTest() {
 	@Test
 	fun `storeSynced stores a note this device did not have`() = runTest {
 		val repo = createLoadedRepository()
-		val incoming: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
 		val downloaded = NoteContent(id = 40, created = Instant.fromEpochSeconds(1), content = "New here")
 
-		repo.storeSynced(downloaded, incoming)
+		repo.storeSynced(downloaded, redBag)
 
-		assertEquals(downloaded.copy(props = incoming), storedNote(40))
+		assertEquals(downloaded.copy(props = redBag), storedNote(40))
 	}
 
 	@Test
@@ -635,7 +635,7 @@ class NotesRepositoryTest : BaseTest() {
 		val before = storedNote(12)
 		writes = 0
 
-		for (incoming in listOf(emptyMap(), before.props, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))) {
+		for (incoming in listOf(emptyMap(), before.props, redBag)) {
 			repo.mergeSyncedBag(12, before.created, incoming)
 		}
 
@@ -648,7 +648,7 @@ class NotesRepositoryTest : BaseTest() {
 		val repo = createLoadedRepository()
 		val before = storedNote(12)
 
-		repo.mergeSyncedBag(12, before.created + 1.seconds, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+		repo.mergeSyncedBag(12, before.created + 1.seconds, redBag)
 
 		assertEquals(before, storedNote(12))
 	}
@@ -657,11 +657,7 @@ class NotesRepositoryTest : BaseTest() {
 	fun `mergeSyncedBag merges into a copy created within the same second`() = runTest {
 		val repo = createLoadedRepository()
 
-		repo.mergeSyncedBag(
-			12,
-			storedNote(12).otherInstantInSameSecond(),
-			mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))),
-		)
+		repo.mergeSyncedBag(12, storedNote(12).otherInstantInSameSecond(), redBag)
 
 		assertEquals(mapOf<String, String?>("color" to "red"), storedNote(12).values())
 	}
@@ -673,7 +669,7 @@ class NotesRepositoryTest : BaseTest() {
 		val created = storedNote(12).created
 		repo.deleteNote(12)
 
-		repo.mergeSyncedBag(12, created, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+		repo.mergeSyncedBag(12, created, redBag)
 
 		assertFalse(ffs.exists(datasource.getNotePath(12).toOkioPath()))
 	}

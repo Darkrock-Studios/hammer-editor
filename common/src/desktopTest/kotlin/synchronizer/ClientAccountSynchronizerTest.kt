@@ -296,41 +296,20 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `a project with a cached hash but no cached bag hash is not probed`() = runTest {
+	fun `a project with no cached bag hash or with board changes still to sync is not probed`() = runTest {
 		val def = projectDef("Eta", ProjectId("uuid-eta"))
-		writeProjectSyncData(def, cleanProjectSyncData(hash = "eta-hash").copy(cachedBagHash = null))
-
-		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
-
-		assertTrue(result.isEmpty())
-		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
-	}
-
-	@Test
-	fun `a project with a pending bag change is not probed`() = runTest {
-		val def = projectDef("Kappa", ProjectId("uuid-kappa"))
-		writeProjectSyncData(
-			def,
-			cleanProjectSyncData(hash = "kappa-hash").copy(bagChangedAt = Instant.fromEpochSeconds(1)),
+		val clean = cleanProjectSyncData(hash = "eta-hash")
+		val unprobed = listOf(
+			clean.copy(cachedBagHash = null),
+			clean.copy(bagChangedAt = Instant.fromEpochSeconds(1)),
+			clean.copy(restoredBoards = RestoredBoards(at = 1, boardIds = setOf("a"))),
 		)
 
-		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
+		for (journal in unprobed) {
+			writeProjectSyncData(def, journal)
+			assertTrue(createSynchronizer().probeUnchangedProjects(listOf(def)).isEmpty(), "$journal")
+		}
 
-		assertTrue(result.isEmpty())
-		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
-	}
-
-	@Test
-	fun `a project with restored boards waiting for a full sync is not probed`() = runTest {
-		val def = projectDef("Lambda", ProjectId("uuid-lambda"))
-		writeProjectSyncData(
-			def,
-			cleanProjectSyncData(hash = "lambda-hash").copy(restoredBoards = RestoredBoards(at = 1, boardIds = setOf("a"))),
-		)
-
-		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
-
-		assertTrue(result.isEmpty())
 		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
 	}
 

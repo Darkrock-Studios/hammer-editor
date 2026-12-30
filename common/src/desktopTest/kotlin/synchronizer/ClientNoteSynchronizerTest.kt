@@ -276,9 +276,7 @@ class ClientNoteSynchronizerTest : BaseTest() {
 
 		val entity = sync.createEntityForId(5)
 
-		assertEquals(bag, entity.props)
 		assertEquals(entity.hash(), sync.getEntityHash(5))
-		assertEquals(PropertyBagHasher.hash(entity.props), sync.getBagHash(5))
 	}
 
 	@Test

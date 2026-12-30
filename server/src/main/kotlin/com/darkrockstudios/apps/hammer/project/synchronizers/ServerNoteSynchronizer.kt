@@ -30,12 +30,12 @@ class ServerNoteSynchronizer(
 		return EntityValidationException(entity.id, problem)
 	}
 
-	override val mergesStored = true
-
-	override fun mergeStored(
-		stored: ApiProjectEntity.NoteEntity?,
+	override suspend fun mergeStored(
+		owner: OwnerId,
+		projectDef: ProjectDefinition,
 		incoming: ApiProjectEntity.NoteEntity,
 	): ApiProjectEntity.NoteEntity {
+		val stored = loadStored(owner, projectDef, incoming.id)
 		// Another device can upload its own new note over one with the same id.
 		val storedBag = stored?.takeIf { isSameNote(it.created, incoming.created) }?.props
 		return if (storedBag.isNullOrEmpty()) {

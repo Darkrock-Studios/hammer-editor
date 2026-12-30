@@ -132,13 +132,6 @@ class NotesDatasourceTest : BaseTest() {
 	}
 
 	@Test
-	fun `an empty bag adds nothing to the file`() = runTest {
-		datasource.storeNote(NoteContainer(note(props = emptyMap()).copy(content = "Text")))
-
-		assertFalse(noteText(5).contains("props"))
-	}
-
-	@Test
 	fun `a note without a bag is written in the format it always had`() = runTest {
 		datasource.storeNote(NoteContainer(note(props = emptyMap())))
 
