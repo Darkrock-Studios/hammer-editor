@@ -178,11 +178,11 @@ class NotesRepository(
 
 	/**
 	 * Sync only. Stores [note] with [incoming] merged into its stored bag, and records nothing as changed.
-	 * A stored note with another creation time is a different note under the same id, so its bag is dropped.
+	 * A stored note created in another second is a different note under the same id, so its bag is dropped.
 	 */
 	suspend fun storeSynced(note: NoteContent, incoming: PropertyBag?) = mutex.withLock {
 		val stored = notesDatasource.findNote(note.id)
-		val storedBag = stored.note?.takeIf { it.created == note.created }?.props.orEmpty()
+		val storedBag = stored.note?.takeIf { it.isCopyCreatedAt(note.created) }?.props.orEmpty()
 		saveNote(
 			note.copy(
 				tags = cleanTags(note.tags),
@@ -195,11 +195,11 @@ class NotesRepository(
 
 	/**
 	 * Sync only. Merges [incoming] into the bag of the note as it is now, and records nothing as changed. Does
-	 * nothing when the note is gone, or was created at another time: that is a different note under the same id.
+	 * nothing when the note is gone, or was created in another second: that is a different note under the same id.
 	 */
 	suspend fun mergeSyncedBag(noteId: Int, created: Instant, incoming: PropertyBag) = mutex.withLock {
 		val stored = notesDatasource.findNote(noteId)
-		val note = stored.note?.takeIf { it.created == created } ?: return@withLock
+		val note = stored.note?.takeIf { it.isCopyCreatedAt(created) } ?: return@withLock
 		saveNote(note.copy(props = mergeBags(note.props, incoming)), replacing = stored)
 		_noteContentChangedFlow.emit(Unit)
 	}
@@ -209,6 +209,10 @@ class NotesRepository(
 		replaceInList(oldId, newNote)
 		_noteContentChangedFlow.emit(Unit)
 	}
+
+	/** Compares whole seconds, as the note hash does: copies whose hashes match must merge their bags, or they never settle. */
+	private fun NoteContent.isCopyCreatedAt(created: Instant): Boolean =
+		this.created.epochSeconds == created.epochSeconds
 
 	private suspend fun saveNote(note: NoteContent, replacing: NotesDatasource.StoredNote) {
 		notesDatasource.updateNote(note, replacing)

@@ -9,6 +9,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.http.encodedPath
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.IOException
 import org.junit.jupiter.api.Test
@@ -20,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /** A note's property bag between two devices: it syncs beside the text, and never raises a conflict. */
 class NoteBagSyncScenariosTest : RoundTripTestBase() {
@@ -148,6 +150,8 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertTrue(a.syncNoConflict(), "A creates the project")
 		val b = secondDeviceFor(a, "note bag B")
 		b.createNote("Theirs")
+		// Notes with one id made in the same second count as the same note.
+		delay(1.seconds)
 		a.setProperty(a.createNote("First"), "color", "teal")
 		val second = a.createNote("Second")
 		failing("/upload_entity/$second") { assertFalse(a.syncNoConflict()) }

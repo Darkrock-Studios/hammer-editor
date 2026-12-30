@@ -185,6 +185,15 @@ class ServerNoteSynchronizerTest :
 	}
 
 	@Test
+	fun `copies of a note created within the same second merge bags`() = runTest {
+		mockStored(createExistingEntity().copy(created = Instant.fromEpochSeconds(123, 456_000_000), props = color("red", at = 1)))
+
+		assertTrue(isSuccess(save(createNewEntity().copy(props = null), originalHash = null)))
+
+		assertEquals(color("red", at = 1), savedEntity.captured.props)
+	}
+
+	@Test
 	fun `matching content with a stale baseline is not a conflict`() = runTest {
 		mockStored(createNewEntity().copy(props = color("red", at = 1)))
 

@@ -584,6 +584,17 @@ class NotesRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `storeSynced merges the bags of copies created within the same second`() = runTest {
+		val repo = createLoadedRepository()
+		repo.setProperty(12, "board", "color", "teal")
+		val held = repo.findNoteForId(12)!!
+
+		repo.storeSynced(held.copy(created = held.otherInstantInSameSecond()), incoming = null)
+
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(12).values())
+	}
+
+	@Test
 	fun `storeSynced stores a note this device did not have`() = runTest {
 		val repo = createLoadedRepository()
 		val incoming: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
@@ -627,6 +638,19 @@ class NotesRepositoryTest : BaseTest() {
 	}
 
 	@Test
+	fun `mergeSyncedBag merges into a copy created within the same second`() = runTest {
+		val repo = createLoadedRepository()
+
+		repo.mergeSyncedBag(
+			12,
+			storedNote(12).otherInstantInSameSecond(),
+			mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))),
+		)
+
+		assertEquals(mapOf<String, String?>("color" to "red"), storedNote(12).values())
+	}
+
+	@Test
 	fun `mergeSyncedBag does nothing for a note that is gone`() = runTest {
 		val repo = createLoadedRepository()
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
@@ -637,6 +661,9 @@ class NotesRepositoryTest : BaseTest() {
 
 		assertFalse(ffs.exists(datasource.getNotePath(12).toOkioPath()))
 	}
+
+	private fun NoteContent.otherInstantInSameSecond(): Instant =
+		Instant.fromEpochSeconds(created.epochSeconds, (created.nanosecondsOfSecond + 1) % 1_000_000_000)
 
 	companion object {
 		@JvmStatic
