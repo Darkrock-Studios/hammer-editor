@@ -415,8 +415,8 @@ private fun AddReferenceDialog(
 	dismissedIds: Set<Int>,
 	onDismiss: () -> Unit,
 ) {
-	// Entries ticked since the picker opened, and whether each was dismissed before, so unticking one undoes it.
-	val wasDismissed = remember(visible) { mutableMapOf<Int, Boolean>() }
+	// Entries ticked since the picker opened that were not dismissed before, so unticking one clears it.
+	var newlyAdded by rememberSaveable(visible) { mutableStateOf(emptyList<Int>()) }
 
 	EntityPickerDialog(
 		visible = visible,
@@ -428,11 +428,12 @@ private fun AddReferenceDialog(
 		onSelectedChange = { refs ->
 			val picked = refs.map { it.id }.toSet()
 			(picked - confirmedIds).forEach { id ->
-				wasDismissed[id] = id in dismissedIds
+				if (id !in dismissedIds) newlyAdded = newlyAdded + id
 				component.addConfirmedReference(id)
 			}
 			(confirmedIds - picked).forEach { id ->
-				if (wasDismissed.remove(id) == false) {
+				if (id in newlyAdded) {
+					newlyAdded = newlyAdded - id
 					component.restoreDismissedReference(id)
 				} else {
 					component.dismissReference(id)

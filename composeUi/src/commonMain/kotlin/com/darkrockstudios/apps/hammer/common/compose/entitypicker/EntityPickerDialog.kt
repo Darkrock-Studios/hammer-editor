@@ -52,7 +52,6 @@ import com.darkrockstudios.apps.hammer.common.data.entitycatalog.filterCatalog
 import com.darkrockstudios.apps.hammer.entity_picker_close
 import com.darkrockstudios.apps.hammer.entity_picker_done
 import com.darkrockstudios.apps.hammer.entity_picker_empty
-import com.darkrockstudios.apps.hammer.entity_picker_more
 import com.darkrockstudios.apps.hammer.entity_picker_none
 import com.darkrockstudios.apps.hammer.entity_picker_remove
 import com.darkrockstudios.apps.hammer.entity_picker_search
@@ -206,20 +205,12 @@ internal fun EntityPickerCard(
 				}
 			} else {
 				LazyColumn(modifier = Modifier.fillMaxWidth()) {
-					items(matches.take(MAX_ROWS), key = { "${it.kind.id}:${it.id}" }) { item ->
+					items(matches, key = { "${it.kind.id}:${it.id}" }) { item ->
 						PickerRow(item = item, picked = item.ref in selected, multiple = multiple, onToggle = { pick(item) })
 						HorizontalDivider(
 							thickness = Dp.Hairline,
 							color = MaterialTheme.colorScheme.outlineVariant,
 						)
-					}
-					if (matches.size > MAX_ROWS) {
-						item(key = "more") {
-							HdMonoLabel(
-								text = Res.string.entity_picker_more.get(matches.size - MAX_ROWS),
-								modifier = Modifier.padding(Ui.Padding.L),
-							)
-						}
 					}
 				}
 			}
@@ -299,6 +290,3 @@ private fun CatalogKind.label(): String = when (this) {
 	CatalogKind.Entry -> Res.string.global_search_filter_encyclopedia
 	CatalogKind.Event -> Res.string.global_search_filter_timeline
 }.get()
-
-/** Rows past this are left out until the search narrows them. */
-private const val MAX_ROWS = 100

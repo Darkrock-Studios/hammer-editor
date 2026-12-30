@@ -1,7 +1,12 @@
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.arkivanov.decompose.Cancellation
 import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
@@ -285,5 +291,37 @@ class SceneMetadataPanelUiTest : BaseTest() {
 		compose.waitForIdle()
 
 		assertEquals(setOf(wonderland.id), component.state.value.metadata.confirmedReferences)
+	}
+
+	@Test
+	fun `Undoing a tick still leaves no trace after the composition is recreated`() {
+		val component = liveComponent(state(entryChoices = listOf(alice, cheshireCat).map(::choice)))
+		var shown by mutableStateOf(true)
+		compose.setContent {
+			val holder = rememberSaveableStateHolder()
+			if (shown) {
+				holder.SaveableStateProvider("panel") { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+			}
+		}
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+		pickerRow(alice).performClick()
+
+		shown = false
+		compose.waitForIdle()
+		shown = true
+		compose.waitForIdle()
+		pickerRow(alice).assertIsOn().performClick()
+
+		assertEquals(SceneMetadata(), component.state.value.metadata)
+	}
+
+	@Test
+	fun `Every entry can be scrolled to, however many there are`() {
+		val entries = (1..150).map { EntryDef(projectDef, id = it, type = EntryType.PERSON, name = "Person ${it.toString().padStart(3, '0')}") }
+		openPicker(liveComponent(state(entryChoices = entries.map(::choice))))
+
+		compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Person 150"))
+
+		pickerRow(entries.last()).assertIsDisplayed()
 	}
 }
