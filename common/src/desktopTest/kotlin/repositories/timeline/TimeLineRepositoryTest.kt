@@ -33,6 +33,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
+import okio.ForwardingFileSystem
+import okio.IOException
+import okio.Path
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
@@ -40,6 +43,7 @@ import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -147,6 +151,57 @@ class TimeLineRepositoryTest : BaseTest() {
 		collectedTimeline?.let {
 			assertEquals(fakeEvents(), it.events, "Loaded events did not match what was on disk")
 		}
+	}
+
+	private fun TestScope.openTimeline(
+		projDef: ProjectDef,
+		datasource: TimeLineDatasource = this@TimeLineRepositoryTest.datasource,
+	): TimeLineRepository {
+		val repo = TimeLineRepository(projDef, mockk<IdAllocator>(), datasource).initialize()
+		advanceUntilIdle()
+		assertNotNull(repo.timelineFlow.replayCache.firstOrNull(), "Timeline was not loaded")
+		return repo
+	}
+
+	@Test
+	fun `Closing does not throw when the timeline can't be written`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val unwritable = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) = throw IOException("Disk full")
+		}
+		val repo = openTimeline(projDef, TimeLineDatasource(unwritable, toml))
+
+		repo.onScopeClose(mockk())
+	}
+
+	@Test
+	fun `Closing leaves an unreadable timeline file as it was`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val file = TimeLineDatasource.getTimelineFilePath(projDef).toOkioPath()
+		val damaged = ffs.read(file) { readUtf8() } + "\n[[events"
+		ffs.write(file) { writeUtf8(damaged) }
+
+		openTimeline(projDef).onScopeClose(mockk())
+
+		assertEquals(damaged, ffs.read(file) { readUtf8() })
+	}
+
+	@Test
+	fun `Closing does not recreate a deleted project`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val repo = openTimeline(projDef)
+		val projectDir = projDef.path.toOkioPath()
+		ffs.deleteRecursively(projectDir)
+
+		repo.onScopeClose(mockk())
+
+		assertFalse(ffs.exists(projectDir))
 	}
 
 	@Test
