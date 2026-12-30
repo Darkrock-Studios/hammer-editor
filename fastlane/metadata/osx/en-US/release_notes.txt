@@ -1,4 +1,22 @@
-- Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren't edited in
-- Fix the press ripple not drawing on buttons and list items that use Hammer's focus frame
-- First-visit tips on the project list, scene editor, encyclopedia, timeline and project home, pointing out New group, scene drafts, find and text size, Rename Everywhere, the timeline switcher, the event peek, export, focus mode, Help, Settings and Images
-- Manage plugins links to the plugin site
+New features
+- Plugins on iPhone and iPad: install grammar checkers, name generators, exporters and more
+- Plugins can ask for a file, show formatted text on their pages, and update a page as you make choices
+
+Improvements
+- Adding references to a scene works like the timeline picker: every entry is listed right away, and you can tick several at once
+- Scene references also match plurals of an entry's name, so "Astras" finds Astra. Plurals follow the project's language
+- Page Up, Page Down and the arrow keys on a keyboard scroll the reader
+- The add tag and add alias dialogs are ready to type in when they open, and Enter adds what you typed
+- Long encyclopedia entries no longer make very tall cards
+- Updated translations
+
+Fixes
+- Sync: work done while signed out is no longer lost when you sign back in. Work that earlier versions had stopped syncing is repaired the first time you open or sync the project
+- Sync: after a sync fails partway, another device can no longer overwrite the items that did upload
+- Sync: restoring a backup keeps items that were deleted on another device after the backup was made
+- Sync: one item that can't be saved no longer stops the rest of the project from downloading
+- Sync: a new project with the same name as one renamed on another device is now synced as "Name (2)" instead of getting stuck
+- Sync: an interrupted sync no longer leaves drafts, scene details or timeline placements behind
+- A failed or cancelled login no longer signs you out of the account you were using
+- Closing a project no longer crashes if the timeline can't be saved, or replaces a damaged timeline with an empty one
+- Export: bold and italic tags no longer show up as text in PDF, DOCX and RTF files, and text in [brackets] is no longer dropped
