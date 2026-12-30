@@ -44,6 +44,12 @@ class NotesDatasource(
 			Napier.e("Skipping malformed note file: ${path.toHPath().path}", e)
 		}
 
+	suspend fun loadNote(id: Int): NoteContent? = withContext(ioDispatcher) {
+		val path = findNotePath(id)
+		// The file named for an id can hold a note with another one.
+		if (fileSystem.exists(path)) loadNoteOrNull(path)?.note?.takeIf { it.id == id } else null
+	}
+
 	suspend fun storeNote(newNote: NoteContainer) = withContext(ioDispatcher) {
 		val path = getNotePath(newNote.note.id).toOkioPath()
 		if (fileSystem.exists(path)) throw IOException("Note file already exists: $path")
@@ -67,7 +73,7 @@ class NotesDatasource(
 	}
 
 	private fun writeNote(path: Path, note: NoteContainer, movingFrom: Path? = null) {
-		val noteToml = toml.encodeToString(note)
+		val noteToml = encodeNote(note, toml)
 		fileSystem.writeAtomically(path, movingFrom) {
 			writeUtf8(noteToml)
 		}
@@ -86,6 +92,10 @@ class NotesDatasource(
 		val NOTE_FILENAME_PATTERN = Regex("""note-(\d+)\.toml""")
 		const val NOTES_FILENAME_EXTENSION = ".toml"
 		const val NOTES_DIRECTORY = "notes"
+
+		/** Leaves the value of a removed property out of the file: TOML has no null. */
+		fun encodeNote(note: NoteContainer, toml: Toml): String =
+			Toml(from = toml) { explicitNulls = false }.encodeToString(note)
 
 		fun getNoteFilenameFromId(id: Int): String {
 			return "note-$id.toml"

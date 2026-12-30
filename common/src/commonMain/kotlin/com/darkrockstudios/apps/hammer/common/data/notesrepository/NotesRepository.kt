@@ -1,5 +1,10 @@
 package com.darkrockstudios.apps.hammer.common.data.notesrepository
 
+import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.mergeBags
+import com.darkrockstudios.apps.hammer.base.props.ownerSize
+import com.darkrockstudios.apps.hammer.base.props.with
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
@@ -17,6 +22,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import org.koin.core.scope.Scope
@@ -35,6 +42,12 @@ class NotesRepository(
 
 	private val dispatcherDefault: CoroutineContext by inject(named(DISPATCHER_DEFAULT))
 	private val notesScope = CoroutineScope(dispatcherDefault)
+
+	/**
+	 * Held by everything that rewrites a stored note or reloads the list. It is not reentrant, and the
+	 * first load needs it, so nothing holding it may wait on [notesListFlow].
+	 */
+	private val mutex = Mutex()
 
 	private var _notes = mutableListOf<NoteContainer>()
 
@@ -63,10 +76,8 @@ class NotesRepository(
 		}
 	}
 
-	suspend fun loadNotesImperative(): List<NoteContainer> {
-		val notes = notesDatasource.loadNotes()
-		updateNotes(notes)
-		return notes
+	suspend fun loadNotesImperative(): List<NoteContainer> = mutex.withLock {
+		notesDatasource.loadNotes().also { updateNotes(it) }
 	}
 
 	/**
@@ -116,38 +127,75 @@ class NotesRepository(
 		}
 	}
 
-	suspend fun deleteNote(id: Int) {
+	suspend fun deleteNote(id: Int) = mutex.withLock {
 		notesDatasource.deleteNote(id)
 		syncJournal.recordIdDeletion(id)
 		_noteContentChangedFlow.emit(Unit)
 	}
 
-	suspend fun updateNote(noteContent: NoteContent, markForSync: Boolean = true) {
-		val cleaned = noteContent.copy(tags = cleanTags(noteContent.tags))
-		notesDatasource.updateNote(cleaned)
-
-		// Update the in-memory cache if it exists
-		if (_notes.any { it.note.id == cleaned.id }) {
-			updateNotes(_notes.map { if (it.note.id == cleaned.id) NoteContainer(cleaned) else it })
-		}
+	/** Keeps the property bag the note has now: the one in [noteContent] may be out of date. */
+	suspend fun updateNote(noteContent: NoteContent, markForSync: Boolean = true) = mutex.withLock {
+		val current = notesDatasource.loadNote(noteContent.id)
+		saveNote(
+			noteContent.copy(
+				tags = cleanTags(noteContent.tags),
+				props = current?.props ?: noteContent.props,
+			)
+		)
 
 		if (markForSync) {
-			markForSync(id = cleaned.id)
+			markForSync(id = noteContent.id)
 		}
 		_noteContentChangedFlow.emit(Unit)
 	}
 
-	suspend fun reIdNote(oldId: Int, newId: Int) {
-		val newNote = notesDatasource.reIdNote(oldId, newId)
+	/** Sets one entry of [owner]'s section of the note's property bag. A null [value] removes it. */
+	suspend fun setProperty(noteId: Int, owner: String, key: String, value: String?): CResult<Unit> = mutex.withLock {
+		val note = notesDatasource.loadNote(noteId)
+			?: return@withLock CResult.failure(IllegalArgumentException("No note for id: $noteId"))
 
-		// Update the in-memory notes list
-		val oldNote = getNoteById(oldId)
-		val updatedNotes = getNotes().toMutableList()
-		updatedNotes.indexOf(oldNote).let { index ->
-			updatedNotes[index] = NoteContainer(newNote)
+		val props = note.props.with(owner, key, value, now = Clock.System.now().toEpochMilliseconds())
+		// Merging can take a bag past the limit, and then it must still be possible to shrink it.
+		val size = props.ownerSize(owner)
+		if (size > MAX_OWNER_BYTES && size > note.props.ownerSize(owner)) {
+			return@withLock CResult.failure(PropertyLimitExceeded())
 		}
-		updateNotes(updatedNotes)
+
+		// Nothing but the bag may change: the note isn't marked dirty.
+		saveNote(note.copy(props = props))
+		syncJournal.recordBagChange()
 		_noteContentChangedFlow.emit(Unit)
+		CResult.success(Unit)
+	}
+
+	/** Sync only. Stores [note] with [incoming] merged into its stored bag, and records nothing as changed. */
+	suspend fun storeSynced(note: NoteContent, incoming: PropertyBag?) = mutex.withLock {
+		val current = notesDatasource.loadNote(note.id)
+		saveNote(
+			note.copy(
+				tags = cleanTags(note.tags),
+				props = mergeBags(current?.props.orEmpty(), incoming.orEmpty()),
+			)
+		)
+		_noteContentChangedFlow.emit(Unit)
+	}
+
+	suspend fun reIdNote(oldId: Int, newId: Int) = mutex.withLock {
+		val newNote = notesDatasource.reIdNote(oldId, newId)
+		replaceInList(oldId, newNote)
+		_noteContentChangedFlow.emit(Unit)
+	}
+
+	private suspend fun saveNote(note: NoteContent) {
+		notesDatasource.updateNote(note)
+		replaceInList(note.id, note)
+	}
+
+	/** Does nothing when note [id] isn't in the list, which may not have loaded yet. */
+	private suspend fun replaceInList(id: Int, note: NoteContent) {
+		if (_notes.any { it.note.id == id }) {
+			updateNotes(_notes.map { if (it.note.id == id) NoteContainer(note) else it })
+		}
 	}
 
 	fun validateNote(noteText: String, tags: Set<String> = emptySet()): NoteError {
@@ -176,3 +224,6 @@ class NotesRepository(
 		const val MAX_TAG_SIZE = 32
 	}
 }
+
+/** The write would take an owner's section of a property bag past [MAX_OWNER_BYTES]. */
+class PropertyLimitExceeded : Exception()

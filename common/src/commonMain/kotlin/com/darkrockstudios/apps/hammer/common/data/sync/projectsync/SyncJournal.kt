@@ -9,6 +9,8 @@ import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import kotlin.math.max
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 /**
@@ -29,7 +31,7 @@ class SyncJournal(
 
 	suspend fun needsSync(): Boolean {
 		loadSyncData().apply {
-			return (dirty.isNotEmpty() || newIds.isNotEmpty() || verifyAllEntities)
+			return (dirty.isNotEmpty() || newIds.isNotEmpty() || verifyAllEntities || bagChangedAt != null)
 		}
 	}
 
@@ -60,6 +62,17 @@ class SyncJournal(
 
 			val baseline = syncData.syncedHashes[id]
 			syncData.copy(dirty = syncData.dirty + EntityOriginalState(id, baseline))
+		}
+	}
+
+	/** Records that some property bag changed. Each change gets a later time than the last, whatever the clock says. */
+	suspend fun recordBagChange() {
+		if (recordsChanges().not()) return
+
+		val now = Clock.System.now()
+		updateInvalidatingProjectHash { syncData ->
+			val changedAt = syncData.bagChangedAt?.let { maxOf(now, it + 1.milliseconds) } ?: now
+			syncData.copy(bagChangedAt = changedAt)
 		}
 	}
 

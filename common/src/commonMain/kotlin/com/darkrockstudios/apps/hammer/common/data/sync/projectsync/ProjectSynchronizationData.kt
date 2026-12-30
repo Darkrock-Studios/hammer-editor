@@ -77,6 +77,11 @@ data class ProjectSynchronizationData(
 	 * ones Migration6_7 asks for. See [EntityReIdService].
 	 */
 	val pendingReIds: List<PendingReId> = emptyList(),
+	/**
+	 * When a property bag last changed here, while the server may not have the change. Bag changes don't
+	 * mark their entity dirty: that would upload its text against an old baseline.
+	 */
+	val bagChangedAt: Instant? = null,
 )
 
 /** The entity of [type] moving from [oldId] to [newId]. */

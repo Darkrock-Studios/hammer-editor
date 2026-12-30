@@ -3,6 +3,9 @@ package repositories.notes
 import PROJECT_2_NAME
 import app.cash.turbine.test
 import com.darkrockstudios.apps.hammer.base.http.readToml
+import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.isFailure
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
@@ -12,6 +15,7 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasour
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository.Companion.MAX_NOTE_SIZE
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository.Companion.MAX_TAG_SIZE
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.PropertyLimitExceeded
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
@@ -24,6 +28,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
@@ -37,6 +43,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import utils.BaseTest
 import java.util.stream.Stream
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -304,6 +311,217 @@ class NotesRepositoryTest : BaseTest() {
 			repo.deleteNote(13)
 			awaitItem()
 		}
+	}
+
+	/** A loaded repository whose journal accepts bag changes and records nothing else. */
+	private fun TestScope.createLoadedRepository(): NotesRepository {
+		createProject(ffs, PROJECT_2_NAME)
+		coEvery { syncJournal.recordBagChange() } just Runs
+		coEvery { syncJournal.recordsChanges() } returns false
+		return createRepository().also { advanceUntilIdle() }
+	}
+
+	private fun storedNote(id: Int): NoteContent = ffs.readToml<NoteContainer>(datasource.getNotePath(id).toOkioPath(), toml).note
+
+	private fun NoteContent.values(owner: String = "board"): Map<String, String?>? =
+		props[owner]?.mapValues { it.value.value }
+
+	@Test
+	fun `setProperty stores the value without marking the note dirty`() = runTest {
+		val repo = createLoadedRepository()
+		coEvery { syncJournal.recordsChanges() } returns true
+		val before = storedNote(12)
+
+		val result = repo.setProperty(12, "board", "place:0a1b2c3d", "1,-2,0")
+
+		assertTrue(isSuccess(result))
+		assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,-2,0"), storedNote(12).values())
+		assertEquals(before, storedNote(12).copy(props = emptyMap()))
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `setProperty leaves tags as they are stored`() = runTest {
+		val repo = createLoadedRepository()
+		val untidy = storedNote(12).copy(tags = setOf("#beta", " spaced "))
+		datasource.updateNote(untidy)
+
+		repo.setProperty(12, "board", "color", "teal")
+
+		assertEquals(untidy, storedNote(12).copy(props = emptyMap()))
+	}
+
+	@Test
+	fun `setProperty is announced like any other note change`() = runTest {
+		val repo = createLoadedRepository()
+
+		repo.noteContentChangedFlow.test {
+			repo.setProperty(12, "board", "color", "teal")
+			awaitItem()
+		}
+		repo.notesListFlow.test {
+			assertEquals(storedNote(12), awaitItem().find { it.note.id == 12 }?.note)
+		}
+		assertEquals(mapOf<String, String?>("color" to "teal"), repo.findNoteForId(12)?.values())
+	}
+
+	@Test
+	fun `a removed value is stored as an entry with a null value`() = runTest {
+		val repo = createLoadedRepository()
+		repo.setProperty(12, "board", "color", "teal")
+		val setAt = storedNote(12).props.getValue("board").getValue("color").at
+
+		repo.setProperty(12, "board", "color", null)
+
+		val removed = storedNote(12).props.getValue("board").getValue("color")
+		assertNull(removed.value)
+		assertTrue(removed.at > setAt)
+	}
+
+	@Test
+	fun `updateNote keeps the current bag`() = runTest {
+		val repo = createLoadedRepository()
+		repo.setProperty(12, "board", "color", "red")
+		val heldByEditor = repo.findNoteForId(12)!!
+		repo.setProperty(12, "board", "color", "teal")
+
+		repo.updateNote(heldByEditor.copy(content = "Edited"), markForSync = false)
+
+		assertEquals("Edited", storedNote(12).content)
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(12).values())
+		assertEquals(storedNote(12), repo.findNoteForId(12))
+	}
+
+	@Test
+	fun `a text save and a bag change at the same moment both survive`() = runTest {
+		val repo = createLoadedRepository()
+		val held = repo.findNoteForId(12)!!
+
+		launch { repo.updateNote(held.copy(content = "Edited"), markForSync = false) }
+		launch { repo.setProperty(12, "board", "color", "teal") }
+		launch { repo.setProperty(12, "board", "place:0a1b2c3d", "1,2,0") }
+		advanceUntilIdle()
+
+		assertEquals("Edited", storedNote(12).content)
+		assertEquals(mapOf<String, String?>("color" to "teal", "place:0a1b2c3d" to "1,2,0"), storedNote(12).values())
+		assertEquals(storedNote(12), repo.findNoteForId(12))
+	}
+
+	@Test
+	fun `a note deleted during a bag change stays deleted`() = runTest {
+		val repo = createLoadedRepository()
+		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
+
+		launch { repo.setProperty(12, "board", "color", "teal") }
+		launch { repo.deleteNote(12) }
+		advanceUntilIdle()
+
+		assertFalse(ffs.exists(datasource.getNotePath(12).toOkioPath()))
+	}
+
+	@Test
+	fun `a note re-IDed during a bag change keeps the change and leaves no copy`() = runTest {
+		val repo = createLoadedRepository()
+
+		launch { repo.setProperty(14, "board", "color", "teal") }
+		launch { repo.reIdNote(14, 15) }
+		advanceUntilIdle()
+
+		assertFalse(ffs.exists(datasource.getNotePath(14).toOkioPath()))
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(15).values())
+	}
+
+	@Test
+	fun `a re-ID started before the first load finishes`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		val repo = createRepository()
+
+		repo.reIdNote(14, 15)
+		advanceUntilIdle()
+
+		assertEquals(setOf(12, 13, 15), repo.getNotes().map { it.note.id }.toSet())
+	}
+
+	@Test
+	fun `setProperty past 16 KB fails with PropertyLimitExceeded and changes nothing`() = runTest {
+		val repo = createLoadedRepository()
+		repo.setProperty(12, "board", "k", "x".repeat(MAX_OWNER_BYTES - 1))
+		repo.setProperty(12, "plugin.z", "other owner", "x")
+		val before = storedNote(12)
+
+		val result = repo.setProperty(12, "board", "k", "x".repeat(MAX_OWNER_BYTES))
+
+		assertTrue(isFailure(result))
+		assertIs<PropertyLimitExceeded>(result.exception)
+		assertEquals(before, storedNote(12))
+		assertEquals(before, repo.findNoteForId(12))
+		coVerify(exactly = 2) { syncJournal.recordBagChange() }
+	}
+
+	@Test
+	fun `a bag merged past 16 KB can still shrink`() = runTest {
+		val repo = createLoadedRepository()
+		val held = repo.findNoteForId(12)!!
+		val half = "x".repeat(MAX_OWNER_BYTES / 2)
+		repo.storeSynced(held, mapOf("board" to listOf("a", "b", "c").associateWith { PropertyEntry(half, at = 1) }))
+
+		assertTrue(isFailure(repo.setProperty(12, "board", "d", "")))
+		assertTrue(isSuccess(repo.setProperty(12, "board", "a", null)))
+
+		assertEquals(mapOf("a" to null, "b" to half, "c" to half), storedNote(12).values())
+	}
+
+	@Test
+	fun `setProperty on a missing note fails`() = runTest {
+		val repo = createLoadedRepository()
+
+		assertTrue(isFailure(repo.setProperty(99, "board", "color", "teal")))
+
+		assertFalse(ffs.exists(datasource.getNotePath(99).toOkioPath()))
+		coVerify(exactly = 0) { syncJournal.recordBagChange() }
+	}
+
+	@Test
+	fun `storeSynced with no incoming bag keeps the local one`() = runTest {
+		val repo = createLoadedRepository()
+		val downloaded = repo.findNoteForId(12)!!.copy(content = "From the server")
+		repo.setProperty(12, "board", "color", "teal")
+
+		repo.storeSynced(downloaded, incoming = null)
+
+		assertEquals("From the server", storedNote(12).content)
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(12).values())
+	}
+
+	@Test
+	fun `storeSynced merges the incoming bag and records no change`() = runTest {
+		val repo = createLoadedRepository()
+		coEvery { syncJournal.recordsChanges() } returns true
+		repo.setProperty(12, "board", "color", "teal")
+		val incoming: PropertyBag = mapOf(
+			"board" to mapOf("color" to PropertyEntry("red", at = 1), "place:0a1b2c3d" to PropertyEntry("1,2,0", at = 1)),
+			"plugin.z" to mapOf("k" to PropertyEntry("v", at = 1)),
+		)
+
+		repo.storeSynced(repo.findNoteForId(12)!!, incoming)
+
+		assertEquals(mapOf<String, String?>("color" to "teal", "place:0a1b2c3d" to "1,2,0"), storedNote(12).values())
+		assertEquals(mapOf<String, String?>("k" to "v"), storedNote(12).values("plugin.z"))
+		assertEquals(storedNote(12), repo.findNoteForId(12))
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `storeSynced stores a note this device did not have`() = runTest {
+		val repo = createLoadedRepository()
+		val incoming: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
+		val downloaded = NoteContent(id = 40, created = Instant.fromEpochSeconds(1), content = "New here")
+
+		repo.storeSynced(downloaded, incoming)
+
+		assertEquals(downloaded.copy(props = incoming), storedNote(40))
 	}
 
 	companion object {

@@ -1,5 +1,6 @@
 package repositories.duplicateids
 
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdKind
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
@@ -8,7 +9,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class DraftAndNoteDuplicateIdsTest : RationalizerTestBase() {
 
@@ -78,5 +81,19 @@ class DraftAndNoteDuplicateIdsTest : RationalizerTestBase() {
 		assertEquals(listOf("note-5.toml", "note-9.toml"), filesIn("notes"))
 		assertEquals(9, noteAt("notes/note-9.toml").id)
 		assertEquals("Remember the horse", noteAt("notes/note-9.toml").content)
+	}
+
+	@Test
+	fun `A note given a new id keeps its property bag`() = runTest {
+		val bag = mapOf("board" to mapOf("color" to PropertyEntry("teal", at = 2), "place:0a1b2c3d" to PropertyEntry(null, at = 3)))
+		val note = NoteContent(id = 5, created = Instant.fromEpochSeconds(1), content = "Remember the horse", props = bag)
+		write("notes/note-5.toml", noteToml(5, "Remember the sword"))
+		write("notes/old/note-5.toml", NotesDatasource.encodeNote(NoteContainer(note), toml))
+		val set = onlySet(DuplicateIdKind.Note)
+
+		rationalizer.resolve(set, keep = set.copies.map { it.path }.toSet(), claimId = ids(9))
+
+		assertEquals(note.copy(id = 9), noteAt("notes/note-9.toml"))
+		assertFalse(read("notes/note-9.toml").contains("null"))
 	}
 }
