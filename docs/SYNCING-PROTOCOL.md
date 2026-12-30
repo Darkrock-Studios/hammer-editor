@@ -463,7 +463,7 @@ local copy); `413` over the server's 64 KiB blob cap.
 ### Hashing and conflict detection
 
 Per-idea hashing (`IdeaHasher`, in `base` so both sides run byte-identical code) covers every
-`StoryIdea` field, following the same evolution rules as `ProjectDataHasher`: presence bytes for
+`StoryIdea` field, following the same evolution rules as `ProjectDataHasher`: presence markers for
 nullable fields, zero bytes for the empty tag set, guarded by golden-pin sensitivity tests.
 
 Conflicts mirror project-data sync: the client persists a per-idea **baseline** (the hash last
@@ -530,6 +530,19 @@ The aggregate is order-independent of enumeration: sort the entity `{id, hash}` 
 A second hash, `ProjectContentHasher.hashBags`, covers the notes' [property bags](#note-property-bags), which the entity hashes leave out. It folds the id and bag hash of each note whose bag isn't empty, sorted by id. Boards need no hash of their own: they are part of the project-data blob.
 
 **Writing activity is deliberately excluded.** It is per-device, conflict-free, and the project's authoritative record is the *union* of every device's slot, so no single device ever holds the full set, and a symmetric content hash that included it would never match across devices. It is also explicitly auxiliary (its sync phase already swallows errors and retries next time), so a skipped opportunistic activity sync is consistent with the existing tolerance. The trade-off: a change that touches *only* another device's writing activity will not be detected by the probe, and is picked up on the next sync that runs for any other reason.
+
+### Hash Encoding
+
+Every content hash in this document is MurmurHash3 x64 128 with seed 0. What goes in:
+
+- **Integers, lengths, sizes and markers**: 4 bytes, low byte first. A presence marker is the integer `0` or `1`.
+- **Times, and the values in a story date**: 8 bytes, low byte first.
+- **Strings**: each UTF-16 code unit as a 4-byte integer. A length counts code units.
+- **Image data**: the decoded bytes as they are.
+
+The result is the two 64-bit halves in order, each high byte first, as URL-safe base64 without padding (22 characters).
+
+Strings are ordered by UTF-16 code unit, both for sorting keys and for "the greater value" in a merge.
 
 ### Symmetric Comparison
 
@@ -965,13 +978,22 @@ Both routes answer `404` for every failure. The image's stored hash is its weak 
 
 `NoteEntity.props` is a **property bag**: values kept on a note that aren't its text. It maps an owner (`board` for Hammer's boards) to entries, each a key with a `value` and `at`, the epoch milliseconds of its last change. A removed entry stays with a null `value`, so that the removal can win a merge. Entries are never pruned. The board's keys are `color` and `place:<boardId>`, whose value is `x,y,order`.
 
+```json
+"props": {
+	"board": {
+		"color": { "value": null, "at": 1798502400001 },
+		"place:0a1b2c3d": { "value": "-3,4,0", "at": 1798502400000 }
+	}
+}
+```
+
 A client changes only its own owner's entries and keeps owners, keys and values it doesn't know. A bag must not hold Entity ids: a Re-ID wouldn't rewrite them.
 
 ### Hashing
 
-The note's own hash doesn't cover the bag. `PropertyBagHasher` hashes it separately: the number of owners, then for each owner in sorted order its name (length and string), its number of entries, and each entry in key order as key, value (presence byte, then length and string) and `at`. Owners without entries are skipped, so a missing bag and an empty one hash the same (`PropertyBagHasher.EMPTY`).
+The note's own hash doesn't cover the bag. `PropertyBagHasher` hashes it separately: the number of owners, then for each owner in sorted order its name (length and string), its number of entries, and each entry in key order as key, value (presence marker, then length and string) and `at`, encoded as in [Hash Encoding](#hash-encoding). Owners without entries are skipped, so a missing bag and an empty one hash the same: `z6D33dhMdrxYliMWHPUm8Q` (`PropertyBagHasher.EMPTY`).
 
-The bag hash travels beside the note's hash in `begin_sync`, `download_entity` and the [probe](#the-project-wide-hashes). Each of these fields is optional, and a side that doesn't know it ignores it. The server stores it in the note row's `bag_hash` column, where null reads as an empty bag. A stale one is repaired like the note's own hash (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)).
+The bag hash travels beside the note's hash in `begin_sync` and `download_entity`. The probe carries one hash for all the project's bags instead (see [The Project-Wide Hashes](#the-project-wide-hashes)). Each of these fields is optional, and a side that doesn't know it ignores it. The server stores it in the note row's `bag_hash` column, where null reads as an empty bag. A stale one is repaired like the note's own hash (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)).
 
 ### Missing is not empty
 
@@ -1084,21 +1106,22 @@ Note: unlike the entity endpoints, the `project_data` and `writing_activity` end
 
 How each `ProjectData` field feeds `ProjectDataHasher` and how a conflict on it is resolved. Fields
 added after the first release contribute zero bytes at their default and open with a negative marker,
-so older hashes stay byte-identical and no block can be read as the tail of another.
+so older hashes stay byte-identical and no block can be read as the tail of another. Values are encoded
+as in [Hash Encoding](#hash-encoding).
 
 | Field | Hash contribution | On conflict |
 |-------|-------------------|-------------|
-| `authorName` | presence byte `0`/`1`, then the string | per-field pick |
-| `theme` | presence byte, then primary and secondary | per-field pick, as a unit |
-| `wordCountGoal` | presence byte, then cadence ordinal and count | per-field pick, as a unit |
+| `authorName` | presence marker, then the string | per-field pick |
+| `theme` | presence marker, then primary and secondary | per-field pick, as a unit |
+| `wordCountGoal` | presence marker, then cadence ordinal and count | per-field pick, as a unit |
 | `tags` | nothing when empty; else size, then the sorted tags | per-field pick, the whole set |
 | `language` | nothing when null; else `-1`, length, string | per-field pick |
 | `encyclopediaDictionary` | nothing when `true`; else `-2` | per-field pick |
 | `dictionaryWords` | nothing when empty; else `-3`, size, then each sorted word as length and string | union of both sides |
 | `coverImageId` | nothing when null; else `-4`, then the id | per-field pick |
-| `timelines` | nothing when empty; else `-5`, size, then each def in list order: id and name (length and string), mode code, calendar presence byte (then preset code and optional epoch name and coarsest unit), lane count and each lane | per-field pick, then union by id: the chosen side's defs plus the defs only the other side has, minus any def in `deletedTimelines` |
+| `timelines` | nothing when empty; else `-5`, size, then each def in list order: id and name (length and string), mode code, calendar presence marker (then preset code and optional epoch name and coarsest unit), lane count and each lane | per-field pick, then union by id: the chosen side's defs plus the defs only the other side has, minus any def in `deletedTimelines` |
 | `deletedTimelines` | nothing when empty; else `-6`, size, then each sorted id as length and string | union of both sides; never asks the user |
-| `boards` | nothing when empty; else `-7`, size, then each board in id order: id (length and string), name (presence byte, then length and string) and `at` | merged by id; never asks the user |
+| `boards` | nothing when empty; else `-7`, size, then each board in id order: id (length and string), name (presence marker, then length and string) and `at` | merged by id; never asks the user |
 
 `coverImageId` holds an Image entity id. The client rewrites it like any other image reference: a
 re-ID during id resolution remaps it and deleting the image clears it, both through the project data
@@ -1124,12 +1147,16 @@ A client applies that merge whenever it takes settings from the server or upload
   and asks nobody. Any other difference is settled as above, and the result keeps the merged boards.
 
 `lastSyncedSettingsHash` is missing until a client that knows about boards has synced; `lastSyncedHash`
-stands in for it. With neither, as after a restore, a `409` is never put down to boards alone, so
-restored settings that differ from the server's still ask.
+stands in for it. With neither, as after a restore, the baseline is the hash of the default
+`ProjectData`. Settings that still have every default take the server's, boards merged. Any others are
+uploaded with a null `originalHash`, and the `409` is never put down to boards alone: if they differ
+from the server's, the client asks, except over the fields merged automatically.
 
 A client acts on boards alone only when it can reproduce the server row's hash from the data it read.
-When it can't, the row holds a field from a newer client that an upload would erase. It then keeps its
-own boards locally without uploading them, or, if it also changed a setting, asks the user.
+When it can't, the row may hold a field from a newer client that an upload would erase. If no setting
+changed here, it keeps its own boards locally without uploading them. If one did, it asks the user,
+unless the two sides differ only in fields merged automatically (dictionary words, timeline deletions,
+boards), which it merges and uploads without asking. Either upload loses the newer field.
 
 ### Server storage is shape-agnostic
 

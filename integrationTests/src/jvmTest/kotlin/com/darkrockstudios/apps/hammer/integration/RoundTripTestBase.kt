@@ -506,13 +506,14 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 	}
 
 	/**
-	 * [assertResyncSilent], and also no entity deleted and no project data uploaded: an immediate
-	 * extra sync moves nothing at all.
+	 * [assertResyncSilent], and also no entity asked for or deleted and no project data uploaded: an
+	 * immediate extra sync moves nothing at all. An entity the server lists on every sync would answer
+	 * 304, so the request itself counts.
 	 */
 	protected suspend fun assertResyncMovesNothing(client: HeadlessClient) {
 		val wire = tapWire()
 		assertTrue(client.syncNoConflict(), "resync should succeed")
-		assertEquals(emptyList(), wire.entitiesPulled(), "resync re-downloaded an entity")
+		assertEquals(emptyList(), wire.downloadRequests(), "resync asked for an entity")
 		assertEquals(emptyList(), wire.entitiesUploaded(), "resync re-uploaded an entity")
 		assertEquals(emptyList(), wire.entitiesDeleted(), "resync deleted an entity")
 		assertEquals(emptyList(), wire.projectDataUploads(), "resync re-uploaded project data")
@@ -534,6 +535,9 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		fun entitiesPulled(): List<Int> = calls
 			.filter { it.path.contains("/download_entity/") && it.status == 200 }
 			.mapNotNull { idFromPath(it.path) }
+
+		/** Entity downloads the client asked for, whatever the answer. */
+		fun downloadRequests(): List<WireCall> = calls.filter { it.path.contains("/download_entity/") }
 
 		/** IDs the client pushed up (upload_entity, any accepted status). */
 		fun entitiesUploaded(): List<Int> = calls

@@ -536,6 +536,7 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 
 		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installB), "B downloads the card")
 
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(installB))
 		assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,2,0"), openClient(project).bag(note))
 	}
 

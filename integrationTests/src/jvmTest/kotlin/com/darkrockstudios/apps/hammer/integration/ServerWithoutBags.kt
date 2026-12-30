@@ -18,8 +18,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * While [active], the server acts as one from before property bags: it drops the bags and bag hashes it is
- * sent, so it neither stores nor compares them, and sends no bags.
+ * While [active], the server acts as one from before property bags: it drops the bags and bag hashes in the
+ * bodies it is sent, so it neither stores them nor lists a note for its bag, and it sends no bags.
+ *
+ * It still reads the `X-Entity-Bag-Hash` header of a download, which an old server ignores. That only matters for
+ * a note whose own hash matches, and this server never lists one.
  */
 class ServerWithoutBags : ServerPlugin {
 	@Volatile
