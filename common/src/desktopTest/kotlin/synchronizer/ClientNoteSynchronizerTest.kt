@@ -164,12 +164,12 @@ class ClientNoteSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `mergeUnhashed merges the server's bag and never stores the note`() = runTest {
+	fun `mergeBag merges the server's bag and never stores the note`() = runTest {
 		val created = Instant.fromEpochSeconds(200)
 		val serverEntity = ApiProjectEntity.NoteEntity(id = 5, content = "server body", created = created, props = bag)
 
-		newSynchronizer().mergeUnhashed(serverEntity)
-		newSynchronizer().mergeUnhashed(serverEntity.copy(id = 6, props = null))
+		newSynchronizer().mergeBag(serverEntity)
+		newSynchronizer().mergeBag(serverEntity.copy(id = 6, props = null))
 
 		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(any(), any(), any()) }
 		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(5, created, bag) }
@@ -192,11 +192,21 @@ class ClientNoteSynchronizerTest : BaseTest() {
 		coEvery { syncJournal.restoredBoards() } returns restored
 		repositoryHolds(noteContainer(5))
 
-		newSynchronizer().mergeUnhashed(serverNote(createdSecond = 100))
+		newSynchronizer().mergeBag(serverNote(createdSecond = 100))
 		newSynchronizer().storeEntity(serverNote(createdSecond = 100), "sync-1", {})
 
 		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(5, any(), takenOff) }
 		coVerify(exactly = 1) { notesRepository.storeSynced(match { it.id == 5 }, incoming = takenOff) }
+	}
+
+	@Test
+	fun `an empty bag is taken without reading the journal`() = runTest {
+		val note = serverNote(createdSecond = 100).copy(props = emptyMap())
+
+		newSynchronizer().storeEntity(note, "sync-1", {})
+
+		coVerify(exactly = 1) { notesRepository.storeSynced(match { it.id == 5 }, incoming = emptyMap()) }
+		coVerify(exactly = 0) { syncJournal.restoredBoards() }
 	}
 
 	@Test

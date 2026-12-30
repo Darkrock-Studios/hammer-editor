@@ -108,9 +108,9 @@ class NoteEditedDuringDownloadTest : BaseTest() {
 			saveText()
 			real.storeEntity(firstArg(), secondArg(), thirdArg())
 		}
-		coEvery { synchronizer.mergeUnhashed(any()) } coAnswers {
+		coEvery { synchronizer.mergeBag(any()) } coAnswers {
 			saveText()
-			real.mergeUnhashed(firstArg())
+			real.mergeBag(firstArg())
 		}
 		coEvery { api.downloadEntity(any(), noteId, any(), any(), any()) } returns Result.success(LoadEntityResponse(serverNote))
 		coEvery { api.uploadEntity(any(), any(), any(), any(), any()) } returns

@@ -112,7 +112,6 @@ class ProjectDataSyncOperation(
 		local: ProjectData,
 		server: ProjectDataDto,
 		onLog: OnSyncLog,
-		retryOnConflict: Boolean = true,
 	): Boolean {
 		val merged = server.data.withBoardsFrom(local)
 		val mergedHash = ProjectDataHasher.hash(merged)
@@ -137,12 +136,9 @@ class ProjectDataSyncOperation(
 			return true
 		}
 
-		val error = result.exceptionOrNull()
-		if (error is ProjectDataConflictException && retryOnConflict) {
-			val newer = ProjectDataDto(error.conflict.server, error.conflict.serverHash)
-			return takeServerSettings(userId, projectId, local, newer, onLog, retryOnConflict = false)
-		}
-		logUploadFailure(error, onLog)
+		// A conflict isn't settled here: the sync session keeps other devices out, so it is rare, and the
+		// next sync starts from the newer settings.
+		logUploadFailure(result.exceptionOrNull(), onLog)
 		return false
 	}
 

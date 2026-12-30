@@ -5,11 +5,13 @@ import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
+import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
 import com.darkrockstudios.apps.hammer.base.props.PropertyBag
 import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.project.EntityDefinition
 import com.darkrockstudios.apps.hammer.project.EntityNotFound
 import com.darkrockstudios.apps.hammer.project.EntityTypeConflictException
+import com.darkrockstudios.apps.hammer.project.EntityValidationException
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
@@ -231,6 +233,48 @@ class ServerNoteSynchronizerTest :
 
 			assertEquals(note, savedEntity.captured)
 		}
+	}
+
+	@Test
+	fun `a bag that a note file can't hold is refused and nothing is stored`() = runTest {
+		val entry = PropertyEntry("v", at = 1)
+		val bad = mapOf(
+			"lowest time" to color("red", at = Long.MIN_VALUE),
+			"negative time" to color("red", at = -1),
+			"time after the year 9999" to color("red", at = 253_402_300_800_000),
+			"control character in a key" to mapOf("board" to mapOf("a" to entry, "a\u0001" to entry)),
+			"delete character in a key" to mapOf("board" to mapOf("a\u007F" to entry)),
+			"control character in an owner" to mapOf("board\u0001" to mapOf("a" to entry)),
+			"control character in an owner without entries" to mapOf("board\u0001" to emptyMap()),
+			"half a surrogate pair in a key" to mapOf("board" to mapOf("a?" to entry, "a\uD800" to entry)),
+		)
+		mockStored(createExistingEntity())
+
+		for ((case, props) in bad) {
+			for (force in listOf(false, true)) {
+				val result = save(createNewEntity().copy(props = props), originalHash = null, force = force)
+
+				assertFalse(isSuccess(result), case)
+				assertIs<EntityValidationException>(result.exception, case)
+				assertFalse(savedEntity.isCaptured, case)
+			}
+		}
+	}
+
+	@Test
+	fun `a bag is not refused for its size or its values`() = runTest {
+		val bag = mapOf(
+			"board" to mapOf(
+				"first" to PropertyEntry("x".repeat(MAX_OWNER_BYTES), at = 0),
+				"last" to PropertyEntry("pasted\u0001\uD800\n", at = 253_402_300_799_999),
+				"\uD83D\uDE00 é" to PropertyEntry(null, at = 1),
+			),
+		)
+		mockStored(createExistingEntity())
+
+		assertTrue(isSuccess(save(createNewEntity().copy(props = bag), originalHash = null)))
+
+		assertEquals(bag, savedEntity.captured.props)
 	}
 
 	@Test

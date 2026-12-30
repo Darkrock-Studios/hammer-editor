@@ -1013,6 +1013,8 @@ Only copies of the same note are merged: both sides require the same `created` s
 
 A client gives a changed entry the later of the current time and its old `at` plus one, so a device with a fast clock can't block later changes. It refuses to grow an owner's section past 16 KB (`MAX_OWNER_BYTES`, UTF-8 keys and values). Merging and storing must not enforce that limit: two bags within it can merge past it, and a side that refused the result would sync forever.
 
+`ServerNoteSynchronizer.validate` refuses a note (`400`) whose bag has an `at` below 0 or after the year 9999, or a control character or half a surrogate pair in an owner or a key: the TOML file of another device could not be read back. A client keeps the `at` it writes within that range. The server never refuses a value for its characters, since a user can paste one and the refusal would repeat on every sync.
+
 ### Sending a change
 
 A bag change doesn't mark the note dirty, because that would upload the text against an old baseline and could conflict. The bag hash lists the note in the update sequence instead. The client downloads it, merges, and pushes the note back with the hash it just downloaded as the `original hash` when the merged bag has more than the server's (`healServerIfEnriched`). When the server sent no bag it is one that doesn't know about them, so nothing is pushed: it would drop the bag again on every sync.
@@ -1034,9 +1036,9 @@ A note whose text was edited too is uploaded with its bag, and the entries only 
 
 When a backup is restored, its board layout wins on every device. Merging alone would undo it, since the server's entries are newer. The restore gives every bag entry and board the time of the restore, unless its own is later, so the backup's positions, colors and board names win and a board deleted since comes back. It then records that time and the ids of the backup's boards, without the deleted ones, in the journal (`restoredBoards`).
 
-While the record is there, the client removes what was added since the backup from the notes the backup had: a color, or a placement on a recorded board, that only the server has and that was set no later than the restore. The removal is an ordinary bag entry, which other devices merge as usual. The first full sync after a restore marks every note dirty (see [Dirty Entity](#terminology)), and an upload alone would leave those entries on the server, so the client first downloads each note it is about to upload and merges only its bag.
+While the record is there, the client removes what was added since the backup from the notes the backup had: a color, or a placement on a recorded board, that the note here doesn't have and that was set no later than the restore. The removal is an ordinary bag entry, which other devices merge as usual. The first full sync after a restore marks every note dirty (see [Dirty Entity](#terminology)), and an upload alone would leave those entries on the server, so the client first downloads each note it is about to upload and merges only its bag.
 
-Boards and notes added since the backup are kept, and so is anything changed after the restore, on any device. A backup without boards may be older than boards, so nothing is removed for one. The same goes for a restore that couldn't save the board times, which records no boards. A note that still has a color or a placement on a recorded board from before the restore, since its file couldn't be updated, merges its bag as usual, without removals.
+Boards and notes added since the backup are kept, and so is anything changed after the restore, on any device. Times come from each device's own clock, so a change made before the restore on a device whose clock runs ahead can win over it. A backup without boards may be older than boards, so nothing is removed for one. The same goes for a restore that couldn't save the board times, which records no boards. A note that still has a color or a placement on a recorded board from before the restore, since its file couldn't be updated, merges its bag as usual, without removals.
 
 A completed full sync clears the record. A lite, failed or cancelled sync keeps it, and a bag download that failed counts as a failed sync; applying the record again changes nothing. The project isn't probed while it is there. A later restore replaces it. A project without a journal has never synced, so it gets no record.
 
@@ -1139,12 +1141,16 @@ A client applies that merge whenever it takes settings from the server or upload
 
 - **Settings unchanged here, boards aside** (`lastSyncedSettingsHash`): it takes the server's settings
   with both sides' boards. If the server lacks some, it uploads the result with the server's hash as
-  `originalHash`. If that gets a `409`, because another device synced in between, it takes the newer
-  settings and tries once more. Nobody is asked, since this device changed no other setting.
+  `originalHash`. Nobody is asked, since this device changed no other setting. A `409` here fails the
+  sync and changes nothing locally; the next sync starts from the newer settings. It is rare, as the
+  project's sync session keeps other devices from syncing in between.
 - **Settings changed here**: the upload includes the boards just read from the server, because a
   settings file an older client rewrote has lost its boards but kept its `lastSyncedHash`. If it gets a
   `409` and only boards changed on the server, the client uploads its settings with the merged boards
   and asks nobody. Any other difference is settled as above, and the result keeps the merged boards.
+
+The server refuses project data (`400`) with a board whose `at` or `id` breaks the rules for a bag's times
+and keys (see [Merging](#merging)). A board's name is never refused for its characters.
 
 `lastSyncedSettingsHash` is missing until a client that knows about boards has synced; `lastSyncedHash`
 stands in for it. With neither, as after a restore, the baseline is the hash of the default
@@ -1162,8 +1168,8 @@ boards), which it merges and uploads without asking. Either upload loses the new
 
 Server storage never depends on client data shape: synced content (entities, project data, and
 story ideas alike) is stored as an opaque blob with a **client-supplied** hash. The server never decodes the
-blob into the typed model except to *validate* that it decodes at all (`ignoreUnknownKeys`, so
-fields it doesn't know still pass); on upload it stores the received JSON verbatim (`hash` field in
+blob into the typed model except to *validate* it (`ignoreUnknownKeys`, so fields it doesn't know
+still pass); on upload it stores the received JSON verbatim (`hash` field in
 the upload request), and on download/conflict it passes the stored bytes back untouched (
 `RawProjectData*` DTOs server-side, `JsonElement` data slots). A stored row that no longer decodes
 is treated as missing, so the next client upload heals it.

@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.notesrepository
 
 import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
 import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.isSameNote
 import com.darkrockstudios.apps.hammer.base.props.mergeBags
 import com.darkrockstudios.apps.hammer.base.props.ownerSize
 import com.darkrockstudios.apps.hammer.base.props.with
@@ -65,6 +66,8 @@ class NotesRepository(
 		extraBufferCapacity = 1,
 		onBufferOverflow = BufferOverflow.DROP_OLDEST,
 	)
+
+	/** Emits when a note's text or tags may have changed. A change to only its property bag isn't one. */
 	val noteContentChangedFlow: SharedFlow<Unit> = _noteContentChangedFlow
 
 	init {
@@ -171,7 +174,6 @@ class NotesRepository(
 			// Nothing but the bag may change: the note isn't marked dirty.
 			saveNote(note.copy(props = props), replacing = stored)
 			syncJournal.recordBagChange()
-			_noteContentChangedFlow.emit(Unit)
 		}
 		CResult.success(Unit)
 	}
@@ -182,7 +184,7 @@ class NotesRepository(
 	 */
 	suspend fun storeSynced(note: NoteContent, incoming: PropertyBag?) = mutex.withLock {
 		val stored = notesDatasource.findNote(note.id)
-		val storedBag = stored.note?.takeIf { it.isCopyCreatedAt(note.created) }?.props.orEmpty()
+		val storedBag = stored.note?.takeIf { isSameNote(it.created, note.created) }?.props.orEmpty()
 		saveNote(
 			note.copy(
 				tags = cleanTags(note.tags),
@@ -199,9 +201,9 @@ class NotesRepository(
 	 */
 	suspend fun mergeSyncedBag(noteId: Int, created: Instant, incoming: PropertyBag) = mutex.withLock {
 		val stored = notesDatasource.findNote(noteId)
-		val note = stored.note?.takeIf { it.isCopyCreatedAt(created) } ?: return@withLock
-		saveNote(note.copy(props = mergeBags(note.props, incoming)), replacing = stored)
-		_noteContentChangedFlow.emit(Unit)
+		val note = stored.note?.takeIf { isSameNote(it.created, created) } ?: return@withLock
+		val props = mergeBags(note.props, incoming)
+		if (props != note.props) saveNote(note.copy(props = props), replacing = stored)
 	}
 
 	suspend fun reIdNote(oldId: Int, newId: Int) = mutex.withLock {
@@ -248,10 +250,6 @@ class NotesRepository(
 		const val MAX_TAG_SIZE = 32
 	}
 }
-
-/** Compares whole seconds, as the note hash does: copies whose hashes match must merge their bags, or they never settle. */
-internal fun NoteContent.isCopyCreatedAt(created: Instant): Boolean =
-	this.created.epochSeconds == created.epochSeconds
 
 /** The write would take an owner's section of a property bag past [MAX_OWNER_BYTES]. */
 class PropertyLimitExceeded : Exception()

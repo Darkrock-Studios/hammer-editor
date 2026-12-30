@@ -2,10 +2,14 @@ package com.darkrockstudios.apps.hammer.project.synchronizers
 
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
+import com.darkrockstudios.apps.hammer.base.props.CHANGE_TIMES
+import com.darkrockstudios.apps.hammer.base.props.isSameNote
 import com.darkrockstudios.apps.hammer.base.props.mergeBags
+import com.darkrockstudios.apps.hammer.project.EntityValidationException
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
+import com.darkrockstudios.apps.hammer.project.isTomlSafeName
 
 class ServerNoteSynchronizer(
 	datasource: ProjectEntityDatasource,
@@ -14,15 +18,26 @@ class ServerNoteSynchronizer(
 	public override val entityClazz = ApiProjectEntity.NoteEntity::class
 	public override val pathStub = ApiProjectEntity.Type.NOTE.name.lowercase()
 
+	/** Values may hold any character, since an honest user can paste one and the refusal would never end. */
+	override fun validate(entity: ApiProjectEntity.NoteEntity): Exception? {
+		val bag = entity.props.orEmpty()
+		val names = bag.keys + bag.values.flatMap { it.keys }
+		val problem = when {
+			!names.all { it.isTomlSafeName() } -> "invalid character in a property's owner or key"
+			bag.values.any { entries -> entries.values.any { it.at !in CHANGE_TIMES } } -> "property time out of range"
+			else -> return null
+		}
+		return EntityValidationException(entity.id, problem)
+	}
+
 	override val mergesStored = true
 
 	override fun mergeStored(
 		stored: ApiProjectEntity.NoteEntity?,
 		incoming: ApiProjectEntity.NoteEntity,
 	): ApiProjectEntity.NoteEntity {
-		// Another device can upload its own new note over one with the same id. Only the same note
-		// has the same creation second, which is all the note hash covers.
-		val storedBag = stored?.takeIf { it.created.epochSeconds == incoming.created.epochSeconds }?.props
+		// Another device can upload its own new note over one with the same id.
+		val storedBag = stored?.takeIf { isSameNote(it.created, incoming.created) }?.props
 		return if (storedBag.isNullOrEmpty()) {
 			incoming
 		} else {

@@ -776,10 +776,17 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `settings changed on the server while boards upload are taken without the broker`() = runTest {
-		datasource.save(synced(agreed).copy(data = agreed.withBoard(boardHere)))
+	fun `settings changed on the server while boards upload fail this sync and are taken by the next`() = runTest {
+		val stored = synced(agreed).copy(data = agreed.withBoard(boardHere))
+		datasource.save(stored)
 		val server = FakeServer(agreed.withBoard(boardThere))
 		server.beforeUpload = { server.replace(agreed.copy(theme = themeThere).withBoard(boardThere)) }
+
+		assertTrue(isFailure(createOperation().run()))
+
+		assertEquals(stored, datasource.load())
+		assertEquals(emptyList(), server.uploads)
+		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
 
 		assertSyncsWithoutBroker()
 

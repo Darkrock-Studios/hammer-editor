@@ -14,7 +14,6 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjec
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityConflictHandler
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityDeleteOperationState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityOriginalState
-import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityTransferState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
@@ -395,7 +394,7 @@ class EntityTransferOperation(
 	}
 
 	/**
-	 * Stores a downloaded entity, or only what its hash doesn't cover when [bagOnly]. A store that
+	 * Stores a downloaded entity, or only a note's bag when [bagOnly]. A store that
 	 * throws counts as failed, so the other entities still sync.
 	 */
 	@Suppress("TooGenericExceptionCaught")
@@ -406,8 +405,10 @@ class EntityTransferOperation(
 		onLog: OnSyncLog,
 	): Boolean =
 		try {
-			if (bagOnly) mergeUnhashed(serverEntity)
-			else when (serverEntity) {
+			if (bagOnly) {
+				if (serverEntity is ApiProjectEntity.NoteEntity) entitySynchronizers.noteSynchronizer.mergeBag(serverEntity)
+				true
+			} else when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
 						serverEntity,
@@ -457,13 +458,6 @@ class EntityTransferOperation(
 			Napier.e("Failed to store downloaded entity ${serverEntity.id}", e)
 			false
 		}
-
-	@Suppress("UNCHECKED_CAST")
-	private suspend fun mergeUnhashed(serverEntity: ApiProjectEntity): Boolean {
-		val synchronizer = entitySynchronizers[serverEntity.type.toEntityType()] as EntitySynchronizer<ApiProjectEntity>
-		synchronizer.mergeUnhashed(serverEntity)
-		return true
-	}
 
 	/**
 	 * When storing a downloaded entity leaves the local copy hashing differently from the server's

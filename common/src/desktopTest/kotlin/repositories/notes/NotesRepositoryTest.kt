@@ -359,17 +359,18 @@ class NotesRepositoryTest : BaseTest() {
 	}
 
 	@Test
-	fun `setProperty is announced like any other note change`() = runTest {
+	fun `bag changes update the list and don't count as content`() = runTest {
 		val repo = createLoadedRepository()
 
 		repo.noteContentChangedFlow.test {
 			repo.setProperty(12, "board", "color", "teal")
-			awaitItem()
+			repo.mergeSyncedBag(12, storedNote(12).created, mapOf("board" to mapOf("place:a" to PropertyEntry("1,2,0", at = 1))))
+			expectNoEvents()
 		}
 		repo.notesListFlow.test {
 			assertEquals(storedNote(12), awaitItem().find { it.note.id == 12 }?.note)
 		}
-		assertEquals(mapOf<String, String?>("color" to "teal"), repo.findNoteForId(12)?.values())
+		assertEquals(mapOf<String, String?>("color" to "teal", "place:a" to "1,2,0"), repo.findNoteForId(12)?.values())
 	}
 
 	@Test
@@ -615,16 +616,31 @@ class NotesRepositoryTest : BaseTest() {
 		val incoming: PropertyBag =
 			mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1), "place:0a1b2c3d" to PropertyEntry("1,2,0", at = 1)))
 
-		repo.noteContentChangedFlow.test {
-			repo.mergeSyncedBag(12, edited.created, incoming)
-			awaitItem()
-		}
+		repo.mergeSyncedBag(12, edited.created, incoming)
 
 		assertEquals(mapOf<String, String?>("color" to "teal", "place:0a1b2c3d" to "1,2,0"), storedNote(12).values())
 		assertEquals(edited, storedNote(12).copy(props = edited.props))
 		assertEquals(storedNote(12), repo.findNoteForId(12))
 		coVerify(exactly = 1) { syncJournal.recordBagChange() }
 		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `mergeSyncedBag writes nothing when the bag has nothing new`() = runTest {
+		var writes = 0
+		val repo = createLoadedRepository(object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink = super.sink(file, mustCreate).also { writes++ }
+		})
+		repo.setProperty(12, "board", "color", "teal")
+		val before = storedNote(12)
+		writes = 0
+
+		for (incoming in listOf(emptyMap(), before.props, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))) {
+			repo.mergeSyncedBag(12, before.created, incoming)
+		}
+
+		assertEquals(0, writes)
+		assertEquals(before, storedNote(12))
 	}
 
 	@Test

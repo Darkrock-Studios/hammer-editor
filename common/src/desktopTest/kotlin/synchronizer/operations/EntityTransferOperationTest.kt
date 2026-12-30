@@ -560,7 +560,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result))
 		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
-		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeUnhashed(note) }
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeBag(note) }
 		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) }
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
 	}
@@ -606,7 +606,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		coVerifyOrder {
 			serverProjectApi.downloadEntity(any(), 4, null, null, "sync-id")
-			mockSynchronizers.noteSynchronizer.mergeUnhashed(note)
+			mockSynchronizers.noteSynchronizer.mergeBag(note)
 			mockSynchronizers.noteSynchronizer.uploadEntity(4, "sync-id", "backup-hash", any(), any(), false, any(), any())
 		}
 		verifyNoteUploads(1)
@@ -622,7 +622,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		assertTransferred(true, op.run(restoredNoteState(newClientIds = listOf(4))))
 
-		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeUnhashed(note) }
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeBag(note) }
 		verifyNoteUploads(1, originalHash = "backup-hash")
 	}
 
@@ -661,7 +661,7 @@ class EntityTransferOperationTest : BaseTest() {
 
 		assertTransferred(true, op.run(restoredNoteState()))
 
-		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeBag(any()) }
 		verifyNoteUploads(1, originalHash = "backup-hash")
 	}
 
@@ -683,7 +683,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `a restored note whose bag can't be stored is uploaded and the sync stays unfinished`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		serveNote(serverBag = redAndPlacedBag, localBag = redBag)
-		coEvery { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) } throws IllegalStateException("disk full")
+		coEvery { mockSynchronizers.noteSynchronizer.mergeBag(any()) } throws IllegalStateException("disk full")
 
 		assertTransferred(false, op.run(restoredNoteState()))
 
@@ -705,8 +705,7 @@ class EntityTransferOperationTest : BaseTest() {
 			assertTransferred(false, op.run(restoredNoteState()))
 		}
 
-		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
-		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.mergeUnhashed(any()) }
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeBag(any()) }
 	}
 
 	@Test
@@ -745,7 +744,7 @@ class EntityTransferOperationTest : BaseTest() {
 		op.run(singleDownloadState(4))
 
 		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.storeEntity(note, any(), any()) }
-		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeBag(any()) }
 		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
 	}
 
@@ -753,7 +752,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `a failed merge of a bag records no baseline and fails the transfer`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		serveNote(serverBag = redBag, localBag = redBag)
-		coEvery { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) } throws IllegalStateException("disk full")
+		coEvery { mockSynchronizers.noteSynchronizer.mergeBag(any()) } throws IllegalStateException("disk full")
 
 		val result = op.run(singleDownloadState(4))
 

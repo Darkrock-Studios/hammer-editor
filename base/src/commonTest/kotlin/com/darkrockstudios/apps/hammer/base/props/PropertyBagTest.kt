@@ -84,6 +84,15 @@ class PropertyBagTest {
 	}
 
 	@Test
+	fun `writing over the last time the server takes stays within it`() {
+		val last = 253_402_300_799_999
+		for (at in listOf(last, Long.MAX_VALUE)) {
+			val entry = bag("color" to PropertyEntry("red", at)).with("board", "color", "teal", now = 5).getValue("board")["color"]
+			assertEquals(PropertyEntry("teal", last), entry)
+		}
+	}
+
+	@Test
 	fun `owner size counts UTF-8 bytes of its own keys and values`() {
 		val bag = mapOf(
 			"board" to mapOf("ké" to PropertyEntry("日", 1), "gone" to PropertyEntry(null, 1)),

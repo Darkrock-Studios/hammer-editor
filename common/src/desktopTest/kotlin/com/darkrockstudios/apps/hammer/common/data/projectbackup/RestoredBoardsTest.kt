@@ -138,6 +138,21 @@ class RestoredBoardsTest {
 	}
 
 	@Test
+	fun `a placement uploaded between a failed sync and its retry is removed`() {
+		val both = restored.copy(boardIds = setOf("a", "b"))
+		val placeB = BoardProps.place("b")
+		// The failed sync merged in the older removal.
+		val local = bag(placeB to placed(100), placeA to removed(50))
+		val server = bag(placeA to placed(60))
+
+		val result = mergeAfterRestore(local, server, both)
+
+		assertEquals(bag(placeB to placed(100), placeA to removed(100)), result)
+		assertEquals(result, mergeAfterRestore(result, server, both))
+		assertEquals(result, mergeAfterRestore(local, result, both))
+	}
+
+	@Test
 	fun `stamping raises only the times before it`() {
 		val bag = mapOf(
 			"board" to mapOf("color" to PropertyEntry("red", 50), "place:a" to removed(100)),

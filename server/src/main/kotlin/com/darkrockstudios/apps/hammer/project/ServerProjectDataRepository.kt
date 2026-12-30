@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.project
 
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.props.CHANGE_TIMES
 import com.darkrockstudios.apps.hammer.database.ProjectDao
 import com.darkrockstudios.apps.hammer.database.ProjectDataDao
 import com.darkrockstudios.apps.hammer.utilities.SResult
@@ -17,9 +18,9 @@ import kotlin.time.Clock
 
 /**
  * Project data is stored the same way entity content is: an opaque blob plus a client-supplied
- * hash. The server never decodes the client's `ProjectData` shape, so adding a field to it is a
- * client-only change ("Server storage is shape-agnostic" in docs/SYNCING-PROTOCOL.md). The only
- * decode here is the legacy fallback for clients that don't send a content hash.
+ * hash. What the client sent is stored as it is, so adding a field to `ProjectData` is a
+ * client-only change ("Server storage is shape-agnostic" in docs/SYNCING-PROTOCOL.md). It is
+ * decoded only to check it and to read the fields the server itself uses.
  */
 class ServerProjectDataRepository(
 	private val projectDataDao: ProjectDataDao,
@@ -112,8 +113,12 @@ class ServerProjectDataRepository(
 
 		// Validation only — the raw element is what gets stored, so fields this server version
 		// doesn't know survive; ignoreUnknownKeys makes them pass the decode.
-		decodeAsProjectData(data)
+		val decoded = decodeAsProjectData(data)
 			?: return SResult.failure(IllegalArgumentException("Payload does not decode as ProjectData"))
+		// A name isn't checked: an honest user can paste any character, and the refusal would never end.
+		if (decoded.boards.any { it.at !in CHANGE_TIMES || !it.id.isTomlSafeName() }) {
+			return SResult.failure(IllegalArgumentException("Invalid board"))
+		}
 		projectDataDao.upsert(
 			userId = owner.id,
 			projectId = projectId,

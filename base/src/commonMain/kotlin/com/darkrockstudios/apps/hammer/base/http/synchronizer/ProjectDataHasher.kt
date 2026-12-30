@@ -5,9 +5,9 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import korlibs.crypto.encoding.base64Url
 
 /**
- * Field-presence is encoded with a leading `0`/`1` byte before each optional field so that
- * `theme = null` and `theme = ProjectTheme("", "")` produce distinct hashes — without the
- * presence byte, an empty-string theme would collide with the null case.
+ * Field-presence is encoded with a leading `0`/`1` presence marker before each optional field so that
+ * `theme = null` and `theme = ProjectTheme("", "")` produce distinct hashes: without the
+ * presence marker, an empty-string theme would collide with the null case.
  */
 object ProjectDataHasher {
 	/** [hash] of [data] without its boards. */
@@ -40,7 +40,7 @@ object ProjectDataHasher {
 			d.update(0, buf)
 		}
 
-		// No presence byte, unlike the fields above: an empty set must contribute zero bytes so
+		// No presence marker, unlike the fields above: an empty set must contribute zero bytes so
 		// tag-less data keeps its pre-tags hash (stored lastSyncedHash baselines and server rows
 		// were computed without this field). Sorted for a canonical order across devices; the
 		// size prefix keeps ["ab"] and ["a","b"] distinct.
