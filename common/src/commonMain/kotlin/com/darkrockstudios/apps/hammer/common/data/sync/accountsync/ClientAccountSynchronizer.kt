@@ -271,12 +271,12 @@ class ClientAccountSynchronizer(
 	}
 
 	/**
-	 * Pre-sync change probe. Reads each project's cached project-wide hash from its journal and asks
+	 * Pre-sync change probe. Reads each project's cached project-wide hashes from its journal and asks
 	 * the server, in a single request, which of them still match. Returns the [ProjectId]s the caller
 	 * can skip syncing this session.
 	 *
-	 * A project is only probed when it is provably clean: it has a cached hash at the current algorithm
-	 * version and no pending local work — neither pending entity work (`dirty`/`newIds`) nor an
+	 * A project is only probed when it is provably clean: it has both hashes cached at the current
+	 * algorithm version, no pending entity work (`dirty`/`newIds`), no pending property bag change and no
 	 * unsynced project-data edit. (`deletedIds` is deliberately excluded: it is a persistent tombstone
 	 * set, not pending work — matching [SyncJournal.needsSync] — and deletions are already caught by
 	 * the project-wide hash itself.) A cached hash coexisting with pending work is an invariant
@@ -294,10 +294,12 @@ class ClientAccountSynchronizer(
 				val syncData = loadProjectSyncData(projectDef) ?: continue
 				if (syncData.hashAlgoVersion != ProjectContentHasher.ALGO_VERSION) continue
 				val cachedHash = syncData.cachedProjectHash ?: continue
+				val cachedBagHash = syncData.cachedBagHash ?: continue
 				// A lite sync can cache a hash without running the restore check; it must still run.
 				if (syncData.verifyAllEntities) continue
 
-				val entityWorkPending = syncData.dirty.isNotEmpty() || syncData.newIds.isNotEmpty()
+				val entityWorkPending = syncData.dirty.isNotEmpty() || syncData.newIds.isNotEmpty() ||
+					syncData.bagChangedAt != null
 				val projectDataDirty = isProjectDataDirty(projectDef)
 				if (entityWorkPending || projectDataDirty) {
 					val kind = if (projectDataDirty) "project-data" else "journal"
@@ -309,7 +311,7 @@ class ClientAccountSynchronizer(
 					continue
 				}
 
-				items += ProjectHashItem(projectDef.id, cachedHash)
+				items += ProjectHashItem(projectDef.id, cachedHash, cachedBagHash)
 			}
 
 			if (items.isEmpty()) return emptySet()

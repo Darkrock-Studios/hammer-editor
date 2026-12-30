@@ -79,8 +79,7 @@ class Migration6_7(
 			current.copy(
 				newIds = current.newIds + reIds.map { it.newId },
 				pendingReIds = current.pendingReIds + reIds,
-				cachedProjectHash = null,
-			)
+			).withoutCachedHashes()
 		}
 	}
 

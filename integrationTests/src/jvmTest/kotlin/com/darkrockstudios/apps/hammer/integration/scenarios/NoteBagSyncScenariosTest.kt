@@ -1,7 +1,12 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
+import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
+import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
 import com.darkrockstudios.apps.hammer.integration.HeadlessClient
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
@@ -12,6 +17,7 @@ import io.ktor.http.encodedPath
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.IOException
+import okio.Path.Companion.toPath
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
@@ -201,6 +207,41 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertTrue(b.syncNoConflict(), "B takes the deletion")
 		assertEquals(emptyList(), b.notes.getNotes())
 		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 120)
+	fun `account sync skips a project until a card moves on one device`() = runBlocking {
+		val installA = currentInstall
+		val installB = ClientInstall("/clientB/projects".toPath(), installId, makeServerSettings())
+		val onA = newClient(project)
+		val note = onA.createNote("Text")
+		onA.close()
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installA), "A uploads the project")
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installB), "B downloads the project")
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(installB))
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(installA))
+
+		openClient(project).apply { setProperty(note, "place:0a1b2c3d", "1,2,0") }.close()
+
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installA), "A pushes the bag")
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(installA))
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installB), "B downloads the bag")
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(installB))
+		assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,2,0"), openClient(project).bag(note))
+	}
+
+	/** Syncs [install]'s account as the project list does, and returns what became of the project. */
+	private suspend fun syncAccountOn(install: ClientInstall): ProjectSyncOutcome {
+		switchInstall(install)
+		val listener = object : SyncAccountListener {
+			override suspend fun onLog(message: SyncLogMessage) = Unit
+			override suspend fun onProjectsDiscovered(projects: List<ProjectDef>) = Unit
+			override suspend fun onProjectProgress(projectDef: ProjectDef, progress: Float?) = Unit
+			override suspend fun onProjectOutcome(projectDef: ProjectDef, outcome: ProjectSyncOutcome) = Unit
+			override suspend fun onUnauthorized() = Unit
+		}
+		return get<SyncAccountUseCase>().execute(listener).projects.getValue(project)
 	}
 
 	private suspend fun twoDevicesWithNote(): Triple<HeadlessClient, HeadlessClient, Int> {

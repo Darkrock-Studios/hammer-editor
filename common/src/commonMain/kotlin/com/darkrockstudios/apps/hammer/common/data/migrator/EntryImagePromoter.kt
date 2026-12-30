@@ -222,8 +222,7 @@ class EntryImagePromoter(
 				newIds = sync.newIds + promotion.imageIds.filter { it !in sync.newIds },
 				dirty = sync.dirty + newlyDirty,
 				syncedHashes = syncedHashes,
-				cachedProjectHash = null,
-			)
+			).withoutCachedHashes()
 		}
 	}
 

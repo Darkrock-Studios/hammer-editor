@@ -527,11 +527,11 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
-	fun `a bag change makes the project need a sync and clears the cached hash`() = runTest {
+	fun `a bag change makes the project need a sync and clears the cached hashes`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		every { globalSettingsStore.hasServer } returns true
 		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
-		val synced = emptyJournal(lastId = 26).copy(cachedProjectHash = "cached")
+		val synced = emptyJournal(lastId = 26).copy(cachedProjectHash = "cached", cachedBagHash = "cached")
 		repo.saveSyncData(synced)
 		assertFalse(repo.needsSync())
 		val before = Clock.System.now()
@@ -541,7 +541,7 @@ class SyncJournalTest : BaseTest() {
 		assertTrue(repo.needsSync())
 		val stored = repo.loadSyncData()
 		assertTrue(stored.bagChangedAt!! in before..Clock.System.now())
-		assertEquals(synced.copy(cachedProjectHash = null, bagChangedAt = stored.bagChangedAt), stored)
+		assertEquals(synced.copy(cachedProjectHash = null, cachedBagHash = null, bagChangedAt = stored.bagChangedAt), stored)
 	}
 
 	@Test

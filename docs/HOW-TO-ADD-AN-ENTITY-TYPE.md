@@ -360,7 +360,7 @@ type with new folders needs none of this.
 - **Ship `XIdDatasource` with the migration** that creates the type's files: a journal rebuilt
   without it does not count the new ids (4.2).
 - Record in `sync.json` only when it exists: new ids in `newIds`, touched entities in `dirty`,
-  `cachedProjectHash = null`, and baselines as in 2.4.
+  `withoutCachedHashes()`, and baselines as in 2.4.
 - Two devices migrating offline both mint entities for the same old data. Decide whether that is
   acceptable (for entry images, the entry conflicts and the spare Image stays unused).
 

@@ -215,6 +215,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			dirty = emptyList(),
 			deletedIds = emptySet(),
 			cachedProjectHash = hash,
+			cachedBagHash = hash?.let { "bag-hash" },
 			hashAlgoVersion = algoVersion,
 		)
 
@@ -261,7 +262,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `probe sends a clean project's cached hash and returns the server's unchanged set`() = runTest {
+	fun `probe sends a clean project's cached hashes and returns the server's unchanged set`() = runTest {
 		val projectId = ProjectId("uuid-alpha")
 		val def = projectDef("Alpha", projectId)
 		writeProjectSyncData(def, cleanProjectSyncData(hash = "alpha-hash"))
@@ -274,7 +275,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 			.probeUnchangedProjects(listOf(def))
 
 		assertEquals(setOf(projectId), result)
-		assertEquals(listOf(ProjectHashItem(projectId, "alpha-hash")), captured.captured)
+		assertEquals(listOf(ProjectHashItem(projectId, "alpha-hash", "bag-hash")), captured.captured)
 	}
 
 	@Test
@@ -288,6 +289,31 @@ class ClientAccountSynchronizerTest : BaseTest() {
 
 		val result = createSynchronizer()
 			.probeUnchangedProjects(listOf(def))
+
+		assertTrue(result.isEmpty())
+		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
+	}
+
+	@Test
+	fun `a project with a cached hash but no cached bag hash is not probed`() = runTest {
+		val def = projectDef("Eta", ProjectId("uuid-eta"))
+		writeProjectSyncData(def, cleanProjectSyncData(hash = "eta-hash").copy(cachedBagHash = null))
+
+		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
+
+		assertTrue(result.isEmpty())
+		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
+	}
+
+	@Test
+	fun `a project with a pending bag change is not probed`() = runTest {
+		val def = projectDef("Kappa", ProjectId("uuid-kappa"))
+		writeProjectSyncData(
+			def,
+			cleanProjectSyncData(hash = "kappa-hash").copy(bagChangedAt = Instant.fromEpochSeconds(1)),
+		)
+
+		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
 
 		assertTrue(result.isEmpty())
 		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
@@ -356,7 +382,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		val projectId = ProjectId("uuid-zeta")
 		val def = projectDef("Zeta", projectId)
 		val stored = cleanProjectSyncData(hash = "zeta-hash")
-		val saved = stored.copy(cachedProjectHash = null)
+		val saved = stored.copy(cachedProjectHash = null, cachedBagHash = null)
 		writeProjectSyncData(def, stored)
 		coEvery { serverProjectsApi.probeProjectChanges(any()) } returns
 			Result.success(ProjectsSyncProbeResponse(unchangedProjects = setOf(projectId)))

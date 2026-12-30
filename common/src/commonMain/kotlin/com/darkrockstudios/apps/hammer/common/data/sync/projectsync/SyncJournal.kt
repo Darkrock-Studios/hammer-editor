@@ -169,7 +169,7 @@ class SyncJournal(
 	}
 
 	/**
-	 * Single chokepoint for content mutations: applies [change] with the cached project-wide hash
+	 * Single chokepoint for content mutations: applies [change] with the cached project-wide hashes
 	 * cleared in the same write. This keeps the invariant "cached hash present ⟹ no pending local
 	 * work" airtight (see SYNCING-PROTOCOL.md) so a new mutation path can't silently leave the probe
 	 * able to skip a project that actually changed. Sync-internal writes that must preserve the cache
@@ -180,7 +180,7 @@ class SyncJournal(
 		atLeastLastId: Int = 0,
 		change: (ProjectSynchronizationData) -> ProjectSynchronizationData?,
 	) {
-		update(atLeastLastId) { syncData -> change(syncData)?.copy(cachedProjectHash = null) ?: syncData }
+		update(atLeastLastId) { syncData -> change(syncData)?.withoutCachedHashes() ?: syncData }
 	}
 
 	/**
@@ -222,7 +222,7 @@ class SyncJournal(
 			val known = current.newIds + current.syncedHashes.keys
 			val untracked = entityIds.ids.filter { it > current.lastId } - known.toSet()
 			if (untracked.isEmpty()) return@update null
-			current.copy(newIds = current.newIds + untracked.sorted(), cachedProjectHash = null)
+			current.copy(newIds = current.newIds + untracked.sorted()).withoutCachedHashes()
 		}
 	}
 

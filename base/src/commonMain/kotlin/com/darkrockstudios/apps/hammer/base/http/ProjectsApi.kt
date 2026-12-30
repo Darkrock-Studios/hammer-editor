@@ -64,6 +64,11 @@ data class CreateProjectResponse(
 data class ProjectHashItem(
 	val projectId: ProjectId,
 	val hash: String,
+	/**
+	 * [com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectContentHasher.hashBags] of the
+	 * project. Null from a client that doesn't know about bags.
+	 */
+	val bagHash: String? = null,
 )
 
 /** Batched pre-sync probe: the client's current project-wide hash for each eligible project. */
