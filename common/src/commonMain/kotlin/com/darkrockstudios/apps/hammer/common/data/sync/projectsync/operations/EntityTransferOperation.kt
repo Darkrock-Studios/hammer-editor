@@ -460,11 +460,14 @@ class EntityTransferOperation(
 
 		Napier.d("Healing server entity $id: local copy is enriched beyond the server's")
 		suspend fun abortOnConflict(entity: ApiProjectEntity): Unit = throw HealConflictException(entity.id)
-		try {
+		val pushed = try {
 			uploadEntity(id, syncId, originalHash = serverEntity.hash(), ::abortOnConflict, onLog)
 		} catch (e: HealConflictException) {
 			Napier.w("Heal upload for entity ${e.entityId} hit a conflict; deferring to a later sync")
+			false
 		}
+		// The sync still succeeds, and finalize would take the bag for sent.
+		if (!pushed && !bagMatches) syncJournal.recordBagChange()
 	}
 
 	private suspend fun uploadEntity(

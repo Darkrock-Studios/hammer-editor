@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesReposito
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
 import com.darkrockstudios.apps.hammer.integration.HeadlessClient
@@ -26,6 +27,7 @@ import org.koin.test.get
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -103,6 +105,23 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertEquals("conflict", b.bag(note)["during"])
 		assertResyncMovesNothing(a)
 		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a card move the server did not take keeps the project in need of a sync`() = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		val journal = a.scope.get<SyncJournal>()
+		a.setProperty(note, "color", "teal")
+
+		failing("/upload_entity/$note") { assertTrue(a.syncNoConflict(), "A syncs without its bag") }
+		assertTrue(journal.needsSync())
+		assertNull(journal.loadSyncData().cachedProjectHash)
+
+		assertTrue(a.syncNoConflict(), "A pushes its bag")
+		assertFalse(journal.needsSync())
+		assertTrue(b.syncNoConflict(), "B downloads the bag")
+		assertEquals(mapOf<String, String?>("color" to "teal"), b.bag(note))
 	}
 
 	@Test

@@ -462,6 +462,7 @@ class EntityTransferOperationTest : BaseTest() {
 		op.run(singleDownloadState(4))
 
 		verifyNoteUploads(1, originalHash = note.hash())
+		coVerify(exactly = 0) { syncJournal.recordBagChange() }
 	}
 
 	@Test
@@ -499,6 +500,7 @@ class EntityTransferOperationTest : BaseTest() {
 		verifyNoteUploads(1)
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(any(), any()) }
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
 	}
 
 	@Test
@@ -526,6 +528,23 @@ class EntityTransferOperationTest : BaseTest() {
 		verifyNoteUploads(1)
 		assertEquals(emptyList(), shownToUser)
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
+	}
+
+	@Test
+	fun `a failed push of a note whose bags match records no bag change`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redBag, localBag = redBag)
+		mockSynchronizers.noteSynchronizer.let { notes ->
+			coEvery { notes.getEntityHash(4) } returns "enriched"
+			coEvery { notes.hasUnsavedEdits(4) } returns false
+			coEvery { notes.uploadEntity(4, any(), any(), any(), any(), any(), any(), any()) } returns false
+		}
+
+		op.run(singleDownloadState(4))
+
+		verifyNoteUploads(1)
+		coVerify(exactly = 0) { syncJournal.recordBagChange() }
 	}
 
 	@Test
