@@ -75,13 +75,16 @@ class ProjectGroupsTest : EndToEndTest() {
 				if (groupId != null) parameter("groupId", groupId.id)
 			}
 
-		suspend fun create(name: String, projectId: ProjectId, groupId: GroupId?): CreateProjectResponse {
-			val response = client.post(api("projects/$userId/create")) {
+		suspend fun createRequest(name: String, projectId: ProjectId, groupId: GroupId?): HttpResponse =
+			client.post(api("projects/$userId/create")) {
 				authHeaders()
 				parameter("projectName", name)
 				parameter("projectId", projectId.id)
 				if (groupId != null) parameter("groupId", groupId.id)
 			}
+
+		suspend fun create(name: String, projectId: ProjectId, groupId: GroupId?): CreateProjectResponse {
+			val response = createRequest(name, projectId, groupId)
 			assertEquals(HttpStatusCode.OK, response.status)
 			return response.body()
 		}
@@ -134,9 +137,9 @@ class ProjectGroupsTest : EndToEndTest() {
 			verify.projects,
 		)
 
-		assertEquals(HttpStatusCode.OK, session.move(project1Id, null).status)
-		val adopted = session.create(TestDataSet1.project1.name, ProjectId.randomUUID(), trilogy)
-		assertEquals(CreateProjectResponse(project1Id, alreadyExisted = true, groupId = null), adopted)
+		val sameName = session.createRequest(TestDataSet1.project1.name, ProjectId.randomUUID(), trilogy)
+		assertEquals(HttpStatusCode.Conflict, sameName.status)
+		assertEquals(ApiErrorCode.PROJECT_NAME_TAKEN, sameName.errorCode())
 		session.end()
 	}
 

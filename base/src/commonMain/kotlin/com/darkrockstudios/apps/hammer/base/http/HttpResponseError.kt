@@ -59,6 +59,8 @@ object ApiErrorCode {
 	const val SYNC_SESSION_INVALID = "sync_session_invalid"
 	/** The server holds the entity but can't decrypt or decode it, so asking again won't help. */
 	const val ENTITY_UNREADABLE = "entity_unreadable"
+	/** Create refused: another of the account's projects already has that name. */
+	const val PROJECT_NAME_TAKEN = "project_name_taken"
 	/** Upsert refused: a sibling group already has that name. Also on delete, when a child would collide. */
 	const val GROUP_NAME_TAKEN = "group_name_taken"
 	/** Upsert refused: the new parent is the group itself or one of its descendants. */

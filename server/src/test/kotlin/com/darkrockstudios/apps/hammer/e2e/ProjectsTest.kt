@@ -504,9 +504,9 @@ class ProjectsTest : EndToEndTest() {
 			assertEquals(HttpStatusCode.OK, repeat.status)
 			assertEquals(CreateProjectResponse(existingId, alreadyExisted = true), repeat.body())
 
-			val adopted = create(TestDataSet1.project1.name, ProjectId.randomUUID().id)
-			assertEquals(HttpStatusCode.OK, adopted.status)
-			assertEquals(CreateProjectResponse(existingId, alreadyExisted = true), adopted.body())
+			val sameName = create(TestDataSet1.project1.name, ProjectId.randomUUID().id)
+			assertEquals(HttpStatusCode.Conflict, sameName.status)
+			assertEquals(ApiErrorCode.PROJECT_NAME_TAKEN, sameName.body<HttpResponseError>().errorCode)
 
 			val tombstoned = create("Resurrected", preDeletedProject1.toString())
 			assertEquals(HttpStatusCode.Conflict, tombstoned.status)

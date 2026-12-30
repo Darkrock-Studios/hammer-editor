@@ -32,7 +32,12 @@ class ProjectAttributeSyncPhase(
 ) {
 	private val placer = LocalProjectPlacer(projectsRepository, strRes)
 
-	/** Returns the projects left unsettled because one of their actions failed. */
+	/**
+	 * The projects left with an action that failed. [renames] are those of them whose name on the
+	 * server is still the old one.
+	 */
+	class Unsettled(val projects: Set<ProjectId>, val renames: Set<ProjectId>)
+
 	suspend fun reconcile(
 		syncId: String,
 		serverProjects: Collection<ApiProjectDefinition>,
@@ -42,7 +47,7 @@ class ProjectAttributeSyncPhase(
 		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit,
-	): Set<ProjectId> {
+	): Unsettled {
 		val tree = projectsRepository.getProjectTree()
 		val plans = reconcileProjectAttributes(
 			local = tree.projects,
@@ -55,6 +60,7 @@ class ProjectAttributeSyncPhase(
 
 		val current = mutableMapOf<ProjectId, ProjectDef>()
 		val failed = mutableSetOf<ProjectId>()
+		val failedServerRenames = mutableSetOf<ProjectId>()
 
 		// Recorded as each project finishes: a dead session later in the pass must not drop what the server took.
 		fun settle(plan: ProjectReconciliation) {
@@ -66,6 +72,8 @@ class ProjectAttributeSyncPhase(
 			plan.actions.forEach { action ->
 				val ok = when (action) {
 					is ProjectAttributeAction.RenameOnServer -> renameOnServer(id, action.name, syncId, onLog, onUnauthorized)
+						.also { renamed -> if (!renamed) failedServerRenames += id }
+
 					is ProjectAttributeAction.RenameLocally -> renameLocally(plan.local, action.name, onLog)
 						?.also { current[id] = it } != null
 
@@ -97,7 +105,7 @@ class ProjectAttributeSyncPhase(
 			}
 			if (plan.actions.any { it.isMove() }) settle(plan)
 		}
-		return failed
+		return Unsettled(failed, failedServerRenames)
 	}
 
 	private suspend fun renameOnServer(

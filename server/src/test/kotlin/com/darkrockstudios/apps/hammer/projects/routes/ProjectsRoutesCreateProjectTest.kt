@@ -12,6 +12,7 @@ import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.NotMemberException
 import com.darkrockstudios.apps.hammer.project.ProjectDeletedException
 import com.darkrockstudios.apps.hammer.project.ProjectIdTakenException
+import com.darkrockstudios.apps.hammer.project.ProjectNameTaken
 import com.darkrockstudios.apps.hammer.projects.ProjectsRepository.ProjectCreatedResult
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import io.ktor.client.request.*
@@ -193,6 +194,18 @@ class ProjectsRoutesCreateProjectTest : ProjectsRoutesBaseTest() {
 			assertEquals(HttpStatusCode.Conflict, status)
 			val error = Json.decodeFromString<HttpResponseError>(bodyAsText())
 			assertEquals(ApiErrorCode.PROJECT_ID_TAKEN, error.errorCode)
+		}
+	}
+
+	@Test
+	fun `Projects - Create Project - Failure - Name taken`() = testApplication {
+		stubResult(SResult.failure(ProjectNameTaken(projectName)))
+		authorize()
+
+		postCreate().apply {
+			assertEquals(HttpStatusCode.Conflict, status)
+			val error = Json.decodeFromString<HttpResponseError>(bodyAsText())
+			assertEquals(ApiErrorCode.PROJECT_NAME_TAKEN, error.errorCode)
 		}
 	}
 

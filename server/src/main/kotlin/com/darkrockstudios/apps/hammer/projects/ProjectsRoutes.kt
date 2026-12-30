@@ -145,6 +145,7 @@ internal suspend fun ApplicationCall.respondSyncFailure(exception: Throwable?) {
 
 		is ProjectDeletedException -> respondConflict(ERR_KEY_PROJECT_CREATE_DELETED, ApiErrorCode.PROJECT_DELETED)
 		is ProjectIdTakenException -> respondConflict(ERR_KEY_PROJECT_CREATE_ID_TAKEN, ApiErrorCode.PROJECT_ID_TAKEN)
+		is ProjectNameTaken -> respondConflict(ERR_KEY_PROJECT_NAME_TAKEN, ApiErrorCode.PROJECT_NAME_TAKEN)
 		is NotMemberException -> respondForbidden(ERR_KEY_NOT_MEMBER, ApiErrorCode.NOT_MEMBER)
 		is NotOwnerException -> respondForbidden(ERR_KEY_NOT_OWNER, ApiErrorCode.NOT_OWNER)
 		is ProjectSyncInProgressException ->
