@@ -73,6 +73,7 @@ kotlin {
 
 				api(libs.decompose)
 				api(libs.napier)
+				implementation(libs.kermit)
 				api(libs.coroutines.core)
 				api(project.dependencies.platform(libs.koin.bom.get()))
 				api(libs.koin.core)
