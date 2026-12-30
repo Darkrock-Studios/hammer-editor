@@ -119,7 +119,7 @@ class EntityDeleteOperationTest : BaseTest() {
 	fun `An uploaded new entity deleted since is deleted when the server still holds this device's copy`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val journalFile = createJournal(projectDef, uploadedThenDeleted)
-		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any(), any()) } returns
 			Result.failure(EntityNotModifiedException(12))
 
 		val data = deleteUploadedThenDeleted(projectDef, journalFile)
@@ -133,7 +133,7 @@ class EntityDeleteOperationTest : BaseTest() {
 	fun `An uploaded new entity deleted since that the server no longer holds needs no delete`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val journalFile = createJournal(projectDef, uploadedThenDeleted)
-		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any(), any()) } returns
 			Result.failure(EntityNotFoundException(12))
 
 		val data = deleteUploadedThenDeleted(projectDef, journalFile)
@@ -148,7 +148,7 @@ class EntityDeleteOperationTest : BaseTest() {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val journalFile = createJournal(projectDef, uploadedThenDeleted)
 		val theirs = ApiProjectEntity.NoteEntity(id = 12, content = "Theirs", created = Instant.fromEpochSeconds(0))
-		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any(), any()) } returns
 			Result.success(LoadEntityResponse(theirs))
 
 		val data = deleteUploadedThenDeleted(projectDef, journalFile)
@@ -166,7 +166,7 @@ class EntityDeleteOperationTest : BaseTest() {
 	fun `An uploaded new entity deleted since stops the sync when the server can't be asked about it`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val journalFile = createJournal(projectDef, uploadedThenDeleted)
-		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 12, "uploaded-12", any(), any()) } returns
 			Result.failure(IOException("offline"))
 
 		assertFailsWith<IOException> { deleteUploadedThenDeleted(projectDef, journalFile) }

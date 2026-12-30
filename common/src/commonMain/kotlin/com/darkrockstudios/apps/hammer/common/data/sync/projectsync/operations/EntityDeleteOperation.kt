@@ -85,7 +85,8 @@ class EntityDeleteOperation(
 	 * the server can't be asked: the next sync would no longer have the hash to check with.
 	 */
 	private suspend fun serverCopyOf(id: Int, uploadedHash: String, syncId: String): ServerCopy {
-		val result = serverProjectApi.downloadEntity(projectDef.id, id, uploadedHash, syncId)
+		// Without the bag hash: a note whose bag alone changed elsewhere is still ours.
+		val result = serverProjectApi.downloadEntity(projectDef.id, id, uploadedHash, syncId = syncId)
 		return when (val error = result.exceptionOrNull()) {
 			null -> if (result.getOrThrow().entity.hash() == uploadedHash) ServerCopy.OURS else ServerCopy.OTHERS
 			is EntityNotModifiedException -> ServerCopy.OURS

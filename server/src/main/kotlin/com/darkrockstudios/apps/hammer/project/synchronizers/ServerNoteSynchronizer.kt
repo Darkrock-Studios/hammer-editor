@@ -20,7 +20,8 @@ class ServerNoteSynchronizer(
 		stored: ApiProjectEntity.NoteEntity?,
 		incoming: ApiProjectEntity.NoteEntity,
 	): ApiProjectEntity.NoteEntity {
-		val storedBag = stored?.props
+		// Another device can upload its own new note over one with the same id. Only the same note has the same creation time.
+		val storedBag = stored?.takeIf { it.created == incoming.created }?.props
 		return if (storedBag.isNullOrEmpty()) {
 			incoming
 		} else {

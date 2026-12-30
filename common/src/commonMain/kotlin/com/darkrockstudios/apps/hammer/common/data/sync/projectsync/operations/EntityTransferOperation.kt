@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isFailure
@@ -255,7 +256,8 @@ class EntityTransferOperation(
 			projectId = projectDef.id,
 			entityId = id,
 			syncId = syncId,
-			localHash = localEntityHash
+			localHash = localEntityHash,
+			localBagHash = entitySynchronizers.getLocalBagHash(id),
 		)
 
 		return if (entityResponse.isSuccess) {
@@ -419,6 +421,9 @@ class EntityTransferOperation(
 	 * (e.g. a null field the client backfilled on store), push the enriched copy back so the server
 	 * converges — otherwise it re-sends the same entity on every sync. The hash just recorded as the
 	 * baseline is exactly what the server holds, so a lone client heals without a conflict.
+	 *
+	 * A note is also pushed when its merged bag has more than the server's, unless the server sent no
+	 * bag: it doesn't know about them and would drop the one pushed.
 	 */
 	private suspend fun healServerIfEnriched(
 		id: Int,
@@ -427,7 +432,10 @@ class EntityTransferOperation(
 		onLog: OnSyncLog,
 	) {
 		val localHash = entitySynchronizers.getLocalEntityHash(id) ?: return
-		if (localHash == serverEntity.hash()) return
+		val serverBag = (serverEntity as? ApiProjectEntity.NoteEntity)?.props
+		val bagMatches = serverBag == null ||
+			PropertyBagHasher.hash(serverBag) == entitySynchronizers.getLocalBagHash(id)
+		if (localHash == serverEntity.hash() && bagMatches) return
 
 		Napier.d("Healing server entity $id: local copy is enriched beyond the server's")
 		suspend fun abortOnConflict(entity: ApiProjectEntity): Unit = throw HealConflictException(entity.id)

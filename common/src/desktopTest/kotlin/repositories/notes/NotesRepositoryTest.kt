@@ -52,6 +52,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class NotesRepositoryTest : BaseTest() {
@@ -565,6 +566,21 @@ class NotesRepositoryTest : BaseTest() {
 		assertEquals(storedNote(12), repo.findNoteForId(12))
 		coVerify(exactly = 1) { syncJournal.recordBagChange() }
 		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `storeSynced over another note with its id takes only the incoming bag`() = runTest {
+		val repo = createLoadedRepository()
+		repo.setProperty(12, "board", "place:0a1b2c3d", "1,2,0")
+		val held = repo.findNoteForId(12)!!
+		val otherNote = held.copy(created = held.created + 1.seconds, content = "Another note")
+		val incoming: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
+
+		repo.storeSynced(otherNote, incoming)
+		assertEquals(otherNote.copy(props = incoming), storedNote(12))
+
+		repo.storeSynced(held, incoming = null)
+		assertEquals(emptyMap(), storedNote(12).props)
 	}
 
 	@Test

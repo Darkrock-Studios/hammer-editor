@@ -257,7 +257,8 @@ class IdConflictResolutionOperation(
 		if (id in serverSyncData.deletedIds) return ServerCopy.Other
 		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id)
 			?: return ServerCopy.Other
-		val result = serverProjectApi.downloadEntity(projectDef.id, id, hash, serverSyncData.syncId)
+		// Without the bag hash: a note whose bag alone differs is still ours.
+		val result = serverProjectApi.downloadEntity(projectDef.id, id, hash, syncId = serverSyncData.syncId)
 		return when (val error = result.exceptionOrNull()) {
 			null -> {
 				val serverHash = result.getOrThrow().entity.hash()

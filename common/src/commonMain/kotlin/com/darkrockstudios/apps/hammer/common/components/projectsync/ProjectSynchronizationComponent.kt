@@ -318,6 +318,7 @@ class ProjectSynchronizationComponent(
 			created = local.created,
 			content = local.content,
 			tags = local.tags,
+			props = local.props,
 		)
 
 		withContext(mainDispatcher) {

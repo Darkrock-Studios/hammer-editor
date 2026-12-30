@@ -175,13 +175,17 @@ class NotesRepository(
 		CResult.success(Unit)
 	}
 
-	/** Sync only. Stores [note] with [incoming] merged into its stored bag, and records nothing as changed. */
+	/**
+	 * Sync only. Stores [note] with [incoming] merged into its stored bag, and records nothing as changed.
+	 * A stored note with another creation time is a different note under the same id, so its bag is dropped.
+	 */
 	suspend fun storeSynced(note: NoteContent, incoming: PropertyBag?) = mutex.withLock {
 		val stored = notesDatasource.findNote(note.id)
+		val storedBag = stored.note?.takeIf { it.created == note.created }?.props.orEmpty()
 		saveNote(
 			note.copy(
 				tags = cleanTags(note.tags),
-				props = mergeBags(stored.note?.props.orEmpty(), incoming.orEmpty()),
+				props = mergeBags(storedBag, incoming.orEmpty()),
 			),
 			replacing = stored,
 		)

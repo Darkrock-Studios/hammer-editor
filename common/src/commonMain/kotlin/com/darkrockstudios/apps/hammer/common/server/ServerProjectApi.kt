@@ -159,6 +159,7 @@ class ServerProjectApi(
 		projectId: ProjectId,
 		entityId: Int,
 		localHash: String?,
+		localBagHash: String? = null,
 		syncId: String
 	): Result<LoadEntityResponse> {
 		return get(
@@ -192,6 +193,9 @@ class ServerProjectApi(
 					append(HEADER_SYNC_ID, syncId)
 					if (localHash != null) {
 						append(HEADER_ENTITY_HASH, localHash)
+					}
+					if (localBagHash != null) {
+						append(HEADER_ENTITY_BAG_HASH, localBagHash)
 					}
 				}
 			}

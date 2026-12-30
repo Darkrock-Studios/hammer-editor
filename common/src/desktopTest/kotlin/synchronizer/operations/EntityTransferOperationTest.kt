@@ -12,6 +12,9 @@ import com.darkrockstudios.apps.hammer.base.http.DeleteIdsResponse
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.LoadEntityResponse
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
@@ -119,6 +122,7 @@ class EntityTransferOperationTest : BaseTest() {
 				any(),
 				4,
 				any(),
+				any(),
 				any()
 			)
 		} returns Result.success(
@@ -132,6 +136,7 @@ class EntityTransferOperationTest : BaseTest() {
 			serverProjectApi.downloadEntity(
 				any(),
 				11,
+				any(),
 				any(),
 				any()
 			)
@@ -198,8 +203,8 @@ class EntityTransferOperationTest : BaseTest() {
 			)
 		}
 
-		coVerify { serverProjectApi.downloadEntity(any(), 4, any(), any()) }
-		coVerify { serverProjectApi.downloadEntity(any(), 11, any(), any()) }
+		coVerify { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) }
+		coVerify { serverProjectApi.downloadEntity(any(), 11, any(), any(), any()) }
 
 		// The downloaded entities are actually persisted locally.
 		val stored = mutableListOf<ApiProjectEntity.SceneEntity>()
@@ -256,7 +261,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - server reports not modified, transfer still succeeds`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(EntityNotModifiedException(4))
 
 		val result = op.run(singleDownloadState(4))
@@ -271,7 +276,7 @@ class EntityTransferOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(4) } returns "local-hash-4"
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, "local-hash-4", any())
+			serverProjectApi.downloadEntity(any(), 4, "local-hash-4", any(), any())
 		} returns Result.failure(EntityNotModifiedException(4))
 
 		val result = op.run(singleDownloadState(4))
@@ -286,7 +291,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - not modified without a local entity records nothing`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, null, any())
+			serverProjectApi.downloadEntity(any(), 4, null, any(), any())
 		} returns Result.failure(EntityNotModifiedException(4))
 
 		op.run(singleDownloadState(4))
@@ -300,7 +305,7 @@ class EntityTransferOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } returns true
 		coEvery { mockSynchronizers.sceneSynchronizer.getEntityHash(4) } returns "local-hash-4"
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(EntityNotModifiedException(4))
 		coEvery {
 			mockSynchronizers.sceneSynchronizer.uploadEntity(2, any(), any(), any(), any(), any(), any(), any())
@@ -337,7 +342,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - entity missing from server and client is deleted remotely`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(EntityNotFoundException(4))
 		coEvery { serverProjectApi.deleteId(any(), 4, any()) } returns
 			Result.success(DeleteIdsResponse(deleted = true))
@@ -353,7 +358,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - a failed store logs an error but does not record a synced hash`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
@@ -384,7 +389,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - a failed store marks the transfer unsuccessful`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
@@ -405,8 +410,124 @@ class EntityTransferOperationTest : BaseTest() {
 		)
 	}
 
+	private val redBag: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
+	private val redAndPlacedBag: PropertyBag =
+		mapOf("board" to redBag.getValue("board") + ("place:0a1b2c3d" to PropertyEntry("1,2,0", at = 2)))
+
+	/** Serves note 4 with [serverBag] to a device whose copy, once stored, has the same text and [localBag]. */
+	private fun serveNote(serverBag: PropertyBag?, localBag: PropertyBag): ApiProjectEntity.NoteEntity {
+		val note = ApiProjectEntity.NoteEntity(
+			id = 4,
+			content = "text",
+			created = Instant.fromEpochSeconds(1),
+			props = serverBag,
+		)
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+			Result.success(LoadEntityResponse(note))
+		mockSynchronizers.noteSynchronizer.let { notes ->
+			coEvery { notes.ownsEntity(4) } returns true
+			coEvery { notes.getEntityHash(4) } returns note.hash()
+			coEvery { notes.getBagHash(4) } returns PropertyBagHasher.hash(localBag)
+			coEvery { notes.storeEntity(any(), any(), any()) } returns true
+			coEvery { notes.uploadEntity(4, any(), any(), any(), any(), any(), any(), any()) } returns true
+		}
+		return note
+	}
+
+	private fun verifyNoteUploads(count: Int, originalHash: String? = null) = coVerify(exactly = count) {
+		mockSynchronizers.noteSynchronizer.uploadEntity(
+			4, any(), originalHash ?: any(), any(), any(), false, any(), any()
+		)
+	}
+
+	@Test
+	fun `a download sends the local bag hash`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redBag)
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 1) {
+			serverProjectApi.downloadEntity(any(), 4, note.hash(), PropertyBagHasher.hash(redBag), "sync-id")
+		}
+	}
+
+	@Test
+	fun `a downloaded note is pushed back when the local bag has more`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redAndPlacedBag)
+
+		op.run(singleDownloadState(4))
+
+		verifyNoteUploads(1, originalHash = note.hash())
+	}
+
+	@Test
+	fun `a downloaded note is not pushed back when the bags match`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redBag, localBag = redBag)
+
+		op.run(singleDownloadState(4))
+
+		verifyNoteUploads(0)
+	}
+
+	@Test
+	fun `a downloaded note is not pushed back when the server sent no bag`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = null, localBag = redBag)
+
+		op.run(singleDownloadState(4))
+
+		verifyNoteUploads(0)
+	}
+
+	@Test
+	fun `a failed push of a bag leaves the server's hash as the baseline and the sync successful`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redAndPlacedBag)
+		coEvery {
+			mockSynchronizers.noteSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any(), any())
+		} returns false
+
+		val result = op.run(singleDownloadState(4))
+
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		verifyNoteUploads(1)
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(any(), any()) }
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+	}
+
+	@Test
+	fun `a conflicting push of a bag asks nothing and leaves the server's hash as the baseline`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redAndPlacedBag)
+		coEvery {
+			mockSynchronizers.noteSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any(), any())
+		} coAnswers {
+			arg<EntityConflictHandler<ApiProjectEntity.NoteEntity>>(3).invoke(note)
+			true
+		}
+		val shownToUser = mutableListOf<ApiProjectEntity>()
+
+		val result = op.execute(
+			state = singleDownloadState(4),
+			onProgress = { _, _ -> },
+			onLog = {},
+			onConflict = { shownToUser += it },
+			onComplete = {},
+		)
+
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		verifyNoteUploads(1)
+		assertEquals(emptyList(), shownToUser)
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+	}
+
 	private fun serveScene(sceneId: Int) {
-		coEvery { serverProjectApi.downloadEntity(any(), sceneId, any(), any()) } returns Result.success(
+		coEvery { serverProjectApi.downloadEntity(any(), sceneId, any(), any(), any()) } returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns sceneId
 				every { type } returns ApiProjectEntity.Type.SCENE
@@ -453,7 +574,7 @@ class EntityTransferOperationTest : BaseTest() {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		// Requested id 4, but a hostile server answers with a forged entity carrying id 7.
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 7
@@ -487,7 +608,7 @@ class EntityTransferOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		// ...but the server steers the same id into a Note, attempting a type confusion.
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.NoteEntity> {
 				every { id } returns 4
@@ -519,7 +640,7 @@ class EntityTransferOperationTest : BaseTest() {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		// No synchronizer owns id 4 (findEntityType == null), so the type check must allow it.
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
@@ -545,7 +666,7 @@ class EntityTransferOperationTest : BaseTest() {
 		// Client owns id 4 as a Scene and the server agrees on both id and type.
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
@@ -568,7 +689,7 @@ class EntityTransferOperationTest : BaseTest() {
 	@Test
 	fun `download - a stored scene marks the statistics stale`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
 				every { type } returns ApiProjectEntity.Type.SCENE
@@ -585,7 +706,7 @@ class EntityTransferOperationTest : BaseTest() {
 	@Test
 	fun `download - a stored note marks the statistics stale`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.NoteEntity> {
 				every { id } returns 4
 				every { type } returns ApiProjectEntity.Type.NOTE
@@ -602,7 +723,7 @@ class EntityTransferOperationTest : BaseTest() {
 	@Test
 	fun `download - a stored timeline event marks the statistics stale`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.TimelineEventEntity> {
 				every { id } returns 4
 				every { type } returns ApiProjectEntity.Type.TIMELINE_EVENT
@@ -619,7 +740,7 @@ class EntityTransferOperationTest : BaseTest() {
 	@Test
 	fun `download - the mark is saved before the scene is stored, so a cancel between keeps it`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
-		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any()) } returns Result.success(
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
 				every { type } returns ApiProjectEntity.Type.SCENE
@@ -675,7 +796,7 @@ class EntityTransferOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
 		coEvery { mockSynchronizers.sceneSynchronizer.hasUnsavedEdits(4) } returns true
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.success(
 			LoadEntityResponse(mockk<ApiProjectEntity.SceneEntity> {
 				every { id } returns 4
@@ -704,7 +825,7 @@ class EntityTransferOperationTest : BaseTest() {
 		} returns true
 
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(EntityNotFoundException(4))
 
 		val result = op.run(singleDownloadState(4))
@@ -721,7 +842,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - a generic server failure marks the transfer unsuccessful`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(RuntimeException("network down"))
 
 		val result = op.run(singleDownloadState(4))
@@ -734,7 +855,7 @@ class EntityTransferOperationTest : BaseTest() {
 	fun `download - a sync session the server no longer has stops the transfer`() = runTest {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(
 			HttpFailureException(
 				HttpStatusCode.BadRequest,
@@ -781,7 +902,7 @@ class EntityTransferOperationTest : BaseTest() {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		// Missing from both server and client, so it's cleaned up remotely — but the delete fails.
 		coEvery {
-			serverProjectApi.downloadEntity(any(), 4, any(), any())
+			serverProjectApi.downloadEntity(any(), 4, any(), any(), any())
 		} returns Result.failure(EntityNotFoundException(4))
 		coEvery { serverProjectApi.deleteId(any(), 4, any()) } returns
 			Result.failure(RuntimeException("delete rejected"))

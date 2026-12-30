@@ -168,6 +168,23 @@ class ServerNoteSynchronizerTest :
 	}
 
 	@Test
+	fun `a note saved over another note with its id takes only its own bag`() = runTest {
+		val otherNote = createExistingEntity().copy(
+			created = Instant.fromEpochSeconds(456),
+			props = mapOf("board" to mapOf("place:0a1b2c3d" to PropertyEntry("1,2,0", at = 9))),
+		)
+		mockStored(otherNote)
+
+		for (bag in listOf(color("blue", at = 2), null)) {
+			val note = createNewEntity().copy(props = bag)
+
+			assertTrue(isSuccess(save(note, originalHash = null)))
+
+			assertEquals(note, savedEntity.captured)
+		}
+	}
+
+	@Test
 	fun `matching content with a stale baseline is not a conflict`() = runTest {
 		mockStored(createNewEntity().copy(props = color("red", at = 1)))
 

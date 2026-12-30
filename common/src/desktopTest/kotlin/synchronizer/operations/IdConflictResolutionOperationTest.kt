@@ -67,7 +67,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		strRes = TestStrRes()
 		mockSynchronizers = MockSynchronizers(false)
 		mockSynchronizers.synchronizers.forEach { coEvery { it.getEntityHash(any()) } returns "local-hash" }
-		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } answers {
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any(), any()) } answers {
 			Result.failure(EntityNotFoundException(secondArg()))
 		}
 	}
@@ -340,7 +340,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(any(), any()) } returns emptySet()
 		coEvery { mockSynchronizers.noteSynchronizer.createEntityForId(10) } returns
 			ApiProjectEntity.NoteEntity(id = 10, content = "", created = Instant.fromEpochSeconds(0))
-		coEvery { serverProjectApi.downloadEntity(any(), 10, "uploaded-10", "sync-id") } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 10, "uploaded-10", any(), "sync-id") } returns
 			Result.failure(EntityNotModifiedException(10))
 
 		val clientData = ProjectSynchronizationData(
@@ -364,7 +364,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		stubNobodyOwns()
 		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
-		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), any(), any(), any(), any()) } returns
 			Result.failure(HttpFailureException(HttpStatusCode.InternalServerError, HttpResponseError("", "")))
 
 		assertFailsWith<HttpFailureException> { runResolution(op, newIdsData(11), serverLastId = 11) }
@@ -380,7 +380,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
 		coEvery { mockSynchronizers.noteSynchronizer.reIdEntity(11, 12) } returns emptySet()
 		val unreadable = HttpResponseError("", "", errorCode = ApiErrorCode.ENTITY_UNREADABLE)
-		coEvery { serverProjectApi.downloadEntity(any(), 11, any(), any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 11, any(), any(), any()) } returns
 			Result.failure(HttpFailureException(HttpStatusCode.InternalServerError, unreadable))
 
 		val data = runResolution(op, newIdsData(11), serverLastId = 11)
@@ -396,7 +396,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		val note = ApiProjectEntity.NoteEntity(id = 11, content = "Edited", created = Instant.fromEpochSeconds(0))
 		coEvery { mockSynchronizers.noteSynchronizer.ownsEntity(11) } returns true
 		coEvery { mockSynchronizers.noteSynchronizer.getEntityHash(11) } returns note.hash()
-		coEvery { serverProjectApi.downloadEntity(any(), 11, "first-upload", any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 11, "first-upload", any(), any()) } returns
 			Result.success(LoadEntityResponse(note))
 		val clientData = newIdsData(11).copy(syncedHashes = mapOf(11 to "first-upload"))
 
@@ -424,7 +424,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 				content = "",
 				references = references,
 			)
-			coEvery { serverProjectApi.downloadEntity(any(), id, any(), any()) } returns
+			coEvery { serverProjectApi.downloadEntity(any(), id, any(), any(), any()) } returns
 				Result.failure(EntityNotModifiedException(id))
 		}
 		val clientData = newIdsData(10, 11, 12, 13)
@@ -451,7 +451,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 			content = "",
 			references = setOf(11),
 		)
-		coEvery { serverProjectApi.downloadEntity(any(), 12, any(), any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), 12, any(), any(), any()) } returns
 			Result.failure(EntityNotModifiedException(12))
 		val clientData = newIdsData(11, 12).copy(syncedHashes = mapOf(12 to "synced-12"))
 
@@ -464,7 +464,7 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 	private fun stubServerHoldsAnotherNote(id: Int) {
 		val note = ApiProjectEntity.NoteEntity(id = id, content = "Theirs", created = Instant.fromEpochSeconds(0))
-		coEvery { serverProjectApi.downloadEntity(any(), id, any(), any()) } returns
+		coEvery { serverProjectApi.downloadEntity(any(), id, any(), any(), any()) } returns
 			Result.success(LoadEntityResponse(note))
 	}
 

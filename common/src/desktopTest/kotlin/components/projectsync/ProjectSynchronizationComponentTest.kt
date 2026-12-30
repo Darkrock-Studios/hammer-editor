@@ -3,6 +3,7 @@ package components.projectsync
 import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.validate.ProjectNameValidator
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.common.data.ClientMessage
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaRepository
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryContainer
@@ -351,6 +352,28 @@ class ProjectSynchronizationComponentTest : ComponentTest() {
 		assertEquals("local content", conflict.clientEntity.content)
 		assertEquals(setOf("tag"), conflict.clientEntity.tags)
 		assertNotNull(comp.state.value.conflictTitle)
+	}
+
+	@Test
+	fun `the note conflict carries the local bag`() = runTest(mainTestDispatcher) {
+		val bag = mapOf("board" to mapOf("color" to PropertyEntry("teal", at = 1)))
+		coEvery { notesRepository.getNoteById(5) } returns NoteContainer(
+			NoteContent(id = 5, created = Instant.DISTANT_PAST, content = "local content", props = bag)
+		)
+		stubSync { callbacks ->
+			callbacks.onConflict(
+				ApiProjectEntity.NoteEntity(id = 5, content = "server content", created = Instant.DISTANT_PAST)
+			)
+			awaitCancellation()
+		}
+
+		val comp = newComponent()
+		context.resume()
+		comp.syncProject { }
+		advanceUntilIdle()
+
+		val conflict = assertIs<ProjectSynchronization.EntityConflict.NoteConflict>(comp.state.value.entityConflict)
+		assertEquals(bag, conflict.clientEntity.props)
 	}
 
 	@Test
