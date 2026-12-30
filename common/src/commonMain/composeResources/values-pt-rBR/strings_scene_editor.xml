@@ -65,11 +65,6 @@
 	<string name="scene_editor_metadata_references_scenes_label">Cenas</string>
 	<string name="scene_editor_metadata_references_add_button">+ Adicionar referência</string>
 	<string name="scene_editor_metadata_references_add_dialog_title">Adicionar referência</string>
-	<string name="scene_editor_metadata_references_add_dialog_done">Concluído</string>
-	<string name="scene_editor_metadata_references_add_dialog_search_characters">Pesquisar personagens…</string>
-	<string name="scene_editor_metadata_references_add_dialog_search_locations">Pesquisar locais…</string>
-	<string name="scene_editor_metadata_references_add_dialog_search_other">Pesquisar verbetes…</string>
-	<string name="scene_editor_metadata_references_add_dialog_empty">Nenhum verbete correspondente.</string>
 	<string name="scene_editor_metadata_tags_header">Etiquetas</string>
 	<string name="scene_editor_metadata_tags_empty">Ainda não há etiquetas</string>
 	<string name="scene_editor_metadata_tags_add_button">+ Adicionar etiqueta</string>

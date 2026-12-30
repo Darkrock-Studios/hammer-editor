@@ -1,13 +1,28 @@
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.arkivanov.decompose.Cancellation
+import com.arkivanov.decompose.value.MutableValue
 import com.arkivanov.decompose.value.Value
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
@@ -18,6 +33,9 @@ import com.darkrockstudios.apps.hammer.common.components.timeline.TimelinePlacem
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
+import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.scenemetadata.SceneMetadata
 import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
 import com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor.SceneMetadataPanelUi
 import com.darkrockstudios.apps.hammer.common.timeline.TIMELINE_PLACEMENTS_TAG
@@ -30,6 +48,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.junit.Rule
 import org.junit.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SceneMetadataPanelUiTest : BaseTest() {
@@ -56,6 +75,26 @@ class SceneMetadataPanelUiTest : BaseTest() {
 		return component
 	}
 
+	/** A component whose reference changes show in its state. */
+	private fun liveComponent(data: SceneMetadataPanel.State): SceneMetadataPanel {
+		val live = MutableValue(data)
+		fun change(transform: SceneMetadata.() -> SceneMetadata) {
+			live.value = live.value.copy(metadata = live.value.metadata.transform())
+		}
+		return mockk<SceneMetadataPanel>(relaxed = true).also { component ->
+			every { component.state } returns live
+			every { component.validateDraftName(any()) } returns true
+			every { component.addConfirmedReference(any()) } answers { change { withReferences(confirm = setOf(firstArg())) } }
+			every { component.dismissReference(any()) } answers { change { withReferences(dismiss = setOf(firstArg())) } }
+			every { component.restoreDismissedReference(any()) } answers { change { withReferences(clear = setOf(firstArg())) } }
+		}
+	}
+
+	private fun openPicker(component: SceneMetadataPanel) {
+		compose.setContent { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+	}
+
 	private val onMain = TimelinePlacementLink(eventId = 7, timelineName = "Main", label = "The evening")
 	private val onBefore = TimelinePlacementLink(
 		eventId = 12,
@@ -69,12 +108,23 @@ class SceneMetadataPanelUiTest : BaseTest() {
 		confirmedRefs: List<EntryDef> = emptyList(),
 		dismissedRefs: List<EntryDef> = emptyList(),
 		timelines: List<TimelinePlacementLink> = emptyList(),
+		entryChoices: List<CatalogItem> = emptyList(),
 	) = SceneMetadataPanel.State(
 		sceneItem = SceneItem(projectDef, SceneItem.Type.Scene, id = 1, name = "Tea Party", order = 0),
 		confirmedRefs = confirmedRefs,
 		dismissedRefs = dismissedRefs,
 		timelines = timelines,
+		entryChoices = entryChoices,
+		metadata = SceneMetadata(
+			confirmedReferences = confirmedRefs.map { it.id }.toSet(),
+			dismissedReferences = dismissedRefs.map { it.id }.toSet(),
+		),
 	)
+
+	private fun choice(def: EntryDef) = CatalogItem(CatalogKind.Entry, def.id, def.name, entryType = def.type)
+
+	/** The picker's row for [def]; its chip in the panel behind has no checkbox. */
+	private fun pickerRow(def: EntryDef) = compose.onNode(isToggleable() and hasText(def.name))
 
 	@Test
 	fun `Confirmed references render under their bucket labels`() {
@@ -160,5 +210,118 @@ class SceneMetadataPanelUiTest : BaseTest() {
 
 		verify(exactly = 1) { component.showTimelinePlacement(onBefore) }
 		verify(exactly = 0) { component.showTimelinePlacement(onMain) }
+	}
+
+	@Test
+	fun `Adding a reference lists every entry before anything is typed`() {
+		val component = componentSetup(
+			state(confirmedRefs = listOf(alice), entryChoices = listOf(alice, cheshireCat, wonderland).map(::choice))
+		)
+		compose.setContent { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+
+		pickerRow(alice).assertIsDisplayed().assertIsOn()
+		pickerRow(cheshireCat).assertIsDisplayed().assertIsOff()
+		pickerRow(wonderland).assertIsDisplayed().assertIsOff()
+	}
+
+	@Test
+	fun `Several entries can be ticked without the picker closing`() {
+		val component = componentSetup(state(entryChoices = listOf(alice, cheshireCat, wonderland).map(::choice)))
+		compose.setContent { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+
+		pickerRow(alice).performClick()
+		pickerRow(wonderland).performClick()
+
+		verify(exactly = 1) { component.addConfirmedReference(alice.id) }
+		verify(exactly = 1) { component.addConfirmedReference(wonderland.id) }
+		pickerRow(cheshireCat).assertIsDisplayed()
+	}
+
+	@Test
+	fun `Unticking a reference in the picker dismisses it`() {
+		val component = componentSetup(
+			state(confirmedRefs = listOf(alice, wonderland), entryChoices = listOf(alice, wonderland).map(::choice))
+		)
+		compose.setContent { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+
+		pickerRow(alice).performClick()
+
+		verify(exactly = 1) { component.dismissReference(alice.id) }
+		verify(exactly = 0) { component.dismissReference(wonderland.id) }
+		verify(exactly = 0) { component.addConfirmedReference(any()) }
+	}
+
+	@Test
+	fun `Undoing a tick leaves no trace of the entry`() {
+		val component = liveComponent(state(entryChoices = listOf(alice, cheshireCat).map(::choice)))
+		openPicker(component)
+
+		pickerRow(alice).performClick()
+		pickerRow(alice).assertIsOn().performClick()
+
+		pickerRow(alice).assertIsOff()
+		assertEquals(SceneMetadata(), component.state.value.metadata)
+	}
+
+	@Test
+	fun `Undoing a tick on a dismissed entry dismisses it again`() {
+		val component = liveComponent(state(dismissedRefs = listOf(alice), entryChoices = listOf(choice(alice))))
+		openPicker(component)
+
+		pickerRow(alice).performClick()
+		pickerRow(alice).assertIsOn().performClick()
+
+		assertEquals(SceneMetadata(dismissedReferences = setOf(alice.id)), component.state.value.metadata)
+	}
+
+	@Test
+	fun `Enter adds the first match, and nothing once the search is clear`() {
+		val component = liveComponent(state(entryChoices = listOf(alice, cheshireCat, wonderland).map(::choice)))
+		openPicker(component)
+		val search = compose.onNode(hasSetTextAction() and isFocused())
+
+		search.performTextInput("wonder")
+		search.performImeAction()
+		compose.waitForIdle()
+		search.performImeAction()
+		compose.waitForIdle()
+
+		assertEquals(setOf(wonderland.id), component.state.value.metadata.confirmedReferences)
+	}
+
+	@Test
+	fun `Undoing a tick still leaves no trace after the composition is recreated`() {
+		val component = liveComponent(state(entryChoices = listOf(alice, cheshireCat).map(::choice)))
+		var shown by mutableStateOf(true)
+		compose.setContent {
+			val holder = rememberSaveableStateHolder()
+			if (shown) {
+				holder.SaveableStateProvider("panel") { SceneMetadataPanelUi(component = component, closeMetadata = {}) }
+			}
+		}
+		compose.onNodeWithText("+ Add reference", ignoreCase = true).performScrollTo().performClick()
+		pickerRow(alice).performClick()
+
+		shown = false
+		compose.waitForIdle()
+		shown = true
+		compose.waitForIdle()
+		pickerRow(alice).assertIsOn().performClick()
+
+		assertEquals(SceneMetadata(), component.state.value.metadata)
+	}
+
+	@Test
+	fun `Every entry can be scrolled to, however many there are`() {
+		val entries = (1..150).map { EntryDef(projectDef, id = it, type = EntryType.PERSON, name = "Person ${it.toString().padStart(3, '0')}") }
+		openPicker(liveComponent(state(entryChoices = entries.map(::choice))))
+
+		compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Person 150"))
+
+		pickerRow(entries.last()).assertIsDisplayed()
 	}
 }
