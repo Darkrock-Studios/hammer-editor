@@ -28,11 +28,16 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.peanuuutz.tomlkt.Toml
+import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.Path
+import okio.Sink
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.BeforeEach
@@ -69,8 +74,8 @@ class NotesRepositoryTest : BaseTest() {
 		setupKoin()
 	}
 
-	private fun createRepository(): NotesRepository {
-		datasource = NotesDatasource(projectDef, ffs, toml)
+	private fun createRepository(fileSystem: FileSystem = ffs): NotesRepository {
+		datasource = NotesDatasource(projectDef, fileSystem, toml)
 		return NotesRepository(projectDef, idAllocator, syncJournal, datasource)
 	}
 
@@ -314,11 +319,11 @@ class NotesRepositoryTest : BaseTest() {
 	}
 
 	/** A loaded repository whose journal accepts bag changes and records nothing else. */
-	private fun TestScope.createLoadedRepository(): NotesRepository {
+	private fun TestScope.createLoadedRepository(fileSystem: FileSystem = ffs): NotesRepository {
 		createProject(ffs, PROJECT_2_NAME)
 		coEvery { syncJournal.recordBagChange() } just Runs
 		coEvery { syncJournal.recordsChanges() } returns false
-		return createRepository().also { advanceUntilIdle() }
+		return createRepository(fileSystem).also { advanceUntilIdle() }
 	}
 
 	private fun storedNote(id: Int): NoteContent = ffs.readToml<NoteContainer>(datasource.getNotePath(id).toOkioPath(), toml).note
@@ -470,6 +475,55 @@ class NotesRepositoryTest : BaseTest() {
 		assertTrue(isSuccess(repo.setProperty(12, "board", "a", null)))
 
 		assertEquals(mapOf("a" to null, "b" to half, "c" to half), storedNote(12).values())
+	}
+
+	@Test
+	fun `a bag change whose caller is cancelled during the write is still recorded`() = runTest {
+		var onWrite: () -> Unit = {}
+		val repo = createLoadedRepository(object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink = super.sink(file, mustCreate).also { onWrite() }
+		})
+		val caller = launch(start = CoroutineStart.LAZY) { repo.setProperty(12, "board", "color", "teal") }
+		onWrite = { caller.cancel() }
+
+		caller.join()
+
+		assertTrue(caller.isCancelled)
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(12).values())
+		assertEquals(storedNote(12), repo.findNoteForId(12))
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
+	}
+
+	@Test
+	fun `saving a note with no file of its own searches the folder once`() = runTest {
+		var searches = 0
+		val repo = createLoadedRepository(object : ForwardingFileSystem(ffs) {
+			override fun listRecursively(dir: Path, followSymlinks: Boolean): Sequence<Path> {
+				searches++
+				return super.listRecursively(dir, followSymlinks)
+			}
+		})
+		searches = 0
+
+		repo.storeSynced(NoteContent(id = 40, created = Instant.fromEpochSeconds(1), content = "New here"), incoming = null)
+		assertEquals(1, searches)
+
+		repo.updateNote(NoteContent(id = 41, created = Instant.fromEpochSeconds(1), content = "Also new"), markForSync = false)
+		assertEquals(2, searches)
+	}
+
+	@Test
+	fun `a note in a misnamed file keeps its bag and moves to its own file`() = runTest {
+		val repo = createLoadedRepository()
+		val misnamed = datasource.getNotePath(77).toOkioPath()
+		repo.setProperty(12, "board", "color", "teal")
+		ffs.atomicMove(datasource.getNotePath(12).toOkioPath(), misnamed)
+
+		repo.updateNote(repo.findNoteForId(12)!!.copy(content = "Edited", props = emptyMap()), markForSync = false)
+
+		assertFalse(ffs.exists(misnamed))
+		assertEquals("Edited", storedNote(12).content)
+		assertEquals(mapOf<String, String?>("color" to "teal"), storedNote(12).values())
 	}
 
 	@Test

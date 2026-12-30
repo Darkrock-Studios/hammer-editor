@@ -114,7 +114,7 @@ class NotesDatasourceTest : BaseTest() {
 		onDisk.storeNote(NoteContainer(note()))
 
 		assertEquals(listOf(NoteContainer(note())), onDisk.loadNotes())
-		assertEquals(note(), onDisk.loadNote(5))
+		assertEquals(note(), onDisk.findNote(5).note)
 	}
 
 	@Test
@@ -136,6 +136,27 @@ class NotesDatasourceTest : BaseTest() {
 		datasource.storeNote(NoteContainer(note(props = emptyMap()).copy(content = "Text")))
 
 		assertFalse(noteText(5).contains("props"))
+	}
+
+	@Test
+	fun `a note without a bag is written in the format it always had`() = runTest {
+		datasource.storeNote(NoteContainer(note(props = emptyMap())))
+
+		val quotes = "\"\"\""
+		val expected = "\n" + """
+			[note]
+			id = 5
+			created = "1970-01-01T00:16:40Z"
+			content = $quotes
+			First line
+
+			Second [note.props] line$quotes
+			tags = [
+				"a",
+				"b"
+			]
+		""".trimIndent()
+		assertEquals(expected, noteText(5))
 	}
 
 	@Test

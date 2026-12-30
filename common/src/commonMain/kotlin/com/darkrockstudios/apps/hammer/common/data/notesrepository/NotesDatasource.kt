@@ -44,10 +44,14 @@ class NotesDatasource(
 			Napier.e("Skipping malformed note file: ${path.toHPath().path}", e)
 		}
 
-	suspend fun loadNote(id: Int): NoteContent? = withContext(ioDispatcher) {
+	/** The [note] with an id, null when it has none that can be read, and the [path] saving it replaces. */
+	class StoredNote internal constructor(val note: NoteContent?, internal val path: Path)
+
+	suspend fun findNote(id: Int): StoredNote = withContext(ioDispatcher) {
 		val path = findNotePath(id)
 		// The file named for an id can hold a note with another one.
-		if (fileSystem.exists(path)) loadNoteOrNull(path)?.note?.takeIf { it.id == id } else null
+		val note = if (fileSystem.exists(path)) loadNoteOrNull(path)?.note?.takeIf { it.id == id } else null
+		StoredNote(note, path)
 	}
 
 	suspend fun storeNote(newNote: NoteContainer) = withContext(ioDispatcher) {
@@ -60,9 +64,10 @@ class NotesDatasource(
 		fileSystem.delete(findNotePath(id), true)
 	}
 
-	suspend fun updateNote(noteContent: NoteContent) = withContext(ioDispatcher) {
+	/** Pass what [findNote] gave for the note as [replacing], if it has been looked up: finding it can read every note. */
+	suspend fun updateNote(noteContent: NoteContent, replacing: StoredNote? = null) = withContext(ioDispatcher) {
 		val path = getNotePath(noteContent.id).toOkioPath()
-		writeNote(path, NoteContainer(noteContent), movingFrom = findNotePath(noteContent.id))
+		writeNote(path, NoteContainer(noteContent), movingFrom = replacing?.path ?: findNotePath(noteContent.id))
 	}
 
 	suspend fun reIdNote(oldId: Int, newId: Int): NoteContent = withContext(ioDispatcher) {

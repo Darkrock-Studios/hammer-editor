@@ -16,6 +16,7 @@ import com.darkrockstudios.apps.hammer.common.data.tagindex.cleanTags
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import org.koin.core.scope.Scope
@@ -135,12 +137,13 @@ class NotesRepository(
 
 	/** Keeps the property bag the note has now: the one in [noteContent] may be out of date. */
 	suspend fun updateNote(noteContent: NoteContent, markForSync: Boolean = true) = mutex.withLock {
-		val current = notesDatasource.loadNote(noteContent.id)
+		val stored = notesDatasource.findNote(noteContent.id)
 		saveNote(
 			noteContent.copy(
 				tags = cleanTags(noteContent.tags),
-				props = current?.props ?: noteContent.props,
-			)
+				props = stored.note?.props ?: noteContent.props,
+			),
+			replacing = stored,
 		)
 
 		if (markForSync) {
@@ -151,7 +154,8 @@ class NotesRepository(
 
 	/** Sets one entry of [owner]'s section of the note's property bag. A null [value] removes it. */
 	suspend fun setProperty(noteId: Int, owner: String, key: String, value: String?): CResult<Unit> = mutex.withLock {
-		val note = notesDatasource.loadNote(noteId)
+		val stored = notesDatasource.findNote(noteId)
+		val note = stored.note
 			?: return@withLock CResult.failure(IllegalArgumentException("No note for id: $noteId"))
 
 		val props = note.props.with(owner, key, value, now = Clock.System.now().toEpochMilliseconds())
@@ -161,21 +165,25 @@ class NotesRepository(
 			return@withLock CResult.failure(PropertyLimitExceeded())
 		}
 
-		// Nothing but the bag may change: the note isn't marked dirty.
-		saveNote(note.copy(props = props))
-		syncJournal.recordBagChange()
-		_noteContentChangedFlow.emit(Unit)
+		// Once written, the change must be recorded even if the caller is cancelled, or no sync would send it.
+		withContext(NonCancellable) {
+			// Nothing but the bag may change: the note isn't marked dirty.
+			saveNote(note.copy(props = props), replacing = stored)
+			syncJournal.recordBagChange()
+			_noteContentChangedFlow.emit(Unit)
+		}
 		CResult.success(Unit)
 	}
 
 	/** Sync only. Stores [note] with [incoming] merged into its stored bag, and records nothing as changed. */
 	suspend fun storeSynced(note: NoteContent, incoming: PropertyBag?) = mutex.withLock {
-		val current = notesDatasource.loadNote(note.id)
+		val stored = notesDatasource.findNote(note.id)
 		saveNote(
 			note.copy(
 				tags = cleanTags(note.tags),
-				props = mergeBags(current?.props.orEmpty(), incoming.orEmpty()),
-			)
+				props = mergeBags(stored.note?.props.orEmpty(), incoming.orEmpty()),
+			),
+			replacing = stored,
 		)
 		_noteContentChangedFlow.emit(Unit)
 	}
@@ -186,8 +194,8 @@ class NotesRepository(
 		_noteContentChangedFlow.emit(Unit)
 	}
 
-	private suspend fun saveNote(note: NoteContent) {
-		notesDatasource.updateNote(note)
+	private suspend fun saveNote(note: NoteContent, replacing: NotesDatasource.StoredNote) {
+		notesDatasource.updateNote(note, replacing)
 		replaceInList(note.id, note)
 	}
 
