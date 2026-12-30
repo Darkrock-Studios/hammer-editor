@@ -204,7 +204,8 @@ class ServerNoteSynchronizerTest :
 				datasource.loadEntity(any(), any(), any(), any(), ApiProjectEntity.NoteEntity.serializer())
 			} returns SResult.failure(failure)
 
-			save(note, originalHash = null)
+			savedEntity.clear()
+			assertTrue(isSuccess(save(note, originalHash = null)))
 
 			assertEquals(note, savedEntity.captured)
 		}

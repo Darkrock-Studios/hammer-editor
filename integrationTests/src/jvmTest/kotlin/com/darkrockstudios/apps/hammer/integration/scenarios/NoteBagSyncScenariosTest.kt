@@ -109,6 +109,7 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 
 		beforeSending("/download_entity/$note") { a.setProperty(note, "during", "download") }
 		assertTrue(a.syncNoConflict(), "A syncs its bag")
+		assertEquals("download", a.bag(note)["during"])
 		a.setProperty(note, "k", "v")
 		beforeSending("/upload_entity/$note") { a.setProperty(note, "during", "upload") }
 		assertTrue(a.syncNoConflict(), "A syncs its bag again")

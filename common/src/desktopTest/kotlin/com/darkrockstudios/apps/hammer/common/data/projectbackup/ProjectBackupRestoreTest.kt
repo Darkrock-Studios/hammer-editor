@@ -307,9 +307,9 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		writeJournal()
 		val settings = ffs.read(settingsPath) { readUtf8() }
 		val locked = object : ForwardingFileSystem(ffs) {
-			override fun sink(file: Path, mustCreate: Boolean): Sink {
-				if (file == settingsPath) throw IOException("locked")
-				return super.sink(file, mustCreate)
+			override fun atomicMove(source: Path, target: Path) {
+				if (target == settingsPath) throw IOException("locked")
+				super.atomicMove(source, target)
 			}
 		}
 

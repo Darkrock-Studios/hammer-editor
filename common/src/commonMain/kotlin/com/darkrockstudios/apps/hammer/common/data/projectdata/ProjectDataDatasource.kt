@@ -2,12 +2,12 @@ package com.darkrockstudios.apps.hammer.common.data.projectdata
 
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.readTomlOrNull
-import com.darkrockstudios.apps.hammer.base.http.writeToml
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
 import okio.IOException
@@ -136,12 +137,12 @@ fun saveStoredProjectData(
 	toml: Toml,
 	stored: StoredProjectData,
 ) {
-	fileSystem.writeToml(
-		projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME,
-		toml,
-		stored,
-		header = ProjectDataDatasource.FILE_HEADER,
-	)
+	val body = toml.encodeToString(stored)
+	fileSystem.writeAtomically(projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME) {
+		writeUtf8(ProjectDataDatasource.FILE_HEADER)
+		writeUtf8("\n")
+		writeUtf8(body)
+	}
 }
 
 /**

@@ -15,6 +15,7 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasour
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository.Companion.MAX_NOTE_SIZE
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository.Companion.MAX_TAG_SIZE
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.InvalidPropertyName
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.PropertyLimitExceeded
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
@@ -466,6 +467,22 @@ class NotesRepositoryTest : BaseTest() {
 		assertEquals(before, storedNote(12))
 		assertEquals(before, repo.findNoteForId(12))
 		coVerify(exactly = 2) { syncJournal.recordBagChange() }
+	}
+
+	@Test
+	fun `setProperty refuses an owner or key the server would`() = runTest {
+		val repo = createLoadedRepository()
+		val before = storedNote(12)
+
+		for ((owner, key) in listOf("board" to "a\u0001", "board\n" to "a", "board" to "\uD800")) {
+			val result = repo.setProperty(12, owner, key, "x")
+
+			assertTrue(isFailure(result))
+			assertIs<InvalidPropertyName>(result.exception)
+		}
+
+		assertEquals(before, storedNote(12))
+		coVerify(exactly = 0) { syncJournal.recordBagChange() }
 	}
 
 	@Test

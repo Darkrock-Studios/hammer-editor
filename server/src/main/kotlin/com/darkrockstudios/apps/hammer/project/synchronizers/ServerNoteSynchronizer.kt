@@ -4,12 +4,12 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.props.CHANGE_TIMES
 import com.darkrockstudios.apps.hammer.base.props.isSameNote
+import com.darkrockstudios.apps.hammer.base.props.isTomlSafeName
 import com.darkrockstudios.apps.hammer.base.props.mergeBags
 import com.darkrockstudios.apps.hammer.project.EntityValidationException
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
-import com.darkrockstudios.apps.hammer.project.isTomlSafeName
 
 class ServerNoteSynchronizer(
 	datasource: ProjectEntityDatasource,

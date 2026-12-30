@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.common.data.notesrepository
 import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
 import com.darkrockstudios.apps.hammer.base.props.PropertyBag
 import com.darkrockstudios.apps.hammer.base.props.isSameNote
+import com.darkrockstudios.apps.hammer.base.props.isTomlSafeName
 import com.darkrockstudios.apps.hammer.base.props.mergeBags
 import com.darkrockstudios.apps.hammer.base.props.ownerSize
 import com.darkrockstudios.apps.hammer.base.props.with
@@ -158,6 +159,11 @@ class NotesRepository(
 
 	/** Sets one entry of [owner]'s section of the note's property bag. A null [value] removes it. */
 	suspend fun setProperty(noteId: Int, owner: String, key: String, value: String?): CResult<Unit> = mutex.withLock {
+		// The server refuses the whole note for one, even once the entry is removed.
+		if (!owner.isTomlSafeName() || !key.isTomlSafeName()) {
+			return@withLock CResult.failure(InvalidPropertyName())
+		}
+
 		val stored = notesDatasource.findNote(noteId)
 		val note = stored.note
 			?: return@withLock CResult.failure(IllegalArgumentException("No note for id: $noteId"))
@@ -253,3 +259,6 @@ class NotesRepository(
 
 /** The write would take an owner's section of a property bag past [MAX_OWNER_BYTES]. */
 class PropertyLimitExceeded : Exception()
+
+/** A property's owner or key has a character that a note file can't hold. */
+class InvalidPropertyName : Exception()
