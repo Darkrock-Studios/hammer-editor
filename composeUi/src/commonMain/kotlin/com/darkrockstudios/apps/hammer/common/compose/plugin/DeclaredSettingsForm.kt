@@ -29,6 +29,7 @@ fun ColumnScope.DeclaredSettingsForm(
 	declarations: List<SettingDeclaration>,
 	values: JsonObject,
 	onChange: (key: String, value: JsonPrimitive) -> Unit,
+	enabled: Boolean = true,
 ) {
 	declarations.forEach { setting ->
 		val label = setting.label
@@ -41,6 +42,7 @@ fun ColumnScope.DeclaredSettingsForm(
 				label = label,
 				hint = hint,
 				warning = if (setting.danger) Res.string.plugin_setting_danger.get() else null,
+				enabled = enabled,
 			)
 
 			is SettingDeclaration.Choice -> HdHairlineDropdown(
@@ -49,10 +51,11 @@ fun ColumnScope.DeclaredSettingsForm(
 				selected = setting.options.first { it.value == value.content },
 				onSelect = { onChange(setting.key, JsonPrimitive(it.value)) },
 				label = { option -> option.label },
+				enabled = enabled,
 			)
 
 			is SettingDeclaration.Number -> Column {
-				NumberField(setting, label, value.longOrNull ?: setting.defaultValue) { onChange(setting.key, JsonPrimitive(it)) }
+				NumberField(setting, label, value.longOrNull ?: setting.defaultValue, enabled) { onChange(setting.key, JsonPrimitive(it)) }
 				FieldHint(hint)
 			}
 
@@ -64,6 +67,7 @@ fun ColumnScope.DeclaredSettingsForm(
 					onValueChange = { onChange(setting.key, JsonPrimitive(it)) },
 					visible = shown,
 					onVisibleChange = { shown = it },
+					enabled = enabled,
 				)
 				FieldHint(hint)
 			}
@@ -74,6 +78,7 @@ fun ColumnScope.DeclaredSettingsForm(
 					value = value.content,
 					onValueChange = { onChange(setting.key, JsonPrimitive(it)) },
 					singleLine = !setting.multiline,
+					enabled = enabled,
 				)
 				FieldHint(hint)
 			}
@@ -95,6 +100,7 @@ private fun NumberField(
 	setting: SettingDeclaration.Number,
 	label: String,
 	value: Long,
+	enabled: Boolean,
 	onChange: (Long) -> Unit,
 ) {
 	var typed by remember(value) { mutableStateOf(value.toString()) }
@@ -108,6 +114,7 @@ private fun NumberField(
 		},
 		error = if (parsed == null) rangeText(setting) else null,
 		keyboardType = KeyboardType.Number,
+		enabled = enabled,
 	)
 }
 

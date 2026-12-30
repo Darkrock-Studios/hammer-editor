@@ -33,6 +33,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
+import okio.ForwardingFileSystem
+import okio.IOException
+import okio.Path
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
@@ -40,6 +43,7 @@ import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -149,9 +153,60 @@ class TimeLineRepositoryTest : BaseTest() {
 		}
 	}
 
+	private fun TestScope.openTimeline(
+		projDef: ProjectDef,
+		datasource: TimeLineDatasource = this@TimeLineRepositoryTest.datasource,
+	): TimeLineRepository {
+		val repo = TimeLineRepository(projDef, mockk<IdAllocator>(), datasource).initialize()
+		advanceUntilIdle()
+		assertNotNull(repo.timelineFlow.replayCache.firstOrNull(), "Timeline was not loaded")
+		return repo
+	}
+
+	@Test
+	fun `Closing does not throw when the timeline can't be written`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val unwritable = object : ForwardingFileSystem(ffs) {
+			override fun atomicMove(source: Path, target: Path) = throw IOException("Disk full")
+		}
+		val repo = openTimeline(projDef, TimeLineDatasource(unwritable, toml))
+
+		repo.onScopeClose(mockk())
+	}
+
+	@Test
+	fun `Closing leaves an unreadable timeline file as it was`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val file = TimeLineDatasource.getTimelineFilePath(projDef).toOkioPath()
+		val damaged = ffs.read(file) { readUtf8() } + "\n[[events"
+		ffs.write(file) { writeUtf8(damaged) }
+
+		openTimeline(projDef).onScopeClose(mockk())
+
+		assertEquals(damaged, ffs.read(file) { readUtf8() })
+	}
+
+	@Test
+	fun `Closing does not recreate a deleted project`() = runTest {
+		createProject(ffs, PROJECT_EMPTY_NAME)
+		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
+		setupTimelne(projDef)
+		val repo = openTimeline(projDef)
+		val projectDir = projDef.path.toOkioPath()
+		ffs.deleteRecursively(projectDir)
+
+		repo.onScopeClose(mockk())
+
+		assertFalse(ffs.exists(projectDir))
+	}
+
 	@Test
 	fun `Update timeline with new event`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -207,7 +262,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Update timeline with updated event`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -261,7 +316,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Create event with tags persists cleaned tags`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -293,7 +348,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Update event with tags persists cleaned tags`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
@@ -338,7 +393,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `eventContentChangedFlow emits on create update and delete`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.recordIdDeletion(any()) } returns Unit
 
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -486,7 +541,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `createEvent appends at the end of its own timeline`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = twoTimelineRepo(projDef)
@@ -505,7 +560,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Writers store main as null`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = twoTimelineRepo(projDef)
@@ -526,7 +581,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `detachSubject converts placements on every timeline and keeps their timeline`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -601,7 +656,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `detachSubject turns placements into plain events and strips references`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } returns Unit
 		createProject(ffs, PROJECT_EMPTY_NAME)
@@ -695,7 +750,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `createEvent from a draft stores every field and trims the lane`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val repo = referenceRepo(projDef)
@@ -833,7 +888,7 @@ class TimeLineRepositoryTest : BaseTest() {
 
 	@Test
 	fun `Concurrent updates to different events both persist`() = runTest {
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		val projDef = getProjectDef(PROJECT_EMPTY_NAME)
 		val oldEvents = fakeEvents()

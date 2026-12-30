@@ -84,7 +84,7 @@ class NotesRepository(
 	}
 
 	private suspend fun markForSync(id: Int) {
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(id)) {
 			syncJournal.markEntityAsDirty(id)
 		}
 	}

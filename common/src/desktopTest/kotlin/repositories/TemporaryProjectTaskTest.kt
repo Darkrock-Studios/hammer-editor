@@ -3,6 +3,7 @@ package repositories
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.temporaryProjectTask
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -36,6 +37,7 @@ class TemporaryProjectTaskTest : BaseTest(), KoinComponent {
 			module {
 				scope<ProjectDefScope> {
 					scoped<DuplicateIdService> { mockk(relaxed = true) }
+					scoped<EntityReIdService> { mockk(relaxed = true) }
 				scoped<SceneEditorService> { mockk(relaxed = true) }
 					scoped<TimeLineRepository> { mockk(relaxed = true) }
 				}

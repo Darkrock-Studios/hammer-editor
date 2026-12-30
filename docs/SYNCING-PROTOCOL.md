@@ -65,13 +65,18 @@ again.
 - **Created, or already present under that ID:** the ID stands. The create is idempotent, so
   repeating it after a lost response is safe. That includes a project the account co-authors, which
   answers `alreadyExisted = true` with a null `groupId`.
-- **Same name, different ID:** the account already has a live project with that name, so the server
-  answers with that project's ID (`alreadyExisted = true`) and the client adopts it. Adopting an ID
-  clears the project's sync baseline, which described a different server project, except the entity
-  baselines of a project flagged for a full conflict check (see **Dirty Entity**). If another local
-  project already holds that ID (it was renamed away from this name and the rename has not reached
-  the server), the client does not adopt it: the create counts as failed and is retried on a later
-  sync, after the rename lands.
+- **`409` with `project_name_taken`:** another of the account's projects has that name. Account
+  sync renames the local project to the first free `name (n)` and creates it under that name; the
+  sync log says so. Project sync fails and asks for an account sync. Matching by name happens only on
+  the client, before any upload (below), so a name taken here is one this device holds under another
+  name: usually a project renamed elsewhere whose rename has not reached this device yet.
+  A name still held only because this device's own delete or rename of that project failed this
+  session is not sent at all: the create waits for a later sync, once the name is free.
+- **Same name, different ID:** servers from before `project_name_taken` answer a name match with
+  that project's ID (`alreadyExisted = true`). The client adopts it, clearing the project's sync
+  baseline except the entity baselines of a project flagged for a full conflict check (see
+  **Dirty Entity**), unless another local project already holds that ID; then the create counts as
+  failed and is retried on a later sync.
 - **`403` with `not_member`:** another account's project holds the ID and has not been shared with
   this one. The client mints a fresh one and retries once.
 - **`409` with `project_id_taken`:** another account created a project under the ID between the
@@ -170,15 +175,14 @@ sequenceDiagram
 			Server -->> Client: 200 OK (projectId, alreadyExisted)
 			deactivate Server
 			activate Client
-			Note left of Server: projectId differs from the request<br/>when a same-name project is adopted
 			alt Missing parameter or header, malformed projectId, or invalid syncId
 				Server -->> Client: 400 Bad Request
 			else Invalid project name
 				Server -->> Client: 406 Not Acceptable
 			else ID held by a project not shared with this account
 				Server -->> Client: 403 Forbidden (errorCode not_member)
-			else ID tombstoned, or lost to a concurrent create
-				Server -->> Client: 409 Conflict (errorCode project_deleted or project_id_taken)
+			else Name taken, ID tombstoned, or ID lost to a concurrent create
+				Server -->> Client: 409 Conflict (errorCode project_name_taken, project_deleted or project_id_taken)
 			end
 		end
 	end
@@ -667,7 +671,7 @@ You may however have `syncID`s for multiple different projects simultaneously.
 These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin; a Project level session that began first carries on, and the Account level `delete`, `rename` and `move` of its project wait for it (see [Project membership](#project-membership)). Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
 
 ### Entity Update Sequence
-The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash). The client synchronizes those IDs in that order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
+The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash), then every id in the ClientState that the server neither stores nor has recorded as deleted. The client uploads those last ones, which may have failed to upload before. It works through the sequence in order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
 
 `ProjectEntityRepository.getUpdateSequence` lists Images first, then scenes, drafts, notes, timeline events and encyclopedia entries: every other type can refer to an Image, so a device receives the image before the text that embeds it. Drafts follow the scenes that own them.
 
@@ -1124,7 +1128,7 @@ flowchart TD
     W --> I[FinalizeSync]
 ```
 
-`IdConflictResolution` re-IDs each id in `newIds` at or below the server's `lastId`, unless the server's copy is this device's own upload from a sync that then failed. Uploads don't raise `lastId`, and only a successful sync clears `newIds`, so the id alone can't tell. The client calls `download_entity` with the id's `syncedHashes` hash or, if there is none (the upload's response may have been lost), the local Entity's hash:
+`IdConflictResolution` re-IDs each id in `newIds` at or below the server's `lastId`, unless the server's copy is this device's own upload from a sync that then failed. That `lastId` is the highest of the one the last finished sync saved, the stored Entity ids and the deleted ids, so it covers what a failed sync uploaded. Only a successful sync clears `newIds`, so the id alone can't tell whose upload it is. The client calls `download_entity` with the id's `syncedHashes` hash or, if there is none (the upload's response may have been lost), the local Entity's hash:
 
 - `304`, or a copy whose hash is the local Entity's (a later upload's response may have been lost): the Entity keeps its id and stays in `newIds`, so this sync uploads any later edits. The matched hash becomes its conflict baseline.
 - Any other copy or `404`: the Entity is re-IDed. A different copy might be a newer version of the upload or another device's Entity uploaded over it, so both are kept, even if that leaves a duplicate.
@@ -1133,11 +1137,15 @@ flowchart TD
 
 An Entity that would keep its id is still re-IDed if it refers to a re-IDed one, directly or through others (`referencedIds`). Keeping it would upload it pointing at the re-IDed Entity: a Scene would leave a folder that another device renamed. A matching hash doesn't prove such an Entity is this device's either. Two devices can each place their own Scene on the timeline under the same ids, and the placements hash the same.
 
-An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
+A `404` is the exception: with nothing on the server to be taken from, an uploaded Entity that refers to the re-IDed one keeps its id and uploads again with the new reference. A new id would leave its first upload behind as a duplicate.
+
+An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked: the server holds nothing under them. At or below it, another device would re-ID its own Entity instead of uploading over the server's copy, and the project's sync session stops other devices changing the server's copy before this sync uploads.
 
 Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
 
-`IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
+`IdConflictResolution` updates the journal around each re-ID, without waiting for the sync to succeed: it adds the new id to `newIds` before the Entity moves, then marks the referrers dirty (a scene's drafts and everything inside a group are marked before the move) and moves the old id's record to the new one. An interrupted sync then still uploads the Entity as new, or re-IDs it again if another device has taken that id, instead of downloading over it.
+
+A re-ID touches several files: a Scene's drafts, metadata, unsaved text and timeline placements all hold its id. So it is journaled in `pendingReIds` before anything moves, and cleared once everything has. If the app stops in between, the next open or sync of the project finishes the move to the same new id and marks everything that refers to that id dirty. Until then no new Entity is given it.
 
 A project the server does not hold under its ID, whether it never synced or the server lost it, is
 created from inside `FetchServerData`: `begin_sync` answers `410` and the client creates the
@@ -1209,16 +1217,32 @@ project's hash, which means identical content, or raises a conflict.
 A backup from before the project's first sync has no journal; restored over the synced project it
 gets an empty flagged one, so every Entity is baselined on its local hash.
 
-The flag covers edits, not deletions. An Entity deleted on the server after the backup was taken
-is still deleted locally by the next sync; a restore recovers content the server still knows about,
-it does not undo deletions made elsewhere.
+The flag covers deletions too. An Entity the server has deleted but a flagged project still holds is
+kept: the sync treats it as new and Re-IDs it, since a deleted ID is never used again. Restoring the
+same backup again after that sync brings the Entity back a second time, beside the first copy.
+
+**Signed out** A project that has synced keeps journaling while no server is set up, so its new
+Entities still get a Re-ID when another device has used, or used and deleted, their IDs. Entities
+above the journal's `lastId` that it has no record of are journaled as new before a sync: versions
+that recorded nothing while signed out left them behind. Removing or changing the server keeps the
+conflict baselines, so an edit made while signed out conflicts with another device's instead of
+overwriting it. An Entity that was synced, then deleted on another device, is still deleted.
+
+Those versions could also give an id in the journal's `deletedIds` to a new Entity, which sync then
+skips. Data version 7 (`Migration6_7`) adds each one to `pendingReIds` once, so the next open or sync
+Re-IDs it. The recorded deletion still applies to the old id.
+
+**Deleted groups** The scenes another device moved out of a group before deleting it only leave it
+when the sync finalizes, so deleted groups are removed then, innermost first. One that is still not
+empty is left out of `deletedIds`, and the next sync tries again. A deleted group that holds a new
+scene is kept as a new Entity.
 
 Finalizing a sync clears the dirty marks of the Entities it uploaded or the server skipped, then
 hashes them and re-marks any edited since. The journal is flagged the same way between those two
 writes, so a finalize that stops in between leaves the next full sync to find those edits.
 
 A journal that is missing or unreadable is rebuilt from the Entities on disk and flagged the same
-way. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
+way, unless there are none: a fresh device's first sync has nothing to check. It infers no deletions from gaps in the IDs: on a partial copy, a co-author's above all, each
 gap would delete an Entity on the server. A gap the server still holds downloads again, so an
 Entity whose deletion was lost with the journal comes back once. The journal is written to a temp
 file moved over `sync.json`, so a write cut short leaves the previous journal intact. Every change

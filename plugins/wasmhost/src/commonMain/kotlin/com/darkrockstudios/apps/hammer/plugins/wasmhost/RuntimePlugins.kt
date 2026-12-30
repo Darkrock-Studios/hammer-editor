@@ -37,6 +37,8 @@ class RuntimePlugins(
 	private val locale: String? = null,
 	/** Where plugins' secret settings are kept; without one, commands see them empty. */
 	private val secrets: SecretDatasource? = null,
+	/** The app's whole heap, or what stands in for it; a plugin whose memory limit is larger is refused. */
+	private val heapBytes: Long = hostHeapBytes,
 ) : PluginInstaller {
 	private val packages = directory / PACKAGES_DIRECTORY
 	private val stateFile = directory / STATE_FILE
@@ -121,6 +123,7 @@ class RuntimePlugins(
 		val plugin = try {
 			val read = PluginPackage.read(fileSystem, packagePath(id)).localized(locale)
 			if (read.manifest.id != id) throw PluginPackageException("Package id changed to '${read.manifest.id}'")
+			heapRefusal(read.manifest)?.let { throw PluginPackageException(it) }
 			read.toWasmPlugin(state.granted.toSet())
 		} catch (e: PluginPackageException) {
 			Napier.e { "Runtime plugin '$id' could not load: ${e.message}" }
@@ -136,11 +139,7 @@ class RuntimePlugins(
 
 	/** Everything installed, loadable or not, for Settings. */
 	fun installed(): List<InstalledPlugin> = readState().plugins.map { (id, state) ->
-		val plugin = try {
-			PluginPackage.read(fileSystem, packagePath(id))
-		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-			null
-		}
+		val plugin = readOrNull(id)
 		InstalledPlugin(
 			id = id,
 			manifest = plugin?.localized(locale)?.manifest,
@@ -149,11 +148,36 @@ class RuntimePlugins(
 			size = fileSystem.metadataOrNull(packagePath(id))?.size,
 			translations = plugin?.translations?.keys.orEmpty(),
 			turnedOffAfterCrash = state.turnedOffAfterCrash,
+			hostHeapMib = plugin?.manifest?.takeIf { heapRefusal(it) != null }?.let { heapBytes / MIB },
 		)
 	}
 
+	private fun readOrNull(id: String): PluginPackage? = try {
+		PluginPackage.read(fileSystem, packagePath(id))
+	} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+		null
+	}
+
 	/** Reads and checks the package at [source] without installing it, for the permission prompt. */
-	fun inspect(source: Path): PluginPackage = PluginPackage.read(fileSystem, source, checkModule = true).localized(locale)
+	fun inspect(source: Path): PluginPackage = PluginPackage.read(fileSystem, source).localized(locale).also { plugin ->
+		// Before instantiating, which could try to allocate the memory refused here.
+		heapRefusal(plugin.manifest)?.let { throw PluginPackageException(it) }
+		plugin.checkModule()
+	}
+
+	/**
+	 * Why a plugin that may grow its memory past the app's whole heap cannot run here, or null when it fits. Such a
+	 * plugin would fail partway through its first large call instead.
+	 */
+	private fun heapRefusal(manifest: PluginManifest): String? {
+		val heapMib = heapBytes / MIB
+		val needed = manifest.limits.memory
+		return if (needed > heapMib) {
+			"'${manifest.name}' needs up to $needed MB of memory, more than this device gives Hammer ($heapMib MB)"
+		} else {
+			null
+		}
+	}
 
 	/**
 	 * Installs, or replaces, the package at [source], enabled and granted every operation its manifest
@@ -165,6 +189,9 @@ class RuntimePlugins(
 		val id = plugin.manifest.id
 		val granted = plugin.manifest.permissions.operations
 		registry?.let { live -> refused { live.validate(plugin.toWasmPlugin(granted.toSet())) } }
+		// With no package here, any secrets were left by a deleted Hammer, as iOS's Keychain outlives the app. The
+		// package tells, not the state, which reads as empty when it cannot be read.
+		if (!fileSystem.exists(packagePath(id))) settingsDatasource().removeSecrets(id)
 
 		fileSystem.createDirectories(packages)
 		val staging = packages / "$id.$STAGING_EXTENSION"
@@ -216,6 +243,8 @@ class RuntimePlugins(
 		if (enabled && live != null) {
 			load(id, state)?.let { plugin -> refused { live.validate(plugin) } }
 		}
+		// After the guarded load, so a package that kills the process reading it is marked.
+		if (enabled) readOrNull(id)?.manifest?.let(::heapRefusal)?.let { throw PluginPackageException(it) }
 		updateState { it + (id to state) }
 		live?.let { apply(it, id, state) }
 	}
@@ -225,11 +254,12 @@ class RuntimePlugins(
 	 * installed again.
 	 */
 	fun uninstall(id: String) = changes.withLock {
+		// First, so when they cannot be removed the plugin stays listed, to uninstall again.
+		settingsDatasource().removeSecrets(id)
 		registry?.remove(id)
 		updateState { it - id }
 		fileSystem.delete(packagePath(id), mustExist = false)
 		cache(id).clear()
-		settingsDatasource().removeSecrets(id)
 	}
 
 	/** Brings [live] in line with [id]'s [state]: its plugin added, replacing any before, or removed. */
@@ -322,6 +352,7 @@ class RuntimePlugins(
 		private const val LOADING_MARK = "_runtime-plugins.loading"
 		private const val UNREADABLE = "unreadable"
 		private const val STAGING_EXTENSION = "partial"
+		private const val MIB = 1024L * 1024
 		private val toml = Toml { ignoreUnknownKeys = true }
 
 		/** The app's runtime plugins, kept beside plugin settings files in the config directory. */
@@ -350,4 +381,6 @@ class InstalledPlugin(
 	val translations: Set<String> = emptySet(),
 	/** Whether a guarded activation turned it off, since Hammer closed while loading it. */
 	val turnedOffAfterCrash: Boolean = false,
+	/** The app's whole heap, in MiB, when it is smaller than the plugin's memory limit, which keeps it from loading. */
+	val hostHeapMib: Long? = null,
 )

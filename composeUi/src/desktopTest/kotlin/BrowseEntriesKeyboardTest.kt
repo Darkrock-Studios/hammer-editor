@@ -66,7 +66,6 @@ class BrowseEntriesKeyboardTest : BaseTest() {
 						AnimatedVisibility(visible = true) {
 							BrowseEntriesUi(
 								component = KeyboardFakeBrowseEntries(),
-								scope = scope,
 								viewEntry = { viewed += it.id },
 								sharedTransitionScope = this@SharedTransitionLayout,
 								animatedVisibilityScope = this@AnimatedVisibility,

@@ -1194,6 +1194,9 @@ internal fun AliasAddCard(
 			value = alias,
 			onValueChange = onAliasChange,
 			singleLine = true,
+			autoFocus = true,
+			imeAction = ImeAction.Done,
+			onImeAction = onDone,
 		)
 
 		SpacerL()

@@ -412,24 +412,6 @@ class AccountSettingsComponentTest : BaseTest() {
 	}
 
 	@Test
-	fun `Provisional settings from an unfinished setup do not read as configured`() = runTest {
-		serverSettingsUpdates.emit(
-			ServerSettings(
-				url = "example.com",
-				email = "writer@example.com",
-				userId = -1L,
-				bearerToken = null,
-				refreshToken = null,
-			)
-		)
-
-		val component = newComponent()
-		advanceUntilIdle()
-
-		assertFalse(component.state.value.serverIsConfigured)
-	}
-
-	@Test
 	fun `Removing the server no longer reads as configured`() = runTest {
 		serverSettingsUpdates.emit(
 			ServerSettings(
@@ -770,7 +752,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		component.logIn(replaceLocalContent = true)
 		advanceUntilIdle()
 
-		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
 		assertEquals(emptyList(), localProjectNames())
 	}
 
@@ -814,8 +795,7 @@ class AccountSettingsComponentTest : BaseTest() {
 		advanceUntilIdle()
 
 		assertNull(component.state.value.tosChallenge)
-		// Declining discards the provisional server settings setupServer persisted for the retry.
-		verify { globalSettingsStore.deleteServerSettings() }
+		verify { accountUseCase.cancelMfa() }
 		// Only the initial challenge attempt ran; declining never resubmits.
 		coVerify(exactly = 1) { accountUseCase.setupServer(any(), any(), any(), any(), any()) }
 	}
@@ -849,7 +829,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertTrue(component.state.value.serverSetup)
 		assertFalse(component.state.value.serverWorking)
 		assertNull(component.state.value.serverError)
-		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
 	}
 
 	@Test
@@ -867,7 +846,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertFalse(component.state.value.serverSetup)
 		assertFalse(component.state.value.serverWorking)
 		coVerify { accountUseCase.completeMfa("123456") }
-		verify(exactly = 0) { globalSettingsStore.deleteServerSettings() }
 	}
 
 	@Test
@@ -931,7 +909,7 @@ class AccountSettingsComponentTest : BaseTest() {
 	}
 
 	@Test
-	fun `Backing out of the second factor returns to the password step and drops the provisional settings`() = runTest {
+	fun `Backing out of the second factor returns to the password step and drops the challenge`() = runTest {
 		setupNeedsSecondFactor()
 
 		val component = newComponent()
@@ -943,7 +921,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertNull(component.state.value.mfaChallenge)
 		assertTrue(component.state.value.serverSetup)
 		verify { accountUseCase.cancelMfa() }
-		verify { globalSettingsStore.deleteServerSettings() }
 	}
 
 	@Test
@@ -959,7 +936,6 @@ class AccountSettingsComponentTest : BaseTest() {
 		assertNull(component.state.value.mfaChallenge)
 		assertFalse(component.state.value.serverSetup)
 		verify { accountUseCase.cancelMfa() }
-		verify { globalSettingsStore.deleteServerSettings() }
 	}
 
 	private companion object {

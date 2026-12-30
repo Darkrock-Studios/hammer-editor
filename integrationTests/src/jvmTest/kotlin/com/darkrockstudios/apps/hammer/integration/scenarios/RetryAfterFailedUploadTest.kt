@@ -6,8 +6,10 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.Encycl
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimelineEventDraft
+import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.integration.HeadlessClient
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
 import com.darkrockstudios.apps.hammer.integration.TestImages
@@ -16,6 +18,7 @@ import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.http.encodedPath
 import kotlinx.coroutines.runBlocking
+import okio.FileSystem
 import okio.IOException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -111,37 +114,83 @@ class RetryAfterFailedUploadTest : RoundTripTestBase() {
 
 	@Test
 	@Timeout(value = 60)
-	fun `a retry keeps both notes when another device replaced the uploaded one`() = runBlocking {
+	fun `another device's note doesn't replace one a failed sync uploaded`() = runBlocking {
 		val a = syncedClient()
 		val b = secondDeviceFor(a, "retry B")
 		b.createNotes("Theirs")
 		a.createNotes("First", "Second")
 		failing("/upload_entity/2") { assertFalse(a.syncNoConflict()) }
-		assertTrue(b.syncNoConflict(), "B uploads over A's note")
 
+		assertTrue(b.syncNoConflict(), "B re-IDs its note")
+		assertEquals(mapOf(1 to "First", 2 to "Theirs"), b.notes())
 		assertTrue(a.syncNoConflict(), "A retries")
-		assertTrue(b.syncNoConflict(), "B downloads A's notes")
+		assertTrue(b.syncNoConflict(), "B downloads the rest")
 
-		assertEquals(mapOf(1 to "Theirs", 2 to "Second", 3 to "First"), a.notes())
+		assertEquals(mapOf(1 to "First", 2 to "Theirs", 3 to "Second"), a.notes())
 		assertConverged(project, a, b)
 	}
 
 	@Test
 	@Timeout(value = 60)
-	fun `a retry keeps another device's note that replaced an uploaded one deleted since`() = runBlocking {
+	fun `an uploaded note deleted before the retry doesn't take another device's with it`() = runBlocking {
 		val a = syncedClient()
 		val b = secondDeviceFor(a, "retry B")
 		b.createNotes("Theirs")
 		a.createNotes("First", "Second")
 		failing("/upload_entity/2") { assertFalse(a.syncNoConflict()) }
-		assertTrue(b.syncNoConflict(), "B uploads over A's note")
+		assertTrue(b.syncNoConflict(), "B re-IDs its note")
 		a.scope.get<NotesRepository>().deleteNote(1)
 
 		assertTrue(a.syncNoConflict(), "A retries")
 		assertTrue(b.syncNoConflict(), "B downloads A's note")
 
-		assertEquals(mapOf(1 to "Theirs", 2 to "Second"), a.notes())
-		assertEquals(mapOf(1 to "Theirs", 2 to "Second"), b.notes())
+		assertEquals(setOf("Theirs", "Second"), a.notes().values.toSet())
+		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a retry uploads a note that failed even if the journal doesn't list it as new`() = runBlocking {
+		val a = syncedClient()
+		a.createNotes("First", "Second", "Third")
+		// The rebuilt journal lists nothing as new.
+		get<FileSystem>().delete(a.projectDef.path.toOkioPath() / SyncJournalDatasource.SYNC_FILE_NAME)
+		failing("/upload_entity/1") { assertFalse(a.syncNoConflict()) }
+		assertEquals(setOf(2, 3), serverEntityHashes(project).keys)
+
+		assertTrue(a.syncNoConflict(), "A retries")
+
+		assertEquals(setOf(1, 2, 3), serverEntityHashes(project).keys)
+		assertConverged(project, a)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a retry doesn't duplicate a scene whose folder failed to upload`() = runBlocking {
+		val a = syncedClient()
+		uploadSceneWithoutItsFolder(a)
+
+		assertTrue(a.syncNoConflict(), "A retries")
+		val b = downloadOnSecondDevice(a)
+
+		assertEquals(listOf("Child"), a.scenesIn("Folder"))
+		assertEquals(listOf("Child"), b.scenesIn("Folder"))
+		assertEquals(2, serverEntityHashes(project).size)
+		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a new-items-only retry doesn't duplicate a scene whose folder failed to upload`() = runBlocking {
+		val a = syncedClient()
+		uploadSceneWithoutItsFolder(a)
+
+		assertTrue(a.syncOnlyNew(), "A retries")
+		assertTrue(a.syncNoConflict(), "A syncs in full")
+		val b = downloadOnSecondDevice(a)
+
+		assertEquals(listOf("Child"), b.scenesIn("Folder"))
+		assertEquals(2, serverEntityHashes(project).size)
 		assertConverged(project, a, b)
 	}
 
@@ -239,9 +288,16 @@ class RetryAfterFailedUploadTest : RoundTripTestBase() {
 	private suspend fun syncedClient(): HeadlessClient =
 		newClient(project).also { assertTrue(it.syncNoConflict(), "A syncs the empty project") }
 
-	/** The second sync raises the server's last id to cover what the first one downloaded. */
 	private suspend fun downloadOnSecondDevice(a: HeadlessClient): HeadlessClient =
-		secondDeviceFor(a, "retry B").also { b -> repeat(2) { assertTrue(b.syncNoConflict()) } }
+		secondDeviceFor(a, "retry B").also { b -> assertTrue(b.syncNoConflict(), "B downloads") }
+
+	/** [a] creates folder 1 with scene 2 in it, and only the scene uploads. */
+	private suspend fun uploadSceneWithoutItsFolder(a: HeadlessClient) {
+		val folder = assertNotNull(a.sceneEditorService.createGroup(parent = null, groupName = "Folder"))
+		assertNotNull(a.sceneEditor.createScene(parent = folder, sceneName = "Child"))
+		failing("/upload_entity/1") { assertFalse(a.syncNoConflict()) }
+		assertEquals(setOf(2), serverEntityHashes(project).keys)
+	}
 
 	/** [a] uploads folder 1 and its scene 2 in a sync that then fails; the returned device renames the folder. */
 	private suspend fun renameUploadedFolderElsewhere(a: HeadlessClient): HeadlessClient {

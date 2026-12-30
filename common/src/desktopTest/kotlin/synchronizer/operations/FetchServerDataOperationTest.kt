@@ -212,7 +212,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		lateinit var journal: SyncJournal
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 				.also { journal = it }
 		}
 		journalFile.saveSyncData(projectData)
@@ -297,7 +297,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		ffs.createDirectories(projectDef.path.toOkioPath())
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 		}
 		journalFile.saveSyncData(projectData.copy(syncedHashes = mapOf(1 to "hash-1"), cachedProjectHash = "cached"))
 		val clearedJournal = projectData.copy(
@@ -414,7 +414,7 @@ class FetchServerDataOperationTest : BaseTest() {
 	}
 
 	@Test
-	fun `A 410 matching a same-named server project fails for account sync to adopt it`() = runTest {
+	fun `A 410 an older server matches to a same-named project fails for account sync to adopt it`() = runTest {
 		val projectDef = getProjectDef(PROJECT_2_NAME)
 		val serverProjectsApi = stubResolverSession()
 		val op = createOperation(projectDef, ProjectCreateResolver(serverProjectsApi, projectsRepository, accountSyncDatasource(), AccountSessionLock()))
@@ -434,6 +434,27 @@ class FetchServerDataOperationTest : BaseTest() {
 		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
 		coVerify(exactly = 0) { projectDataRepository.clearSyncBaseline() }
 		coVerify(exactly = 1) { serverProjectApi.beginProjectSync(any(), any(), any(), any()) }
+		coVerify { serverProjectsApi.endProjectsSync(SYNC_ID) }
+	}
+
+	@Test
+	fun `A 410 whose name the server holds fails for account sync to rename it aside`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val serverProjectsApi = stubResolverSession()
+		val op = createOperation(projectDef, ProjectCreateResolver(serverProjectsApi, projectsRepository, accountSyncDatasource(), AccountSessionLock()))
+		val logs = mutableListOf<SyncLogMessage>()
+
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returns Result.failure(gone())
+		coEvery { serverProjectsApi.createProject(projectDef.name, projId, SYNC_ID) } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+
+		val result = execute(op) { logs.add(it) }
+
+		assertFalse(isSuccess(result))
+		assertIs<ProjectNeedsAccountSyncException>(result.exception)
+		coVerify(exactly = 1) { serverProjectsApi.createProject(any(), any(), any()) }
+		coVerify(exactly = 0) { projectsRepository.renameProject(any(), any(), any()) }
 		coVerify { serverProjectsApi.endProjectsSync(SYNC_ID) }
 	}
 

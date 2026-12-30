@@ -11,6 +11,7 @@ import com.darkrockstudios.apps.hammer.common.data.export.ExportStrings
 import com.darkrockstudios.apps.hammer.common.data.export.StoryChapter
 import com.darkrockstudios.apps.hammer.common.data.export.StoryExporter
 import com.darkrockstudios.apps.hammer.common.data.export.StoryExporterRegistry
+import com.darkrockstudios.apps.hammer.common.data.secrets.SecretDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ProjectSyncGateRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.APP_SCOPE
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_IO
@@ -28,12 +29,14 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionCall
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionCancelledException
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionField
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionPlace
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginKind
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginRegistry
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextDiagnosticSeverity
 import com.darkrockstudios.apps.hammer.operations.plugin.TextDiagnosticsRequest
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.DEFAULT_MAX_KERNEL_BYTES
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginCache
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttp
@@ -41,6 +44,7 @@ import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginHttpResponse
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginManifest
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginPackageException
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginPackage
+import com.darkrockstudios.apps.hammer.plugins.wasmhost.PluginTranslation
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.RuntimePlugins
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.WasmPlugin
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +69,7 @@ import okio.Buffer
 import okio.FileHandle
 import okio.FileSystem
 import okio.ForwardingFileSystem
+import okio.IOException
 import okio.Source
 import okio.Path
 import okio.Path.Companion.toPath
@@ -87,8 +92,10 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import kotlin.test.assertContentEquals
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -104,7 +111,10 @@ class RuntimePluginsTest {
 		GlobalContext.stopKoin()
 	}
 
-	private fun runtimePlugins(locale: String? = null) = RuntimePlugins(fileSystem, directory, cacheDirectory, locale)
+	private fun runtimePlugins(locale: String? = null, secrets: SecretDatasource? = null, heapBytes: Long = Long.MAX_VALUE) =
+		RuntimePlugins(fileSystem, directory, cacheDirectory, locale, secrets, heapBytes)
+
+	private fun withMemory(mib: Int) = manifest() + "\n\n[limits]\nmemory = $mib"
 
 	private fun manifest(
 		id: String = "echo",
@@ -227,6 +237,55 @@ class RuntimePluginsTest {
 	}
 
 	@Test
+	fun `a plugin that may use more memory than the app's whole heap is refused at install, naming both`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val refusal = assertThrows<PluginPackageException> { plugins.install(pack("echo", withMemory(256))) }
+
+		assertContains(refusal.message.orEmpty(), "256 MB")
+		assertContains(refusal.message.orEmpty(), "192 MB")
+		assertTrue(plugins.installed().isEmpty())
+	}
+
+	@Test
+	fun `a plugin too large for the heap is refused before its module is instantiated`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val refusal = assertThrows<PluginPackageException> {
+			plugins.install(pack("echo", withMemory(256), wasm = byteArrayOf(0x00, 0x01, 0x02)))
+		}
+
+		assertContains(refusal.message.orEmpty(), "192 MB")
+	}
+
+	@Test
+	fun `a plugin that may use all of the app's heap installs`() {
+		val plugins = runtimePlugins(heapBytes = 256L * MIB)
+
+		plugins.install(pack("echo", withMemory(256)))
+
+		assertEquals(listOf("echo"), plugins.load().map { it.id })
+		assertNull(plugins.installed().single().hostHeapMib)
+	}
+
+	@Test
+	fun `an installed plugin too large for this device's heap stays out, Settings says why, and turning it on is refused`() {
+		runtimePlugins(heapBytes = 512L * MIB).apply {
+			install(pack("echo", withMemory(256)))
+			install(pack("two", manifest(id = "two")))
+		}
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+
+		val registry = PluginRegistry().also(plugins::activate)
+		plugins.setEnabled("echo", false)
+
+		assertEquals(listOf("two"), registry.plugins.map { it.id })
+		assertEquals(192L, plugins.installed().single { it.id == "echo" }.hostHeapMib)
+		assertThrows<PluginPackageException> { plugins.setEnabled("echo", true) }
+		assertEquals(false, plugins.installed().single { it.id == "echo" }.enabled)
+	}
+
+	@Test
 	fun `an export format asking for the cover without images is refused`() {
 		val error = assertThrows<PluginPackageException> {
 			runtimePlugins().inspect(pack("cover", manifest(exporterKeys = "cover = true")))
@@ -277,6 +336,20 @@ class RuntimePluginsTest {
 
 		assertTrue(plugins.load().isEmpty())
 		assertEquals(null, plugins.installed().single().manifest)
+	}
+
+	@Test
+	fun `a package damaged after install can be turned on, and stays skipped`() {
+		val plugins = runtimePlugins(heapBytes = 192L * MIB)
+		plugins.install(pack("echo"))
+		plugins.setEnabled("echo", false)
+		fileSystem.write(directory / "packages" / "echo.hammerplugin") { writeUtf8("damaged") }
+
+		plugins.setEnabled("echo", true)
+
+		assertTrue(plugins.installed().single().enabled)
+		assertNull(plugins.installed().single().hostHeapMib)
+		assertTrue(plugins.load().isEmpty())
 	}
 
 	/** Reading any of [failing] throws what it maps to. */
@@ -938,12 +1011,123 @@ class RuntimePluginsTest {
 		assertEquals("It *began*.", story.defaultValue)
 	}
 
+	private val fileAction = """
+		[[actions.field]]
+		key = "book"
+		type = "file"
+		label = "Book"
+		hint = "A zip or markdown file"
+		extensions = ["zip", "md"]
+		max_mib = 32
+		required = true
+	""".trimIndent()
+
+	@Test
+	fun `an action may ask for a file, which it is sent as the field's value`() {
+		val plugins = runtimePlugins(locale = "fr")
+		val french = mapOf("locales/fr.toml" to "[actions.report.fields.book]\nlabel = \"Livre\"")
+		plugins.install(pack("echo", manifest(action = "report") + "\n" + fileAction, files = french))
+
+		val action = startKoin(plugins).plugins.single().actions().single()
+		assertEquals(ActionField.File("book", "Livre", "A zip or markdown file", setOf("zip", "md"), maxMib = 32, required = true), action.fields.single())
+
+		val file = PickedFile.of("book", "Book One.zip", 3000).toJson()
+		val call = ActionCall("Storm", ActionPlace.Project, null, JsonObject(mapOf("book" to file)), files = mapOf("book" to ByteArray(3000)))
+		val reply = runBlocking { action.run(call) }
+		assertEquals(
+			Json.parseToJsonElement("""{"key": "book", "name": "Book One.zip", "extension": "zip", "size": 3000}"""),
+			reply.page!!.state!!.jsonObject["input"]!!.jsonObject["book"],
+		)
+	}
+
+	@Test
+	fun `file fields hold to their format at install`() {
+		val plugins = runtimePlugins()
+		fun refused(extra: String) = assertThrows<PluginPackageException> {
+			plugins.install(pack("echo", manifest(action = "report") + "\n[[actions.field]]\nkey = \"book\"\ntype = \"file\"\nlabel = \"Book\"\n$extra"))
+		}.message
+		assertEquals(
+			"Action 'report': Field 'book' has extension '.zip', which must be 1 to 16 lowercase letters and digits, without the dot",
+			refused("extensions = [\".zip\"]"),
+		)
+		assertEquals(
+			"Action 'report': Field 'book' has extension 'ZIP', which must be 1 to 16 lowercase letters and digits, without the dot",
+			refused("extensions = [\"ZIP\"]"),
+		)
+		assertEquals("Action 'report': Field 'book' has max_mib 0, which must be from 1 to 32", refused("max_mib = 0"))
+		assertEquals("Action 'report': Field 'book' has max_mib 33, which must be from 1 to 32", refused("max_mib = 33"))
+		assertEquals("Action 'report': Field 'book' is a file, which cannot have a default", refused("default = \"a.zip\""))
+		assertTrue(plugins.installed().isEmpty())
+	}
+
+	private fun filePlugin(module: String = "action_file", maxKernelBytes: Long = DEFAULT_MAX_KERNEL_BYTES) =
+		WasmPlugin(PluginManifest.parse(manifest(id = "reader", action = "report") + "\n" + fileAction), { testPlugin(module) }, maxKernelBytes = maxKernelBytes)
+
+	// action_file's page state: action.file's reply, and its body when it has one.
+	private fun readBook(plugin: WasmPlugin, files: Map<String, ByteArray>): JsonArray {
+		val input = JsonObject(mapOf("book" to (files["book"]?.let { PickedFile.of("book", "Book One.md", it.size.toLong()).toJson() } ?: JsonNull)))
+		val reply = runBlocking { plugin.actions().single().run(ActionCall("Storm", ActionPlace.Project, null, input, files = files)) }
+		return reply.page!!.state!!.jsonArray
+	}
+
+	@Test
+	fun `an action reads the file picked in a field through action file, during its call`() {
+		startKoin(runtimePlugins())
+		val state = readBook(filePlugin(), mapOf("book" to "\"It was a dark night.\"".encodeToByteArray()))
+
+		assertEquals(Json.parseToJsonElement("""[{"output": {}}, "It was a dark night."]"""), state)
+	}
+
+	@Test
+	fun `action file finds nothing under a key the call holds no file for, nor outside a call`() {
+		startKoin(runtimePlugins())
+		val missing = readBook(filePlugin(), mapOf("other" to "1".encodeToByteArray())).single().jsonObject
+		assertEquals("NotFound", missing["error"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+
+		val echo = filePlugin(module = "dispatch_echo")
+		fun reply(request: String, body: ByteArray? = null): JsonObject {
+			val message = request.encodeToByteArray() + (body?.let { byteArrayOf(0) + it } ?: ByteArray(0))
+			return Json.parseToJsonElement(echo.callBlocking("run", message).decodeToString()).jsonObject["error"]!!.jsonObject
+		}
+		assertEquals("NotFound", reply("""{"operation":"action.file","input":{"key":"book"}}""")["kind"]!!.jsonPrimitive.content)
+		assertEquals("InvalidInput", reply("""{"operation":"action.file","input":{}}""")["kind"]!!.jsonPrimitive.content)
+		assertEquals("InvalidInput", reply("""{"operation":"action.file","input":{"key":"book","more":1}}""")["kind"]!!.jsonPrimitive.content)
+		val body = reply("""{"operation":"action.file","input":{"key":"book"}}""", byteArrayOf(1))
+		assertEquals("InvalidInput" to "action.file takes no bytes", body["kind"]!!.jsonPrimitive.content to body["message"]!!.jsonPrimitive.content)
+	}
+
+	@Test
+	fun `a file too large for the plugin's kernel fails as action file's reply, and the action says how large it may be`() {
+		startKoin(runtimePlugins())
+		val plugin = filePlugin(maxKernelBytes = 16 * 1024)
+		val action = plugin.actions().single()
+		assertEquals(16L * 1024 - """{"output":{}}""".length - 1, action.maxFileBytes)
+
+		val error = readBook(plugin, mapOf("book" to ByteArray(16 * 1024))).single().jsonObject["error"]!!.jsonObject
+		assertEquals(WasmPlugin.FAILED, error["kind"]!!.jsonPrimitive.content)
+		assertTrue("too large for this device" in error["message"]!!.jsonPrimitive.content, error.toString())
+		assertEquals(Json.parseToJsonElement("""[{"output": {}}, 7]"""), readBook(plugin, mapOf("book" to "7".encodeToByteArray())))
+	}
+
+	@Test
+	fun `the largest file a field takes fits the plugin's kernel by default`() {
+		startKoin(runtimePlugins())
+		val maxFileBytes = assertNotNull(filePlugin().actions().single().maxFileBytes)
+		assertTrue(maxFileBytes >= ActionField.File.MAX_MIB * ActionField.File.BYTES_PER_MIB, "$maxFileBytes")
+	}
+
 	private val translatable = manifest(action = "report") + """
+
+		[[actions.field]]
+		key = "intro"
+		type = "markdown"
+		markdown = "About tone"
 
 		[[actions.field]]
 		key = "tone"
 		type = "choice"
 		label = "Tone"
+		on_change = true
 		options = [{ value = "warm", label = "Warm" }, { value = "cool", label = "Cool" }]
 	""".trimIndent()
 
@@ -956,6 +1140,9 @@ class RuntimePluginsTest {
 
 			[actions.report]
 			label = "Répète-le"
+
+			[actions.report.fields.intro]
+			markdown = "À propos du ton"
 
 			[actions.report.fields.tone]
 			label = "Ton"
@@ -981,7 +1168,10 @@ class RuntimePluginsTest {
 		assertEquals("Crier", plugin.settings().single().label)
 		val action = plugin.actions().single()
 		assertEquals("Répète ça", action.label)
-		val tone = (action.fields.single() as ActionField.Setting).declaration as SettingDeclaration.Choice
+		assertEquals("À propos du ton", (action.fields.first() as ActionField.Markdown).markdown)
+		val toneField = action.fields.last() as ActionField.Setting
+		assertEquals(true, toneField.onChange)
+		val tone = toneField.declaration as SettingDeclaration.Choice
 		assertEquals("Ton", tone.label)
 		assertEquals(listOf("Chaleureux", "Cool"), tone.options.map { it.label })
 		assertEquals("Écho", plugins.installed().single().manifest?.name)
@@ -1498,6 +1688,93 @@ class RuntimePluginsTest {
 		assertNull(cache.get("scene".encodeToByteArray()))
 	}
 
+	private class FakeSecrets(var refusing: Boolean = false) : SecretDatasource {
+		val values = mutableMapOf("plugin/echo/key" to "a", "plugin/other/key" to "b")
+		override fun get(key: String) = values[key]
+		override fun put(key: String, value: String) {
+			values[key] = value
+		}
+
+		override fun removeAll(prefix: String) {
+			if (refusing) throw IOException("locked")
+			values.keys.removeAll { it.startsWith(prefix) }
+		}
+	}
+
+	@Test
+	fun `a plugin whose secrets cannot be removed stays installed, to uninstall again`() {
+		val secrets = FakeSecrets()
+		val plugins = runtimePlugins(secrets = secrets)
+		val registry = PluginRegistry().also(plugins::activate)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+		secrets.refusing = true
+
+		assertThrows<IOException> { plugins.uninstall("echo") }
+		assertEquals(listOf("echo"), plugins.installed().map { it.id })
+		assertEquals(listOf("echo"), registry.plugins.map { it.id })
+
+		secrets.refusing = false
+		plugins.uninstall("echo")
+		assertTrue(plugins.installed().isEmpty())
+		assertEquals(setOf("plugin/other/key"), secrets.values.keys)
+	}
+
+	@Test
+	fun `a plugin installed anew does not get secrets left under its id`() {
+		val secrets = FakeSecrets()
+
+		runtimePlugins(secrets = secrets).install(pack("echo"))
+
+		assertEquals(setOf("plugin/other/key"), secrets.values.keys)
+	}
+
+	@Test
+	fun `installing over a plugin keeps its secrets`() {
+		val secrets = FakeSecrets()
+		val plugins = runtimePlugins(secrets = secrets)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+
+		plugins.install(pack("echo"))
+
+		assertEquals("new", secrets.get("plugin/echo/key"))
+	}
+
+	@Test
+	fun `updating a plugin whose record cannot be read keeps its secrets`() {
+		val stateFile = directory / RuntimePlugins.STATE_FILE
+		var unreadable = false
+		val failing = object : ForwardingFileSystem(fileSystem) {
+			override fun source(file: Path): Source = if (unreadable && file == stateFile) throw IOException("unreadable") else super.source(file)
+		}
+		val secrets = FakeSecrets()
+		val plugins = RuntimePlugins(failing, directory, cacheDirectory, secrets = secrets)
+		plugins.install(pack("echo"))
+		secrets.put("plugin/echo/key", "new")
+
+		unreadable = true
+		plugins.install(pack("echo"))
+		assertEquals("new", secrets.get("plugin/echo/key"))
+
+		// Set aside as malformed, its record is lost, though the plugin is still here.
+		unreadable = false
+		fileSystem.write(stateFile) { writeUtf8("not toml [") }
+		plugins.install(pack("echo"))
+		assertEquals("new", secrets.get("plugin/echo/key"))
+	}
+
+	@Test
+	fun `a translation is found by its tag, then without each subtag from the end`() {
+		val hant = PluginTranslation(name = "hant")
+		val zh = PluginTranslation(name = "zh")
+		val translations = mapOf("zh-Hant" to hant, "zh" to zh)
+
+		assertEquals(listOf(hant, zh), PluginTranslation.forLocale(translations, "zh-Hant-TW"))
+		assertEquals(listOf(zh), PluginTranslation.forLocale(translations, "zh-Hans-CN"))
+		assertEquals(listOf(zh), PluginTranslation.forLocale(translations, "zh"))
+	}
+
 	@Test
 	fun `a change the registry would refuse is not made`() {
 		val plugins = runtimePlugins()
@@ -1567,3 +1844,5 @@ class RuntimePluginsTest {
 		override suspend fun <T> withProject(project: String, block: suspend (OpenProject) -> T): T = error("unused")
 	}
 }
+
+private const val MIB = 1024L * 1024

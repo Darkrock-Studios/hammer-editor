@@ -3,9 +3,11 @@ package repositories.id
 import PROJECT_1_NAME
 import PROJECT_2_NAME
 import PROJECT_EMPTY_NAME
+import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.id.datasources.*
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.PendingReId
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.createTomlSerializer
 import createProject
@@ -78,7 +80,7 @@ class IdAllocatorTest : BaseTest() {
 		createProject(ffs, PROJECT_EMPTY_NAME)
 		setupForProject(getProjectDef(PROJECT_EMPTY_NAME))
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		idAllocator = IdAllocator(getProjectDef(PROJECT_EMPTY_NAME))
 		idAllocator.findNextId()
@@ -92,7 +94,7 @@ class IdAllocatorTest : BaseTest() {
 		createProject(ffs, PROJECT_1_NAME)
 		setupForProject(getProjectDef(PROJECT_1_NAME))
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		idAllocator = IdAllocator(getProject1Def())
 		idAllocator.findNextId()
@@ -106,7 +108,7 @@ class IdAllocatorTest : BaseTest() {
 		setupForProject(getProjectDef(PROJECT_1_NAME))
 
 		// Last real ID is 7 in "Test Project 1"
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.deletedIds() } returns setOf(8)
 
 		idAllocator = IdAllocator(getProject1Def())
@@ -117,12 +119,31 @@ class IdAllocatorTest : BaseTest() {
 	}
 
 	@Test
+	fun `findNextId leaves the ids of pending re-IDs unused`() = runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		setupForProject(getProjectDef(PROJECT_1_NAME))
+
+		// Last real ID is 7 in "Test Project 1"
+		every { syncJournal.recordsChanges() } returns true
+		coEvery { syncJournal.deletedIds() } returns emptySet()
+		coEvery { syncJournal.pendingReIds() } returns listOf(
+			PendingReId(EntityType.Scene, oldId = 3, newId = 9),
+			PendingReId(EntityType.Scene, oldId = 4, newId = 8),
+		)
+
+		idAllocator = IdAllocator(getProject1Def())
+		idAllocator.findNextId()
+
+		assertEquals(10, idAllocator.claimNextId())
+	}
+
+	@Test
 	fun `findNextId with all Entity types`() = runTest {
 		val projDef = getProjectDef(PROJECT_2_NAME)
 		createProject(ffs, PROJECT_2_NAME)
 		setupForProject(projDef)
 
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 
 		idAllocator = IdAllocator(projDef)
 		idAllocator.findNextId()

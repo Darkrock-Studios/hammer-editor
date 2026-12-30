@@ -7,6 +7,7 @@ import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.parseSettingDeclarations
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okio.IOException
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.junit.jupiter.api.Test
@@ -15,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SecretSettingsTest {
 
@@ -72,6 +74,20 @@ class SecretSettingsTest {
 		assertEquals(JsonPrimitive("old"), datasource.loadDeclared("lt", declarations)["apiKey"])
 		assertEquals("old", secrets.values["plugin/lt/apiKey"])
 		assertFalse("old" in settingsFile())
+	}
+
+	@Test
+	fun `a plain text secret the store refuses stays where it was`() {
+		fileSystem.createDirectories(pluginsDir)
+		fileSystem.write(pluginsDir / "lt.toml") { writeUtf8("apiKey = \"old\"\n") }
+		val refusing = object : SecretDatasource by secrets {
+			override fun put(key: String, value: String) = throw IOException("locked")
+		}
+
+		val loaded = PluginSettingsDatasource(fileSystem, createTomlSerializer(), pluginsDir, refusing).loadDeclared("lt", declarations)
+
+		assertEquals(JsonPrimitive("old"), loaded["apiKey"])
+		assertTrue("old" in settingsFile())
 	}
 
 	@Test

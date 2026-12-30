@@ -48,6 +48,7 @@ class FinalizeSyncOperation(
 		var endSyncFailure: Throwable? = null
 
 		finalizeSync()
+		deleteEmptiedGroups(state, onLog)
 
 		// Entity transfer may have pulled down ids above the allocator's snapshot (taken at sync
 		// start). Re-derive it now so a create before the next sync can't reuse a downloaded id.
@@ -158,6 +159,21 @@ class FinalizeSyncOperation(
 
 	private suspend fun finalizeSync() {
 		entitySynchronizers.synchronizers.values.forEach { it.finalizeSync() }
+	}
+
+	/**
+	 * Deletes the groups the server deleted, now that the scenes it moved out of them have left. One
+	 * that still holds something is not recorded as deleted, so the next sync tries again.
+	 */
+	private suspend fun deleteEmptiedGroups(state: EntityTransferState, onLog: OnSyncLog) {
+		val sceneSynchronizer = entitySynchronizers.sceneSynchronizer
+		val groupIds = sceneSynchronizer.groupsInnermostFirst(state.serverSyncData.deletedIds)
+		if (groupIds.isEmpty()) return
+
+		syncStatisticsRefresher.contentChanged()
+		groupIds.forEach { sceneSynchronizer.deleteEntityLocal(it, onLog) }
+		val keptIds = sceneSynchronizer.groupsInnermostFirst(groupIds.toSet()).toSet()
+		state.collatedIds = state.collatedIds.copy(combinedDeletions = state.collatedIds.combinedDeletions - keptIds)
 	}
 
 	/**

@@ -450,7 +450,7 @@ class ProjectsRepositoryGroupsTest : ProjectsRepositoryBaseTest() {
 	fun `Backing up a project in a group archives its own folder`() = scope.runTest {
 		val trilogy = createGroupDirectory(ffs, "Trilogy")
 		val book = createNestedProjectDirectory(ffs, "Book 1", trilogy)
-		val scene = book.path.toOkioPath() / SceneDatasource.SCENE_DIRECTORY / "0-Opening-1.md"
+		val scene = book.path.toOkioPath() / SceneDatasource.SCENE_DIRECTORY / "0~Opening~1.md"
 		ffs.createDirectories(scene.parent!!)
 		ffs.write(scene) { writeUtf8("It begins.") }
 		val repo = projectsRepository()
@@ -459,7 +459,7 @@ class ProjectsRepositoryGroupsTest : ProjectsRepositoryBaseTest() {
 
 		val restored = "/restored".toPath()
 		unzipToDirectory(ffs, backup.path.toOkioPath(), restored)
-		assertTrue(ffs.exists(restored / "Book 1" / SceneDatasource.SCENE_DIRECTORY / "0-Opening-1.md"))
+		assertTrue(ffs.exists(restored / "Book 1" / SceneDatasource.SCENE_DIRECTORY / "0~Opening~1.md"))
 	}
 
 	// Group operations

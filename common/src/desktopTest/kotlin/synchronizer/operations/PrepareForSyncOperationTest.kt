@@ -40,6 +40,9 @@ class PrepareForSyncOperationTest : BaseTest() {
 	@MockK(relaxed = true)
 	private lateinit var syncJournal: SyncJournal
 
+	@MockK(relaxed = true)
+	private lateinit var entityReIdService: EntityReIdService
+
 	@BeforeEach
 	override fun setup() {
 		super.setup()
@@ -73,6 +76,7 @@ class PrepareForSyncOperationTest : BaseTest() {
 				syncJournal = syncJournal,
 			),
 			strRes = TestStrRes(),
+			entityReIdService = entityReIdService,
 		)
 	}
 
@@ -123,7 +127,11 @@ class PrepareForSyncOperationTest : BaseTest() {
 		assertTrue(isSuccess(result))
 		assertEquals(initialState, result.data)
 
-		coVerify { idAllocator.findNextId() }
+		// Finishing a re-ID changes which ids are in use.
+		coVerifyOrder {
+			entityReIdService.finishPending()
+			idAllocator.findNextId()
+		}
 		coVerify { syncJournal.createSyncData() }
 
 		mockSynchronizers.synchronizers.forEach { synchronizer ->

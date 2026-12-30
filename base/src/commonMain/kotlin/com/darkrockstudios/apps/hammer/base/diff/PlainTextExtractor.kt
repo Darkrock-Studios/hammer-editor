@@ -4,7 +4,9 @@ import com.darkrockstudios.apps.hammer.base.markdown.alignmentTagRanges
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.commonmark.CommonMarkFlavourDescriptor
+import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
 /**
@@ -99,8 +101,8 @@ internal fun identityPlainText(text: String): PlainTextResult {
  * offset map back to the original source.
  *
  * Handles common prose constructs: paragraphs, ATX/Setext headers, emphasis/strong, lists,
- * blockquotes. Links and images contribute their visible text only. Code blocks contribute
- * their inner content.
+ * blockquotes. Links and images contribute their visible text only; a reference link with no
+ * definition is no link, so it contributes its brackets too. Code blocks contribute their inner content.
  *
  * The tags of alignment wrappers are blanked to spaces before parsing, so the text they wrap reads
  * as prose and keeps its offsets. Other HTML blocks are dropped entirely, as are reference link
@@ -112,7 +114,7 @@ internal fun extractPlainText(markdown: String): PlainTextResult {
 	val tree = parser.buildMarkdownTreeFromString(source)
 	val plain = StringBuilder(source.length)
 	val segments = ArrayList<PlainSegment>()
-	walk(tree, source, plain, segments)
+	walk(tree, source, LinkMap.buildLinkMap(tree, source), plain, segments)
 	return PlainTextResult(plain.toString(), segments)
 }
 
@@ -159,6 +161,7 @@ private val SUPPRESSED_ELEMENTS: Set<Any> = setOf(
 private fun walk(
 	node: ASTNode,
 	source: String,
+	linkMap: LinkMap,
 	plain: StringBuilder,
 	segments: MutableList<PlainSegment>,
 ) {
@@ -169,11 +172,17 @@ private fun walk(
 		MarkdownElementTypes.INLINE_LINK,
 		MarkdownElementTypes.FULL_REFERENCE_LINK,
 		MarkdownElementTypes.SHORT_REFERENCE_LINK -> {
-			val linkText = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
-			if (linkText != null) {
+			val label = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_LABEL }
+			val linkText = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT } ?: label
+			if (label != null && linkMap.getLinkInfo(label.getTextInNode(source)) == null) {
+				// LINK_LABEL is suppressed, so the brackets and text of each part are walked directly.
+				for (part in node.children) {
+					for (child in part.children.ifEmpty { listOf(part) }) walk(child, source, linkMap, plain, segments)
+				}
+			} else if (linkText != null) {
 				for (child in linkText.children) {
 					if (child.type == MarkdownTokenTypes.LBRACKET || child.type == MarkdownTokenTypes.RBRACKET) continue
-					walk(child, source, plain, segments)
+					walk(child, source, linkMap, plain, segments)
 				}
 			}
 			return
@@ -189,7 +198,7 @@ private fun walk(
 		return
 	}
 
-	for (child in node.children) walk(child, source, plain, segments)
+	for (child in node.children) walk(child, source, linkMap, plain, segments)
 }
 
 private fun appendSegment(

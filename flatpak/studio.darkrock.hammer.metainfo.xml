@@ -32,6 +32,35 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+        <release version="4.1.0" date="2026-12-30">
+            <description>
+                <p>New features</p>
+                <p>- iOS: plugins are here. Install grammar checkers, name generators, exporters and more, as on desktop and Android</p>
+                <p>- Plugins can ask for a file, show formatted text on their pages, and update a page as you make choices (plugin SDK 1.1)</p>
+                <p>Improvements</p>
+                <p>- Adding references to a scene works like the timeline picker: every entry is listed right away, and you can tick several at once</p>
+                <p>- Scene references also match plurals of an entry&apos;s name, so &quot;Astras&quot; finds Astra. Plurals follow the project&apos;s language</p>
+                <p>- Page Up, Page Down and the arrow keys scroll the reader</p>
+                <p>- The add tag and add alias dialogs are ready to type in when they open, and Enter adds what you typed</p>
+                <p>- Long encyclopedia entries no longer make very tall cards</p>
+                <p>- A plugin that needs more memory than your device can give it is refused with the reason, instead of failing when it runs</p>
+                <p>- Translations and dependencies updated</p>
+                <p>Fixes</p>
+                <p>- Sync: work done while signed out is no longer lost when you sign back in. Work that earlier versions had stopped syncing is repaired the first time you open or sync the project</p>
+                <p>- Sync: after a sync fails partway, another device can no longer overwrite the items that did upload</p>
+                <p>- Sync: restoring a backup keeps items that were deleted on another device after the backup was made</p>
+                <p>- Sync: one item that can&apos;t be saved no longer stops the rest of the project from downloading</p>
+                <p>- Sync: a new project with the same name as one renamed on another device is now synced as &quot;Name (2)&quot; instead of getting stuck</p>
+                <p>- Sync: an interrupted sync no longer leaves drafts, scene details or timeline placements behind</p>
+                <p>- A failed or cancelled login no longer signs you out of the account you were using</p>
+                <p>- Closing a project no longer crashes if the timeline can&apos;t be saved, or replaces a damaged timeline with an empty one</p>
+                <p>- Export: bold and italic tags no longer show up as text in PDF, Word and RTF files, and text in [brackets] is no longer dropped</p>
+                <p>- Android: double-tapping Shift turns on Caps Lock again instead of opening the command palette</p>
+                <p>- Linux: fix the app sometimes crashing at launch</p>
+                <p>- macOS: fix a crash when opening the library list in About</p>
+                <p>- Desktop: hovering over navigation and icon buttons shows again in the dark theme</p>
+            </description>
+        </release>
         <release version="4.0.3" date="2026-12-08">
             <description>
                 <p>- Fix scenes being re-synced (and re-backed up) on the next launch after closing a project they weren&apos;t edited in</p>

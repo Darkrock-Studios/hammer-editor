@@ -22,12 +22,6 @@ fun EntryType.referenceBucket(): ReferenceBucket = when (this) {
 	else -> ReferenceBucket.Other
 }
 
-/** The entry types that fall in this bucket; only defined for [EntryReferenceBuckets]. */
-fun ReferenceBucket.entryTypes(): Set<EntryType> {
-	if (this == ReferenceBucket.Scenes) error("Scenes is not an entry bucket")
-	return EntryType.entries.filterTo(mutableSetOf()) { it.referenceBucket() == this }
-}
-
 @Composable
 fun ReferenceBucket.label(): String = when (this) {
 	ReferenceBucket.Characters -> Res.string.scene_editor_metadata_references_characters_label

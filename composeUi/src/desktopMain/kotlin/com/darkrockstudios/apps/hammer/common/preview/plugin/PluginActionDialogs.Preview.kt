@@ -18,7 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdHairlineButton
+import com.darkrockstudios.apps.hammer.common.compose.plugin.PageField
 import com.darkrockstudios.apps.hammer.common.compose.plugin.PluginDialogSurface
+import com.darkrockstudios.apps.hammer.operations.plugin.ActionField
+import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.composeui.resources.Res
 import com.darkrockstudios.apps.hammer.composeui.resources.plugin_action_stop
@@ -63,6 +66,53 @@ internal fun PluginActionDialogsScrimPreview() {
 				Row(modifier = Modifier.fillMaxWidth()) {
 					Spacer(modifier = Modifier.weight(1f))
 					HdHairlineButton(label = Res.string.plugin_action_stop.get(), onClick = {})
+				}
+			}
+		}
+	}
+}
+
+/** A page with a markdown field heading a group of fields, one of which calls the plugin when changed. */
+@Composable
+internal fun PluginActionPageScrimPreview() {
+	val pos = ActionField.Setting(
+		SettingDeclaration.Choice("pos", "Part of speech", "noun", listOf("noun" to "Noun", "verb" to "Verb").map { SettingDeclaration.Choice.Option(it.first, it.second) }),
+		onChange = true,
+	)
+	val gender = ActionField.Setting(
+		SettingDeclaration.Choice("gender", "Gender", "f", listOf("m" to "Masculine", "f" to "Feminine", "n" to "Neuter").map { SettingDeclaration.Choice.Option(it.first, it.second) })
+	)
+	val fields = listOf(
+		ActionField.Text("lemma", "Word", defaultValue = "книга"),
+		ActionField.Markdown("grammar", "### Grammar\n\nPick the part of speech first: the fields below follow it."),
+		pos,
+		gender,
+		ActionField.Setting(SettingDeclaration.Toggle("animate", "Animate", false)),
+	)
+	Column(
+		modifier = Modifier
+			.fillMaxSize()
+			.previewScrim(),
+		verticalArrangement = Arrangement.Center,
+		horizontalAlignment = Alignment.CenterHorizontally,
+	) {
+		PluginDialogSurface(title = "Add word", onClose = {}) {
+			Column(modifier = Modifier.padding(Ui.Padding.XL), verticalArrangement = Arrangement.spacedBy(Ui.Padding.L)) {
+				fields.forEach { field ->
+					PageField(
+						field = field,
+						value = field.default,
+						error = null,
+						scenes = null,
+						catalog = null,
+						onChange = {},
+						onPick = { _, _ -> },
+						onRefused = {},
+						maxFileBytes = null,
+						onChooseScenes = {},
+						onChooseEntity = {},
+						enabled = true,
+					)
 				}
 			}
 		}

@@ -2,12 +2,14 @@ package com.darkrockstudios.apps.hammer.common.data.projectsrepository
 
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 
 /** Creates, renames, and deletes projects, queuing deletions for the next account sync. */
 class ProjectsService(
 	private val projectsRepository: ProjectsRepository,
 	private val accountSynchronizer: ClientAccountSynchronizer,
+	private val globalSettingsStore: GlobalSettingsStore,
 ) {
 
 	fun createProject(name: String, group: GroupDef? = null): CResult<ProjectDef> =
@@ -33,7 +35,7 @@ class ProjectsService(
 	fun ownerNamesAndPlaces(projectDef: ProjectDef): Boolean =
 		projectsRepository.getOwner(projectDef) != null &&
 			projectsRepository.isSyncEnabled(projectDef) &&
-			accountSynchronizer.isServerSynchronized()
+			globalSettingsStore.hasServer
 
 	/**
 	 * A project with sync off on this device is deleted here only, so the server keeps its copy,
@@ -72,11 +74,11 @@ class ProjectsService(
 
 	/** True for a project that syncs with a server, so deleting it here deletes it there. */
 	fun deletesOnServer(projectDef: ProjectDef): Boolean =
-		accountSynchronizer.isServerSynchronized() && projectsRepository.isSyncEnabled(projectDef)
+		globalSettingsStore.hasServer && projectsRepository.isSyncEnabled(projectDef)
 
 	/** True for a project with sync off here that the server holds a copy of. */
 	suspend fun offersServerDelete(projectDef: ProjectDef): Boolean =
-		accountSynchronizer.isServerSynchronized() &&
+		globalSettingsStore.hasServer &&
 			!projectsRepository.isSyncEnabled(projectDef) &&
 			accountSynchronizer.hasProjectBaseline(projectDef)
 }

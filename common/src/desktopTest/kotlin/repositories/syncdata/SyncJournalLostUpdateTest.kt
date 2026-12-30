@@ -85,7 +85,7 @@ class SyncJournalLostUpdateTest : BaseTest() {
 			callOriginal()
 		}
 		val globalSettingsStore = mockk<GlobalSettingsStore> {
-			every { isServerSynchronized() } returns true
+			every { hasServer } returns true
 		}
 		journal = SyncJournal(projectDef, globalSettingsStore, mockk(), datasource)
 		writeProjectSyncData(projectDef, ffs, json, base)

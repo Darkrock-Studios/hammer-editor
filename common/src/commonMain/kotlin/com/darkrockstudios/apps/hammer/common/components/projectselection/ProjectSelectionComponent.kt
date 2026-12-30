@@ -271,12 +271,22 @@ class ProjectSelectionComponent(
 		}
 
 	override fun showLocation(location: ProjectSelection.Locations) {
+		if (location != ProjectSelection.Locations.Settings) closeServerSetup()
 		when (location) {
 			ProjectSelection.Locations.Projects -> navigation.bringToFront(ProjectSelection.Config.ProjectsList)
 			ProjectSelection.Locations.StoryIdeas -> navigation.bringToFront(ProjectSelection.Config.StoryIdeas)
 			ProjectSelection.Locations.Settings -> navigation.bringToFront(ProjectSelection.Config.AccountSettings)
 			ProjectSelection.Locations.AboutApp -> navigation.bringToFront(ProjectSelection.Config.AboutApp)
 		}
+	}
+
+	/**
+	 * Settings stays alive in the back stack, and would come back with a half-finished login open.
+	 * Not tied to onStop, which also fires when a user switches apps to fetch a sign-in code.
+	 */
+	private fun closeServerSetup() {
+		(stack.value.active.instance as? ProjectSelection.Destination.AccountSettingsDestination)
+			?.component?.cancelServerSetup()
 	}
 
 	override fun isAtRoot(): Boolean {

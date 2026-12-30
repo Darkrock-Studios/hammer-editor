@@ -37,11 +37,11 @@ internal class GuestHeap(maxBytes: Long, config: StoreConfig) {
 	}
 }
 
-/** The host's own heap limit, or null where it has none to speak of. */
-internal expect val hostHeapBytes: Long?
+/** The host's own heap limit, or the memory budgeted for plugins where it has none to read; [Long.MAX_VALUE] for no limit. */
+internal expect val hostHeapBytes: Long
 
 /** [maxBytes], or the host's heap divided by [share] if that is less. */
-internal fun hostHeapShare(maxBytes: Long, share: Int): Long = minOf(maxBytes, (hostHeapBytes ?: Long.MAX_VALUE) / share)
+internal fun hostHeapShare(maxBytes: Long, share: Int): Long = minOf(maxBytes, hostHeapBytes / share)
 
 /**
  * Whether this is the host running out of memory, which a plugin can cause and so must not end the app.

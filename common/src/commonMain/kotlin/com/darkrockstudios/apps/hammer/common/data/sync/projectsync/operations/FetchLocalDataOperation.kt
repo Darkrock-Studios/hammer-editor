@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.sync_log_client_data_computed
+import io.github.aakira.napier.Napier
 
 class FetchLocalDataOperation(
 	projectDef: ProjectDef,
@@ -28,12 +29,14 @@ class FetchLocalDataOperation(
 		return try {
 			state as InitialSyncOperationState
 
+			syncJournal.recordUntrackedIds()
 			val loadedSyncData = syncJournal.loadSyncData()
 			val entityState = if (state.onlyNew) {
 				null
 			} else {
 				getEntityState(loadedSyncData)
 			}
+			entityState?.let { warnOfDeletedIds(loadedSyncData, it) }
 
 			// Give every entity a conflict baseline before an upload reads one: a missing baseline
 			// uploads as null, which the server lets overwrite a concurrent edit unchecked. An
@@ -80,6 +83,12 @@ class FetchLocalDataOperation(
 		} catch (e: Exception) {
 			CResult.failure(SyncOperationException(cause = e))
 		}
+	}
+
+	/** Such an entity isn't synced. A file sync tool putting a deleted file back is one way to get one. */
+	private fun warnOfDeletedIds(syncData: ProjectSynchronizationData, entityState: ClientEntityState) {
+		val ids = entityState.entities.map { it.id }.filter { it in syncData.deletedIds }
+		if (ids.isNotEmpty()) Napier.w("Not syncing local entities recorded as deleted: $ids")
 	}
 
 	private suspend fun getEntityState(clientSyncData: ProjectSynchronizationData): ClientEntityState {

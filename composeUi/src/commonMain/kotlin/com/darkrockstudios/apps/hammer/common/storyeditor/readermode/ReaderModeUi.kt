@@ -13,6 +13,10 @@ import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,12 +37,21 @@ import com.darkrockstudios.apps.hammer.common.compose.LocalScreenCharacteristic
 import com.darkrockstudios.apps.hammer.common.compose.MpScrollBarList
 import com.darkrockstudios.apps.hammer.common.compose.Ui
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.*
+import com.darkrockstudios.apps.hammer.common.compose.focus.LocalPaneFocus
+import com.darkrockstudios.apps.hammer.common.compose.focus.PaneId
+import com.darkrockstudios.apps.hammer.common.compose.focus.keyboardScroll
+import com.darkrockstudios.apps.hammer.common.compose.focus.paneEntry
 import com.darkrockstudios.apps.hammer.common.compose.markdowneditor.MarkdownView
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.compose.scrollBarOverlay
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
+
+/** A reader line, as a multiple of the font size: what an arrow key scrolls and a page overlaps by. */
+private const val READER_LINE_HEIGHT_FACTOR = 1.5f
+
+private const val FOCUS_ATTEMPTS = 10
 
 const val READER_MODE_LIST_TAG = "reader-mode-list"
 const val READER_MODE_EDIT_TAG = "reader-mode-edit"
@@ -250,6 +263,28 @@ private fun ReadingPane(
 		buildReaderRows(state.scenes, state.showSceneHeadings, state.isLoading)
 	}
 	val listState = key(state.activeChapterId) { rememberLazyListState() }
+	val listFocus = remember { FocusRequester() }
+
+	// Paging keys need focus inside the list, and nothing there takes it on its own. Taken once
+	// per chapter: a scene tree edit reloads the chapter, and must not pull focus from the tree.
+	// Nor does a chapter chosen from the tree by keyboard, as the tree is the reader's contents.
+	// The list only accepts focus once it has been laid out, which takes a frame or two.
+	val paneFocus = LocalPaneFocus.current
+	val inputModeManager = LocalInputModeManager.current
+	var focusedChapterId by remember { mutableStateOf<Int?>(null) }
+	LaunchedEffect(state.activeChapterId, state.isLoading) {
+		val chapterId = state.activeChapterId
+		if (state.isLoading || focusedChapterId == chapterId) return@LaunchedEffect
+		repeat(FOCUS_ATTEMPTS) {
+			withFrameNanos {}
+			val treeHasKeyboard = inputModeManager.inputMode == InputMode.Keyboard &&
+				paneFocus?.focusedPane == PaneId.List
+			if (treeHasKeyboard || listFocus.requestFocus()) {
+				focusedChapterId = chapterId
+				return@LaunchedEffect
+			}
+		}
+	}
 
 	if (!state.isLoading) {
 		LaunchedEffect(listState, rows) {
@@ -311,6 +346,7 @@ private fun ReadingPane(
 					chapterIndex = chapterIndex,
 					wide = wide,
 					listState = listState,
+					listFocus = listFocus,
 					modifier = Modifier
 						.background(MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp))
 						.fillMaxHeight()
@@ -335,13 +371,24 @@ private fun ReadingColumn(
 	chapterIndex: Int,
 	wide: Boolean,
 	listState: LazyListState,
+	listFocus: FocusRequester,
 	modifier: Modifier = Modifier,
 ) {
 	val chapter = state.chapters[chapterIndex]
 	val horizontalPad = if (wide) Ui.Padding.XXL else Ui.Padding.XL
+	// Arrows scroll from the text, but move focus between headings and chapter buttons.
+	var focusedBodyId by remember { mutableStateOf<Int?>(null) }
 
 	LazyColumn(
-		modifier = modifier.testTag(READER_MODE_LIST_TAG),
+		modifier = modifier
+			.testTag(READER_MODE_LIST_TAG)
+			.paneEntry(PaneId.Detail)
+			.keyboardScroll(
+				listState,
+				listFocus,
+				lineHeight = (state.fontSize * READER_LINE_HEIGHT_FACTOR).sp,
+				arrowsScrollFromChild = { focusedBodyId != null },
+			),
 		state = listState,
 		contentPadding = PaddingValues(horizontal = horizontalPad, vertical = Ui.Padding.XXL),
 	) {
@@ -362,7 +409,13 @@ private fun ReadingColumn(
 
 				is ReaderRow.Body -> MarkdownView(
 					markdown = row.markdown,
-					modifier = Modifier.fillMaxWidth().testTag(readerSceneBodyTag(row.scene.id)),
+					modifier = Modifier
+						.fillMaxWidth()
+						.testTag(readerSceneBodyTag(row.scene.id))
+						.onFocusChanged {
+							val id = row.scene.id
+							if (it.hasFocus) focusedBodyId = id else if (focusedBodyId == id) focusedBodyId = null
+						},
 					importDuringComposition = true,
 					isSelectable = true,
 					imageLayouts = true,

@@ -35,7 +35,7 @@ class SceneDraftRepository(
 	/** Replaces a draft's text and marks it for sync. Returns false when the draft has no file. */
 	suspend fun updateDraftContent(draftDef: DraftDef, content: String): Boolean {
 		if (!datasource.updateDraftContent(draftDef, content)) return false
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(draftDef.id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(draftDef.id)) {
 			syncJournal.markEntityAsDirty(draftDef.id)
 		}
 		return true

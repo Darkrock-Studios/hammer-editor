@@ -52,7 +52,7 @@ abstract class SceneRepositoryTestBase : BaseTest() {
 		ffs.createDirectories(rootDir.toPath())
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		metadataDatasource = mockk(relaxed = true)
 

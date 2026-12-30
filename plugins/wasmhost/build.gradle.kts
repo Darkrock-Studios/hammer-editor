@@ -1,6 +1,7 @@
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jetbrains.kotlin.powerassert.gradle.PowerAssertCompilationFilter
 
 plugins {
@@ -113,4 +114,12 @@ powerAssert {
 // the heap: the whole-book plugin tests and benchmarks need room.
 tasks.withType<Test>().configureEach {
 	maxHeapSize = "2g"
+}
+
+// Native test binaries have no classpath and start outside the source tree, so they are told where the
+// fixtures are. simctl passes on only variables with its prefix, which it strips.
+tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+	val fixtures = layout.projectDirectory.dir("src/desktopTest/resources/plugins")
+	inputs.dir(fixtures).withPathSensitivity(PathSensitivity.RELATIVE)
+	environment("SIMCTL_CHILD_HAMMER_TEST_PLUGINS", fixtures.asFile.absolutePath)
 }

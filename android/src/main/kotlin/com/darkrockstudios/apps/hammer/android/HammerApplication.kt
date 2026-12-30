@@ -28,6 +28,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.imageLoadingMo
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.mainModule
 import com.darkrockstudios.apps.hammer.common.installGlobalExceptionHandler
 import com.darkrockstudios.apps.hammer.common.logStartupBanner
+import com.darkrockstudios.apps.hammer.common.routeKermitToNapier
 import com.darkrockstudios.apps.hammer.common.setExternalDirectories
 import com.darkrockstudios.apps.hammer.common.setInternalDirectories
 import com.darkrockstudios.apps.hammer.common.util.AndroidSettingsKeys
@@ -57,6 +58,7 @@ class HammerApplication : Application(), SingletonImageLoader.Factory {
 
 		initializeDirectories()
 		Napier.base(FileLogger(scope = applicationScope))
+		routeKermitToNapier()
 		installGlobalExceptionHandler()
 		logStartupBanner()
 

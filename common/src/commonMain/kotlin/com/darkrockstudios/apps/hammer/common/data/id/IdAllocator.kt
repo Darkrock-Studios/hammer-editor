@@ -32,10 +32,11 @@ class IdAllocator(private val projectDef: ProjectDef) : ProjectScoped {
 		mutex.withLock {
 			var lastId = idDatasources.maxOfOrNull { it.findHighestId(projectDef) } ?: -1
 
-			if (syncJournal.isServerSynchronized()) {
+			if (syncJournal.recordsChanges()) {
 				syncJournal.deletedIds().maxOrNull()?.let { maxDeletedId ->
 					lastId = max(lastId, maxDeletedId)
 				}
+				syncJournal.pendingReIds().forEach { lastId = max(lastId, it.newId) }
 			}
 
 			nextId = if (lastId < 0) {
@@ -47,7 +48,7 @@ class IdAllocator(private val projectDef: ProjectDef) : ProjectScoped {
 	}
 
 	private suspend fun recordNewId(claimedId: Int) {
-		if (syncJournal.isServerSynchronized()) {
+		if (syncJournal.recordsChanges()) {
 			syncJournal.recordNewId(claimedId)
 		}
 	}

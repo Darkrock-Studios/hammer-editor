@@ -69,7 +69,7 @@ class EncyclopediaRepositoryImageTest : BaseTest() {
 				scoped<ProjectDef> { projDef }
 			}
 		})
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { idAllocator.claimNextId() } answers { nextId++ }
 		every { externalFileIo.readExternalFile(sourcePath) } returns TestImages.png()

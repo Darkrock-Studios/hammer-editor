@@ -104,7 +104,7 @@ class SceneEditorServiceTest : BaseTest() {
 		coEvery { idAllocator.claimNextId() } answers { nextId++ }
 		coEvery { idAllocator.findNextId() } just Runs
 
-		coEvery { syncJournal.isServerSynchronized() } returns false
+		coEvery { syncJournal.recordsChanges() } returns false
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
@@ -247,7 +247,7 @@ class SceneEditorServiceTest : BaseTest() {
 	@Test
 	fun `Delete scene turns its placement into a plain event and drops references to it`() =
 		runTest(mainTestDispatcher) {
-			coEvery { syncJournal.isServerSynchronized() } returns true
+			coEvery { syncJournal.recordsChanges() } returns true
 			val service = initializedService()
 			placeSceneOneOnTimeline()
 			val unrelated = timeLineRepository.getTimelineEvent(903)
@@ -648,6 +648,26 @@ class SceneEditorServiceTest : BaseTest() {
 		coVerify { statisticsRepository.markDirty() }
 	}
 
+	@Test
+	fun `Finishing the re-id of a scene that had moved brings its metadata and unsaved text`() =
+		runTest(mainTestDispatcher) {
+			createProject(ffs, PROJECT_1_NAME)
+			val scenes = getProject1Def().path.toOkioPath() / SceneDatasource.SCENE_DIRECTORY
+			ffs.atomicMove(scenes / "2~Scene ID 6~6.md", scenes / "2~Scene ID 6~50.md")
+			ffs.write(scenes / ".metadata" / "scene-6-metadata.toml") { writeUtf8("outline = \"outline\"\nnotes = \"\"\n") }
+			ffs.createDirectories(scenes / SceneDatasource.BUFFER_DIRECTORY)
+			ffs.write(scenes / SceneDatasource.BUFFER_DIRECTORY / "6.md") { writeUtf8("unsaved") }
+			val service = createService(getProject1Def())
+			service.initialize()
+
+			service.finishReIdScene(oldId = 6, newId = 50)
+
+			assertEquals("outline", service.loadSceneMetadata(50).outline)
+			val buffer = assertNotNull(service.getSceneBuffer(sceneItem(50, 2)))
+			assertTrue(buffer.dirty)
+			assertEquals("unsaved", buffer.content.coerceMarkdown())
+		}
+
 	// endregion
 
 	// region Metadata
@@ -852,7 +872,7 @@ class SceneEditorServiceTest : BaseTest() {
 	@Test
 	fun `Marking for synchronization flags the scene dirty`() =
 		runTest(mainTestDispatcher) {
-			coEvery { syncJournal.isServerSynchronized() } returns true
+			coEvery { syncJournal.recordsChanges() } returns true
 			coEvery { syncJournal.isEntityDirty(1) } returns false
 			coEvery { syncJournal.markEntityAsDirty(1) } just Runs
 

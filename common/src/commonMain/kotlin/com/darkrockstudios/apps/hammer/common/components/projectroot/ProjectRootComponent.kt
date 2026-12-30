@@ -69,7 +69,7 @@ class ProjectRootComponent(
 
 	/** Sync is set up and turned on for this project on this device. */
 	private val canSync: Boolean
-		get() = syncJournal.isServerSynchronized() && projectSyncEnabled
+		get() = settingsRepository.hasServer && projectSyncEnabled
 	// Set by the first syncEnabledUpdates emission, which is read off the main thread.
 	private var projectSyncEnabled = false
 

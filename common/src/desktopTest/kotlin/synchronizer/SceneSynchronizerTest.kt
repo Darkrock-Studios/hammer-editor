@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.common.data.*
 import com.darkrockstudios.apps.hammer.common.data.SceneItem.Companion.ROOT_ID
+import com.darkrockstudios.apps.hammer.common.data.drafts.DraftDef
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftRepository
 import com.darkrockstudios.apps.hammer.common.data.references.TimelineReferenceRemapper
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneRepository
@@ -49,6 +50,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class SceneSynchronizerTest : BaseTest() {
 
@@ -90,6 +92,7 @@ class SceneSynchronizerTest : BaseTest() {
 		every { sceneEditorRepository.canWriteSyncedSceneName(any(), any(), any(), any(), any(), any()) } returns true
 
 		coEvery { sceneEditorService.loadSceneMetadata(any()) } returns SceneMetadata()
+		every { draftRepository.findDrafts(any()) } returns emptyList()
 	}
 
 	private fun defaultSceneSynchronizer(
@@ -903,6 +906,79 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `deleteEntityLocal - deletes a group as a group`() = runTest {
+		val group = item(3, SceneItem.Type.Group)
+		val logs = mutableListOf<SyncLogMessage>()
+		every { sceneEditorRepository.getSceneItemFromId(3) } returns group
+		coEvery { sceneEditorService.deleteGroup(group) } returns true
+
+		defaultSceneSynchronizer().deleteEntityLocal(3, onLog = { logs.add(it) })
+
+		coVerify(exactly = 1) { sceneEditorService.deleteGroup(group) }
+		assertEquals(SyncLogLevel.INFO, logs.single().level)
+	}
+
+	@Test
+	fun `deleteEntityLocal - logs an error when a group cannot be deleted`() = runTest {
+		val group = item(3, SceneItem.Type.Group)
+		val logs = mutableListOf<SyncLogMessage>()
+		every { sceneEditorRepository.getSceneItemFromId(3) } returns group
+		coEvery { sceneEditorService.deleteGroup(group) } returns false
+
+		defaultSceneSynchronizer().deleteEntityLocal(3, onLog = { logs.add(it) })
+
+		assertEquals(SyncLogLevel.ERROR, logs.single().level)
+	}
+
+	@Test
+	fun `groupsInnermostFirst - lists only the asked groups, inner before outer`() {
+		plantNestedGroups()
+
+		assertEquals(listOf(3, 2, 1), defaultSceneSynchronizer().groupsInnermostFirst(setOf(1, 2, 3, 10, 99)))
+	}
+
+	@Test
+	fun `groupsHolding - finds the asked groups above an id at any depth`() {
+		plantNestedGroups()
+		val sync = defaultSceneSynchronizer()
+
+		assertEquals(setOf(1, 3), sync.groupsHolding(ids = setOf(10), groupIds = setOf(1, 3, 4)))
+		assertEquals(emptySet(), sync.groupsHolding(ids = setOf(3), groupIds = setOf(3)))
+	}
+
+	@Test
+	fun `reIdEntity - returns everything inside a group`() = runTest {
+		plantNestedGroups()
+
+		assertEquals(setOf(3, 10), defaultSceneSynchronizer().reIdEntity(oldId = 2, newId = 9))
+	}
+
+	@Test
+	fun `reIdEntity - returns the scene's drafts`() = runTest {
+		plantNestedGroups()
+		every { draftRepository.findDrafts(10) } returns
+			listOf(DraftDef(id = 20, sceneId = 10, draftTimestamp = Instant.fromEpochSeconds(1), draftName = "Draft"))
+
+		assertEquals(setOf(20), defaultSceneSynchronizer().reIdEntity(oldId = 10, newId = 21))
+	}
+
+	private fun item(id: Int, type: SceneItem.Type) =
+		SceneItem(projectDef = def, type = type, id = id, name = "Item $id", order = 0)
+
+	/** Groups 1 > 2 > 3 with scene 10 in the innermost, and the empty group 4 beside them. */
+	private fun plantNestedGroups() {
+		var parent = rootNode
+		for (id in 1..3) {
+			val node = TreeNode(item(id, SceneItem.Type.Group))
+			parent.addChild(node)
+			parent = node
+		}
+		parent.addChild(TreeNode(item(10, SceneItem.Type.Scene)))
+		rootNode.addChild(TreeNode(item(4, SceneItem.Type.Group)))
+		every { sceneEditorRepository.rawTree } returns tree
+	}
+
+	@Test
 	fun `deleteEntityLocal - falls back to deleting an archived scene`() = runTest {
 		val sceneId = 2
 		val archivedItem = SceneItem(
@@ -1021,6 +1097,7 @@ class SceneSynchronizerTest : BaseTest() {
 
 	@Test
 	fun `reIdEntity - returns the timeline events that place or reference the scene`() = runTest {
+		every { sceneEditorRepository.rawTree } returns tree
 		setupKoin()
 		val ffs = FakeFileSystem()
 		val toml = createTomlSerializer()
@@ -1048,7 +1125,28 @@ class SceneSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `finishReId - moves what is left of the scene and returns what holds its id`() = runTest {
+		plantNestedGroups()
+		every { draftRepository.findDrafts(10) } returns
+			listOf(DraftDef(id = 20, sceneId = 10, draftTimestamp = Instant.fromEpochSeconds(1), draftName = "Draft"))
+
+		val dependents = defaultSceneSynchronizer().finishReId(oldId = 4, newId = 10)
+
+		assertEquals(setOf(20), dependents)
+		coVerify(exactly = 1) { draftRepository.reIdScene(oldId = 4, newId = 10) }
+		coVerify(exactly = 1) { sceneEditorService.finishReIdScene(4, 10) }
+	}
+
+	@Test
+	fun `reloadFromDisk - reloads the scene tree`() = runTest {
+		defaultSceneSynchronizer().reloadFromDisk()
+
+		coVerify(exactly = 1) { sceneEditorRepository.reloadTreeFromDisk() }
+	}
+
+	@Test
 	fun `reIdEntity - re-ids the scene, its buffer and its drafts`() = runTest {
+		every { sceneEditorRepository.rawTree } returns tree
 		val sync = defaultSceneSynchronizer()
 		sync.reIdEntity(oldId = 4, newId = 9)
 

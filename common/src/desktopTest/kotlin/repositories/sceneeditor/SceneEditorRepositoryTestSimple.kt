@@ -62,9 +62,9 @@ class SceneEditorRepositoryTestSimple : BaseTest() {
 	}
 
 	private val sceneFiles = mapOf(
-		"1-Scene 1-1.md" to "This is scene 1 content",
-		"2-Scene 2-2.md" to "This is scene 2 content",
-		"3-Scene 3-3.md" to "This is scene 3 content"
+		"1~Scene 1~1.md" to "This is scene 1 content",
+		"2~Scene 2~2.md" to "This is scene 2 content",
+		"3~Scene 3~3.md" to "This is scene 3 content"
 	)
 
 	private val projectMetadata = ProjectMetadata(
@@ -129,7 +129,7 @@ class SceneEditorRepositoryTestSimple : BaseTest() {
 		)
 
 		syncJournal = mockk()
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 
 		setupKoin()
 		sceneDatasource = SceneDatasource(projectDef, ffs)

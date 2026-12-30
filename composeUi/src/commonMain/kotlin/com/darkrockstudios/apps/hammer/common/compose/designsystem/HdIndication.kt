@@ -4,6 +4,7 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -29,12 +30,19 @@ import kotlinx.coroutines.launch
 private val FocusFrameWidth = 1.dp
 
 /**
- * Provides [HdIndication] in the current color scheme. Call it inside every `MaterialTheme`,
- * which otherwise resets `LocalIndication` to the plain ripple.
+ * Provides [HdIndication] and an `onSurface` content color in the current color scheme. Call it
+ * inside every `MaterialTheme`, which otherwise resets `LocalIndication` to the plain ripple.
+ * The content color matters outside a `Surface`, where it is otherwise black: the ripple tints
+ * hover with it, so a black one can't be seen on the dark theme.
  */
 @Composable
-fun ProvideHdIndication(content: @Composable () -> Unit) {
-	CompositionLocalProvider(LocalIndication provides HdIndication(MaterialTheme.colorScheme.onSurface), content = content)
+fun ProvideHdThemeLocals(content: @Composable () -> Unit) {
+	val onSurface = MaterialTheme.colorScheme.onSurface
+	CompositionLocalProvider(
+		LocalIndication provides HdIndication(onSurface),
+		LocalContentColor provides onSurface,
+		content = content,
+	)
 }
 
 /**

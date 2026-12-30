@@ -1,6 +1,6 @@
 [versions]
 # App Versions
-app = "4.0.4"
+app = "4.1.0"
 data_version = "1.0"
 
 # Kotlin
@@ -8,6 +8,8 @@ flatlaf = "3.8"
 jvm = "21"
 # The JDK bundled into desktop packages; its AOT cache needs 25+.
 desktopRuntimeJvm = "25"
+# Runs jpackage on Linux: older launchers crash reading a long classpath (JDK-8380085).
+linuxJpackageJvm = "27"
 kache = "2.1.1"
 kotlin = "2.4.21"
 serialization = "1.13.0"
@@ -20,7 +22,7 @@ android_sdk_target = "37"
 android_sdk_min = "28"
 
 # Other libraries
-activity-compose = "1.13.0"
+activity-compose = "1.13.1"
 androidx-runner = "1.7.0"
 androidx-datastore = "1.3.0"
 androidx-window = "1.5.1"
@@ -28,7 +30,7 @@ appcompat = "1.8.0"
 appdirs = "1.5.0"
 cache4k = "0.14.0"
 core = "1.7.0"
-coreKtx = "1.19.1"
+coreKtx = "1.20.0"
 cryptohash = "2.0.0"
 androidx-security-crypto = "1.1.0"
 glance = "1.2.0"
@@ -43,7 +45,7 @@ rtfParserKmp = "1.1.0"
 epub4kmp = "1.0.0"
 pdfkmp = "1.3.2"
 xmlutil = "1.0.2.1"
-poi = "6.0.0"
+poi = "6.0.1"
 kotlinx_html = "0.12.0"
 material = "1.14.0"
 orchestrator = "1.6.1"
@@ -53,14 +55,15 @@ kmpZip = "2.1.0"
 coroutines = "1.11.0"
 datetime = "0.8.0"
 napier = "2.7.1"
+kermit = "2.2.0"
 jetbrains_compose = "1.13.0"
 compose_compiler_report_generator = "1.5.0"
-composeai_preview = "2.109.2"
+composeai_preview = "2.115.4"
 jetbrains_kover = "0.9.11"
 
 moko_permissions = "0.20.1"
 
-decompose = "3.6.2"
+decompose = "3.7.0"
 essenty = "2.7.1" # This should match whatever decompose is referncing internally
 
 filekit = "0.17.1"
@@ -71,10 +74,10 @@ kmpalette = "3.1.0"
 koin_bom = "4.2.2"
 koin_plugin = "1.2.4"
 
-ktor = "3.6.2"
-ktor_plugin = "3.6.2"
+ktor = "3.6.3"
+ktor_plugin = "3.6.3"
 
-okio = "3.18.2"
+okio = "3.19.0"
 slf4jSimple = "2.0.20"
 turbine = "1.2.1"
 work-runtime-ktx = "2.12.0"
@@ -95,8 +98,8 @@ tomlkt = "0.5.0"
 chasm = "2.5.0"
 
 krypto = "4.0.10"
-owasp_html_sanitizer = "20261110.1"
-zxing = "3.5.4"
+owasp_html_sanitizer = "20261227.1"
+zxing = "3.6.0"
 jakarta_mail = "2.0.5"
 
 sqldelight = "2.4.1"
@@ -108,15 +111,15 @@ testcontainers = "2.0.5"
 buildconfig = "6.1.2"
 resources = "1.1.0"
 aboutlibraries = "15.3.0"
-logback_classic = "1.6.8"
+logback_classic = "1.6.10"
 multiplatform_settings = "1.3.0"
 korge-core = "6.0.0"
 bouncycastle = "1.87"
 
-compose-texteditor = "3.7.1"
+compose-texteditor = "3.8.0"
 kotlin-multiplatform-diff = "1.4.0"
-platform-spellcheckerkt = "1.5.0"
-nucleus = "3.0.4"
+platform-spellcheckerkt = "1.6.0"
+nucleus = "3.0.9"
 colorpicker-compose = "1.3.0"
 material-kolor = "5.0.1"
 cairn = "0.5.0"
@@ -205,6 +208,7 @@ kotlinx_html = { module = "org.jetbrains.kotlinx:kotlinx-html", version.ref = "k
 material = { module = "com.google.android.material:material", version.ref = "material" }
 filekit_dialogs_compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 napier = { group = "io.github.aakira", name = "napier", version.ref = "napier" }
+kermit = { group = "co.touchlab", name = "kermit", version.ref = "kermit" }
 
 decompose = { group = "com.arkivanov.decompose", name = "decompose", version.ref = "decompose" }
 decompose_compose = { group = "com.arkivanov.decompose", name = "extensions-compose", version.ref = "decompose" }

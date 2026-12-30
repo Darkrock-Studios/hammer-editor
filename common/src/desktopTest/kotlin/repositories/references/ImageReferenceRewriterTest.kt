@@ -92,7 +92,7 @@ class ImageReferenceRewriterTest : BaseTest() {
 		ffs = FakeFileSystem()
 		createProject(ffs, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
 		syncJournal = mockk(relaxUnitFun = true)
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 
 		sceneEditor = mockk(relaxed = true)

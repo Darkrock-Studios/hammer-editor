@@ -87,8 +87,11 @@ class ClientImageSynchronizer(
 	// The file moves first so a rewritten reference never points at an id with no file.
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		imagesRepository.reIdImage(oldId, newId)
-		return referenceRewriter.remap(mapOf(oldId to newId)).mapTo(mutableSetOf()) { it.id }
+		return finishReId(oldId, newId)
 	}
+
+	override suspend fun finishReId(oldId: Int, newId: Int): Set<Int> =
+		referenceRewriter.remap(mapOf(oldId to newId)).mapTo(mutableSetOf()) { it.id }
 
 	override suspend fun finalizeSync() {
 		imagesRepository.loadImages()

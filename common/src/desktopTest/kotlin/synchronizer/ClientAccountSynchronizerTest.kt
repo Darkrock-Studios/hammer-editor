@@ -52,7 +52,9 @@ import com.darkrockstudios.apps.hammer.sync_log_account_project_delete_kept_excl
 import com.darkrockstudios.apps.hammer.sync_log_account_project_delete_reminted
 import com.darkrockstudios.apps.hammer.sync_log_account_project_deleted_elsewhere
 import com.darkrockstudios.apps.hammer.sync_log_account_project_id_reminted
+import com.darkrockstudios.apps.hammer.sync_log_account_project_renamed_name_taken
 import com.darkrockstudios.apps.hammer.sync_log_account_project_in_use
+import com.darkrockstudios.apps.hammer.sync_log_account_project_name_awaits_delete
 import com.darkrockstudios.apps.hammer.sync_log_account_project_parked
 import com.darkrockstudios.apps.hammer.sync_log_account_project_resumed
 import com.darkrockstudios.apps.hammer.sync_log_account_project_rename_client_from_server_failure
@@ -82,6 +84,7 @@ import utils.TestStrRes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -426,18 +429,6 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
-	fun `isServerSynchronized true when a user id is present`() {
-		every { globalSettingsStore.serverSettings } returns serverSettings(userId = 5)
-		assertTrue(createSynchronizer().isServerSynchronized())
-	}
-
-	@Test
-	fun `isServerSynchronized false when there are no server settings`() {
-		every { globalSettingsStore.serverSettings } returns null
-		assertFalse(createSynchronizer().isServerSynchronized())
-	}
-
-	@Test
 	fun `shouldAutoSync true when enabled and connected`() = runTest {
 		every { globalSettingsStore.globalSettings } returns
 			GlobalSettings(projectsDirectory = "/projects", automaticSyncing = true)
@@ -562,7 +553,7 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		val serverId = ProjectId.randomUUID()
 		val def = projectDef("LocalNovel", localId)
 
-		// Another device created a same-named project after this sync's begin_sync snapshot.
+		// A server older than name refusal answers a same-named project with its id.
 		stubLocalProjects(listOf(def))
 		coEvery { serverProjectsApi.createProject("LocalNovel", localId, "sync-1") } returns
 			Result.success(CreateProjectResponse(serverId, alreadyExisted = true))
@@ -597,6 +588,178 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		assertEquals(listOf<Any>("Foo", "Bar"), logged.second)
 		val resources = strRes.calls.map { it.first }
 		assertFalse(resources.contains(Res.string.sync_log_account_project_create_server_success))
+	}
+
+	@Test
+	fun `syncProjects renames a project aside when the server already has its name`() = runTest {
+		writeSyncData(emptySyncData())
+		val localId = ProjectId.randomUUID()
+		val def = projectDef("Foo", localId)
+		val renamed = projectDef("Foo (2)", localId)
+
+		// A synced project here was renamed to "Foo" elsewhere and still has its old name on this device.
+		stubLocalProjects(listOf(def))
+		coEvery { serverProjectsApi.createProject("Foo", localId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+		every { projectsRepository.renameProject(def, "Foo (2)", limitEncodedBytes = false) } returns
+			CResult.success(renamed)
+		coEvery { serverProjectsApi.createProject("Foo (2)", localId, "sync-1") } returns
+			Result.success(CreateProjectResponse(localId, alreadyExisted = false))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify { serverProjectsApi.createProject("Foo (2)", localId, "sync-1") }
+		coVerify(exactly = 0) { projectsRepository.setProjectId(any(), any()) }
+		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_renamed_name_taken }
+		assertEquals(listOf<Any>("Foo", "Foo (2)"), logged.second)
+		assertEquals(ProjectBaseline("Foo (2)", null), readSyncData().projectBaselines[localId])
+	}
+
+	@Test
+	fun `syncProjects renames aside past names taken locally or on the server`() = runTest {
+		writeSyncData(emptySyncData())
+		val localId = ProjectId.randomUUID()
+		val def = projectDef("Foo", localId)
+		val third = projectDef("Foo (3)", localId)
+		val fourth = projectDef("Foo (4)", localId)
+
+		stubLocalProjects(listOf(def))
+		coEvery { serverProjectsApi.createProject("Foo", localId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+		every { projectsRepository.renameProject(def, "Foo (2)", limitEncodedBytes = false) } returns
+			CResult.failure(ProjectRenameFailed(ProjectRenameFailed.Reason.AlreadyExists))
+		every { projectsRepository.renameProject(def, "Foo (3)", limitEncodedBytes = false) } returns
+			CResult.success(third)
+		coEvery { serverProjectsApi.createProject("Foo (3)", localId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+		every { projectsRepository.renameProject(third, "Foo (4)", limitEncodedBytes = false) } returns
+			CResult.success(fourth)
+		coEvery { serverProjectsApi.createProject("Foo (4)", localId, "sync-1") } returns
+			Result.success(CreateProjectResponse(localId, alreadyExisted = false))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		val logged = strRes.calls.filter { it.first == Res.string.sync_log_account_project_renamed_name_taken }
+		assertEquals(listOf<List<Any>>(listOf("Foo", "Foo (3)"), listOf("Foo (3)", "Foo (4)")), logged.map { it.second })
+		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_server_success })
+	}
+
+	@Test
+	fun `syncProjects logs a rename aside even when the retried create fails`() = runTest {
+		writeSyncData(emptySyncData())
+		val localId = ProjectId.randomUUID()
+		val def = projectDef("Foo", localId)
+
+		stubLocalProjects(listOf(def))
+		coEvery { serverProjectsApi.createProject("Foo", localId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+		every { projectsRepository.renameProject(def, "Foo (2)", limitEncodedBytes = false) } returns
+			CResult.success(projectDef("Foo (2)", localId))
+		coEvery { serverProjectsApi.createProject("Foo (2)", localId, "sync-1") } returns
+			Result.failure(IllegalStateException("server down"))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_renamed_name_taken }
+		assertEquals(listOf<Any>("Foo", "Foo (2)"), logged.second)
+		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_server_failure })
+	}
+
+	@Test
+	fun `syncProjects leaves a project it cannot rename aside for a later sync`() = runTest {
+		writeSyncData(emptySyncData())
+		val localId = ProjectId.randomUUID()
+		val def = projectDef("Foo", localId)
+
+		stubLocalProjects(listOf(def))
+		coEvery { serverProjectsApi.createProject("Foo", localId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+		every { projectsRepository.renameProject(def, "Foo (2)", limitEncodedBytes = false) } returns
+			CResult.failure(ProjectRenameFailed(ProjectRenameFailed.Reason.MoveFailed))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		coVerify(exactly = 1) { serverProjectsApi.createProject(any(), any(), any()) }
+		assertTrue(strRes.calls.any { it.first == Res.string.sync_log_account_project_create_server_failure })
+		assertTrue(strRes.calls.none { it.first == Res.string.sync_log_account_project_renamed_name_taken })
+		assertNull(readSyncData().projectBaselines[localId])
+	}
+
+	@Test
+	fun `syncProjects waits for a name whose rename away failed to reach the server`() = runTest {
+		val renamedId = ProjectId.randomUUID()
+		val newId = ProjectId.randomUUID()
+		writeSyncData(emptySyncData().copy(projectBaselines = mapOf(renamedId to ProjectBaseline("Foo"))))
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("Foo", renamedId)))
+		)
+		stubLocalProjects(listOf(projectDef("Bar", renamedId), projectDef("foo", newId)))
+		coEvery { serverProjectsApi.renameProject(renamedId, "sync-1", "Bar") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS))
+		coEvery { serverProjectsApi.createProject("foo", newId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		verify(exactly = 0) { projectsRepository.renameProject(any(), any(), any()) }
+		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_adopt_conflict }
+		assertEquals(listOf<Any>("foo", "Bar"), logged.second)
+		assertNull(readSyncData().projectBaselines[newId])
+	}
+
+	@Test
+	fun `syncProjects creates under a name freed by a rename even when that project's move failed`() = runTest {
+		val renamedId = ProjectId.randomUUID()
+		val newId = ProjectId.randomUUID()
+		val groupId = GroupId.randomUUID()
+		writeSyncData(emptySyncData().copy(projectBaselines = mapOf(renamedId to ProjectBaseline("Foo", groupId))))
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("Foo", renamedId, groupId)))
+		)
+		stubLocalProjects(listOf(projectDef("Bar", renamedId), projectDef("Foo", newId)))
+		coEvery { serverProjectsApi.renameProject(renamedId, "sync-1", "Bar") } returns Result.success("ok")
+		coEvery { serverProjectsApi.moveProject(renamedId, null, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS))
+		coEvery { serverProjectsApi.createProject("Foo", newId, "sync-1") } returns
+			Result.success(CreateProjectResponse(newId, alreadyExisted = false))
+
+		createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertEquals(ProjectBaseline("Foo"), readSyncData().projectBaselines[newId])
+	}
+
+	@Test
+	fun `syncProjects waits for the name of a project whose delete failed to reach the server`() = runTest {
+		val deletedId = ProjectId.randomUUID()
+		val newId = ProjectId.randomUUID()
+		writeSyncData(emptySyncData().copy(projectsToDelete = setOf(deletedId)))
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("Foo", deletedId)))
+		)
+		stubLocalProjects(listOf(projectDef("Foo", newId)))
+		coEvery { serverProjectsApi.deleteProject(deletedId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS))
+		coEvery { serverProjectsApi.createProject("Foo", newId, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_NAME_TAKEN))
+
+		val strRes = RecordingStrRes()
+		val result = createSynchronizer(strRes).syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertTrue(result)
+		verify(exactly = 0) { projectsRepository.renameProject(any(), any(), any()) }
+		val logged = strRes.calls.single { it.first == Res.string.sync_log_account_project_name_awaits_delete }
+		assertEquals(listOf<Any>("Foo"), logged.second)
+		assertNull(readSyncData().projectBaselines[newId])
 	}
 
 	@Test

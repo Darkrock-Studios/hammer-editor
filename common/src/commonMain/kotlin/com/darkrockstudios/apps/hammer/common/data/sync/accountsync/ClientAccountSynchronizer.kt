@@ -64,10 +64,6 @@ class ClientAccountSynchronizer(
 	private val placer = LocalProjectPlacer(projectsRepository, strRes)
 	private val parker = SharedProjectParker(projectsRepository, accountSyncDatasource)
 
-	fun isServerSynchronized(): Boolean {
-		return (globalSettingsStore.serverSettings?.userId ?: -1) > -1
-	}
-
 	suspend fun shouldAutoSync(): Boolean =
 		globalSettingsStore.globalSettings.automaticSyncing &&
 			networkConnectivity.hasActiveConnection()
@@ -144,7 +140,7 @@ class ClientAccountSynchronizer(
 				)
 				ledger.seedProjects(legacySeeds)
 				legacyRenamesSeeded = true
-				val unsettledProjects = projectAttributeSyncPhase.reconcile(
+				val unsettled = projectAttributeSyncPhase.reconcile(
 					syncId = serverSyncData.syncId,
 					serverProjects = liveServerProjects,
 					serverGroups = serverSyncData.groups,
@@ -157,11 +153,13 @@ class ClientAccountSynchronizer(
 
 				yield()
 
+				val namesToBeFreed = namesToBeFreed(serverSyncData.projects, unsettled.renames)
 				syncCreatedProjects(
 					serverSyncData,
 					liveServerProjects,
 					serverKnownIds,
 					excluded,
+					namesToBeFreed,
 					ledger,
 					onLog,
 					onUnauthorized,
@@ -171,7 +169,7 @@ class ClientAccountSynchronizer(
 
 				// After the project phases, so the groups are already empty on both sides. A server group
 				// still holding a project that did not move out is deleted by a later session.
-				val stillHolding = liveServerProjects.filter { it.uuid in unsettledProjects }.mapNotNullTo(mutableSetOf()) { it.groupId }
+				val stillHolding = liveServerProjects.filter { it.uuid in unsettled.projects }.mapNotNullTo(mutableSetOf()) { it.groupId }
 				val groupDeletes = pendingGroupDeletes.copy(onServer = pendingGroupDeletes.onServer.filter { it.uuid !in stillHolding })
 				groupSyncPhase.applyDeletions(serverSyncData.syncId, groupDeletes, ledger, onLog, onUnauthorized)
 
@@ -565,11 +563,51 @@ class ClientAccountSynchronizer(
 		}
 	}
 
+	/**
+	 * Server project names a later sync frees: those of projects whose queued delete, or whose rename
+	 * from this device, did not reach the server. Keyed in lower case, as the server matches names
+	 * ignoring case.
+	 */
+	private suspend fun namesToBeFreed(
+		serverProjects: Collection<ApiProjectDefinition>,
+		failedRenames: Set<ProjectId>,
+	): Map<String, NameHolder> {
+		val awaitingDelete = accountSyncDatasource.load().projectsToDelete
+		return serverProjects.mapNotNull { serverProject ->
+			val id = serverProject.uuid
+			val holder = when {
+				serverProject.ownerId != null -> null
+				id in awaitingDelete -> NameHolder.AwaitingDelete
+				id in failedRenames -> projectsRepository.getProjectTree().projects
+					.firstOrNull { it.id == id }
+					?.let(NameHolder::AwaitingRename)
+
+				else -> null
+			}
+			holder?.let { serverProject.name.lowercase() to it }
+		}.toMap()
+	}
+
+	private sealed interface NameHolder {
+		data object AwaitingDelete : NameHolder
+		data class AwaitingRename(val projectDef: ProjectDef) : NameHolder
+	}
+
+	private suspend fun logAwaitingName(projectName: String, holder: NameHolder, onLog: OnSyncLog) {
+		val message = when (holder) {
+			NameHolder.AwaitingDelete -> strRes.get(Res.string.sync_log_account_project_name_awaits_delete, projectName)
+			is NameHolder.AwaitingRename ->
+				strRes.get(Res.string.sync_log_account_project_adopt_conflict, projectName, holder.projectDef.name)
+		}
+		onLog(syncAccLogW(message))
+	}
+
 	private suspend fun syncCreatedProjects(
 		serverSyncData: BeginProjectsSyncResponse,
 		liveServerProjects: List<ApiProjectDefinition>,
 		serverKnownIds: Set<ProjectId>,
 		excluded: Set<ProjectId>,
+		namesToBeFreed: Map<String, NameHolder>,
 		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
@@ -599,6 +637,7 @@ class ClientAccountSynchronizer(
 			serverSyncData,
 			serverKnownIds,
 			excluded,
+			namesToBeFreed,
 			ledger,
 			onLog,
 			onUnauthorized,
@@ -797,7 +836,8 @@ class ClientAccountSynchronizer(
 	 *
 	 * [claimedNames] are local projects that just adopted a server project by name; uploading them
 	 * would duplicate that project on the server. A project is created in its group only when the
-	 * server holds that group; the next session pushes the placement once it does.
+	 * server holds that group; the next session pushes the placement once it does. One whose name is
+	 * in [namesToBeFreed] is left for a later sync rather than renamed aside.
 	 */
 	private suspend fun createProjectsOnServer(
 		tree: ProjectTree,
@@ -805,6 +845,7 @@ class ClientAccountSynchronizer(
 		serverSyncData: BeginProjectsSyncResponse,
 		serverKnownIds: Set<ProjectId>,
 		excluded: Set<ProjectId>,
+		namesToBeFreed: Map<String, NameHolder>,
 		ledger: BaselineLedger,
 		onLog: OnSyncLog,
 		onUnauthorized: suspend () -> Unit = {},
@@ -822,9 +863,15 @@ class ClientAccountSynchronizer(
 				placer.logInUse(projectDef, onLog)
 				return@forEach
 			}
+			namesToBeFreed[projectName.lowercase()]?.let { holder ->
+				logAwaitingName(projectName, holder, onLog)
+				return@forEach
+			}
 			val outcome = try {
 				val groupId = tree.placement[projectDef.id]?.takeIf { it in ledger.confirmedGroupIds }
-				projectCreateResolver.create(projectDef, serverSyncData.syncId, groupId)
+				projectCreateResolver.create(projectDef, serverSyncData.syncId, groupId) { from, to ->
+					onLog(syncAccLogW(strRes.get(Res.string.sync_log_account_project_renamed_name_taken, from, to)))
+				}
 			} catch (_: ProjectInUseException) {
 				placer.logInUse(projectDef, onLog)
 				return@forEach

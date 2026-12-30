@@ -147,7 +147,7 @@ class EncyclopediaRepository(
 	}
 
 	private suspend fun markForSynchronization(entryDef: EntryDef) {
-		if (syncJournal.isServerSynchronized() && !syncJournal.isEntityDirty(entryDef.id)) {
+		if (syncJournal.recordsChanges() && !syncJournal.isEntityDirty(entryDef.id)) {
 			syncJournal.markEntityAsDirty(entryDef.id)
 		}
 	}
@@ -233,6 +233,9 @@ class EncyclopediaRepository(
 		// Sync looks up which ids are entries in this list, and deletes a new id it can't find.
 		loadEntriesImperative()
 	}
+
+	/** Does what is left of a [reIdEntry] interrupted after the entry's file moved. */
+	fun finishReIdEntry(newId: Int) = datasource.finishReIdEntry(newId)
 
 	/** Appends image [imageId] to the entry's images; false when the entry already has it. */
 	suspend fun addEntryImage(entryDef: EntryDef, imageId: Int): Boolean =

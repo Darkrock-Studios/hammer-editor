@@ -90,7 +90,7 @@ class EntityDeleteOperationTest : BaseTest() {
 	)
 
 	private suspend fun deleteUploadedThenDeleted(projectDef: ProjectDef, journalFile: SyncJournalDatasource): EntityDeleteOperationState {
-		val journal = SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+		val journal = SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 		val result = createOperation(projectDef, journal).execute(
 			state = IdConflictResolutionState(
 				onlyNew = false,

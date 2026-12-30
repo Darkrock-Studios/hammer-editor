@@ -424,6 +424,9 @@ class ExtismPlugin(
 	class UserCall internal constructor(private val kernel: ExtismKernel) {
 		fun read(offset: Long): ByteArray = kernel.read(offset)
 		fun write(bytes: ByteArray): Long = kernel.write(bytes)
+
+		/** [parts] one after another in one block; throws [IllegalArgumentException] when they do not fit. */
+		fun write(vararg parts: ByteArray): Long = kernel.write(*parts)
 	}
 
 	/** A host call's arguments, read in place from the interpreter's stack. Valid only during the call. */

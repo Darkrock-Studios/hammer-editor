@@ -73,7 +73,7 @@ class CrossTypeIdRenumberTest : RationalizerTestBase() {
 	override fun setup() {
 		super.setup()
 		syncJournal = mockk(relaxed = true)
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		referenceRemapper = mockk(relaxed = true)
 		coEvery { referenceRemapper.remapEntryReferences(any(), any()) } returns emptySet()
 		setupKoin(module {
@@ -159,7 +159,7 @@ class CrossTypeIdRenumberTest : RationalizerTestBase() {
 		projectScope.get<TimeLineRepository>().loadTimeline().events.associateBy { it.id }
 
 	private fun serverLastSaw(id: Int, hash: String) {
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.loadSyncData() } returns ProjectSynchronizationData(
 			lastId = id,
 			newIds = emptyList(),
@@ -222,7 +222,7 @@ class CrossTypeIdRenumberTest : RationalizerTestBase() {
 		writeSceneAndEntrySharingSix()
 		openStores()
 		val entryHash = projectScope.get<ClientEncyclopediaSynchronizer>().getEntityHash(6)
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.loadSyncData() } returns ProjectSynchronizationData(
 			lastId = 6,
 			newIds = emptyList(),
@@ -256,7 +256,7 @@ class CrossTypeIdRenumberTest : RationalizerTestBase() {
 		write("scenes/0~Duel~6.md", "En garde")
 		write("encyclopedia/person/person~6~Bob.toml", "not toml at all [[")
 		openStores()
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.loadSyncData() } returns ProjectSynchronizationData(
 			lastId = 6,
 			newIds = emptyList(),

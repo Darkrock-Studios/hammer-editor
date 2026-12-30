@@ -8,9 +8,10 @@ import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.toMsg
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
@@ -18,7 +19,8 @@ import com.darkrockstudios.apps.hammer.common.server.TermsOfServiceRequiredExcep
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
-import io.ktor.client.plugins.auth.providers.*
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class AccountUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -26,9 +28,10 @@ class AccountUseCase(
 	private val httpClient: HttpClient,
 	private val strRes: StrRes,
 ) {
-	/** The challenge a login is waiting on, with the settings the token belongs to. */
+	/** The challenge a login is waiting on, with the server and account it belongs to. */
 	private var pendingMfa: PendingMfa? = null
 
+	/** Logs in or signs up, saving the server only once it has accepted the account. */
 	suspend fun setupServer(
 		url: String,
 		email: String,
@@ -39,19 +42,11 @@ class AccountUseCase(
 	): ServerSetupResult {
 		pendingMfa = null
 		val installId = globalSettingsStore.ensureInstallId()
-		val newSettings = ServerSettings(
-			ssl = ssl,
-			userId = -1,
-			url = url,
-			email = email,
-			bearerToken = null,
-			refreshToken = null,
-		)
-
-		globalSettingsStore.updateServerSettings(newSettings)
+		val server = ParsedServerUrl(host = url, ssl = ssl)
 
 		val result = if (create) {
 			accountApi.createAccount(
+				server = server,
 				email = email,
 				password = password,
 				installId = installId,
@@ -59,6 +54,7 @@ class AccountUseCase(
 			)
 		} else {
 			accountApi.login(
+				server = server,
 				email = email,
 				password = password,
 				installId = installId,
@@ -66,28 +62,24 @@ class AccountUseCase(
 		}
 
 		return if (result.isSuccess) {
-			storeSession(newSettings, result.getOrThrow())
+			storeSession(server, email, result.getOrThrow())
 			ServerSetupResult.Success
 		} else {
 			when (val exception = result.exceptionOrNull()) {
-				// Keep the provisional server settings so accepting the terms can retry the request.
 				is TermsOfServiceRequiredException -> ServerSetupResult.TermsRequired(exception.challenge)
 				is MfaRequiredException -> {
-					pendingMfa = PendingMfa(exception.challenge, newSettings)
+					pendingMfa = PendingMfa(exception.challenge, server, email)
 					ServerSetupResult.MfaRequired(exception.challenge)
 				}
 
-				else -> {
-					globalSettingsStore.deleteServerSettings()
-					ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
-				}
+				else -> ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 			}
 		}
 	}
 
 	/**
 	 * Answers the challenge from [setupServer] with a TOTP or recovery code. A refused code keeps
-	 * the challenge open; any other failure discards it along with the provisional settings.
+	 * the challenge open; any other failure discards it.
 	 */
 	suspend fun completeMfa(code: String): ServerSetupResult {
 		val pending = pendingMfa ?: return ServerSetupResult.Failure(
@@ -97,14 +89,15 @@ class AccountUseCase(
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.loginMfa(
+			server = pending.server,
 			mfaToken = pending.challenge.token,
 			code = code,
 			installId = installId,
 		)
 
 		return if (result.isSuccess) {
+			storeSession(pending.server, pending.email, result.getOrThrow())
 			pendingMfa = null
-			storeSession(pending.settings, result.getOrThrow())
 			ServerSetupResult.Success
 		} else {
 			val exception = result.exceptionOrNull()
@@ -113,27 +106,31 @@ class AccountUseCase(
 				ServerSetupResult.MfaRequired(pending.challenge, error = httpFailure.error.displayMessage.toMsg())
 			} else {
 				pendingMfa = null
-				globalSettingsStore.deleteServerSettings()
 				ServerSetupResult.Failure(displayMessage = displayMessage(exception), exception = exception)
 			}
 		}
 	}
 
-	/** Forgets a pending challenge; the caller decides what to do with the provisional settings. */
 	fun cancelMfa() {
 		pendingMfa = null
 	}
 
-	private fun storeSession(settings: ServerSettings, token: Token) {
-		val authedSettings = settings.copy(
+	private suspend fun storeSession(server: ParsedServerUrl, email: String, token: Token) {
+		val settings = ServerSettings(
+			ssl = server.ssl,
+			url = server.host,
+			email = email,
 			userId = token.userId,
 			bearerToken = token.auth,
-			refreshToken = token.refresh
+			refreshToken = token.refresh,
 		)
-
-		val bearerTokens = BearerTokens(accessToken = token.auth, refreshToken = token.refresh)
-		httpClient.updateCredentials(bearerTokens)
-		globalSettingsStore.updateServerSettings(authedSettings)
+		val login = currentCoroutineContext()
+		globalSettingsStore.changeServerSettings {
+			// A login cancelled while the server was answering must not take effect.
+			login.ensureActive()
+			settings
+		}
+		httpClient.clearCachedTokens()
 	}
 
 	private suspend fun displayMessage(exception: Throwable?): Msg =
@@ -146,7 +143,7 @@ class AccountUseCase(
 	 */
 	suspend fun pairInstall(newInstallId: String): CResult<ServerSettings> {
 		val current = globalSettingsStore.serverSettings
-		if (current == null || current.userId < 0) {
+		if (current == null) {
 			return CResult.failure(error = "No signed-in server to pair with")
 		}
 
@@ -173,8 +170,8 @@ class AccountUseCase(
 			return CResult.failure(error = "Paired settings carry no session")
 		}
 
-		httpClient.updateCredentials(BearerTokens(accessToken = bearerToken, refreshToken = settings.refreshToken))
 		globalSettingsStore.updateServerSettings(settings)
+		httpClient.clearCachedTokens()
 		return CResult.success()
 	}
 
@@ -182,7 +179,7 @@ class AccountUseCase(
 		return accountApi.testAuth().isSuccess
 	}
 
-	private class PendingMfa(val challenge: MfaChallenge, val settings: ServerSettings)
+	private class PendingMfa(val challenge: MfaChallenge, val server: ParsedServerUrl, val email: String)
 }
 
 sealed interface ServerSetupResult {

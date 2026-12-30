@@ -37,29 +37,24 @@ class EncyclopediaDatasource(
 	fun getEntryPath(entryDef: EntryDef): HPath =
 		resolveEntryPath(entryDef.id, entryDef.type, entryDef.name).toHPath()
 
-	/**
-	 * Where this entry lives on disk: the current `~`-delimited filename, or the pre-v3
-	 * `-`-delimited one when that is what is actually there, in this type's directory or, failing
-	 * that, in another type's. Falls back to the current format so callers writing a new file
-	 * always produce it.
-	 */
-	private fun currentEntryPath(id: Int, type: EntryType, name: String): Path =
+	/** Where a new or saved entry belongs: its type's directory. */
+	private fun canonicalEntryPath(id: Int, type: EntryType, name: String): Path =
 		getTypeDirectory(type).toOkioPath() / getEntryFilename(id, type, name)
 
+	/**
+	 * Where this entry lives on disk: its type's directory or, failing that, another type's. Falls
+	 * back to its own type's so callers writing a new file always put it there.
+	 */
 	private fun resolveEntryPath(id: Int, type: EntryType, name: String): Path {
-		val dir = getTypeDirectory(type).toOkioPath()
-		val current = currentEntryPath(id, type, name)
-		if (fileSystem.exists(current)) return current
+		val canonical = canonicalEntryPath(id, type, name)
+		if (fileSystem.exists(canonical)) return canonical
 
-		val legacy = dir / getLegacyEntryFilename(id, type, name)
-		if (fileSystem.exists(legacy)) return legacy
-
-		val misplaced = listEntryPaths().firstOrNull { it.name == current.name || it.name == legacy.name }
+		val misplaced = listEntryPaths().firstOrNull { it.name == canonical.name }
 		if (misplaced != null) {
 			Napier.w("Entry $id lives at $misplaced, not in its ${type.text} directory")
 			return misplaced
 		}
-		return current
+		return canonical
 	}
 
 	fun getEntryPath(id: Int): HPath {
@@ -137,6 +132,21 @@ class EncyclopediaDatasource(
 		}
 	}
 
+	/** The file moves before its content is replaced, so an interrupted [reIdEntry] can leave the old id inside. */
+	fun finishReIdEntry(newId: Int) {
+		val path = getEntryPath(newId)
+		val content = try {
+			loadEntry(path).entry
+		} catch (e: EntryLoadError) {
+			Napier.w("Re-id to entry $newId leaves its unreadable content", e)
+			return
+		}
+		if (content.id == newId) return
+		fileSystem.writeAtomically(path.toOkioPath()) {
+			writeUtf8(toml.encodeToString(EntryContainer(content.copy(id = newId))))
+		}
+	}
+
 	fun getEntryDef(entryPath: HPath): EntryDef {
 		return getEntryDefFromFilename(entryPath.name, projectDef)
 	}
@@ -196,16 +206,16 @@ class EncyclopediaDatasource(
 	}
 
 	/**
-	 * Saves [entry] over [oldEntryDef], which may have had another name or type, at its current-format
-	 * path in its type's directory, via [writeAtomically]. No validation.
+	 * Saves [entry] over [oldEntryDef], which may have had another name or type, at its path in its
+	 * type's directory, via [writeAtomically]. No validation.
 	 */
 	fun writeEntry(oldEntryDef: EntryDef, entry: EntryContent): EntryContainer {
 		val oldPath = getEntryPath(oldEntryDef.id).toOkioPath()
 		val container = EntryContainer(entry)
 		val entryToml = toml.encodeToString(container)
 
-		// Not resolveEntryPath: that finds a legacy-named or misplaced file, which a save should move.
-		val path = currentEntryPath(entry.id, entry.type, entry.name)
+		// Not resolveEntryPath: that finds a misplaced file, which a save should move.
+		val path = canonicalEntryPath(entry.id, entry.type, entry.name)
 		fileSystem.writeAtomically(path, movingFrom = oldPath) {
 			writeUtf8(entryToml)
 		}
@@ -214,19 +224,10 @@ class EncyclopediaDatasource(
 	}
 
 	companion object {
-		// Entry format: type~id~name.toml (delimiter changed from `-` to `~` in data v3).
+		// Entry format: type~id~name.toml
 		// The name group accepts any char except path separators and the delimiter; encoded
 		// lookalikes pass through naturally.
 		val ENTRY_FILENAME_PATTERN = Regex("""([a-zA-Z]+)~(\d+)~([^~/\\]+)\.toml""")
-
-		// Pre-v3 patterns. Kept for read compatibility (e.g. fixtures, projects mid-migration).
-		// Old name set was the restricted `[\d\p{L}+ _']` so `-` is unambiguously a delimiter.
-		val LEGACY_ENTRY_FILENAME_PATTERN = Regex("""([a-zA-Z]+)-(\d+)-([\d\p{L}+ _']+)\.toml""")
-
-		// Per-entry image files from before images were their own entity (data v5). Only the
-		// migrations read them.
-		val LEGACY_ENTRY_IMAGE_FILENAME_PATTERN = Regex("""([a-zA-Z]+)-(\d+)-image\.([a-zA-Z0-9]+)""")
-		val ENTRY_IMAGE_FILENAME_PATTERN = Regex("""([a-zA-Z]+)~(\d+)~image\.([a-zA-Z0-9]+)""")
 
 		const val ENCYCLOPEDIA_DIRECTORY = "encyclopedia"
 
@@ -267,18 +268,10 @@ class EncyclopediaDatasource(
 			}
 		}
 
-		private fun getLegacyEntryFilename(id: Int, type: EntryType, name: String): String {
-			return "${type.text}-$id-$name.toml"
-		}
-
-		private fun matchEntryFilename(fileName: String): MatchResult? =
-			ENTRY_FILENAME_PATTERN.matchEntire(fileName)
-				?: LEGACY_ENTRY_FILENAME_PATTERN.matchEntire(fileName)
-
-		fun isEntryFilename(fileName: String): Boolean = matchEntryFilename(fileName) != null
+		fun isEntryFilename(fileName: String): Boolean = ENTRY_FILENAME_PATTERN.matches(fileName)
 
 		fun getEntryIdFromFilename(fileName: String): Int {
-			val captures = matchEntryFilename(fileName)
+			val captures = ENTRY_FILENAME_PATTERN.matchEntire(fileName)
 				?: throw IllegalStateException("Entry filename was bad: $fileName")
 			try {
 				val entryId = captures.groupValues[2].toInt()
@@ -291,7 +284,7 @@ class EncyclopediaDatasource(
 		}
 
 		fun getEntryDefFromFilename(fileName: String, projectDef: ProjectDef): EntryDef {
-			val captures = matchEntryFilename(fileName)
+			val captures = ENTRY_FILENAME_PATTERN.matchEntire(fileName)
 				?: throw IllegalStateException("Entry filename was bad: $fileName")
 			try {
 				val typeString = captures.groupValues[1]

@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
+import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.*
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -132,6 +133,20 @@ class EntitySynchronizers(private val projectDef: ProjectDef) : ProjectScoped {
 		null, EntityType.Image -> emptySet()
 		else -> this[type].createEntityForId(id).referencedIds()
 	}
+
+	/** The local entities that refer to [id]. One that can't be read is logged and left out. */
+	@Suppress("TooGenericExceptionCaught")
+	suspend fun findReferrers(id: Int): Set<Int> =
+		IdAllocator.findEntityIds(projectDef, IdAllocator.getIdSources(projectScope)).ids.filter { candidate ->
+			try {
+				id in getReferencedIds(candidate)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				Napier.w("Couldn't read what entity $candidate refers to", e)
+				false
+			}
+		}.toSet() - id
 
 	suspend fun getLocalEntityHash(id: Int): String? {
 		val type = findEntityType(id)

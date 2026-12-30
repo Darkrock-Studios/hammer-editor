@@ -12,9 +12,9 @@ import com.darkrockstudios.apps.hammer.common.data.SceneBuffer
 import com.darkrockstudios.apps.hammer.common.data.SceneItem
 import com.darkrockstudios.apps.hammer.common.data.drafts.SceneDraftsDatasource
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EncyclopediaService
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.EntryLoadError
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.EntityCatalog
 import com.darkrockstudios.apps.hammer.common.data.projectGet
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.base.markdown.countWords
@@ -31,7 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -60,8 +59,7 @@ class SceneMetadataPanelComponent(
 
 	private val encyclopediaService: EncyclopediaService by projectInject()
 	private val timelineService: TimelineService by projectInject()
-
-	private val searchableEntries = MutableStateFlow<List<SearchableEntry>>(emptyList())
+	private val entityCatalog: EntityCatalog by projectInject()
 
 	private val _state = MutableValue(
 		SceneMetadataPanel.State(
@@ -110,8 +108,8 @@ class SceneMetadataPanelComponent(
 		}
 
 		scope.launch {
-			encyclopediaService.entryListFlow.collect { defs ->
-				rebuildSearchableEntries(defs)
+			encyclopediaService.entryListFlow.collect {
+				loadEntryChoices()
 				refreshReferences()
 			}
 		}
@@ -122,8 +120,8 @@ class SceneMetadataPanelComponent(
 			}
 		}
 
-		// Force the encyclopedia to publish its entry list so the search cache and
-		// chip resolver have data even if no other part of the UI has triggered a
+		// Force the encyclopedia to publish its entry list so the reference picker
+		// and chip resolver have data even if no other part of the UI has triggered a
 		// load yet.
 		scope.launch { encyclopediaService.ensureEntriesLoaded() }
 	}
@@ -168,19 +166,9 @@ class SceneMetadataPanelComponent(
 		}
 	}
 
-	private suspend fun rebuildSearchableEntries(defs: List<EntryDef>) {
-		searchableEntries.value = defs.mapNotNull { def ->
-			val container = try {
-				encyclopediaService.loadEntry(def)
-			} catch (e: EntryLoadError) {
-				Napier.w("Skipping unreadable encyclopedia entry ${def.id} in reference search", e)
-				return@mapNotNull null
-			}
-			val terms = (listOf(def.name) + container.entry.aliases)
-				.filter { it.isNotBlank() }
-				.map { it.lowercase() }
-			SearchableEntry(entryDef = def, lowerCaseSearchTerms = terms)
-		}
+	private suspend fun loadEntryChoices() {
+		val choices = entityCatalog.items(setOf(CatalogKind.Entry))
+		withContext(dispatcherMain) { _state.getAndUpdate { it.copy(entryChoices = choices) } }
 	}
 
 	override fun onSceneItemChanged(sceneItem: SceneItem) {
@@ -325,22 +313,6 @@ class SceneMetadataPanelComponent(
 
 	override fun addConfirmedReference(entryId: Int) {
 		mutateMetadata { it.withReferences(confirm = setOf(entryId)) }
-	}
-
-	override fun searchEntriesForAdd(
-		query: String,
-		types: Set<EntryType>,
-		maxResults: Int,
-	): List<SceneMetadataPanel.AddSuggestion> {
-		val metadata = state.value.metadata
-		return filterEntriesForAdd(
-			query = query,
-			entries = searchableEntries.value,
-			confirmedIds = metadata.confirmedReferences,
-			dismissedIds = metadata.dismissedReferences,
-			maxResults = maxResults,
-			types = types,
-		)
 	}
 
 	override fun dismissReference(entryId: Int) {

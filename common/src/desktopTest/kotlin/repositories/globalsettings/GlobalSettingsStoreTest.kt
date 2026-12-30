@@ -32,7 +32,6 @@ import utils.inMemoryGlobalSettingsStore
 import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class GlobalSettingsStoreTest : BaseTest() {
 
@@ -233,26 +232,6 @@ class GlobalSettingsStoreTest : BaseTest() {
 			assertEquals(updated, awaitItem())
 			cancelAndConsumeRemainingEvents()
 		}
-	}
-
-	@Test
-	fun `Check if server setup when it is`() = runTest {
-		coEvery { serverSettings.serverIsSetup(projectsDir()) } returns true
-
-		val repo = createDefaultRepository()
-		val isSetup = repo.serverIsSetup()
-
-		assertTrue(isSetup)
-	}
-
-	@Test
-	fun `Check if server setup when it isn't setup`() = runTest {
-		coEvery { serverSettings.serverIsSetup(projectsDir()) } returns false
-
-		val repo = createDefaultRepository()
-		val isSetup = repo.serverIsSetup()
-
-		assertFalse(isSetup)
 	}
 
 	@Test

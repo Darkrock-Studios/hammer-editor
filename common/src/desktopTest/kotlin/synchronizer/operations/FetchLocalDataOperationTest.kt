@@ -67,12 +67,12 @@ class FetchLocalDataOperationTest : BaseTest() {
 
 				addSynchronizers(mockSynchronizers)
 
-				scoped<SceneIdDatasource> { mockk() }
-				scoped<NotesIdDatasource> { mockk() }
-				scoped<EncyclopediaIdDatasource> { mockk() }
-				scoped<TimeLineEventIdDatasource> { mockk() }
-				scoped<SceneDraftIdDatasource> { mockk() }
-				scoped<ImageIdDatasource> { mockk() }
+				scoped<SceneIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
+				scoped<NotesIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
+				scoped<EncyclopediaIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
+				scoped<TimeLineEventIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
+				scoped<SceneDraftIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
+				scoped<ImageIdDatasource> { mockk { every { findIds(any()) } returns emptySet() } }
 			}
 		})
 	}
@@ -98,7 +98,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		lateinit var journal: SyncJournal
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 				.also { journal = it }
 		}
 		val stored = ProjectSynchronizationData(
@@ -157,7 +157,7 @@ class FetchLocalDataOperationTest : BaseTest() {
 		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
 		lateinit var journal: SyncJournal
 		val op = createOperation(projectDef) {
-			SyncJournal(projectDef, mockk { every { isServerSynchronized() } returns true }, mockk(), journalFile)
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 				.also { journal = it }
 		}
 		val stored = ProjectSynchronizationData(

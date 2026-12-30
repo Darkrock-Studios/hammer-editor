@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import utils.BaseTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SceneDatasourceFilenameTest : BaseTest() {
@@ -49,18 +50,10 @@ class SceneDatasourceFilenameTest : BaseTest() {
 	}
 
 	@Test
-	fun `legacy hyphen-delimited active filenames still parse`() {
-		// Direct check via the static parser used during reads.
-		val legacy = "3-Old Style Name-99.md"
-		assertTrue(SceneDatasource.validateSceneFilename(legacy))
-		assertEquals(99, SceneDatasource.getSceneIdFromFilename(legacy))
-	}
-
-	@Test
-	fun `legacy hyphen-delimited archived filenames still parse`() {
-		val legacy = "Old Archive Name-7.md"
-		assertTrue(SceneDatasource.validateArchivedSceneFilename(legacy))
-		assertEquals(7, SceneDatasource.getSceneIdFromFilename(legacy))
+	fun `hyphen-delimited filenames are not scenes`() {
+		assertFalse(SceneDatasource.validateSceneFilename("3-Old Style Name-99.md"))
+		assertFalse(SceneDatasource.validateSceneFilename("3-Old Style Group-99"))
+		assertFalse(SceneDatasource.validateArchivedSceneFilename("Old Archive Name-7.md"))
 	}
 
 	@Test

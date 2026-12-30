@@ -7,14 +7,14 @@ import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.Msg
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import com.darkrockstudios.apps.hammer.common.data.toMsg
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.updateCredentials
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.clearCachedTokens
 import com.darkrockstudios.apps.hammer.common.server.HttpFailureException
 import com.darkrockstudios.apps.hammer.common.server.MfaRequiredException
 import com.darkrockstudios.apps.hammer.common.server.ServerAccountApi
 import com.darkrockstudios.apps.hammer.server_setup_error_unknown
 import io.ktor.client.*
-import io.ktor.client.plugins.auth.providers.*
 
 class AccountReauthUseCase(
 	private val globalSettingsStore: GlobalSettingsStore,
@@ -25,10 +25,11 @@ class AccountReauthUseCase(
 
 	suspend fun reauthenticate(password: String): ReauthResult {
 		pendingMfa = null
-		val server = globalSettingsStore.serverSettings ?: error("No server info is present")
+		val server = globalSettingsStore.serverSettings ?: return unexpectedFailure("No server info is present")
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.login(
+			server = server.address(),
 			email = server.email,
 			password = password,
 			installId = installId,
@@ -36,7 +37,6 @@ class AccountReauthUseCase(
 
 		return if (result.isSuccess) {
 			storeSession(server, result.getOrThrow())
-			ReauthResult.Success
 		} else {
 			when (val exception = result.exceptionOrNull()) {
 				is MfaRequiredException -> {
@@ -51,14 +51,12 @@ class AccountReauthUseCase(
 
 	/** Answers the challenge from [reauthenticate]. A refused code keeps the challenge open. */
 	suspend fun completeMfa(code: String): ReauthResult {
-		val challenge = pendingMfa ?: return ReauthResult.Failure(
-			displayMessage = Res.string.server_setup_error_unknown.toMsg(),
-			exception = IllegalStateException("No sign-in is waiting for a code"),
-		)
-		val server = globalSettingsStore.serverSettings ?: error("No server info is present")
+		val challenge = pendingMfa ?: return unexpectedFailure("No sign-in is waiting for a code")
+		val server = globalSettingsStore.serverSettings ?: return unexpectedFailure("No server info is present")
 		val installId = globalSettingsStore.ensureInstallId()
 
 		val result = accountApi.loginMfa(
+			server = server.address(),
 			mfaToken = challenge.token,
 			code = code,
 			installId = installId,
@@ -67,7 +65,6 @@ class AccountReauthUseCase(
 		return if (result.isSuccess) {
 			pendingMfa = null
 			storeSession(server, result.getOrThrow())
-			ReauthResult.Success
 		} else {
 			val exception = result.exceptionOrNull()
 			val httpFailure = exception as? HttpFailureException
@@ -84,18 +81,20 @@ class AccountReauthUseCase(
 		pendingMfa = null
 	}
 
-	private fun storeSession(server: ServerSettings, token: Token) {
-		val bearerTokens = BearerTokens(accessToken = token.auth, refreshToken = token.refresh)
-		httpClient.updateCredentials(bearerTokens)
-
-		globalSettingsStore.updateServerSettings(
-			server.copy(
-				userId = token.userId,
-				bearerToken = token.auth,
-				refreshToken = token.refresh,
-			)
-		)
+	private fun storeSession(server: ServerSettings, token: Token): ReauthResult {
+		globalSettingsStore.changeServerSettings { current ->
+			// Signing out or switching accounts while the server was answering ended this sign-in.
+			current?.takeIf { it.address() == server.address() && it.userId == server.userId }
+				?.copy(userId = token.userId, bearerToken = token.auth, refreshToken = token.refresh)
+		} ?: return unexpectedFailure("The account changed during the sign-in")
+		httpClient.clearCachedTokens()
+		return ReauthResult.Success
 	}
+
+	private fun unexpectedFailure(reason: String) = ReauthResult.Failure(
+		displayMessage = Res.string.server_setup_error_unknown.toMsg(),
+		exception = IllegalStateException(reason),
+	)
 
 	private fun displayMessage(exception: Throwable?): Msg =
 		(exception as? HttpFailureException)?.error?.displayMessage?.toMsg()

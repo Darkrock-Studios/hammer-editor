@@ -24,6 +24,9 @@ interface Operation<I, O> {
 
 	val scope: OperationScope
 
+	/** Set for an operation that carries raw bytes as its `content`, on its input or its output. */
+	val bytes: OperationBytes<I, O>? get() = null
+
 	/** Override only when the input's valid values are known at runtime, such as registered export formats. */
 	fun inputSchema(): JsonObject = jsonSchema(input.descriptor)
 
@@ -79,6 +82,7 @@ inline fun <reified I, reified O> operation(
 	description: String,
 	access: Access,
 	scope: OperationScope,
+	bytes: OperationBytes<I, O>? = null,
 	noinline run: suspend OperationContext.(I) -> O,
 ): Operation<I, O> = LambdaOperation(
 	name = name,
@@ -87,6 +91,7 @@ inline fun <reified I, reified O> operation(
 	output = serializer(),
 	access = access,
 	scope = scope,
+	bytes = bytes,
 	block = run,
 )
 
@@ -98,6 +103,7 @@ internal class LambdaOperation<I, O>(
 	override val output: KSerializer<O>,
 	override val access: Access,
 	override val scope: OperationScope,
+	override val bytes: OperationBytes<I, O>?,
 	private val block: suspend OperationContext.(I) -> O,
 ) : Operation<I, O> {
 	override suspend fun run(context: OperationContext, input: I): O = context.block(input)

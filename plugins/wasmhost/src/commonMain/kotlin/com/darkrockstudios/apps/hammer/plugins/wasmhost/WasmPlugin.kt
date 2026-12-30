@@ -10,10 +10,14 @@ import com.darkrockstudios.apps.hammer.common.server.ServiceReply
 import com.darkrockstudios.apps.hammer.common.server.ServiceRequest
 import com.darkrockstudios.apps.hammer.common.util.zip.writeZip
 import com.darkrockstudios.apps.hammer.operations.Base64Bytes
+import com.darkrockstudios.apps.hammer.operations.BodyOutput
+import com.darkrockstudios.apps.hammer.operations.BytesSide
 import com.darkrockstudios.apps.hammer.operations.OperationException
 import com.darkrockstudios.apps.hammer.operations.OperationJson
 import com.darkrockstudios.apps.hammer.operations.OperationRegistry
 import com.darkrockstudios.apps.hammer.operations.PLUGIN_WITHHELD_OPERATIONS
+import com.darkrockstudios.apps.hammer.operations.invalidInput
+import com.darkrockstudios.apps.hammer.operations.notFound
 import com.darkrockstudios.apps.hammer.operations.cli.CliCommand
 import com.darkrockstudios.apps.hammer.operations.cli.CliIo
 import com.darkrockstudios.apps.hammer.operations.cli.Dispatcher
@@ -167,6 +171,7 @@ class WasmPlugin(
 			fields = action.field.toActionFields(),
 			keep = action.keep,
 			pluginVersion = manifest.version,
+			maxFileBytes = kernelCapacity(maxKernelBytes) - ACTION_FILE_HEAD_BYTES,
 		) { call -> runAction(action.name, call) }
 	}
 
@@ -329,6 +334,9 @@ class WasmPlugin(
 		internal open suspend fun find(name: String): OperationDescriptor? = operations().firstOrNull { it.name == name }
 
 		internal suspend fun dispatch(name: String, input: JsonElement): JsonElement = dispatcher.dispatch(name, input)
+
+		internal suspend fun dispatchBody(op: OperationDescriptor, input: JsonElement, body: ByteArray?): BodyOutput =
+			dispatcher.dispatchBody(op.name, op.bytes, input, body)
 	}
 
 	// Looks up one operation in the registry, rather than describing them all, to check a dispatch.
@@ -339,15 +347,43 @@ class WasmPlugin(
 	private class RegistryDispatcher(private val registry: OperationRegistry) : Dispatcher {
 		override suspend fun dispatch(operation: String, input: JsonElement) = registry.dispatch(operation, input)
 		override suspend fun operations() = registry.operations.map { it.descriptor(it.inputSchema()) }
+
+		override suspend fun dispatchBody(operation: String, bytes: BytesSide?, input: JsonElement, body: ByteArray?) =
+			registry.dispatchBody(operation, input, body)
 	}
 
+	// A message is JSON, then optionally a 0 byte and the body, which JSON text never holds raw.
 	private fun dispatchFunction() = ExtismPlugin.UserFunction(DISPATCH, params = 1, returnsValue = true) { args ->
+		val message = read(args[0])
+		val end = message.indexOf(0)
+		val body = if (end < 0) null else message.copyOfRange(end + 1, message.size)
 		val reply = try {
-			dispatch(OperationJson.decodeFromString<DispatchRequest>(read(args[0]).decodeToString()))
+			dispatch(OperationJson.decodeFromString<DispatchRequest>(message.decodeToString(0, if (end < 0) message.size else end)), body)
 		} catch (e: IllegalArgumentException) {
-			DispatchReply.failed(OperationException.Kind.InvalidInput.name, "Malformed dispatch request: ${e.message}")
+			Dispatched(DispatchReply.failed(OperationException.Kind.InvalidInput.name, "Malformed dispatch request: ${e.message}"))
 		}
-		write(OperationJson.encodeToString(reply).encodeToByteArray())
+		writeReply(reply)
+	}
+
+	private fun ExtismPlugin.UserCall.writeReply(dispatched: Dispatched): Long {
+		val json = OperationJson.encodeToString(dispatched.reply).encodeToByteArray()
+		val body = dispatched.body ?: return write(json)
+		val size = json.size.toLong() + 1 + body.size
+		val capacity = kernelCapacity(maxKernelBytes)
+		val written = if (size > capacity) null else try {
+			write(json, BODY_SEPARATOR, body)
+		} catch (e: IllegalArgumentException) {
+			// The call's other blocks left too little room.
+			null
+		}
+		return written ?: write(
+			OperationJson.encodeToString(
+				DispatchReply.failed(
+					FAILED,
+					"The bytes are too large for this device: the reply takes $size bytes, and plugin '$id' can be sent at most $capacity",
+				)
+			).encodeToByteArray()
+		)
 	}
 
 	// Reports go to the action running, if any; a cancelled one is stopped here, by trapping.
@@ -423,23 +459,26 @@ class WasmPlugin(
 	}
 
 	// Called from inside the module, so it blocks this call's thread until the operation finishes.
-	private fun dispatch(request: DispatchRequest): DispatchReply = runBlocking {
+	private fun dispatch(request: DispatchRequest, body: ByteArray?): Dispatched = runBlocking {
 		val route = checkNotNull(activeRoute) { "Dispatch outside a call" }
 		try {
+			if (request.operation == ACTION_FILE) return@runBlocking actionFile(request.input, body)
 			val op = route.find(request.operation)
-				?: return@runBlocking DispatchReply.failed(OperationException.Kind.NotFound.name, "No operation named '${request.operation}'")
+				?: return@runBlocking Dispatched(DispatchReply.failed(OperationException.Kind.NotFound.name, "No operation named '${request.operation}'"))
 			if (!permits(op)) {
-				return@runBlocking DispatchReply.failed(PERMISSION_DENIED, "Plugin '$id' has no permission for ${op.name}")
+				return@runBlocking Dispatched(DispatchReply.failed(PERMISSION_DENIED, "Plugin '$id' has no permission for ${op.name}"))
 			}
-			val output = if (op.name == OPS_LIST) {
-				val permitted = route.operations().filter(::permits)
-				OperationJson.encodeToJsonElement(OperationList.serializer(), OperationList(permitted))
-			} else {
-				route.dispatch(op.name, request.input)
+			if (body != null && op.bytes != BytesSide.Input) invalidInput("${op.name} takes no bytes")
+			when {
+				op.name == OPS_LIST -> {
+					val permitted = route.operations().filter(::permits)
+					Dispatched(DispatchReply(output = OperationJson.encodeToJsonElement(OperationList.serializer(), OperationList(permitted))))
+				}
+				op.bytes != null -> route.dispatchBody(op, request.input, body).let { Dispatched(DispatchReply(output = it.output), it.body) }
+				else -> Dispatched(DispatchReply(output = route.dispatch(op.name, request.input)))
 			}
-			DispatchReply(output = output)
 		} catch (e: OperationException) {
-			DispatchReply.failed(e.kind.name, e.message.orEmpty())
+			Dispatched(DispatchReply.failed(e.kind.name, e.message.orEmpty()))
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: PluginException) {
@@ -447,8 +486,21 @@ class WasmPlugin(
 		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
 			// Such as a CLI command finding Hammer busy: the module can say so, where a trap would end it.
 			Napier.e(e) { "Plugin '$id' dispatch of ${request.operation} failed" }
-			DispatchReply.failed(FAILED, e.message ?: "Failed")
+			Dispatched(DispatchReply.failed(FAILED, e.message ?: "Failed"))
 		}
+	}
+
+	// Host-handled, like ops.list, so it needs no permission and is not listed.
+	private fun actionFile(input: JsonElement, body: ByteArray?): Dispatched {
+		if (body != null) invalidInput("$ACTION_FILE takes no bytes")
+		val key = try {
+			OperationJson.decodeFromJsonElement(ActionFileInput.serializer(), input).key
+		} catch (e: IllegalArgumentException) {
+			invalidInput(e.message ?: "Invalid input for '$ACTION_FILE'")
+		}
+		val call = activeAction ?: notFound("$ACTION_FILE answers only during an action call")
+		val bytes = call.files[key] ?: notFound("The action call holds no file under '$key'")
+		return Dispatched(DispatchReply(output = JsonObject(emptyMap())), bytes)
 	}
 
 	private inner class Command(private val command: PluginManifest.Command) : CliCommand {
@@ -679,6 +731,12 @@ class WasmPlugin(
 	@Serializable
 	private class DispatchRequest(val operation: String, val input: JsonElement = JsonObject(emptyMap()))
 
+	@Serializable
+	private class ActionFileInput(val key: String)
+
+	/** A reply, and the body that follows it; an error never has one. */
+	private class Dispatched(val reply: DispatchReply, val body: ByteArray? = null)
+
 	/**
 	 * Has either [output] or [error], never both, and no other key: kits take the output's text out of
 	 * the reply without parsing it.
@@ -774,6 +832,17 @@ class WasmPlugin(
 	companion object {
 		/** The import a module calls operations through, in `extism:host/user`. */
 		const val DISPATCH = "hammer_dispatch"
+
+		/**
+		 * The operation that reads the bytes of the file picked in a file field, by its key, during the action
+		 * call given it; handled here rather than by the registry.
+		 */
+		const val ACTION_FILE = "action.file"
+
+		/** What `action.file`'s reply takes besides the file: its JSON and the 0 byte after it. */
+		private val ACTION_FILE_HEAD_BYTES = OperationJson.encodeToString(DispatchReply(output = JsonObject(emptyMap()))).length + 1
+
+		private val BODY_SEPARATOR = byteArrayOf(0)
 
 		/** The import an action reports its progress through, in `extism:host/user`; see [ProgressReport]. */
 		const val PROGRESS = "hammer_progress"

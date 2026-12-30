@@ -15,17 +15,6 @@ class DraftAndNoteDuplicateIdsTest : RationalizerTestBase() {
 	private fun noteAt(relative: String): NoteContent = toml.decodeFromString<NoteContainer>(read(relative)).note
 
 	@Test
-	fun `Identical legacy and current copies of a draft resolve without asking`() = runTest {
-		write("scenes/.drafts/12/12-30-Take one-1700000000.md", "First take")
-		write("scenes/.drafts/12/12~30~Take one~1700000000.md", "First take")
-
-		val resolution = rationalizer.resolveSafeDuplicates()
-
-		assertTrue(resolution.remaining.isEmpty())
-		assertEquals(listOf("12/12~30~Take one~1700000000.md"), filesIn("scenes/.drafts"))
-	}
-
-	@Test
 	fun `Three drafts with one id, keeping two, gives the extra one a new id`() = runTest {
 		write("scenes/.drafts/12/12~30~Take one~1700000000.md", "First take")
 		write("scenes/.drafts/12/12~30~Take two~1700000100.md", "Second take")

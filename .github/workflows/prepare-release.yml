@@ -825,7 +825,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.local/share/flatpak
-          key: flatpak-sdk-runtime-24.08-${{ runner.arch }}
+          key: flatpak-sdk-runtime-26.08-${{ runner.arch }}
 
       - name: Install Flatpak SDK and runtime
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -833,8 +833,8 @@ jobs:
           timeout_minutes: 15
           max_attempts: 3
           command: |
-            flatpak install --user -y flathub org.freedesktop.Platform//24.08
-            flatpak install --user -y flathub org.freedesktop.Sdk//24.08
+            flatpak install --user -y flathub org.freedesktop.Platform//26.08
+            flatpak install --user -y flathub org.freedesktop.Sdk//26.08
 
       - name: Grant Permission to Execute
         run: chmod +x gradlew

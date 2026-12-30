@@ -7,9 +7,12 @@ import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.base.http.MfaChallenge
 import com.darkrockstudios.apps.hammer.base.http.TermsOfServiceChallenge
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import com.darkrockstudios.apps.hammer.common.data.protocolmismatch.ProtocolMismatchRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.url
+import com.darkrockstudios.apps.hammer.common.dependencyinjection.withoutSession
 import com.darkrockstudios.apps.hammer.common.util.DeviceLocaleResolver
 import com.darkrockstudios.apps.hammer.common.util.StrRes
 import com.darkrockstudios.apps.hammer.network_request_failure_parse_body
@@ -63,14 +66,16 @@ abstract class Api(
 	private val localeResolver: DeviceLocaleResolver by inject()
 	private val protocolMismatchRepository: ProtocolMismatchRepository by inject()
 
+	/** A [loginServer] is called instead of the saved one, and without the saved session. */
 	private suspend fun <T> makeRequest(
 		path: String,
+		loginServer: ParsedServerUrl? = null,
 		builder: HttpRequestBuilder.() -> Unit = {},
 		execute: suspend (block: HttpRequestBuilder.() -> Unit) -> HttpResponse,
 		failureHandler: FailureHandler = { defaultFailureHandler(it, strRes) },
 		parse: suspend (HttpResponse) -> T,
 	): Result<T> = withContext(ioDispatcher) {
-		val server = globalSettingsStore.serverSettings ?: return@withContext Result.failure<T>(
+		val server = loginServer ?: globalSettingsStore.serverSettings?.address() ?: return@withContext Result.failure<T>(
 			IllegalStateException("Server not configured")
 		)
 
@@ -79,6 +84,7 @@ abstract class Api(
 			val response = execute {
 				header("Accept-Language", localeResolver.getCurrentLocale().toLanguageTag())
 				url(server, path)
+				if (loginServer != null) withoutSession()
 				builder()
 			}
 			outerResponse = response
@@ -157,11 +163,11 @@ abstract class Api(
 				)
 			)
 		} catch (e: IOException) {
-			ioFailure(e, server.url, path, outerResponse)
+			ioFailure(e, server.host, path, outerResponse)
 		} catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
 			// Only an unchecked IO wrapper lands here, which means the platform could not build its
 			// HTTP client at all, so the request never left the device.
-			ioFailure(e.asIoFailure() ?: throw e, server.url, path, outerResponse, local = true)
+			ioFailure(e.asIoFailure() ?: throw e, server.host, path, outerResponse, local = true)
 		}
 	}
 
@@ -229,11 +235,13 @@ abstract class Api(
 	protected suspend fun <T> post(
 		path: String,
 		failureHandler: FailureHandler = { defaultFailureHandler(it, strRes) },
+		loginServer: ParsedServerUrl? = null,
 		parse: suspend (HttpResponse) -> T,
 		builder: HttpRequestBuilder.() -> Unit = {},
 	): Result<T> =
 		makeRequest(
 			path = path,
+			loginServer = loginServer,
 			builder = builder,
 			execute = httpClient::post,
 			parse = parse,

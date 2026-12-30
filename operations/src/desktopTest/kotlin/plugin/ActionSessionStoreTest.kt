@@ -20,6 +20,7 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionKey
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionStore
 import com.darkrockstudios.apps.hammer.operations.plugin.EntityRenumbering
 import com.darkrockstudios.apps.hammer.operations.plugin.FieldTable
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.RenumberingFollower
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.TextFormat
@@ -28,6 +29,7 @@ import com.darkrockstudios.apps.hammer.operations.plugin.toJson
 import com.darkrockstudios.apps.hammer.operations.plugin.toFieldTable
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okio.ForwardingFileSystem
@@ -73,6 +75,7 @@ class ActionSessionStoreTest {
 		ActionField.Setting(
 			SettingDeclaration.Choice("set", "Set", "full", listOf("quick", "full").map { SettingDeclaration.Choice.Option(it, it.uppercase()) })
 		),
+		ActionField.File("draft", "Draft", hint = "A manuscript", extensions = setOf("docx", "md"), maxMib = 20),
 	)
 
 	private val page = ActionPage(
@@ -167,6 +170,22 @@ class ActionSessionStoreTest {
 		assertFailsWith<ActionSessionException> { store.save(key, session(page = huge)) }
 		assertEquals(page.title, store.load(key)?.page?.title)
 		assertEquals(listOf(sessionDir / "interview.project.json"), fileSystem.list(sessionDir))
+	}
+
+	@Test
+	fun `a file field's value is kept as null, its page and answer as they were`() {
+		val book = ActionField.File("book", "Book", extensions = setOf("zip"), maxMib = 32, required = true)
+		val filePage = ActionPage(fields = fields + book)
+		val file = PickedFile.of("book", "Book One.zip", 987654).toJson()
+		val values = JsonObject(mapOf("name" to JsonPrimitive("Mara"), "book" to file))
+		val answers = mapOf("book" to ActionAnswer("Book", JsonPrimitive("Book One.zip")))
+		store.save(key, ActionSession("1.2.0", filePage, values, first = true, answers = answers))
+
+		val loaded = assertNotNull(store.load(key))
+		assertEquals(JsonObject(mapOf("name" to JsonPrimitive("Mara"), "book" to JsonNull)), loaded.values)
+		assertEquals(book, loaded.page?.fields?.last())
+		assertEquals(JsonPrimitive("Book One.zip"), loaded.answers["book"]?.value)
+		assertTrue("987654" !in fileSystem.read(sessionDir / "interview.project.json") { readUtf8() })
 	}
 
 	@Test
@@ -446,5 +465,8 @@ class ActionSessionStoreTest {
 	}
 
 	private fun FieldTable.describe() =
-		listOf(key, type, label, default, hint, min, max, multiline, options.map { it.value to it.label }, multiple, required, format, kinds, entryTypes, tags)
+		listOf(
+			key, type, label, default, hint, min, max, multiline, options.map { it.value to it.label }, multiple, required, format, kinds, entryTypes, tags,
+			extensions, maxMib,
+		)
 }

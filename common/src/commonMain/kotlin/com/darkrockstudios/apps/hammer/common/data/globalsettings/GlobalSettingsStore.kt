@@ -55,6 +55,9 @@ class GlobalSettingsStore(
 	var serverSettings: ServerSettings?
 		private set
 
+	/** A sync server is set up. Says nothing of whether it still accepts the session: see [isSignedIn]. */
+	val hasServer: Boolean get() = serverSettings != null
+
 	init {
 		globalSettings = globalSettingsDatasource.loadSettings()
 		_globalSettingsUpdates.tryEmit(globalSettings)
@@ -76,19 +79,23 @@ class GlobalSettingsStore(
 		}
 	}
 
-	fun isServerSynchronized(): Boolean = (serverSettings != null)
-
 	private fun dispatchSettingsUpdate(settings: GlobalSettings) {
 		globalSettings = settings
 		_globalSettingsUpdates.tryEmit(settings)
 	}
 
 	private fun loadServerSettings(): ServerSettings? =
-		serverSettingsDatasource.loadServerSettings(projectsDir())?.let { account ->
-			account.toServerSettings(authTokenDatasource.get(account.url, account.userId))
-		}
+		serverSettingsDatasource.loadServerSettings(projectsDir())
+			// Older versions could leave a login that never finished on disk, with no user.
+			?.takeIf { it.userId >= 0 }
+			?.let { it.toServerSettings(authTokenDatasource.get(it.url, it.userId)) }
 
-	fun updateServerSettings(settings: ServerSettings) {
+	/** Saves what [change] makes of the current server settings, with no other change in between. Null saves nothing. */
+	fun changeServerSettings(change: (ServerSettings?) -> ServerSettings?): ServerSettings? = lock.withLock {
+		change(serverSettings)?.also { updateServerSettings(it) }
+	}
+
+	fun updateServerSettings(settings: ServerSettings) = lock.withLock {
 		serverSettingsDatasource.storeServerSettings(settings.toPersisted(), projectsDir())
 		authTokenDatasource.put(
 			settings.url,
@@ -98,11 +105,9 @@ class GlobalSettingsStore(
 		dispatchServerSettingsUpdate(settings)
 	}
 
-	fun serverIsSetup(): Boolean = serverSettingsDatasource.serverIsSetup(projectsDir())
-
 	fun defaultProjectDir() = GlobalSettingsStore.defaultProjectDir().toHPath()
 
-	fun deleteServerSettings() {
+	fun deleteServerSettings() = lock.withLock {
 		serverSettingsDatasource.removeServerSettings(projectsDir())
 			?.let { authTokenDatasource.remove(it.url, it.userId) }
 		dispatchServerSettingsUpdate(null)

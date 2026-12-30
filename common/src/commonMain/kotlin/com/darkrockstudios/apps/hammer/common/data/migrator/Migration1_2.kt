@@ -55,12 +55,12 @@ class Migration1_2(
 	 * already-migrated file). The trailing `.md`/`.temp` suffix is preserved verbatim.
 	 */
 	private fun nextName(oldName: String): String? {
-		SceneDatasource.LEGACY_SCENE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
+		LEGACY_SCENE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
 			val (order, name, id) = Triple(m.groupValues[1], m.groupValues[2], m.groupValues[3])
 			val suffix = oldName.substringAfter("$order-$name-$id")
 			return "$order~$name~$id$suffix"
 		}
-		SceneDatasource.LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
+		LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN.matchEntire(oldName)?.let { m ->
 			val name = m.groupValues[1]
 			val id = m.groupValues[2]
 			val suffix = oldName.substringAfter("$name-$id")
@@ -72,5 +72,11 @@ class Migration1_2(
 	private fun Path.isInBufferDirectory(): Boolean {
 		return toString().contains("${Path.DIRECTORY_SEPARATOR}${SceneDatasource.BUFFER_DIRECTORY}${Path.DIRECTORY_SEPARATOR}") ||
 			parent?.name == SceneDatasource.BUFFER_DIRECTORY
+	}
+
+	private companion object {
+		// The old rules limited names to these characters, so `-` is unambiguously a delimiter.
+		val LEGACY_SCENE_FILENAME_PATTERN = Regex("""(\d+)-([\d\p{L}+ _']+)-(\d+)(\.md)?(?:\.temp)?""")
+		val LEGACY_ARCHIVED_SCENE_FILENAME_PATTERN = Regex("""([\d\p{L}+ _']+)-(\d+)(\.md)(?:\.temp)?""")
 	}
 }

@@ -6,9 +6,9 @@
 	<string name="jump_list_recent_projects">Zuletzt verwendete Projekte</string>
 	<!-- Sandbox first-run projects-directory flow (Mac App Store builds) -->
 	<string name="sandbox_intro_title">Willkommen bei Hammer</string>
-	<string name="sandbox_intro_message">Hammer speichert Ihre Projekte in einem von Ihnen gewählten Ordner, damit Ihre Texte in Ihren Händen bleiben.\n\nWählen Sie auf dem nächsten Bildschirm einen vorhandenen Hammer-Projektordner oder erstellen Sie einen neuen. Sie können dies später in den Einstellungen ändern.</string>
-	<string name="sandbox_picker_title">Wählen Sie, wo Ihre Hammer-Projekte gespeichert werden</string>
+	<string name="sandbox_intro_message">Hammer speichert Deine Projekte in einem von Dir gewählten Ordner, damit Deine Texte in Deinen Händen bleiben.\n\nWähle auf dem nächsten Bildschirm einen vorhandenen Hammer-Projektordner oder erstelle einen neuen. Du kannst dies später in den Einstellungen ändern.</string>
+	<string name="sandbox_picker_title">Wähle, wo Deine Hammer-Projekte gespeichert werden</string>
 	<string name="sandbox_choose_folder_button">Ordner wählen</string>
 	<string name="sandbox_quit_button">Beenden</string>
-	<string name="sandbox_retry_message">Hammer benötigt einen Ordner zum Speichern Ihrer Projekte.\nWählen Sie jetzt einen Ordner oder beenden Sie.</string>
+	<string name="sandbox_retry_message">Hammer benötigt einen Ordner zum Speichern Ihrer Projekte.\nWählee jetzt einen Ordner oder beende.</string>
 </resources>

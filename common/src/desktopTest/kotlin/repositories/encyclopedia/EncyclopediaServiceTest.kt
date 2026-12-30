@@ -73,7 +73,7 @@ class EncyclopediaServiceTest : BaseTest() {
 
 		setupKoin(module { single { syncJournal } })
 
-		every { syncJournal.isServerSynchronized() } returns false
+		every { syncJournal.recordsChanges() } returns false
 		fileSystem = FakeFileSystem()
 		toml = createTomlSerializer()
 		createProject(fileSystem, ENCYCLOPEDIA_ONLY_PROJECT_NAME)
@@ -208,7 +208,7 @@ class EncyclopediaServiceTest : BaseTest() {
 	@Test
 	fun `deleteEntry detaches the entry from the timeline and marks the events dirty`() = runTest {
 		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
-		every { syncJournal.isServerSynchronized() } returns true
+		every { syncJournal.recordsChanges() } returns true
 		coEvery { syncJournal.isEntityDirty(any()) } returns false
 		coEvery { syncJournal.markEntityAsDirty(any()) } just Runs
 		val service = createService()

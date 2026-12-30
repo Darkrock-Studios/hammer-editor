@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 
 import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.http.EntityType
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
@@ -71,6 +72,19 @@ data class ProjectSynchronizationData(
 	 * The flag is cleared when that full sync completes.
 	 */
 	val verifyAllEntities: Boolean = false,
+	/**
+	 * The re-ID under way, or those the next open or sync has to finish: one that was interrupted, or the
+	 * ones Migration6_7 asks for. See [EntityReIdService].
+	 */
+	val pendingReIds: List<PendingReId> = emptyList(),
+)
+
+/** The entity of [type] moving from [oldId] to [newId]. */
+@Serializable
+data class PendingReId(
+	val type: EntityType,
+	val oldId: Int,
+	val newId: Int,
 )
 
 @Serializable

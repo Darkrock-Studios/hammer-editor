@@ -510,7 +510,7 @@ class CoAuthoringTest : ProjectSyncTestBase() {
 	}
 
 	@Test
-	fun `a member's create by name adopts their own same-named project, never the shared one`(): Unit = runBlocking {
+	fun `a member's create is refused a name their own project holds, never matched to the shared one`(): Unit = runBlocking {
 		setUpProject()
 		val ownId = ProjectId.fromUUID(Uuid.random())
 		database().serverDatabase.projectQueries.createProject(memberId, TestDataSet1.project1.name, ownId.id)
@@ -521,8 +521,8 @@ class CoAuthoringTest : ProjectSyncTestBase() {
 				memberId, memberToken, syncId, TestDataSet1.project1.name, ProjectId.fromUUID(Uuid.random())
 			)
 
-			assertEquals(HttpStatusCode.OK, response.status)
-			assertEquals(CreateProjectResponse(ownId, alreadyExisted = true, groupId = null), response.body())
+			assertEquals(HttpStatusCode.Conflict, response.status)
+			assertEquals(ApiErrorCode.PROJECT_NAME_TAKEN, response.body<HttpResponseError>().errorCode)
 		}
 	}
 

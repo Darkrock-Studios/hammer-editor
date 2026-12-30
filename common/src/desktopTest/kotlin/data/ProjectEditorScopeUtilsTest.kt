@@ -7,15 +7,19 @@ import com.darkrockstudios.apps.hammer.common.data.closeProjectScope
 import com.darkrockstudios.apps.hammer.common.data.openProjectScope
 import com.darkrockstudios.apps.hammer.common.data.duplicateids.DuplicateIdService
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneEditorService
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityReIdService
 import com.darkrockstudios.apps.hammer.common.data.temporaryProjectTask
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineRepository
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.spellcheck.ProjectSpellCheckService
 import getProjectDef
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,16 +36,22 @@ class ProjectEditorScopeUtilsTest : BaseTest() {
 	private val projectDef = getProjectDef(PROJECT_EMPTY_NAME)
 	private lateinit var spellCheckService: ProjectSpellCheckService
 	private lateinit var sceneEditorService: SceneEditorService
+	private lateinit var entityReIdService: EntityReIdService
+	private lateinit var duplicateIdService: DuplicateIdService
 
 	@BeforeEach
 	override fun setup() {
 		super.setup()
 		spellCheckService = mockk(relaxed = true)
 		sceneEditorService = mockk(relaxed = true)
+		entityReIdService = mockk(relaxed = true)
+		duplicateIdService = mockk(relaxed = true)
+		every { duplicateIdService.unresolved } returns MutableStateFlow(emptyList())
 		setupKoin(module {
 			scope<ProjectDefScope> {
 				scoped { projectDef }
-				scoped<DuplicateIdService> { mockk(relaxed = true) }
+				scoped { duplicateIdService }
+				scoped { entityReIdService }
 				scoped { sceneEditorService }
 				scoped<TimeLineRepository> { mockk(relaxed = true) }
 				scoped { spellCheckService }
@@ -130,13 +140,40 @@ class ProjectEditorScopeUtilsTest : BaseTest() {
 	fun `duplicate files are settled before the stores load and shared ids after`() = runTest {
 		val scope = openProjectScope(projectDef)
 
-		val duplicateIdService = scope.get<DuplicateIdService>()
 		val timeLineRepository = scope.get<TimeLineRepository>()
 		coVerifyOrder {
 			duplicateIdService.rationalizeOnOpen()
 			sceneEditorService.initialize()
 			timeLineRepository.initialize()
 			duplicateIdService.resolveCrossTypeIds()
+		}
+		closeProjectScope(scope, projectDef)
+	}
+
+	@Test
+	fun `an interrupted re-ID is finished before unsaved edits are restored`() = runTest {
+		coEvery { entityReIdService.hasPending() } returns true
+
+		val scope = openProjectScope(projectDef)
+
+		coVerifyOrder {
+			sceneEditorService.initialize(restoreUnsavedEdits = false)
+			entityReIdService.finishPendingOnOpen(filesShareIds = false)
+			sceneEditorService.restoreUnsavedEdits()
+		}
+		closeProjectScope(scope, projectDef)
+	}
+
+	@Test
+	fun `an interrupted re-ID only moves its own files while files share an id`() = runTest {
+		coEvery { entityReIdService.hasPending() } returns true
+		every { duplicateIdService.unresolved } returns MutableStateFlow(listOf(mockk()))
+
+		val scope = openProjectScope(projectDef)
+
+		coVerifyOrder {
+			entityReIdService.finishPendingOnOpen(filesShareIds = true)
+			sceneEditorService.restoreUnsavedEdits()
 		}
 		closeProjectScope(scope, projectDef)
 	}

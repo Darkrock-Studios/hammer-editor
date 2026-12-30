@@ -41,11 +41,17 @@ import com.darkrockstudios.apps.hammer.operations.plugin.ActionSessionStore
 import com.darkrockstudios.apps.hammer.operations.plugin.ActionTarget
 import com.darkrockstudios.apps.hammer.operations.plugin.EntityRenumbering
 import com.darkrockstudios.apps.hammer.operations.plugin.RenumberingFollower
+import com.darkrockstudios.apps.hammer.operations.plugin.PickedFile
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginAction
 import com.darkrockstudios.apps.hammer.operations.plugin.SettingDeclaration
 import com.darkrockstudios.apps.hammer.operations.plugin.UnreadableSessionException
+import com.darkrockstudios.apps.hammer.operations.plugin.defaultValues
 import com.darkrockstudios.apps.hammer.operations.plugin.entityRefs
+import com.darkrockstudios.apps.hammer.operations.plugin.fileExtension
+import com.darkrockstudios.apps.hammer.operations.plugin.takesInput
 import com.darkrockstudios.apps.hammer.operations.plugin.toCatalogRef
+import com.darkrockstudios.apps.hammer.operations.plugin.toPickedFile
+import com.darkrockstudios.apps.hammer.operations.plugin.withoutFiles
 import io.github.aakira.napier.Napier
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
@@ -105,6 +111,21 @@ sealed interface FieldError {
 
 	/** An entity picked that is not of a kind, entry type, or tag the field takes. */
 	data object NotTaken : FieldError
+
+	/** A file over its field's [maxMib]. */
+	data class FileTooLarge(val maxMib: Int) : FieldError
+
+	/** A file over the [maxBytes] the plugin can read on this device. */
+	data class FileTooLargeHere(val maxBytes: Long) : FieldError
+
+	/** A file whose extension is not among its field's [extensions]. */
+	data class FileNotTaken(val extensions: Set<String>) : FieldError
+
+	/** A file field's value that is neither null nor a file. */
+	data object NotAFile : FieldError
+
+	/** A file picked that could not be read. */
+	data object FileUnreadable : FieldError
 }
 
 /** What the runner is showing. */
@@ -115,7 +136,8 @@ sealed interface ActionRunState {
 	 * A [page], with the [values] of its fields so far and the [errors] in them by field key; the key
 	 * "" is about the whole page. The [first] page is the action's own fields, run by the host's Run.
 	 * A [resumed] page was restored from a kept run: it offers Start over, and the next call from it
-	 * says it resumed.
+	 * says it resumed. [files] holds the bytes of each file picked, by field key, which only a call
+	 * from the page is given.
 	 */
 	data class Page(
 		override val run: ActionRun,
@@ -125,6 +147,7 @@ sealed interface ActionRunState {
 		val first: Boolean = false,
 		val saving: Boolean = false,
 		val resumed: Boolean = false,
+		val files: Map<String, ByteArray> = emptyMap(),
 	) : ActionRunState
 
 	/**
@@ -139,11 +162,15 @@ sealed interface ActionRunState {
 		val renumbered: Boolean = false,
 	) : ActionRunState
 
-	/** A call in progress, made from the page [from] if there was one, which an `errors` reply goes back to. */
+	/**
+	 * A call in progress, made from the page [from] if there was one, which an `errors` reply goes back to.
+	 * [changed] is the key of the `on_change` field that made it, if one did; its page takes no edits meanwhile.
+	 */
 	data class Working(
 		override val run: ActionRun,
 		val from: Page?,
 		val progress: ActionProgress? = null,
+		val changed: String? = null,
 	) : ActionRunState
 }
 
@@ -292,7 +319,7 @@ class PluginActionRunner(
 			}
 			else -> {
 				run.answers = saved.answers
-				val values = JsonObject(page.fields.associate { it.key to (saved.values[it.key] ?: it.default) })
+				val values = JsonObject(page.fields.filter { it.takesInput }.associate { it.key to (saved.values[it.key] ?: it.default) })
 				show(ActionRunState.Page(run, page, values, first = saved.first, resumed = true))
 			}
 		}
@@ -305,10 +332,13 @@ class PluginActionRunner(
 	}
 
 	/**
-	 * Sets a field of the page showing, clearing any error on it. A page stays editable while a call
-	 * made from it runs, and what is typed then is kept if the call answers with errors.
+	 * Sets a field of the page showing, clearing any error on it, and calls the action when the field is
+	 * `on_change` and its value changed. A page stays editable while a call made from it by a button
+	 * runs, but for its `on_change` fields, and what is typed then is kept if the call answers with errors.
 	 */
 	fun change(key: String, value: JsonElement) {
+		val before = _state.value
+		if (before is ActionRunState.Working && (before.changed != null || before.from?.page?.fields?.any { it.key == key && it.onChange } == true)) return
 		_state.update { state ->
 			when (state) {
 				is ActionRunState.Page -> state.changed(key, value)
@@ -316,7 +346,49 @@ class PluginActionRunner(
 				is ActionRunState.Changed, null -> state
 			}
 		}
-		if (shownPage()?.run?.action?.keep == true) keepSoon()
+		val page = _state.value as? ActionRunState.Page
+		if (before is ActionRunState.Page && page != null && page.page.fields.any { it.key == key && it.onChange } && before.values[key] != value) {
+			// The reply's page may drop fields, and a later plugin version cannot read their values from its state.
+			if (page.run.action.keep) page.run.answers += answersOf(page.page.fields, page.values)
+			// A press still checking picks was made on the page as it was before.
+			checking?.cancel()
+			call(page.run, from = page, button = null, changed = key)
+			keep()
+		} else if (shownPage()?.run?.action?.keep == true) {
+			keepSoon()
+		}
+	}
+
+	/**
+	 * Sets the file field [key] of the page showing to the file [name] holding [bytes], or, when its field
+	 * or the plugin cannot take it, shows why under the field and keeps the file before.
+	 */
+	fun pick(key: String, name: String, bytes: ByteArray) {
+		if (inChangeCall()) return
+		val page = shownPage() ?: return
+		val field = page.page.fields.firstOrNull { it.key == key } as? ActionField.File ?: return
+		fileRefusal(field, name, bytes.size.toLong(), page.run.action.maxFileBytes)?.let { return refuse(key, it) }
+		val value = PickedFile.of(key, name, bytes.size.toLong()).toJson()
+		_state.update { state ->
+			when (state) {
+				is ActionRunState.Page -> state.picked(key, value, bytes)
+				is ActionRunState.Working -> state.from?.let { state.copy(from = it.picked(key, value, bytes)) } ?: state
+				is ActionRunState.Changed, null -> state
+			}
+		}
+		if (page.run.action.keep) keepSoon()
+	}
+
+	/** Shows [error] under the field with [key] on the page showing, leaving its value as it is: a file refused when picked. */
+	fun refuse(key: String, error: FieldError) {
+		if (inChangeCall()) return
+		_state.update { state ->
+			when (state) {
+				is ActionRunState.Page -> state.copy(errors = state.errors + (key to error))
+				is ActionRunState.Working -> state.from?.let { state.copy(from = it.copy(errors = it.errors + (key to error))) } ?: state
+				is ActionRunState.Changed, null -> state
+			}
+		}
 	}
 
 	/**
@@ -349,7 +421,7 @@ class PluginActionRunner(
 	 * Entity picks are looked for in [items], unless that is null.
 	 */
 	private fun check(page: ActionRunState.Page, button: ActionButton?, items: List<CatalogItem>?) {
-		val errors = hostErrors(page.page.fields, page.values, items)
+		val errors = hostErrors(page.page.fields, page.values, page.files, items, page.run.action.maxFileBytes)
 		if (errors.isNotEmpty()) {
 			_state.value = page.copy(errors = errors)
 			return
@@ -362,7 +434,7 @@ class PluginActionRunner(
 		if (run.action.keep) {
 			run.answers += answersOf(page.page.fields, page.values)
 		} else if (page.first) {
-			remembered[run.action.key] = Remembered(page.page.fields, page.values)
+			remembered[run.action.key] = Remembered(page.page.fields, withoutFiles(page.page.fields, page.values))
 		}
 		call(run, from = page, button = button?.id)
 		keep()
@@ -462,9 +534,9 @@ class PluginActionRunner(
 		return saved
 	}
 
-	private fun call(run: ActionRun, from: ActionRunState.Page?, button: String?) {
+	private fun call(run: ActionRun, from: ActionRunState.Page?, button: String?, changed: String? = null) {
 		val stop = Stop().also { this.stop = it }
-		_state.value = ActionRunState.Working(run, from)
+		_state.value = ActionRunState.Working(run, from, changed = changed)
 		job = scope.launch {
 			val reply = try {
 				withContext(workDispatcher) {
@@ -476,9 +548,11 @@ class PluginActionRunner(
 							input = from?.values ?: JsonObject(emptyMap()),
 							button = button,
 							state = from?.page?.state,
+							changed = changed,
 							resumed = from?.resumed == true,
 							onProgress = { progress -> report(run, progress) },
 							cancelled = { stop.requested },
+							files = from?.files.orEmpty(),
 						)
 					)
 				}
@@ -497,17 +571,17 @@ class PluginActionRunner(
 			}
 			// Once stopped, the screen has moved on; an action that ignores being cancelled can still get here.
 			val working = calling(stop) ?: return@launch
-			answer(run, working.from, reply)
+			answer(run, working.from, reply, changed)
 		}
 	}
 
 	/**
-	 * Ends a call that did not finish: a kept run goes back to the page it was called from, with what
-	 * was typed and its state as they were, and anything else ends.
+	 * Ends a call that did not finish: a kept run, or a change call, goes back to the page it was called
+	 * from, with what was typed and its state as they were, and anything else ends.
 	 */
 	private fun back(working: ActionRunState.Working) {
 		val from = working.from
-		if (working.run.action.keep && from != null) {
+		if ((working.run.action.keep || working.changed != null) && from != null) {
 			_state.value = from
 			keep()
 		} else {
@@ -525,7 +599,7 @@ class PluginActionRunner(
 		_state.update { state -> if (state is ActionRunState.Working && state.run === run) state.copy(progress = progress) else state }
 	}
 
-	private suspend fun answer(run: ActionRun, from: ActionRunState.Page?, reply: ActionReply) {
+	private suspend fun answer(run: ActionRun, from: ActionRunState.Page?, reply: ActionReply, changed: String? = null) {
 		val page = reply.page
 		val open = reply.open
 		reply.message?.let(::showText)
@@ -545,7 +619,12 @@ class PluginActionRunner(
 				if (!opened(open)) message(Res.string.plugin_action_open_missing)
 			}
 			page != null -> {
-				show(ActionRunState.Page(run, page, JsonObject(page.fields.associate { it.key to it.default })))
+				show(ActionRunState.Page(run, page, page.fields.defaultValues(), first = changed != null && from?.first == true))
+				keep()
+			}
+			// A change call that answers nothing leaves its page as it was.
+			changed != null && from != null -> {
+				_state.value = from.copy(resumed = false)
 				keep()
 			}
 			// Ends without a word unless the plugin gave one.
@@ -590,6 +669,9 @@ class PluginActionRunner(
 		is ActionRunState.Changed, null -> null
 	}
 
+	// Its page takes no edits; a file read started before it is dropped.
+	private fun inChangeCall() = (_state.value as? ActionRunState.Working)?.changed != null
+
 	/** Saves the kept run showing once the user has stopped typing for a moment. */
 	private fun keepSoon() {
 		saveSoon?.cancel()
@@ -607,9 +689,10 @@ class PluginActionRunner(
 		val page = shownPage() ?: return
 		val run = page.run
 		if (!run.action.keep) return
-		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume.
+		// The first page as it opened holds nothing to keep, and closing it should not leave a run to resume;
+		// one a change call replaced holds its reply, and the answers that call recorded.
 		val untouched = page.first && !page.resumed && run.answers.isEmpty() &&
-			page.page.fields.all { page.values[it.key] == it.default }
+			page.page.fields == run.action.fields && page.values == page.page.fields.defaultValues()
 		if (untouched) return writer.remove(run, key(run))
 		writer.save(run, key(run), ActionSession(run.action.pluginVersion, page.page, page.values, page.first, run.answers))
 	}
@@ -674,9 +757,10 @@ class PluginActionRunner(
 		fields: List<ActionField>,
 		values: JsonObject,
 		items: List<CatalogItem>? = _catalog.value,
-	): Map<String, ActionAnswer> = fields.associate { field ->
+	): Map<String, ActionAnswer> = fields.mapNotNull { field ->
 		val value = values[field.key] ?: field.default
 		val answer = when (field) {
+			is ActionField.Markdown -> return@mapNotNull null
 			is ActionField.Text -> JsonPrimitive((value as? JsonPrimitive)?.contentOrNull.orEmpty())
 			is ActionField.Scenes -> {
 				val scenes = _scenes.value.orEmpty()
@@ -686,6 +770,7 @@ class PluginActionRunner(
 				val known = items.orEmpty()
 				JsonPrimitive(entityRefs(value).joinToString(", ") { ref -> known.find(ref)?.name ?: "${ref.kind.id} ${ref.id}" })
 			}
+			is ActionField.File -> JsonPrimitive(value.toPickedFile()?.name.orEmpty())
 			is ActionField.Setting -> {
 				val declaration = field.declaration
 				val primitive = value as? JsonPrimitive ?: declaration.default
@@ -697,14 +782,17 @@ class PluginActionRunner(
 			}
 		}
 		field.answerKey to ActionAnswer(field.label, answer)
-	}
+	}.toMap()
 
-	/** The first page's values: the last ones given it, where its fields still accept them, otherwise the defaults. */
+	/**
+	 * The first page's values: the last ones given it, where its fields still accept them, otherwise the
+	 * defaults. An `on_change` field starts from its default, since the page its value led to is not kept.
+	 */
 	private fun firstValues(action: PluginAction): JsonObject {
 		val last = remembered[action.key]?.takeUnless { action.keep }?.values
 		return JsonObject(
-			action.fields.associate { field ->
-				field.key to (last?.get(field.key)?.takeIf { field.accepts(it) } ?: field.default)
+			action.fields.filter { it.takesInput }.associate { field ->
+				field.key to (last?.get(field.key)?.takeIf { !field.onChange && field.accepts(it) } ?: field.default)
 			}
 		)
 	}
@@ -802,7 +890,10 @@ internal val ActionField.answerKey: String get() = "$key\u0000$label"
 internal val ActionRunState.Page.over: Boolean get() = !first && page.fields.isEmpty() && page.buttons.isEmpty()
 
 private fun ActionRunState.Page.changed(key: String, value: JsonElement) =
-	copy(values = JsonObject(values + (key to value)), errors = errors - key)
+	copy(values = JsonObject(values + (key to value)), errors = errors - key, files = files - key)
+
+private fun ActionRunState.Page.picked(key: String, value: JsonElement, bytes: ByteArray) =
+	copy(values = JsonObject(values + (key to value)), errors = errors - key, files = files + (key to bytes))
 
 /** This page with only the entity picks [items] has and their fields take. */
 private fun ActionRunState.Page.pruned(items: List<CatalogItem>): ActionRunState.Page {
@@ -819,13 +910,22 @@ internal val ActionPage.isDocument: Boolean get() = markdown != null && fields.i
 
 /**
  * What the host finds wrong in [values] before a call: a required value missing, a number out of
- * range, a choice not among the options, or an entity picked that is not among [items] or that its
- * field does not take. Entities are not looked for when [items] is null.
+ * range, a choice not among the options, an entity picked that is not among [items] or that its
+ * field does not take, or a file that is not one picked for the field, with its bytes in [files], or
+ * that is too large for the field or for the [maxFileBytes] the plugin can read, or of an extension
+ * the field does not take. Entities are not looked for when [items] is null.
  */
-internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: List<CatalogItem>? = null): Map<String, FieldError> = fields.mapNotNull { field ->
+internal fun hostErrors(
+	fields: List<ActionField>,
+	values: JsonObject,
+	files: Map<String, ByteArray>,
+	items: List<CatalogItem>? = null,
+	maxFileBytes: Long? = null,
+): Map<String, FieldError> = fields.mapNotNull { field ->
 	val value = values[field.key]
 	val error = when (field) {
 		is ActionField.Text -> FieldError.Required.takeIf { field.required && (value as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
+		is ActionField.Markdown -> null
 		is ActionField.Scenes -> FieldError.Required.takeIf { field.required && sceneIds(value).isEmpty() }
 		is ActionField.Entity -> {
 			val refs = entityRefs(value)
@@ -838,6 +938,14 @@ internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: Li
 				else -> null
 			}
 		}
+		is ActionField.File -> {
+			val file = value?.toPickedFile()
+			when {
+				value == null || value == JsonNull -> FieldError.Required.takeIf { field.required }
+				file == null || file.key != field.key || files[field.key]?.size?.toLong() != file.size -> FieldError.NotAFile
+				else -> fileRefusal(field, file.name, file.size, maxFileBytes)
+			}
+		}
 		is ActionField.Setting -> when (val declaration = field.declaration) {
 			is SettingDeclaration.Number -> FieldError.OutOfRange(declaration.min, declaration.max).takeUnless { field.accepts(value) }
 			is SettingDeclaration.Choice -> FieldError.NotAnOption.takeUnless { field.accepts(value) }
@@ -847,9 +955,20 @@ internal fun hostErrors(fields: List<ActionField>, values: JsonObject, items: Li
 	error?.let { field.key to it }
 }.toMap()
 
+/**
+ * Why [field] does not take a file named [name] of [size] bytes, or a plugin that can read at most
+ * [maxFileBytes]; null when both do.
+ */
+internal fun fileRefusal(field: ActionField.File, name: String, size: Long, maxFileBytes: Long?): FieldError? = when {
+	size > field.maxBytes -> FieldError.FileTooLarge(field.maxMib)
+	maxFileBytes != null && size > maxFileBytes -> FieldError.FileTooLargeHere(maxFileBytes)
+	!field.takes(fileExtension(name)) -> FieldError.FileNotTaken(field.extensions)
+	else -> null
+}
+
 /** A plugin's [errors] about a page of [fields]: those not about one of them are put together under "". */
 internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>): Map<String, FieldError> {
-	val keys = fields.mapTo(HashSet()) { it.key }
+	val keys = fields.filter { it.takesInput }.mapTo(HashSet()) { it.key }
 	val (onFields, onPage) = errors.entries.partition { it.key.isNotEmpty() && it.key in keys }
 	val page = onPage.map { it.value }.filter { it.isNotBlank() }.joinToString("\n")
 	return onFields.associate { it.key to FieldError.Plugin(it.value) } +
@@ -860,8 +979,10 @@ internal fun pluginErrors(fields: List<ActionField>, errors: Map<String, String>
 private fun ActionField.accepts(value: JsonElement?): Boolean = when (this) {
 	is ActionField.Setting -> (value as? JsonPrimitive)?.let(declaration::accept) != null
 	is ActionField.Text -> (value as? JsonPrimitive)?.isString == true
+	is ActionField.Markdown -> true
 	is ActionField.Scenes -> if (multiple) value is JsonArray else value is JsonPrimitive
 	is ActionField.Entity -> if (multiple) value is JsonArray && value.all { it.toCatalogRef() != null } else value == JsonNull || value?.toCatalogRef() != null
+	is ActionField.File -> value == JsonNull || value?.toPickedFile() != null
 }
 
 private fun SceneNode.flatten(depth: Int): List<ExportableScene> =

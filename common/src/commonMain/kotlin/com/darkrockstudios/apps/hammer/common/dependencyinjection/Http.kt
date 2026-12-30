@@ -3,7 +3,9 @@ package com.darkrockstudios.apps.hammer.common.dependencyinjection
 import com.darkrockstudios.apps.hammer.base.BuildMetadata
 import com.darkrockstudios.apps.hammer.base.http.*
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.ParsedServerUrl
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
+import com.darkrockstudios.apps.hammer.common.data.globalsettings.address
 import io.github.aakira.napier.Napier
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -17,18 +19,16 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
-import io.ktor.util.*
 import kotlinx.serialization.json.Json
 import okio.IOException
-
-private val GlobalSettingsKey = AttributeKey<GlobalSettingsStore>("GlobalSettings")
 
 fun createHttpClient(
 	globalSettingsStore: GlobalSettingsStore,
 	networkJson: Json,
+	engine: HttpClientEngineFactory<*> = getHttpPlatformEngine(),
 ): HttpClient {
-	val tokenRefreshClient = createRefreshClient(networkJson)
-	val client = HttpClient(getHttpPlatformEngine()) {
+	val tokenRefreshClient = createRefreshClient(networkJson, engine)
+	return HttpClient(engine) {
 
 		install(Logging) {
 			logger = NapierHttpLogger()
@@ -64,15 +64,12 @@ fun createHttpClient(
 			}
 		}
 	}
-
-	client.attributes.put(GlobalSettingsKey, globalSettingsStore)
-
-	return client
 }
 
 private fun loadTokens(globalSettingsStore: GlobalSettingsStore): BearerTokens? {
-	val accessToken = globalSettingsStore.serverSettings?.bearerToken
-	val refreshToken = globalSettingsStore.serverSettings?.refreshToken
+	val serverSettings = globalSettingsStore.serverSettings
+	val accessToken = serverSettings?.bearerToken
+	val refreshToken = serverSettings?.refreshToken
 	Napier.d { "loadTokens" }
 	return if (accessToken != null && refreshToken != null) {
 		BearerTokens(
@@ -84,8 +81,8 @@ private fun loadTokens(globalSettingsStore: GlobalSettingsStore): BearerTokens? 
 	}
 }
 
-private fun createRefreshClient(networkJson: Json): HttpClient {
-	return HttpClient(getHttpPlatformEngine()) {
+private fun createRefreshClient(networkJson: Json, engine: HttpClientEngineFactory<*>): HttpClient {
+	return HttpClient(engine) {
 		install(Logging) {
 			logger = NapierHttpLogger()
 			level = LogLevel.HEADERS
@@ -102,9 +99,9 @@ private suspend fun refreshToken(
 	client: HttpClient
 ): BearerTokens? {
 
-	val refreshToken = globalSettingsStore.serverSettings?.refreshToken
 	val serverSettings =
 		globalSettingsStore.serverSettings ?: throw IllegalStateException("No server URL")
+	val refreshToken = serverSettings.refreshToken
 	val installId = globalSettingsStore.ensureInstallId()
 	return if (refreshToken != null) {
 		val result = refreshTokenRequest(
@@ -117,13 +114,11 @@ private suspend fun refreshToken(
 		if (result.isSuccess) {
 			val newTokens = result.getOrThrow()
 
-			globalSettingsStore.serverSettings?.let { oldSettings ->
-				val newSettings = oldSettings.copy(
-					bearerToken = newTokens.auth,
-					refreshToken = newTokens.refresh
-				)
-				globalSettingsStore.updateServerSettings(newSettings)
-			}
+			globalSettingsStore.changeServerSettings { current ->
+				// A login or sign-out during the refresh ended the session these tokens belong to.
+				current?.takeIf { it.refreshToken == refreshToken }
+					?.copy(bearerToken = newTokens.auth, refreshToken = newTokens.refresh)
+			} ?: return null
 
 			BearerTokens(
 				accessToken = newTokens.auth,
@@ -137,19 +132,24 @@ private suspend fun refreshToken(
 	}
 }
 
-fun HttpRequestBuilder.url(serverSettings: ServerSettings, path: String) {
+/** Sends no stored tokens with this request, and doesn't refresh them if it is refused. */
+fun HttpRequestBuilder.withoutSession() = attributes.put(AuthCircuitBreaker, Unit)
+
+fun HttpRequestBuilder.url(serverSettings: ServerSettings, path: String) = url(serverSettings.address(), path)
+
+fun HttpRequestBuilder.url(server: ParsedServerUrl, path: String) {
 	val serverHost: String
 	val serverPort: Int?
-	if (serverSettings.url.contains(":")) {
-		serverHost = serverSettings.url.substringBefore(":")
-		serverPort = serverSettings.url.substringAfter(":").toInt()
+	if (server.host.contains(":")) {
+		serverHost = server.host.substringBefore(":")
+		serverPort = server.host.substringAfter(":").toInt()
 	} else {
-		serverHost = serverSettings.url
+		serverHost = server.host
 		serverPort = null
 	}
 
 	url {
-		protocol = if (serverSettings.ssl) URLProtocol.HTTPS else URLProtocol.HTTP
+		protocol = if (server.ssl) URLProtocol.HTTPS else URLProtocol.HTTP
 		host = serverHost
 		if (serverPort != null) {
 			port = serverPort
@@ -218,24 +218,9 @@ private class NapierHttpLogger : Logger {
 	}
 }
 
-fun HttpClient.updateCredentials(credentials: BearerTokens) {
-	val repo = attributes.getOrNull(GlobalSettingsKey)
-
-	if (repo != null) {
-		repo.serverSettings?.let { old ->
-			repo.updateServerSettings(
-				old.copy(
-					bearerToken = credentials.accessToken,
-					refreshToken = credentials.refreshToken
-				)
-			)
-		}
-
-		// This clears the internal cache, forcing `loadTokens` to run again on the next request.
-		authProvider<BearerAuthProvider>()?.clearToken()
-	} else {
-		Napier.e("Failed to update credentials: GlobalSettingsStore not attached to HttpClient")
-	}
+/** Call after saving new tokens: the next request loads them from the settings. */
+fun HttpClient.clearCachedTokens() {
+	authProvider<BearerAuthProvider>()?.clearToken()
 }
 
 expect fun getHttpPlatformEngine(): HttpClientEngineFactory<*>

@@ -13,6 +13,7 @@ import com.darkrockstudios.apps.hammer.encryption.ContentEncryptor
 import com.darkrockstudios.apps.hammer.encryption.ContentEncryptorRegistry
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
+import com.darkrockstudios.apps.hammer.project.findHighestUsedId
 import com.darkrockstudios.apps.hammer.project.UncheckedOwner
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
@@ -133,11 +134,7 @@ class ReviewRepository(
 			// Reserve the ID range first: a failure mid-store burns IDs (harmless gap)
 			// instead of leaving stored entities below last_id (future collision).
 			val syncData = projectEntityDatasource.loadProjectSyncData(owner, projectDef)
-			val maxKnownId = maxOf(
-				syncData.lastId,
-				projectEntityDatasource.findLastId(owner, projectDef) ?: -1,
-				syncData.deletedIds.maxOrNull() ?: -1,
-			)
+			val maxKnownId = projectEntityDatasource.findHighestUsedId(owner, projectDef, syncData)
 			val firstId = maxKnownId + 1
 			projectEntityDatasource.updateSyncData(owner, projectDef) {
 				it.copy(lastId = maxKnownId + scenes.size)
@@ -589,11 +586,7 @@ class ReviewRepository(
 				// Reserve the full ID range up front; a mid-commit failure burns IDs
 				// (harmless gap) instead of risking stored entities above last_id.
 				val syncData = projectEntityDatasource.loadProjectSyncData(owner, projectDef)
-				val maxKnownId = maxOf(
-					syncData.lastId,
-					projectEntityDatasource.findLastId(owner, projectDef) ?: -1,
-					syncData.deletedIds.maxOrNull() ?: -1,
-				)
+				val maxKnownId = projectEntityDatasource.findHighestUsedId(owner, projectDef, syncData)
 				val firstId = maxKnownId + 1
 				projectEntityDatasource.updateSyncData(owner, projectDef) {
 					it.copy(lastId = maxKnownId + changed.size)

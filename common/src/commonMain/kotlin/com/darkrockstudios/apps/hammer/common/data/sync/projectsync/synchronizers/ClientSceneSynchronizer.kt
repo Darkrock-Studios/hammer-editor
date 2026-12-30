@@ -78,6 +78,8 @@ class ClientSceneSynchronizer(
 	/** Unsaved buffers are left alone: whether they join the project is the user's call, not sync's. */
 	override suspend fun prepareForSync() = Unit
 
+	override suspend fun reloadFromDisk() = sceneEditorRepository.reloadTreeFromDisk()
+
 	// A temporary scope leaves earlier sessions' temp buffers unrestored; they are unsaved edits too.
 	override suspend fun hasUnsavedEdits(id: Int): Boolean {
 		if (sceneEditorService.hasDirtyBuffer(id)) return true
@@ -377,14 +379,31 @@ class ClientSceneSynchronizer(
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		Napier.d("Re-Id Scene $oldId to $newId")
 
-		sceneEditorService.reIdScene(oldId, newId)
-
+		val dependentIds = idsHoldingIdOf(oldId)
+		// Before the scene: outside a sync nothing records the re-ID, and a scene that has moved isn't retried.
 		draftRepository.reIdScene(
 			oldId = oldId,
 			newId = newId,
 		)
-		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE)
+		sceneEditorService.reIdScene(oldId, newId)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE) + dependentIds
 	}
+
+	override suspend fun finishReId(oldId: Int, newId: Int): Set<Int> {
+		finishMovingFiles(oldId, newId)
+		return timelineReferenceRemapper.remap(oldId, newId, TimelineKind.SCENE) + idsHoldingIdOf(newId)
+	}
+
+	override suspend fun finishMovingFiles(oldId: Int, newId: Int) {
+		draftRepository.reIdScene(oldId = oldId, newId = newId)
+		sceneEditorService.finishReIdScene(oldId, newId)
+	}
+
+	/** What holds the id of scene or group [id]: its drafts, and everything inside it at any depth. */
+	fun idsHoldingIdOf(id: Int): Set<Int> = groupNodes()
+		.filter { it.value.id == id }
+		.flatMap { group -> group.filter { it !== group }.map { it.value.id } }
+		.toSet() + draftRepository.findDrafts(id).map { it.id }
 
 	override suspend fun finalizeSync() {
 		sceneEditorRepository.rationalizeTree()
@@ -394,10 +413,29 @@ class ClientSceneSynchronizer(
 
 	override fun getEntityType() = EntityType.Scene
 
+	/** The groups in [ids], each after the groups inside it. */
+	fun groupsInnermostFirst(ids: Set<Int>): List<Int> = groupNodes()
+		.filter { it.value.id in ids }
+		.sortedByDescending { sceneEditorRepository.rawTree.getBranch(it).size }
+		.map { it.value.id }
+
+	/** The groups in [groupIds] that hold one of [ids], at any depth. */
+	fun groupsHolding(ids: Set<Int>, groupIds: Set<Int>): Set<Int> = groupNodes()
+		.filter { group -> group.value.id in groupIds && group.any { it !== group && it.value.id in ids } }
+		.map { it.value.id }
+		.toSet()
+
+	private fun groupNodes() = sceneEditorRepository.rawTree.root().filter { it.value.type == SceneItem.Type.Group }
+
 	override suspend fun deleteEntityLocal(id: Int, onLog: OnSyncLog) {
 		val sceneItem = sceneEditorRepository.getSceneItemFromId(id)
 		if (sceneItem != null) {
-			if (sceneEditorService.deleteScene(sceneItem, detachTimeline = false)) {
+			val deleted = if (sceneItem.type == SceneItem.Type.Group) {
+				sceneEditorService.deleteGroup(sceneItem)
+			} else {
+				sceneEditorService.deleteScene(sceneItem, detachTimeline = false)
+			}
+			if (deleted) {
 				onLog(syncLogI(strRes.get(Res.string.sync_scene_deleted, id), projectDef))
 			} else {
 				onLog(syncLogE(strRes.get(Res.string.sync_scene_delete_failed, id), projectDef))

@@ -23,19 +23,8 @@ class SceneDraftsDatasource(
 	private val projectDef: ProjectDef,
 	private val fileSystem: FileSystem,
 ) {
-	/**
-	 * Where this draft lives on disk: the current `~`-delimited filename, or the pre-v3
-	 * `-`-delimited one when that is what is actually there. Falls back to the current format so
-	 * callers writing a new file always produce it.
-	 */
-	fun getDraftPath(draftDef: DraftDef): HPath {
-		val dir = getSceneDraftsDirectory(draftDef.sceneId).toOkioPath()
-		val current = dir / getFilename(draftDef)
-		if (fileSystem.exists(current)) return current.toHPath()
-
-		val legacy = dir / getLegacyFilename(draftDef)
-		return (if (fileSystem.exists(legacy)) legacy else current).toHPath()
-	}
+	fun getDraftPath(draftDef: DraftDef): HPath =
+		(getSceneDraftsDirectory(draftDef.sceneId).toOkioPath() / getFilename(draftDef)).toHPath()
 
 	fun getSceneIdsThatHaveDrafts(): List<Int> {
 		val dir = getDraftsDirectory().toOkioPath()
@@ -101,7 +90,10 @@ class SceneDraftsDatasource(
 		}
 	}
 
-	/** Writes a draft downloaded by sync. Returns null, writing nothing, when no file can hold its name. */
+	/**
+	 * Writes a draft downloaded by sync, removing any copy under another scene: the scene's id may have
+	 * changed. Returns null, writing nothing, when no file can hold its name.
+	 */
 	fun insertSyncDraft(draftEntity: ApiProjectEntity.SceneDraftEntity): DraftDef? {
 		val draftDef = draftEntity.toDraftDef()
 		if (!canWriteDraftName(draftDef)) return null
@@ -118,6 +110,10 @@ class SceneDraftsDatasource(
 		fileSystem.writeAtomically(path) {
 			writeUtf8(draftEntity.content)
 		}
+		getSceneIdsThatHaveDrafts()
+			.flatMap { findDrafts(it) }
+			.filter { it.id == draftDef.id && it.sceneId != draftDef.sceneId }
+			.forEach { fileSystem.delete(getDraftPath(it).toOkioPath()) }
 
 		Napier.i { "Draft Saved: $path" }
 
@@ -218,21 +214,22 @@ class SceneDraftsDatasource(
 		fileSystem.atomicMove(oldPath, newPath)
 	}
 
+	/**
+	 * Moves each draft straight to its new directory and name: one that stops partway leaves every draft
+	 * where it can be found, and running it again moves the rest.
+	 */
 	suspend fun reIdScene(oldId: Int, newId: Int) {
 		val draftsDir = getSceneDraftsDirectory(oldId).toOkioPath()
 		// Scenes with no drafts have no directory to move
 		if (!fileSystem.exists(draftsDir)) return
 		val newDraftsDir = getSceneDraftsDirectory(newId).toOkioPath()
 
-		fileSystem.atomicMove(draftsDir, newDraftsDir)
-
-		fileSystem.list(newDraftsDir).forEach { path: Path ->
-			parseDraftFileName(path.name)?.let { draftDef ->
-				val updatedDef = draftDef.copy(sceneId = newId)
-				val newPath = getDraftPath(updatedDef).toOkioPath()
-				fileSystem.atomicMove(path, newPath)
-			}
+		fileSystem.createDirectories(newDraftsDir)
+		fileSystem.list(draftsDir).forEach { path: Path ->
+			val newName = parseDraftFileName(path.name)?.let { getFilename(it.copy(sceneId = newId)) } ?: path.name
+			fileSystem.atomicMove(path, newDraftsDir / newName)
 		}
+		fileSystem.delete(draftsDir)
 	}
 
 	fun getDraftsDirectory(): HPath = getDraftsDirectory(projectDef, fileSystem)
@@ -241,11 +238,6 @@ class SceneDraftsDatasource(
 		val draftsDir = getDraftsDirectory().toOkioPath()
 		val sceneDrafts = draftsDir / sceneId.toString()
 		return sceneDrafts.toHPath()
-	}
-
-	private fun getLegacyFilename(draftDef: DraftDef): String {
-		val timestamp = draftDef.draftTimestamp.epochSeconds
-		return "${draftDef.sceneId}-${draftDef.id}-${draftDef.draftName}-$timestamp.md"
 	}
 
 	companion object {
@@ -264,14 +256,9 @@ class SceneDraftsDatasource(
 			return "${draftDef.sceneId}~${draftDef.id}~$name~${draftDef.draftTimestamp.epochSeconds}.md"
 		}
 
-		// Draft format: sceneId~draftId~name~timestamp.md (delimiter changed from `-` to `~` in
-		// data v3). The name group accepts any char except path separators and the delimiter;
-		// encoded lookalikes pass through naturally.
+		// Draft format: sceneId~draftId~name~timestamp.md. The name group accepts any char except
+		// path separators and the delimiter; encoded lookalikes pass through naturally.
 		val DRAFT_FILENAME_PATTERN = Regex("""(\d+)~(\d+)~([^~/\\]+)~(\d+)\.md""")
-
-		// Pre-v3 pattern. Kept for read compatibility (e.g. fixtures, projects mid-migration).
-		// Old name set was the restricted `[\da-zA-Z _']` so `-` is unambiguously a delimiter.
-		val LEGACY_DRAFT_FILENAME_PATTERN = Regex("""(\d+)-(\d+)-([\da-zA-Z _']+)-(\d+)\.md""")
 
 		/**
 		 * Draft names are stored wrapped as `sceneId~draftId~name~timestamp`, so they never land
@@ -296,14 +283,10 @@ class SceneDraftsDatasource(
 				filename.encodeToByteArray().size <= MAX_FILENAME_BYTES
 		}
 
-		private fun matchDraftFileName(filename: String): MatchResult? =
-			DRAFT_FILENAME_PATTERN.matchEntire(filename)
-				?: LEGACY_DRAFT_FILENAME_PATTERN.matchEntire(filename)
-
-		fun validDraftFileName(filename: String): Boolean = matchDraftFileName(filename) != null
+		fun validDraftFileName(filename: String): Boolean = DRAFT_FILENAME_PATTERN.matches(filename)
 
 		fun parseDraftFileName(filename: String): DraftDef? {
-			val matches = matchDraftFileName(filename)
+			val matches = DRAFT_FILENAME_PATTERN.matchEntire(filename)
 			return if (matches != null) {
 				val sceneId = matches.groups[1]?.value?.toInt()
 				val draftId = matches.groups[2]?.value?.toInt()

@@ -44,6 +44,23 @@ class PluginPackage(
 		return PluginPackage(translate(manifest, chosen), translate(settings, chosen), moduleReader, translations, resourceReader)
 	}
 
+	/** Instantiates the module, which checks its imports and runs its initializer; slower, so only worth doing at install. */
+	fun checkModule() {
+		try {
+			// Without HTTP, so a package sends nothing before the user agrees to install it.
+			WasmPlugin(manifest, ::readModule, settings, readResource = ::readResource, httpClient = null).instantiate()
+		} catch (e: PluginException) {
+			throw PluginPackageException(e.message.orEmpty())
+		} catch (e: IllegalArgumentException) {
+			throw PluginPackageException("Unsupported module: ${e.message}")
+		} catch (e: IllegalStateException) {
+			throw PluginPackageException("Unsupported module: ${e.message}")
+		} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+			// A malformed module can trip anything in the runtime, which must not reach the install prompt.
+			throw PluginPackageException("The module could not be loaded: ${e::class.simpleName}: ${e.message}")
+		}
+	}
+
 	companion object {
 		const val EXTENSION = "hammerplugin"
 		private const val MANIFEST = "manifest.toml"
@@ -68,10 +85,10 @@ class PluginPackage(
 
 		/**
 		 * Reads and checks the package at [path]: a well-formed manifest for this host's API, formats
-		 * prefixed with the plugin's id, usable settings, and resources within their limits. [checkModule] also instantiates the module,
-		 * which checks its imports and runs its initializer; it is slower and only worth doing at install.
+		 * prefixed with the plugin's id, usable settings, and resources within their limits. The module is checked separately,
+		 * by [checkModule].
 		 */
-		fun read(fileSystem: FileSystem, path: Path, checkModule: Boolean = false): PluginPackage {
+		fun read(fileSystem: FileSystem, path: Path): PluginPackage {
 			val zip = try {
 				val size = fileSystem.metadataOrNull(path)?.size ?: 0
 				if (size > MAX_PACKAGE_BYTES) throw PluginPackageException("The package is larger than $MAX_PACKAGE_BYTES bytes")
@@ -129,7 +146,7 @@ class PluginPackage(
 				translations,
 				// Only names listed here are read, so a plugin cannot reach outside resources/.
 				{ name -> resources[name]?.let { size -> readEntry("$RESOURCES/$name", size) } },
-			).also { if (checkModule) it.checkModule() }
+			)
 		}
 
 		private fun listResources(zip: FileSystem, directory: Path): Map<String, Long> {
@@ -281,22 +298,6 @@ class PluginPackage(
 			names.forEach { name ->
 				if (!PluginRegistry.isValidId(name)) throw PluginPackageException("Invalid command name '$name'")
 				if (name in taken) throw PluginPackageException("Command '$name' is taken by Hammer")
-			}
-		}
-
-		private fun PluginPackage.checkModule() {
-			try {
-				// Without HTTP, so a package sends nothing before the user agrees to install it.
-				WasmPlugin(manifest, ::readModule, settings, readResource = ::readResource, httpClient = null).instantiate()
-			} catch (e: PluginException) {
-				throw PluginPackageException(e.message.orEmpty())
-			} catch (e: IllegalArgumentException) {
-				throw PluginPackageException("Unsupported module: ${e.message}")
-			} catch (e: IllegalStateException) {
-				throw PluginPackageException("Unsupported module: ${e.message}")
-			} catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-				// A malformed module can trip anything in the runtime, which must not reach the install prompt.
-				throw PluginPackageException("The module could not be loaded: ${e::class.simpleName}: ${e.message}")
 			}
 		}
 	}

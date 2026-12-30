@@ -1,0 +1,11 @@
+- Scene references: pick several at once, and plurals of a name now match
+- Page and arrow keys scroll the reader
+- Plugins can ask for files
+- Fixed work done while signed out being lost at the next sync
+- Fixed a partly failed sync letting another device overwrite an item
+- Fixed a failed login signing you out
+- Fixed Caps Lock on on-screen keyboards
+- Fixed missing text in exports
+
+Full changelog:
+https://github.com/Darkrock-Studios/hammer-editor/releases/tag/v4.1.0
