@@ -518,20 +518,22 @@ This matters because a full project sync costs ~4 round-trips (`begin_sync`, `pr
 
 The probe keeps no required state of its own: a client or server that ignores it loses nothing but speed.
 
-### The Project-Wide Hash
+### The Project-Wide Hashes
 
-Each project gets a single **project-wide content hash** computed over the two data sources whose divergence is unacceptable:
+Each project gets a **project-wide content hash** computed over the two data sources whose divergence is unacceptable:
 
 - all of the project's **entities** (the same per-entity hashes already produced for `ClientEntityState`), and
-- the **project-data blob** (author, theme, word-count goal, hashed via `ProjectDataHasher`).
+- the **project-data blob** (author, theme, word-count goal, boards and the rest, hashed via `ProjectDataHasher`).
 
 The aggregate is order-independent of enumeration: sort the entity `{id, hash}` pairs by id, fold `id:hash` pairs plus the project-data hash through the same MurmurHash3 used elsewhere. The function lives in the `base` module (alongside `EntityHasher` / `ProjectDataHasher`) so the **client and server run byte-identical code**.
+
+A second hash, `ProjectContentHasher.hashBags`, covers the notes' [property bags](#note-property-bags), which the entity hashes leave out. It folds the id and bag hash of each note whose bag isn't empty, sorted by id. Boards need no hash of their own: they are part of the project-data blob.
 
 **Writing activity is deliberately excluded.** It is per-device, conflict-free, and the project's authoritative record is the *union* of every device's slot, so no single device ever holds the full set, and a symmetric content hash that included it would never match across devices. It is also explicitly auxiliary (its sync phase already swallows errors and retries next time), so a skipped opportunistic activity sync is consistent with the existing tolerance. The trade-off: a change that touches *only* another device's writing activity will not be detected by the probe, and is picked up on the next sync that runs for any other reason.
 
 ### Symmetric Comparison
 
-The probe compares **the client's current hash against the server's current hash**, not "did the server change since I last synced." A local edit makes the client's hash differ; another device's push makes the server's hash differ; only when both currently agree is the project skipped. One comparison covers both directions, and the server recomputes its hash on demand from its stored state, with no per-client bookkeeping, in keeping with the protocol's "no required book keeping data" principle.
+The probe compares **the client's current hashes against the server's current hashes**, not "did the server change since I last synced." A local edit makes the client's hash differ; another device's push makes the server's hash differ; only when both currently agree is the project skipped. One comparison covers both directions, and the server recomputes its hashes on demand from its stored state, with no per-client bookkeeping, in keeping with the protocol's "no required book keeping data" principle.
 
 ### Network Protocol
 
@@ -544,8 +546,8 @@ sequenceDiagram
 
     Client->>Server: POST /api/projects/{userId}/sync_probe
     activate Server
-    Note right of Client: ProjectsSyncProbeRequest<br/>[ { projectId, hash } ]
-    Note over Server: For each project, recompute the<br/>project-wide hash and compare
+    Note right of Client: ProjectsSyncProbeRequest<br/>[ { projectId, hash, bagHash } ]
+    Note over Server: For each project, recompute the<br/>project-wide hashes and compare
     Server -->> Client: 200 OK
     deactivate Server
     activate Client
@@ -556,10 +558,10 @@ sequenceDiagram
 ```
 
 - `POST /api/projects/{userId}/sync_probe`: read-only, no `syncId` required.
-- Request `ProjectsSyncProbeRequest { projects: List<ProjectHashItem> }`, where `ProjectHashItem { projectId, hash }`.
+- Request `ProjectsSyncProbeRequest { projects: List<ProjectHashItem> }`, where `ProjectHashItem { projectId, hash, bagHash? }`. A client that doesn't know about property bags sends no `bagHash`, and is compared on `hash` alone.
 - Response `ProjectsSyncProbeResponse { unchangedProjects: Set<ProjectId> }`.
 
-The server returns a project in `unchangedProjects` **only** when it is certain it is in sync: the project exists, the caller owns or co-authors it, and its freshly recomputed hash matches (against the owner's rows for a shared project). It omits anything it cannot certify, including any project with an **in-flight sync session** (whose stored hashes may be mid-update). A project the client never sends, or the server never returns, is simply synced the normal way.
+The server returns a project in `unchangedProjects` **only** when it is certain it is in sync: the project exists, the caller owns or co-authors it, and every hash the client sent matches the freshly recomputed one (against the owner's rows for a shared project). It omits anything it cannot certify, including any project with an **in-flight sync session** (whose stored hashes may be mid-update). A project the client never sends, or the server never returns, is simply synced the normal way.
 
 If the endpoint is unsupported (older server) or the request fails for any reason, the client silently falls back to a full per-project sync, with no behavior change.
 
@@ -572,7 +574,7 @@ The risk is asymmetric:
 
 So the one rule the client must uphold is: **never skip a project that has un-synced local changes.** As long as a local change is recorded before a project could be reported unchanged, the probe can only ever *defer* a sync, never hide one; it adds no divergence risk beyond what the existing change tracking already guards.
 
-How the client decides a project is eligible, and how it caches its own project-wide hash to avoid re-hashing every entity on each open, is a client implementation detail, not part of the wire protocol.
+How the client decides a project is eligible, and how it caches its own project-wide hashes to avoid re-hashing every entity on each open, is a client implementation detail, not part of the wire protocol. Hammer's client doesn't probe a project that has no cached bag hash (the journal of a version that didn't know about bags), a bag change still to be sent, or a [restored backup](#restored-board-layout) still to be synced. It syncs those normally.
 
 ---
 
@@ -671,7 +673,7 @@ You may however have `syncID`s for multiple different projects simultaneously.
 These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin; a Project level session that began first carries on, and the Account level `delete`, `rename` and `move` of its project wait for it (see [Project membership](#project-membership)). Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
 
 ### Entity Update Sequence
-The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash), then every id in the ClientState that the server neither stores nor has recorded as deleted. The client uploads those last ones, which may have failed to upload before. It works through the sequence in order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
+The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash) and every note whose bag hash was sent and differs from the server's (see [Note property bags](#note-property-bags)), then every id in the ClientState that the server neither stores nor has recorded as deleted. The client uploads those last ones, which may have failed to upload before. It works through the sequence in order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
 
 `ProjectEntityRepository.getUpdateSequence` lists Images first, then scenes, drafts, notes, timeline events and encyclopedia entries: every other type can refer to an Image, so a device receives the image before the text that embeds it. Drafts follow the scenes that own them.
 
@@ -685,7 +687,7 @@ sequenceDiagram
 
     Client->>Server: POST /api/project/$userId/$projectId/begin_sync
 	activate Server
-	Note right of Client: body: ClientEntityState (gzip)<br/>per-entity { id, hash }
+	Note right of Client: body: ClientEntityState (gzip)<br/>per-entity { id, hash, bagHash? }
 
 	Server -->> Client: 200 OK (Sync Began)
 	deactivate Server
@@ -732,6 +734,8 @@ The client has determined that it needs to download the Server's copy of an Enti
 
 If the client has a local copy, it sends that copy's hash in the `X-Entity-Hash` header. When it matches the server's copy, the server answers `304 Not Modified` and the client records the Entity as synchronized without transferring the body. It also records that local hash as the Entity's conflict baseline (`EntityTransferOperation.downloadEntry`): the server just confirmed it, and a baseline left stale by a hasher change would otherwise raise a false conflict on the next edit.
 
+For a note the client also sends its bag hash, in `X-Entity-Bag-Hash`. The server then answers `304` only when both match, and otherwise sends the note. A request without that header is compared on the note's hash alone; the client leaves it out when it only asks whether the server's copy is its own upload.
+
 If the server answers `404 Not Found` (an ID in the sequence with no server entity, only possible through server-side data loss or an allocation gap), the client self-heals by whichever side still holds the truth: if it has no local copy either, it records the ID as deleted so it stops appearing in future syncs; if it does hold a copy, it re-uploads it with no conflict baseline to restore the server's. Known deletions are skipped before this point, so the restore can never resurrect an intentionally deleted Entity.
 ```mermaid
 sequenceDiagram
@@ -740,14 +744,14 @@ sequenceDiagram
 
     Client->>Server: GET /api/project/$userId/$projectId/download_entity/$entityId
 	activate Server
-	Note right of Client: X-Entity-Hash = {local hash, if any}
+	Note right of Client: X-Entity-Hash = {local hash, if any}<br/>X-Entity-Bag-Hash = {local bag hash, notes only}
 
 	Server -->> Client: 200 OK (entity body + X-Entity-Type header)
 	deactivate Server
 	activate Client
 	Note left of Server: LoadEntityResponse
 
-	alt Local hash matches server copy
+	alt Local hashes match server copy
 		Server -->> Client: 304 Not Modified (no-op, already in sync)
 	end
 ```
@@ -793,6 +797,9 @@ the server with a hash the other devices do not share, and each of them then con
 at its next sync. Where no such value exists, the field stays null locally and the heal has nothing
 to push; the next real edit stamps it and uploads.
 
+The same heal pushes a note whose merged property bag has more than the server's (see
+[Note property bags](#note-property-bags)).
+
 ```mermaid
 sequenceDiagram
 	participant Client
@@ -804,7 +811,7 @@ sequenceDiagram
 	activate Client
 	Note right of Client: Store copy, backfilling lossy fields.<br/>Record server hash as baseline.<br/>Re-hash stored copy.
 
-	alt Stored copy hash != server hash (enriched)
+	alt Stored copy hash != server hash (enriched),<br/>or merged bag != server bag
 		Client ->> Server: POST /upload_entity/$entityId
 		Note right of Client: X-Original-Hash = server hash (baseline)
 		activate Server
@@ -867,9 +874,13 @@ sequenceDiagram
 ```
 Note that the resolved `ApiProjectEntity` in the `force` request does not have to be exclusively the Client's or Server's copy, it can be a merging between the two that the client helped the user create.
 
+#### Identical content
+
+An upload whose hash equals the hash of the stored Entity is accepted whatever its `original hash`, for every Entity type: two devices that made the same edit don't conflict. A note's bag is still merged.
+
 #### Stale stored hash
 
-The stored hash column can be stale (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)), and the conflict check reads the column, not the content. So on a mismatch `ServerEntitySynchronizer.checkForConflict` loads the stored Entity and recomputes its hash; when that equals the client's `original hash`, the client saw exactly this version, the upload is accepted, and storing it rewrites the column. Only when the recomputed hash also differs is it a conflict. This keeps an Entity whose hash algorithm or shape changed (an encyclopedia entry that lost its inline image, for example) from conflicting on its first upload after the change, whether or not a download has repaired the column first.
+The stored hash column can be stale (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)), and the conflict check reads the column, not the content. So on a mismatch `ServerEntitySynchronizer.checkForConflict` loads the stored Entity and recomputes its hash; when that equals the client's `original hash`, the client saw exactly this version, the upload is accepted, and storing it rewrites the column. It is also accepted when the recomputed hash equals the uploaded Entity's. Only when the recomputed hash differs from both is it a conflict. This keeps an Entity whose hash algorithm or shape changed (an encyclopedia entry that lost its inline image, for example) from conflicting on its first upload after the change, whether or not a download has repaired the column first.
 
 Uploads carry an `X-Entity-Type` header (the server rejects an upload without one, and answers `409` on a type mismatch, a distinct conflict from the hash conflict above). Before the conflict check, and for `force` uploads too, the type's `ServerEntitySynchronizer.validate` may reject the Entity: `400 Bad Request` for `EntityValidationException`, `413 Payload Too Large` for `EntityTooLargeException` (see [Images](#images)). An upload may also fail with `413` when the encrypted content exceeds the server's row cap, `400` with `sync_session_invalid` when its `syncID` is no live session, or `417 Expectation Failed` for any other non-conflict save failure.
 
@@ -950,11 +961,68 @@ Both pages also show the project's cover above the title, linked the same way (a
 
 Both routes answer `404` for every failure. The image's stored hash is its weak ETag, so a revalidation is answered `304` without decrypting. Each response carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, so an SVG opened directly cannot run script.
 
+## Note property bags
+
+`NoteEntity.props` is a **property bag**: values kept on a note that aren't its text. It maps an owner (`board` for Hammer's boards) to entries, each a key with a `value` and `at`, the epoch milliseconds of its last change. A removed entry stays with a null `value`, so that the removal can win a merge. Entries are never pruned. The board's keys are `color` and `place:<boardId>`, whose value is `x,y,order`.
+
+A client changes only its own owner's entries and keeps owners, keys and values it doesn't know. A bag must not hold Entity ids: a Re-ID wouldn't rewrite them.
+
+### Hashing
+
+The note's own hash doesn't cover the bag. `PropertyBagHasher` hashes it separately: the number of owners, then for each owner in sorted order its name (length and string), its number of entries, and each entry in key order as key, value (presence byte, then length and string) and `at`. Owners without entries are skipped, so a missing bag and an empty one hash the same (`PropertyBagHasher.EMPTY`).
+
+The bag hash travels beside the note's hash in `begin_sync`, `download_entity` and the [probe](#the-project-wide-hashes). Each of these fields is optional, and a side that doesn't know it ignores it. The server stores it in the note row's `bag_hash` column, where null reads as an empty bag. A stale one is repaired like the note's own hash (see [Stale Hash Read-Repair](#stale-hash-read-repair-server-side)).
+
+### Missing is not empty
+
+- **`props` null or absent**: the sender doesn't know about bags. The receiver keeps the bag it has.
+- **`props` empty**: the sender knows about bags and this note has nothing in its own.
+
+A client or server that knows about bags always sends one for a note, in uploads, downloads and `409` bodies.
+
+### Merging
+
+Bags never conflict. `mergeBags` in `base` takes every entry from both; where both have one, the later `at` wins, and equal times go to the greater `value`, null being the lowest. The result is the same in any order.
+
+- **On upload** the server merges the incoming bag into the stored one, `force` uploads included.
+- **On download** the client merges the server's bag into its own. If the note's hash matches the local one, only the bag is written, never the text.
+
+Only copies of the same note are merged: both sides require the same `created` second, which is all the note's hash covers of it. The same id with another `created` is another device's note, and each keeps its own bag.
+
+A client gives a changed entry the later of the current time and its old `at` plus one, so a device with a fast clock can't block later changes. It refuses to grow an owner's section past 16 KB (`MAX_OWNER_BYTES`, UTF-8 keys and values). Merging and storing must not enforce that limit: two bags within it can merge past it, and a side that refused the result would sync forever.
+
+### Sending a change
+
+A bag change doesn't mark the note dirty, because that would upload the text against an old baseline and could conflict. The bag hash lists the note in the update sequence instead. The client downloads it, merges, and pushes the note back with the hash it just downloaded as the `original hash` when the merged bag has more than the server's (`healServerIfEnriched`). When the server sent no bag it is one that doesn't know about them, so nothing is pushed: it would drop the bag again on every sync.
+
+The journal's `bagChangedAt` records that a change is pending. It makes the project need a sync and clears the cached project-wide hashes. A full sync clears it, unless a bag changed while the sync ran or the push failed. A failed push doesn't fail the sync.
+
+A note whose text was edited too is uploaded with its bag, and the entries only the server has arrive in the next sync. When a conflict is resolved to the server's note, the entries only this device has go up in the next full sync.
+
+### Mixed versions
+
+| Situation | Result |
+|---|---|
+| A client without bags edits a note | It uploads no bag; the server keeps the stored one |
+| That client is updated later | Its bag hashes differ from the server's, so it downloads the bags |
+| A client with bags, a server without | Boards sync, being project data; positions and colors stay on their device until the server is updated |
+| A client without boards edits project settings | The boards can go missing on the server until an updated client syncs (see [Boards](#boards)) |
+
+### Restored board layout
+
+When a backup is restored, its board layout wins on every device. Merging alone would undo it, since the server's entries are newer. The restore gives every bag entry and board the time of the restore, unless its own is later, so the backup's positions, colors and board names win and a board deleted since comes back. It then records that time and the ids of the backup's boards, without the deleted ones, in the journal (`restoredBoards`).
+
+While the record is there, the client removes what was added since the backup from the notes the backup had: a color, or a placement on a recorded board, that only the server has and that was set no later than the restore. The removal is an ordinary bag entry, which other devices merge as usual. The first full sync after a restore marks every note dirty (see [Dirty Entity](#terminology)), and an upload alone would leave those entries on the server, so the client first downloads each note it is about to upload and merges only its bag.
+
+Boards and notes added since the backup are kept, and so is anything changed after the restore, on any device. A backup without boards may be older than boards, so nothing is removed for one.
+
+A completed full sync clears the record. A lite, failed or cancelled sync keeps it, and a bag download that failed counts as a failed sync; applying the record again changes nothing. The project isn't probed while it is there. A later restore replaces it. A project without a journal has never synced, so it gets no record.
+
 ## Project Data Sync (non-entity blob)
 
-In addition to entity sync, each project has a single per-project blob holding user-authored settings (author name, theme colors, word-count goal, tags, language, spell-check dictionary, book cover, timeline settings). This blob is synced as its own phase, inserted into the pipeline *before* the entity phases (entity deletion, then entity transfer) so the project's identity is settled before any entity churn.
+In addition to entity sync, each project has a single per-project blob holding user-authored settings (author name, theme colors, word-count goal, tags, language, spell-check dictionary, book cover, timeline settings, note boards). This blob is synced as its own phase, inserted into the pipeline *before* the entity phases (entity deletion, then entity transfer) so the project's identity is settled before any entity churn.
 
-The blob is a structured object (see `ProjectData` in the `base` module) but is treated as a single unit at the sync layer. Conflict detection is hash-based, mirroring entity sync: the client persists the `lastSyncedHash` it most recently agreed on with the server and replays it on the next upload.
+The blob is a structured object (see `ProjectData` in the `base` module) but is treated as a single unit at the sync layer. Conflict detection is hash-based, mirroring entity sync: the client persists the `lastSyncedHash` it most recently agreed on with the server and replays it on the next upload. It also keeps `lastSyncedSettingsHash`, the hash of the same data without its [boards](#boards).
 
 ```mermaid
 sequenceDiagram
@@ -985,15 +1053,15 @@ sequenceDiagram
     end
 ```
 
-Two further branches aren't diagrammed: if the server has no blob yet (`204`) and the local data is non-default, the client uploads with a null `originalHash` (the server accepts a baseline-less upload unchecked); and if the hashes already match, the phase is a no-op (re-recording `lastSyncedHash` if it was stale).
+Two further branches aren't diagrammed: if the server has no blob yet (`204`) and the local data is non-default, the client uploads with a null `originalHash` (over an existing blob that is a conflict); and if the hashes already match, the phase is a no-op (re-recording `lastSyncedHash` if it was stale).
 
-Two fields are exempt from the per-field resolver. `dictionaryWords` (the project's user spell-check
+Three fields are exempt from the per-field resolver. `boards` merges by id (see [Boards](#boards)). `dictionaryWords` (the project's user spell-check
 dictionary) is merged by union on both paths. A word deleted on one device is therefore resurrected if
 the other device conflicts before the deletion syncs; that is accepted for a word list.
 `deletedTimelines` (tombstones of deleted timelines, kept forever) is also unioned, and a def whose id
 is tombstoned is dropped from every merge, so a deletion wins over a concurrent edit of that def. Main
 is never tombstoned; a `"main"` tombstone is ignored. When a `409` differs from the local copy only
-in these fields, once both sides are unioned and tombstoned defs dropped (`differsOutsideAutoMerged`),
+in these fields, once both sides are merged and tombstoned defs dropped (`differsOutsideAutoMerged`),
 the client merges and re-uploads without involving the user. When other fields also differ, the
 resolver appears for those and the exempt fields are still merged.
 `timelines` is otherwise not exempt: any remaining difference in the list counts as a conflict, and
@@ -1005,7 +1073,7 @@ Sync writes never clobber a concurrent local edit: the client snapshots the blob
 starts, and when it installs the server-agreed state it re-applies any field the user changed since
 that snapshot (dictionary words as an add/remove delta; timeline tombstones unioned; timelines per def
 by id, where a local add, change or removal wins, the other defs take the server copy, and a
-tombstoned def is dropped). Those edits then differ from the recorded
+tombstoned def is dropped; boards merged). Those edits then differ from the recorded
 `lastSyncedHash`, so the next sync uploads them.
 
 Unlike writing-activity sync (which swallows errors and continues), a non-conflict failure on the project-data phase fails the whole sync: the data is user-authored and silent loss is unacceptable.
@@ -1030,11 +1098,38 @@ so older hashes stay byte-identical and no block can be read as the tail of anot
 | `coverImageId` | nothing when null; else `-4`, then the id | per-field pick |
 | `timelines` | nothing when empty; else `-5`, size, then each def in list order: id and name (length and string), mode code, calendar presence byte (then preset code and optional epoch name and coarsest unit), lane count and each lane | per-field pick, then union by id: the chosen side's defs plus the defs only the other side has, minus any def in `deletedTimelines` |
 | `deletedTimelines` | nothing when empty; else `-6`, size, then each sorted id as length and string | union of both sides; never asks the user |
+| `boards` | nothing when empty; else `-7`, size, then each board in id order: id (length and string), name (presence byte, then length and string) and `at` | merged by id; never asks the user |
 
 `coverImageId` holds an Image entity id. The client rewrites it like any other image reference: a
 re-ID during id resolution remaps it and deleting the image clears it, both through the project data
 repository, so the project data phase (which runs after id resolution) uploads the change in the
 same sync.
+
+### Boards
+
+`ProjectData.boards` lists the project's note boards: `id`, a short random string that sync never
+renumbers, `name`, and `at`, when it last changed. A deleted board stays listed with a null name.
+`mergeBoards` merges by id under the same rule as property bag entries, and a board only one side has
+is kept, since a missing one is not a deletion.
+
+A client applies that merge whenever it takes settings from the server or uploads its own:
+
+- **Settings unchanged here, boards aside** (`lastSyncedSettingsHash`): it takes the server's settings
+  with both sides' boards. If the server lacks some, it uploads the result with the server's hash as
+  `originalHash`. If that gets a `409`, because another device synced in between, it takes the newer
+  settings and tries once more. Nobody is asked, since this device changed no other setting.
+- **Settings changed here**: the upload includes the boards just read from the server, because a
+  settings file an older client rewrote has lost its boards but kept its `lastSyncedHash`. If it gets a
+  `409` and only boards changed on the server, the client uploads its settings with the merged boards
+  and asks nobody. Any other difference is settled as above, and the result keeps the merged boards.
+
+`lastSyncedSettingsHash` is missing until a client that knows about boards has synced; `lastSyncedHash`
+stands in for it. With neither, as after a restore, a `409` is never put down to boards alone, so
+restored settings that differ from the server's still ask.
+
+A client acts on boards alone only when it can reproduce the server row's hash from the data it read.
+When it can't, the row holds a field from a newer client that an upload would erase. It then keeps its
+own boards locally without uploading them, or, if it also changed a setting, asks the user.
 
 ### Server storage is shape-agnostic
 
@@ -1069,6 +1164,9 @@ conflict uploads its stripped view: the newer field's value is lost (reset to it
 propagates that way to the newer device. Accepted as the cost of not forcing lockstep upgrades for
 additive changes; genuinely destructive shape changes (removing or re-typing a field) still warrant
 a `HAMMER_PROTOCOL_VERSION` bump.
+
+[Boards](#boards) recover from this. A newer client treats missing boards as kept, so its next sync
+merges its own back in and uploads them.
 
 ## Writing Activity Sync (per-device slots)
 
@@ -1216,6 +1314,8 @@ another server project's ID before then keeps the baselines: each either matches
 project's hash, which means identical content, or raises a conflict.
 A backup from before the project's first sync has no journal; restored over the synced project it
 gets an empty flagged one, so every Entity is baselined on its local hash.
+
+The board layout is the exception: the backup's wins (see [Restored board layout](#restored-board-layout)).
 
 The flag covers deletions too. An Entity the server has deleted but a flagged project still holds is
 kept: the sync treats it as new and Re-IDs it, since a deleted ID is never used again. Restoring the

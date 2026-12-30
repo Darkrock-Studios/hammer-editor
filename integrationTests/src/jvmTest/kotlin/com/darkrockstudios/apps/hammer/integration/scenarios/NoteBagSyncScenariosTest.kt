@@ -1,10 +1,14 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
 import com.darkrockstudios.apps.hammer.base.board.BoardDef
+import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
+import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_HEADER
+import com.darkrockstudios.apps.hammer.base.http.HAMMER_PROTOCOL_VERSION
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
+import com.darkrockstudios.apps.hammer.base.props.MAX_OWNER_BYTES
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
-import com.darkrockstudios.apps.hammer.common.data.isSuccess
-import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
@@ -12,15 +16,30 @@ import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountU
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.updateProjectSyncData
+import com.darkrockstudios.apps.hammer.common.server.ProjectDataApi
+import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
 import com.darkrockstudios.apps.hammer.integration.HeadlessClient
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
+import com.darkrockstudios.apps.hammer.integration.ServerWithoutBags
+import com.darkrockstudios.apps.hammer.project.RawProjectDataUploadRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.http.encodedPath
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import okio.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -38,6 +57,10 @@ import kotlin.time.Duration.Companion.seconds
 class NoteBagSyncScenariosTest : RoundTripTestBase() {
 
 	private val project = "note bag A"
+	private val theme = ProjectTheme(primary = "#3A5A40", secondary = "#DAD7CD")
+	private val serverWithoutBags = ServerWithoutBags()
+
+	override val serverPlugins = super.serverPlugins + serverWithoutBags
 
 	@Test
 	@Timeout(value = 60)
@@ -239,7 +262,6 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		val b = secondDeviceFor(a, "note bag B")
 		assertTrue(b.syncNoConflict(), "B downloads the project")
 		val board = BoardDef(id = "0a1b2c3d", name = "Plot", at = 1)
-		val theme = ProjectTheme(primary = "#3A5A40", secondary = "#DAD7CD")
 		a.scope.get<ProjectDataRepository>().updateData { it.copy(boards = listOf(board)) }
 		b.scope.get<ProjectDataRepository>().updateData { it.copy(theme = theme) }
 
@@ -276,6 +298,252 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,2,0"), openClient(project).bag(note))
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = [true, false])
+	@Timeout(value = 60)
+	fun `a card moved here and text edited there both survive whichever syncs first`(cardFirst: Boolean) = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		a.setProperty(note, "place:0a1b2c3d", "1,2,0")
+		b.editText(note, "From B")
+
+		val order = if (cardFirst) listOf(a, b) else listOf(b, a)
+		(order + order).forEach { assertTrue(it.syncNoConflict()) }
+
+		for (device in listOf(a, b)) {
+			assertEquals("From B", device.text(note))
+			assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,2,0"), device.bag(note))
+		}
+		assertConverged(project, a, b)
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `the same edit made on two devices merges their bags without a conflict`() = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		a.editText(note, "The same edit")
+		a.setProperty(note, "color", "teal")
+		b.editText(note, "The same edit")
+		b.setProperty(note, "place:0a1b2c3d", "1,2,0")
+
+		listOf(a, b, a, b).forEach { assertTrue(it.syncNoConflict()) }
+
+		val both = mapOf<String, String?>("color" to "teal", "place:0a1b2c3d" to "1,2,0")
+		assertEquals(both, a.bag(note))
+		assertEquals(both, b.bag(note))
+		assertConverged(project, a, b)
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `two bags that merge past 16 KB settle after one more sync`() = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		val value = "x".repeat(MAX_OWNER_BYTES / 2 + 1)
+		a.setProperty(note, "a", value)
+		b.setProperty(note, "b", value)
+
+		assertTrue(a.syncNoConflict(), "A pushes its half")
+		assertTrue(b.syncNoConflict(), "B merges and pushes both")
+		assertTrue(a.syncNoConflict(), "A downloads B's half")
+
+		for (device in listOf(a, b)) assertEquals(setOf("a", "b"), device.bag(note).keys)
+		assertConverged(project, a, b)
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `an old app's upload keeps the bag`() = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		a.setProperty(note, "color", "teal")
+		assertTrue(a.syncNoConflict(), "A pushes the bag")
+		assertTrue(b.syncNoConflict(), "B downloads the bag")
+		val bagHash = serverBagHashes(project).getValue(note)
+		val held = b.scope.get<ClientNoteSynchronizer>().createEntityForId(note)
+
+		val api = get<ServerProjectApi>()
+		val projectId = a.projectDef.id
+		val oldState = ClientEntityState(serverEntityHashes(project).map { (id, hash) -> EntityHash(id, hash) }.toSet())
+		val session = api.beginProjectSync(userId, projectId, oldState, lite = false).getOrThrow()
+		assertEquals(emptyList(), session.idSequence, "a colored note looks unchanged to an old app")
+		val edited = held.copy(content = "Edited in an old app", props = null)
+		api.uploadEntity(projectId, edited, originalHash = held.hash(), session.syncId).getOrThrow()
+		assertEquals(bagHash, serverBagHashes(project)[note])
+		val resolved = edited.copy(content = "Resolved in an old app")
+		api.uploadEntity(projectId, resolved, originalHash = null, session.syncId, force = true).getOrThrow()
+		assertEquals(bagHash, serverBagHashes(project)[note])
+		api.endProjectSync(userId, projectId, session.syncId, lastId = null, syncEnd = null).getOrThrow()
+
+		for (device in listOf(a, b)) {
+			assertTrue(device.syncNoConflict(), "downloads the old app's text")
+			assertEquals("Resolved in an old app", device.text(note))
+			assertEquals(mapOf<String, String?>("color" to "teal"), device.bag(note))
+		}
+		assertConverged(project, a, b)
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `cards stay on their device until an old server is updated`() = runBlocking {
+		serverWithoutBags.active = true
+		val (a, b, note) = twoDevicesWithNote()
+		val card = mapOf<String, String?>("place:0a1b2c3d" to "1,2,0")
+		a.setBoard("0a1b2c3d", "Plot")
+		a.setProperty(note, "place:0a1b2c3d", "1,2,0")
+
+		assertTrue(a.syncNoConflict(), "A syncs its board")
+		assertTrue(b.syncNoConflict(), "B downloads the board")
+		assertEquals(mapOf<String, String?>("0a1b2c3d" to "Plot"), b.boards())
+		assertEquals(emptyMap(), b.bag(note))
+		assertResyncMovesNothing(a)
+
+		b.editText(note, "From B")
+		assertTrue(b.syncNoConflict(), "B pushes its text")
+		val wire = tapWire()
+		assertTrue(a.syncNoConflict(), "A downloads the text")
+		assertEquals(listOf(note), wire.entitiesPulled())
+		assertEquals(emptyList(), wire.entitiesUploaded(), "an old server would drop the bag again on every sync")
+		assertEquals("From B", a.text(note))
+		assertEquals(card, a.bag(note))
+
+		serverWithoutBags.active = false
+		assertTrue(a.syncNoConflict(), "A pushes its cards to the updated server")
+		assertTrue(b.syncNoConflict(), "B downloads them")
+		assertEquals(card, b.bag(note))
+		assertConverged(project, a, b)
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `an old app dropping boards from settings gets them back from an updated app`() = runBlocking {
+		val a = newClient(project)
+		a.setBoard("0a1b2c3d", "Plot")
+		a.setBoard("4e5f6a7b", null)
+		assertTrue(a.syncNoConflict(), "A uploads its boards")
+		val b = secondDeviceFor(a, "note bag B")
+		assertTrue(b.syncNoConflict(), "B downloads the boards")
+		val boards = mapOf("0a1b2c3d" to "Plot", "4e5f6a7b" to null)
+
+		val api = get<ProjectDataApi>()
+		val projectId = a.projectDef.id
+		val held = assertNotNull(api.getProjectData(userId, projectId).getOrThrow())
+		val edited = held.data.copy(theme = theme, boards = emptyList())
+		api.uploadProjectData(userId, projectId, edited, originalHash = held.hash).getOrThrow()
+
+		assertEquals(emptyList(), b.syncResolvingProjectData())
+		val restored = assertNotNull(api.getProjectData(userId, projectId).getOrThrow()).data
+		assertEquals(boards, restored.boards.associate { it.id to it.name })
+		assertEquals(theme, restored.theme)
+
+		assertEquals(emptyList(), a.syncResolvingProjectData())
+		for (device in listOf(a, b)) {
+			assertEquals(boards, device.boards())
+			assertEquals(theme, device.projectData().theme)
+		}
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `boards added on two devices and one deleted reach both without a conflict`() = runBlocking {
+		val a = newClient(project)
+		a.setBoard("0a1b2c3d", "Shared")
+		assertTrue(a.syncNoConflict(), "A creates the project")
+		val b = secondDeviceFor(a, "note bag B")
+		assertTrue(b.syncNoConflict(), "B downloads the project")
+		a.setBoard("0a1b2c3d", null)
+		a.setBoard("1a1b2c3d", "From A")
+		b.setBoard("2a1b2c3d", "From B")
+
+		val conflicts = listOf(a, b, a).flatMap { it.syncResolvingProjectData() }
+
+		assertEquals(emptyList(), conflicts)
+		for (device in listOf(a, b)) {
+			assertEquals(mapOf("0a1b2c3d" to null, "1a1b2c3d" to "From A", "2a1b2c3d" to "From B"), device.boards())
+		}
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a board added here waits while the settings hold a field from a newer app`() = runBlocking {
+		val a = newClient(project)
+		assertTrue(a.syncNoConflict(), "A creates the project")
+		val api = get<ProjectDataApi>()
+		val projectId = a.projectDef.id
+		val held = assertNotNull(api.getProjectData(userId, projectId).getOrThrow())
+		val newer = JsonObject(
+			Json.encodeToJsonElement(ProjectData.serializer(), held.data).jsonObject + ("fromTheFuture" to JsonPrimitive(1))
+		)
+		val uploaded = client().post(api("project/$userId/${projectId.id}/project_data")) {
+			header(HAMMER_PROTOCOL_HEADER, HAMMER_PROTOCOL_VERSION)
+			bearerAuth(authToken.auth)
+			contentType(ContentType.Application.Json)
+			setBody(RawProjectDataUploadRequest(newer, originalHash = held.hash, hash = "newer"))
+		}
+		assertEquals(HttpStatusCode.OK, uploaded.status)
+		a.setBoard("0a1b2c3d", "Plot")
+
+		repeat(2) { assertResyncMovesNothing(a) }
+
+		assertEquals(mapOf<String, String?>("0a1b2c3d" to "Plot"), a.boards())
+		assertEquals("newer", api.getProjectData(userId, projectId).getOrThrow()?.hash)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `notes without bags transfer nothing after the upgrade`() = runBlocking {
+		val onA = newClient(project)
+		onA.createNote("Text")
+		val projectDef = onA.projectDef
+		onA.close()
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(currentInstall), "A uploads the project")
+		forgetBags(projectDef)
+		database().execute("UPDATE story_entity SET bag_hash = NULL;")
+
+		val wire = tapWire()
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(currentInstall), "a project without a bag hash is synced")
+		// Not even asked for: a note the server lists would answer 304.
+		assertEquals(emptyList(), wire.calls.filter { "_entity/" in it.path })
+		assertEquals(emptyList(), wire.projectDataUploads())
+		assertEquals(ProjectSyncOutcome.Unchanged, syncAccountOn(currentInstall))
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `an app updated after a card moved elsewhere downloads the card`() = runBlocking {
+		val installA = currentInstall
+		val installB = ClientInstall("/clientB/projects".toPath(), installId, makeServerSettings())
+		val onA = newClient(project)
+		val note = onA.createNote("Text")
+		onA.close()
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installA), "A uploads the project")
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installB), "B downloads the project")
+		forgetBags(openClient(project).also { it.close() }.projectDef)
+		switchInstall(installA)
+		openClient(project).apply { setProperty(note, "place:0a1b2c3d", "1,2,0") }.close()
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installA), "A pushes the card")
+
+		assertEquals(ProjectSyncOutcome.Success, syncAccountOn(installB), "B downloads the card")
+
+		assertEquals(mapOf<String, String?>("place:0a1b2c3d" to "1,2,0"), openClient(project).bag(note))
+	}
+
+	/** Leaves the journal of a synced project as an app that doesn't know about bags would. */
+	private fun forgetBags(projectDef: ProjectDef) {
+		updateProjectSyncData(projectDef, fileSystem, get()) { assertNotNull(it).copy(cachedBagHash = null) }
+	}
+
 	/** Syncs [install]'s account as the project list does, and returns what became of the project. */
 	private suspend fun syncAccountOn(install: ClientInstall): ProjectSyncOutcome {
 		switchInstall(install)
@@ -298,25 +566,6 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		return Triple(a, b, note)
 	}
 
-	private val HeadlessClient.notes: NotesRepository get() = scope.get()
-
-	private suspend fun HeadlessClient.createNote(text: String): Int {
-		val created = notes.createNote(text)
-		assertTrue(isSuccess(created))
-		return created.data.id
-	}
-
-	private suspend fun HeadlessClient.setProperty(note: Int, key: String, value: String?) =
-		assertTrue(isSuccess(notes.setProperty(note, "board", key, value)))
-
-	private suspend fun HeadlessClient.editText(note: Int, text: String) =
-		notes.updateNote(assertNotNull(notes.findNoteForId(note)).copy(content = text))
-
-	private fun HeadlessClient.text(note: Int): String = assertNotNull(notes.findNoteForId(note)).content
-
-	private fun HeadlessClient.bag(note: Int): Map<String, String?> =
-		assertNotNull(notes.findNoteForId(note)).props["board"].orEmpty().mapValues { it.value.value }
-
 	/** Runs [action] once, just before the next request to a path that ends with [path] goes out. */
 	private fun beforeSending(path: String, action: suspend () -> Unit) {
 		var done = false
@@ -327,16 +576,5 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 			}
 			execute(request)
 		}
-	}
-
-	/** Fails every request to a path that ends with [path] during [block], retries included. */
-	private suspend fun failing(path: String, block: suspend () -> Unit) {
-		var active = true
-		get<HttpClient>().plugin(HttpSend).intercept { request ->
-			if (active && request.url.encodedPath.endsWith(path)) throw IOException("Request failed")
-			execute(request)
-		}
-		block()
-		active = false
 	}
 }

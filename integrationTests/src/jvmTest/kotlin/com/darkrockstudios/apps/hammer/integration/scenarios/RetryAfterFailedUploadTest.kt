@@ -13,13 +13,8 @@ import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.integration.HeadlessClient
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
 import com.darkrockstudios.apps.hammer.integration.TestImages
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpSend
-import io.ktor.client.plugins.plugin
-import io.ktor.http.encodedPath
 import kotlinx.coroutines.runBlocking
 import okio.FileSystem
-import okio.IOException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.koin.test.get
@@ -311,18 +306,6 @@ class RetryAfterFailedUploadTest : RoundTripTestBase() {
 		assertTrue(b.sceneEditorService.renameScene(folderOnB, "Renamed"))
 		assertTrue(b.syncNoConflict(), "B uploads the rename")
 		return b
-	}
-
-	/** Fails requests to [path] during [block]: before they are sent, or once answered if [responseOnly]. */
-	private suspend fun failing(path: String, responseOnly: Boolean = false, block: suspend () -> Unit) {
-		var active = true
-		get<HttpClient>().plugin(HttpSend).intercept { request ->
-			val fail = active && request.url.encodedPath.endsWith(path)
-			if (fail && !responseOnly) throw IOException("Request failed")
-			execute(request).also { if (fail) throw IOException("Response lost") }
-		}
-		block()
-		active = false
 	}
 
 	private suspend fun HeadlessClient.syncOnlyNew(): Boolean = synchronizer.sync(
