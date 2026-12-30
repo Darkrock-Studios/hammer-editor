@@ -1,5 +1,6 @@
 package repositories.projectdata
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
@@ -98,6 +99,44 @@ class ProjectDataDatasourceTest : BaseTest() {
 		datasource.save(stored)
 
 		assertEquals(stored, datasource.load())
+	}
+
+	@Test
+	fun `boards round trip and a deleted one keeps its missing name`() = runTest {
+		val stored = StoredProjectData(
+			ProjectData(boards = listOf(BoardDef("0a1b2c3d", "Plot \"A\"", at = 1_700_000_000_000), BoardDef("1b2c3d4e", null, at = 5))),
+			lastSyncedHash = "h",
+			lastSyncedSettingsHash = "s",
+		)
+
+		datasource.save(stored)
+
+		assertEquals(stored, datasource.load())
+	}
+
+	@Test
+	fun `settings without boards are written as apps without boards write them`() = runTest {
+		datasource.save(StoredProjectData(ProjectData(authorName = "Pat"), lastSyncedHash = "h"))
+
+		assertEquals(
+			"""
+			|${ProjectDataDatasource.FILE_HEADER}
+			|lastSyncedHash = "h"
+			|
+			|[data]
+			|authorName = "Pat"
+			|theme = null
+			|wordCountGoal = null
+			|tags = [  ]
+			|language = null
+			|encyclopediaDictionary = true
+			|dictionaryWords = [  ]
+			|coverImageId = null
+			|timelines = [  ]
+			|deletedTimelines = [  ]
+			""".trimMargin(),
+			fileSystem.read(datasource.getPath()) { readUtf8() },
+		)
 	}
 
 	@Test

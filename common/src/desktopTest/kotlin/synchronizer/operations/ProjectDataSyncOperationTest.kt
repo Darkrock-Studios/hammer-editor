@@ -1,6 +1,7 @@
 package synchronizer.operations
 
 import PROJECT_2_NAME
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectDataConflictDto
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectDataDto
@@ -11,11 +12,13 @@ import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.isFailure
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflict
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictUnresolvedException
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectdata.withAutoMerged
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.IdConflictResolutionState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
@@ -35,6 +38,7 @@ import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -224,7 +228,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		// The recorded baseline is the hash of the stored data, not the server row's hash —
 		// see `fast-forward from a newer-shaped server row must not manufacture a local edit`.
 		assertEquals(
-			StoredProjectData(server, ProjectDataHasher.hash(server)),
+			synced(server),
 			repository.state.value,
 		)
 	}
@@ -249,7 +253,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 
 			assertTrue(isSuccess(createOperation().run()))
 			assertEquals(
-				StoredProjectData(strippedServerView, ProjectDataHasher.hash(strippedServerView)),
+				synced(strippedServerView),
 				repository.state.value,
 				"the baseline must be the hash of what was actually stored, not the server row's hash",
 			)
@@ -298,6 +302,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 			StoredProjectData(
 				ProjectData(authorName = "Server Author", timelines = listOf(edited, serverOnly)),
 				ProjectDataHasher.hash(server),
+				ProjectDataHasher.hash(server),
 			),
 			repository.state.value,
 		)
@@ -316,7 +321,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result))
 		assertEquals(
-			StoredProjectData(server, ProjectDataHasher.hash(server)),
+			synced(server),
 			repository.state.value,
 		)
 		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
@@ -412,7 +417,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		val result = createOperation().run()
 
 		assertTrue(isSuccess(result))
-		assertEquals(StoredProjectData(resolved, "resolved-hash"), repository.state.value)
+		assertEquals(synced(resolved, "resolved-hash"), repository.state.value)
 		coVerify(exactly = 1) { api.uploadProjectData(any(), any(), resolved, "server-hash") }
 		watcher.cancel()
 	}
@@ -437,7 +442,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		val result = createOperation().run()
 
 		assertTrue(isSuccess(result))
-		assertEquals(StoredProjectData(merged, "merged-hash"), repository.state.value)
+		assertEquals(synced(merged, "merged-hash"), repository.state.value)
 		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
 	}
 
@@ -468,7 +473,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 
 		assertTrue(isSuccess(result))
 		assertEquals(local, reported)
-		assertEquals(StoredProjectData(resolved, "resolved-hash"), repository.state.value)
+		assertEquals(synced(resolved, "resolved-hash"), repository.state.value)
 		watcher.cancel()
 	}
 
@@ -591,7 +596,7 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		editor.join()
 
 		assertTrue(isSuccess(result))
-		assertEquals(StoredProjectData(server, ProjectDataHasher.hash(server)), repository.state.value)
+		assertEquals(synced(server), repository.state.value)
 		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
 		coVerify(exactly = 0) { api.uploadProjectData(any(), any(), any(), any()) }
 	}
@@ -627,7 +632,230 @@ class ProjectDataSyncOperationTest : BaseTest() {
 		val result = createOperation().run()
 
 		assertTrue(isSuccess(result))
-		assertEquals(StoredProjectData(merged, "merged-hash"), repository.state.value)
+		assertEquals(synced(merged, "merged-hash"), repository.state.value)
 		assertTrue(broker.conflicts.tryReceive().isFailure, "no conflict should reach the resolver")
 	}
+
+	private val themeHere = ProjectTheme(primary = "#112233", secondary = "#445566")
+	private val themeThere = ProjectTheme(primary = "#AABBCC", secondary = "#DDEEFF")
+	private val agreed = ProjectData(authorName = "Author", boards = listOf(BoardDef("00000000", "Agreed", at = 1)))
+	private val boardHere = BoardDef("0a1b2c3d", "Here", at = 2)
+	private val boardThere = BoardDef("1b2c3d4e", "There", at = 3)
+
+	@Test
+	fun `a board added here and a theme changed there merge without the broker`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.withBoard(boardHere)))
+		val server = FakeServer(agreed.copy(theme = themeThere).withBoard(boardThere))
+
+		assertSyncsWithoutBroker()
+
+		val merged = agreed.copy(theme = themeThere).withBoard(boardHere).withBoard(boardThere)
+		assertEquals(listOf(merged), server.uploads)
+		assertEquals(synced(merged), datasource.load())
+		assertNextSyncUploadsNothing(server)
+	}
+
+	@Test
+	fun `a theme changed here and a board added there merge without the broker`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.copy(theme = themeHere)))
+		val server = FakeServer(agreed.withBoard(boardThere))
+
+		assertSyncsWithoutBroker()
+
+		val merged = agreed.copy(theme = themeHere).withBoard(boardThere)
+		assertEquals(merged, server.uploads.last())
+		assertEquals(synced(merged), datasource.load())
+		assertNextSyncUploadsNothing(server)
+	}
+
+	@Test
+	fun `an app that just gained boards merges them with a theme changed here`() = runTest {
+		val old = ProjectData(authorName = "Author")
+		datasource.save(StoredProjectData(old.copy(theme = themeHere), lastSyncedHash = ProjectDataHasher.hash(old)))
+		val server = FakeServer(old.withBoard(boardThere))
+
+		assertSyncsWithoutBroker()
+
+		assertEquals(old.copy(theme = themeHere).withBoard(boardThere), server.uploads.last())
+	}
+
+	@Test
+	fun `boards missing on the server are uploaded again in the same sync`() = runTest {
+		datasource.save(synced(agreed))
+		val stripped = ProjectData(authorName = "Edited by an old app")
+		val server = FakeServer(stripped)
+
+		assertSyncsWithoutBroker()
+
+		val restored = stripped.copy(boards = agreed.boards)
+		coVerify(exactly = 1) {
+			api.uploadProjectData(any(), any(), restored, originalHash = ProjectDataHasher.hash(stripped))
+		}
+		assertEquals(synced(restored), datasource.load())
+		assertNextSyncUploadsNothing(server)
+	}
+
+	@Test
+	fun `boards are kept but not uploaded when the server row has a field this build can't read`() = runTest {
+		datasource.save(synced(agreed))
+		val server = FakeServer(ProjectData(authorName = "Newer app"), hash = "hash-with-an-unknown-field")
+
+		assertSyncsWithoutBroker()
+
+		val kept = synced(ProjectData(authorName = "Newer app", boards = agreed.boards))
+		assertEquals(kept, datasource.load())
+		assertNextSyncUploadsNothing(server)
+		assertEquals(kept, datasource.load())
+		assertEquals(emptyList(), server.uploads)
+	}
+
+	@Test
+	fun `a setting changed here still asks when the server row has a field this build can't read`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.copy(theme = themeHere)))
+		FakeServer(agreed.withBoard(boardThere), hash = "hash-with-an-unknown-field")
+
+		assertEquals(1, syncAnsweringConflicts { local, server -> local.withAutoMerged(server) }.size)
+	}
+
+	@Test
+	fun `a real settings conflict keeps both sides' boards`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.copy(theme = themeHere).withBoard(boardHere)))
+		val server = FakeServer(agreed.copy(theme = themeThere).withBoard(boardThere))
+
+		val conflict = syncAnsweringConflicts { local, server -> server.withAutoMerged(local) }.single()
+
+		assertEquals(themeHere, conflict.local.theme)
+		assertEquals(themeThere, conflict.server.theme)
+		val merged = agreed.copy(theme = themeThere).withBoard(boardHere).withBoard(boardThere)
+		assertEquals(merged, server.uploads.last())
+		assertEquals(synced(merged), datasource.load())
+	}
+
+	@Test
+	fun `restored settings are still checked when both sides have boards`() = runTest {
+		datasource.save(StoredProjectData(agreed.copy(theme = themeHere)))
+		FakeServer(ProjectData(boards = listOf(boardThere)))
+
+		assertEquals(1, syncAnsweringConflicts { local, server -> local.withAutoMerged(server) }.size)
+	}
+
+	@Test
+	fun `a board deleted there disappears here`() = runTest {
+		datasource.save(synced(agreed))
+		val deleted = agreed.boards.single().copy(name = null, at = 9)
+		val server = FakeServer(agreed.copy(boards = listOf(deleted)))
+
+		assertSyncsWithoutBroker()
+
+		assertEquals(listOf(deleted), datasource.load().data.boards)
+		assertEquals(emptyList(), server.uploads)
+	}
+
+	@Test
+	fun `settings changed on the server while boards upload are taken without the broker`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.withBoard(boardHere)))
+		val server = FakeServer(agreed.withBoard(boardThere))
+		server.beforeUpload = { server.replace(agreed.copy(theme = themeThere).withBoard(boardThere)) }
+
+		assertSyncsWithoutBroker()
+
+		val merged = agreed.copy(theme = themeThere).withBoard(boardHere).withBoard(boardThere)
+		assertEquals(synced(merged), datasource.load())
+		assertEquals(merged, server.uploads.last())
+	}
+
+	@Test
+	fun `a board deleted while boards upload is sent by the next sync`() = runTest {
+		datasource.save(synced(agreed).copy(data = agreed.withBoard(boardHere)))
+		val server = FakeServer(agreed)
+		val deleted = boardHere.copy(name = null, at = 9)
+		server.beforeUpload = { repository.updateData { it.copy(boards = agreed.boards + deleted) } }
+
+		assertSyncsWithoutBroker()
+		assertEquals(agreed.boards + deleted, datasource.load().data.boards)
+
+		assertSyncsWithoutBroker()
+		assertEquals(agreed.boards + deleted, server.uploads.last().boards)
+		assertNextSyncUploadsNothing(server)
+	}
+
+	@Test
+	fun `a setting upload never drops boards the server has and this file lost`() = runTest {
+		// An older app that opened these files kept the synced hash and dropped the boards.
+		datasource.save(
+			StoredProjectData(ProjectData(theme = themeHere), lastSyncedHash = ProjectDataHasher.hash(agreed)),
+		)
+		val server = FakeServer(agreed)
+
+		assertSyncsWithoutBroker()
+
+		assertEquals(agreed.boards, server.uploads.single().boards)
+		assertEquals(agreed.boards, datasource.load().data.boards)
+	}
+
+	/** Holds one project data row and checks the baseline of an upload, as the real server does. */
+	private inner class FakeServer(data: ProjectData, hash: String = ProjectDataHasher.hash(data)) {
+		private var row = ProjectDataDto(data, hash)
+
+		/** Every accepted upload. */
+		val uploads = mutableListOf<ProjectData>()
+
+		/** Runs once, as the next upload arrives. */
+		var beforeUpload: suspend () -> Unit = {}
+
+		init {
+			coEvery { api.getProjectData(any(), any()) } answers { Result.success(row) }
+			coEvery { api.uploadProjectData(any(), any(), any(), any()) } coAnswers {
+				beforeUpload.also { beforeUpload = {} }()
+				if (arg<String?>(3) == row.hash) {
+					uploads += arg<ProjectData>(2)
+					replace(arg(2))
+					Result.success(row)
+				} else {
+					Result.failure(ProjectDataConflictException(ProjectDataConflictDto(row.data, row.hash)))
+				}
+			}
+		}
+
+		fun replace(data: ProjectData) {
+			row = ProjectDataDto(data, ProjectDataHasher.hash(data))
+		}
+	}
+
+	private suspend fun assertSyncsWithoutBroker() = coroutineScope {
+		// Fails the sync instead of leaving it waiting for an answer.
+		val watcher = launch {
+			broker.conflicts.receive()
+			broker.abort()
+		}
+		assertTrue(isSuccess(createOperation().run()))
+		watcher.cancel()
+	}
+
+	private suspend fun assertNextSyncUploadsNothing(server: FakeServer) {
+		val before = server.uploads.size
+		assertSyncsWithoutBroker()
+		assertEquals(before, server.uploads.size, "the next sync uploaded again")
+	}
+
+	private suspend fun syncAnsweringConflicts(
+		answer: (local: ProjectData, server: ProjectData) -> ProjectData,
+	): List<ProjectDataConflict> = coroutineScope {
+		val seen = mutableListOf<ProjectDataConflict>()
+		val watcher = launch {
+			for (conflict in broker.conflicts) {
+				seen += conflict
+				broker.resolve(answer(conflict.local, conflict.server))
+			}
+		}
+		assertTrue(isSuccess(createOperation().run()))
+		watcher.cancel()
+		seen
+	}
+
+	private fun ProjectData.withBoard(board: BoardDef) = copy(boards = boards + board)
+
+	/** [data] as a sync stores it. */
+	private fun synced(data: ProjectData, hash: String = ProjectDataHasher.hash(data)) =
+		StoredProjectData(data, hash, ProjectDataHasher.hash(data.copy(boards = emptyList())))
 }

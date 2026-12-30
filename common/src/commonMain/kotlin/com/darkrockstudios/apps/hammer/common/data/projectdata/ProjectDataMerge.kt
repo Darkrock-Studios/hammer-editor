@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.data.projectdata
 
+import com.darkrockstudios.apps.hammer.base.board.mergeBoards
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
 
@@ -67,9 +68,13 @@ fun mergeTimelines(
 	return (merged + localOnly).withoutDeleted(deleted)
 }
 
+/** Neither side's boards are lost: a deleted board stays listed, so one missing from a side is kept. */
+fun ProjectData.withBoardsFrom(other: ProjectData): ProjectData =
+	copy(boards = mergeBoards(boards, other.boards))
+
 /**
  * This side with the fields a conflict merges without asking: dictionary words and timeline
- * tombstones unioned with [other], and tombstoned defs dropped.
+ * tombstones unioned with [other], tombstoned defs dropped, and boards merged.
  */
 fun ProjectData.withAutoMerged(other: ProjectData): ProjectData {
 	val deleted = mergeDeletedTimelines(this, other)
@@ -77,7 +82,7 @@ fun ProjectData.withAutoMerged(other: ProjectData): ProjectData {
 		dictionaryWords = mergeDictionaryWords(this, other),
 		deletedTimelines = deleted,
 		timelines = timelines.withoutDeleted(deleted),
-	)
+	).withBoardsFrom(other)
 }
 
 /** True when something still differs after both sides are auto-merged ([withAutoMerged]). */
@@ -88,7 +93,7 @@ fun ProjectData.differsOutsideAutoMerged(other: ProjectData): Boolean =
  * Re-applies the edits made between [base] and [local] on top of [incoming]: a field the user
  * changed keeps its local value, the rest take the incoming value, dictionary words carry
  * the local additions and removals over as a delta, timeline tombstones are unioned, and timelines
- * merge by id ([mergeTimelines]).
+ * ([mergeTimelines]) and boards merge by id.
  */
 fun reapplyLocalEdits(base: ProjectData, local: ProjectData, incoming: ProjectData): ProjectData {
 	fun <T> pick(baseValue: T, localValue: T, incomingValue: T): T =
@@ -109,5 +114,6 @@ fun reapplyLocalEdits(base: ProjectData, local: ProjectData, incoming: ProjectDa
 		dictionaryWords = incoming.dictionaryWords +
 			(local.dictionaryWords - base.dictionaryWords) -
 			(base.dictionaryWords - local.dictionaryWords),
+		boards = mergeBoards(local.boards, incoming.boards),
 	)
 }

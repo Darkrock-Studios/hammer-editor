@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.utilities
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
@@ -348,6 +349,7 @@ class EntityHashSensitivityTest {
 					laneOrder = listOf("Keep", "Alice"),
 				),
 			),
+			boards = listOf(BoardDef(id = "0a1b2c3d", name = "Plot", at = 1)),
 		)
 		Spec(
 			klass = ProjectData::class,
@@ -370,6 +372,7 @@ class EntityHashSensitivityTest {
 				"coverImageId" to base.copy(coverImageId = 2),
 				"timelines" to base.copy(timelines = listOf(base.timelines.single().copy(laneOrder = listOf("Alice", "Keep")))),
 				"deletedTimelines" to base.copy(deletedTimelines = setOf("5be210d4")),
+				"boards" to base.copy(boards = listOf(base.boards.single().copy(name = "Cast"))),
 			),
 		)
 	}

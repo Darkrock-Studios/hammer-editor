@@ -1,6 +1,8 @@
 package repositories.projectdata
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
@@ -223,11 +225,11 @@ class ProjectDataRepositoryTest : BaseTest() {
 		repository.updateFromSync(ProjectData(authorName = "Server"), "server-hash", snapshot)
 
 		assertEquals(
-			StoredProjectData(ProjectData(authorName = "Server"), "server-hash"),
+			synced(ProjectData(authorName = "Server"), "server-hash"),
 			repository.state.value,
 		)
 		assertEquals(
-			StoredProjectData(ProjectData(authorName = "Server"), "server-hash"),
+			synced(ProjectData(authorName = "Server"), "server-hash"),
 			datasource.load(),
 		)
 		// Sync-driven updates never invalidate the project hash.
@@ -241,7 +243,7 @@ class ProjectDataRepositoryTest : BaseTest() {
 		repository.updateFromSync(ProjectData(authorName = "Server"), "server-hash", snapshot)
 
 		assertEquals(
-			StoredProjectData(ProjectData(authorName = "Server"), "server-hash"),
+			synced(ProjectData(authorName = "Server"), "server-hash"),
 			repository.state.value,
 		)
 	}
@@ -263,8 +265,38 @@ class ProjectDataRepositoryTest : BaseTest() {
 			StoredProjectData(
 				ProjectData(authorName = "Edited", language = "en", dictionaryWords = setOf("server", "local")),
 				"server-hash",
+				ProjectDataHasher.hash(
+					ProjectData(authorName = "Server", language = "en", dictionaryWords = setOf("server")),
+				),
 			),
 			repository.state.value,
 		)
 	}
+
+	@Test
+	fun `updateFromSync records the settings hash without the boards`() = runTest {
+		val snapshot = repository.load().data
+		val synced = ProjectData(authorName = "Server", boards = listOf(BoardDef("0a1b2c3d", "Plot", at = 1)))
+
+		repository.updateFromSync(synced, "server-hash", snapshot)
+
+		assertEquals(
+			ProjectDataHasher.hash(ProjectData(authorName = "Server")),
+			datasource.load().lastSyncedSettingsHash,
+		)
+	}
+
+	@Test
+	fun `clearSyncBaseline drops both hashes and keeps the data`() = runTest {
+		val data = ProjectData(authorName = "Pat", boards = listOf(BoardDef("0a1b2c3d", "Plot", at = 1)))
+		datasource.save(synced(data, "h"))
+
+		repository.clearSyncBaseline()
+
+		assertEquals(StoredProjectData(data), datasource.load())
+	}
+
+	/** [data] as a sync stores it. */
+	private fun synced(data: ProjectData, hash: String) =
+		StoredProjectData(data, hash, ProjectDataHasher.hash(data.copy(boards = emptyList())))
 }

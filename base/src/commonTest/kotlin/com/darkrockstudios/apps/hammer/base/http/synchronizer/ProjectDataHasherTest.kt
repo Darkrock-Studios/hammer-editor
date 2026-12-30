@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.base.http.synchronizer
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
@@ -119,6 +120,53 @@ class ProjectDataHasherTest {
 		assertNotEquals(
 			ProjectDataHasher.hash(ProjectData(dictionaryWords = setOf("a"))),
 			ProjectDataHasher.hash(ProjectData(deletedTimelines = setOf("a"))),
+		)
+	}
+
+	private val everythingButBoards = fullyPopulated.copy(
+		coverImageId = 7,
+		timelines = listOf(timeline),
+		deletedTimelines = setOf("5be210d4", "a3f09c1e"),
+	)
+	private val board = BoardDef(id = "0a1b2c3d", name = "Plot", at = 1_700_000_000_000)
+
+	@Test
+	fun `empty boards keep the previous hash`() {
+		assertEquals(TOMBSTONES_PIN, ProjectDataHasher.hash(everythingButBoards.copy(boards = emptyList())))
+	}
+
+	@Test
+	fun `golden pin - data with boards`() {
+		val boards = listOf(board, BoardDef(id = "1b2c3d4e", name = null, at = 5))
+		assertEquals(BOARDS_PIN, ProjectDataHasher.hash(everythingButBoards.copy(boards = boards)))
+	}
+
+	@Test
+	fun `each board field affects hash`() {
+		fun hashOf(vararg boards: BoardDef) = ProjectDataHasher.hash(ProjectData(boards = boards.toList()))
+		val hashes = listOf(
+			hashOf(),
+			hashOf(board),
+			hashOf(board.copy(id = "other")),
+			hashOf(board.copy(name = "Other")),
+			hashOf(board.copy(name = null)),
+			hashOf(board.copy(name = "")),
+			hashOf(board.copy(at = board.at + 1)),
+			hashOf(board.copy(at = board.at + (1L shl 32))),
+			hashOf(BoardDef(id = "ab", name = "c", at = 1)),
+			hashOf(BoardDef(id = "a", name = "bc", at = 1)),
+			hashOf(board, board.copy(id = "other")),
+		)
+
+		assertEquals(hashes.size, hashes.toSet().size)
+	}
+
+	@Test
+	fun `board order does not affect hash`() {
+		val other = BoardDef(id = "1b2c3d4e", name = "Cast", at = 5)
+		assertEquals(
+			ProjectDataHasher.hash(ProjectData(boards = listOf(board, other))),
+			ProjectDataHasher.hash(ProjectData(boards = listOf(other, board))),
 		)
 	}
 
@@ -369,5 +417,6 @@ class ProjectDataHasherTest {
 	private companion object {
 		const val TIMELINES_PIN = "DB65MDfONovGwrcg_i7OFQ"
 		const val TOMBSTONES_PIN = "tFEPHpBnue8Bjd4gcwNlJw"
+		const val BOARDS_PIN = "hGw1b3WDWV9W_WOBvUhI-Q"
 	}
 }

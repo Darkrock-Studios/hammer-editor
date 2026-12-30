@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.integration
 
+import com.darkrockstudios.apps.hammer.base.board.mergeBoards
 import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
@@ -415,6 +416,7 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 			dictionaryWords = mergeDictionaryWords(local, server),
 			timelines = mergeTimelinesByChoice(local.timelines, server.timelines, deleted, preferLocal = true),
 			deletedTimelines = deleted,
+			boards = mergeBoards(local.boards, server.boards),
 		)
 	}
 

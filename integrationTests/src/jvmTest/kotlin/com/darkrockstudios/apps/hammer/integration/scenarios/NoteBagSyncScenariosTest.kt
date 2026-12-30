@@ -1,8 +1,11 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
+import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
+import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ProjectSyncOutcome
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountListener
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.SyncAccountUseCase
@@ -226,6 +229,29 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertTrue(b.syncNoConflict(), "B takes the deletion")
 		assertEquals(emptyList(), b.notes.getNotes())
 		assertConverged(project, a, b)
+	}
+
+	@Test
+	@Timeout(value = 60)
+	fun `a board created here and a theme changed there reach both devices without a conflict`() = runBlocking {
+		val a = newClient(project)
+		assertTrue(a.syncNoConflict(), "A creates the project")
+		val b = secondDeviceFor(a, "note bag B")
+		assertTrue(b.syncNoConflict(), "B downloads the project")
+		val board = BoardDef(id = "0a1b2c3d", name = "Plot", at = 1)
+		val theme = ProjectTheme(primary = "#3A5A40", secondary = "#DAD7CD")
+		a.scope.get<ProjectDataRepository>().updateData { it.copy(boards = listOf(board)) }
+		b.scope.get<ProjectDataRepository>().updateData { it.copy(theme = theme) }
+
+		val conflicts = listOf(a, b, a).flatMap { it.syncResolvingProjectData() }
+
+		assertEquals(emptyList(), conflicts)
+		for (device in listOf(a, b)) {
+			assertEquals(listOf(board), device.projectData().boards)
+			assertEquals(theme, device.projectData().theme)
+		}
+		assertResyncMovesNothing(a)
+		assertResyncMovesNothing(b)
 	}
 
 	@Test

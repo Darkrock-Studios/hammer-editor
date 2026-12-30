@@ -1,3 +1,4 @@
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
@@ -25,12 +26,14 @@ class ProjectDataConflictResolveTest {
 		authorName = "Local",
 		coverImageId = 1,
 		dictionaryWords = setOf("a"),
+		boards = listOf(BoardDef("0a1b2c3d", "Plot", at = 2)),
 		timelines = listOf(localMain),
 	)
 	private val server = ProjectData(
 		authorName = "Server",
 		coverImageId = null,
 		dictionaryWords = setOf("b"),
+		boards = listOf(BoardDef("0a1b2c3d", "Old plot", at = 1), BoardDef("1b2c3d4e", "Cast", at = 1)),
 		timelines = listOf(serverMain, serverOnly),
 	)
 
@@ -79,6 +82,14 @@ class ProjectDataConflictResolveTest {
 	fun `a timeline only one side has survives either choice`() {
 		assertEquals(listOf(localMain, serverOnly), resolve(timelines = DataChoice.LOCAL).timelines)
 		assertEquals(listOf(serverMain, serverOnly), resolve(timelines = DataChoice.REMOTE).timelines)
+	}
+
+	@Test
+	fun `boards from both sides survive either choice`() {
+		val both = listOf(BoardDef("0a1b2c3d", "Plot", at = 2), BoardDef("1b2c3d4e", "Cast", at = 1))
+
+		assertEquals(both, resolve(author = DataChoice.LOCAL).boards)
+		assertEquals(both, resolve(author = DataChoice.REMOTE).boards)
 	}
 
 	private val labels = TimelineSummaryLabels(

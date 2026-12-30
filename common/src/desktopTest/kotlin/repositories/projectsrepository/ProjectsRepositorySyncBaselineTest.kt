@@ -69,6 +69,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			StoredProjectData(
 				data = ProjectData(authorName = "Author"),
 				lastSyncedHash = "hash-agreed-with-the-old-server",
+				lastSyncedSettingsHash = "settings-hash-agreed-with-the-old-server",
 			),
 		)
 	}
@@ -99,6 +100,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 				storedProjectData().lastSyncedHash,
 				"the project-data baseline must not survive the move",
 			)
+			assertNull(storedProjectData().lastSyncedSettingsHash)
 		}
 
 	@Test
@@ -256,6 +258,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			assertEquals(seededJournal.syncedHashes, journal.syncedHashes)
 			assertEquals(seededJournal.dirty, journal.dirty)
 			assertNull(storedProjectData().lastSyncedHash, "restored project data must not fast-forward")
+			assertNull(storedProjectData().lastSyncedSettingsHash)
 			assertEquals(ProjectData(authorName = "Author"), storedProjectData().data)
 		}
 

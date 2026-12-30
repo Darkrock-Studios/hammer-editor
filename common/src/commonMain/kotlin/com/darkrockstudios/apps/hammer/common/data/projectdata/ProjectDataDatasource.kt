@@ -12,6 +12,8 @@ import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
@@ -53,10 +55,14 @@ class ProjectDataDatasource(
 }
 
 /** [lastSyncedHash] is replayed as `originalHash` on the next upload for conflict detection. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class StoredProjectData(
 	val data: ProjectData = ProjectData(),
 	val lastSyncedHash: String? = null,
+	/** Hash of the last synced data without its boards. Null in a file last synced by an app that had none. */
+	@EncodeDefault(EncodeDefault.Mode.NEVER)
+	val lastSyncedSettingsHash: String? = null,
 )
 
 /**
@@ -139,7 +145,7 @@ fun saveStoredProjectData(
 }
 
 /**
- * Drops [StoredProjectData.lastSyncedHash] while leaving [StoredProjectData.data] intact, for when
+ * Drops the hashes of what was last synced while leaving [StoredProjectData.data] intact, for when
  * the project starts pointing at a different server project and the old baseline no longer
  * describes any agreement. Never creates the file: no file means no baseline to clear.
  */
@@ -151,5 +157,5 @@ fun clearProjectDataSyncBaseline(
 	if (!fileSystem.exists(projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME)) return
 	val stored = readStoredProjectData(projectDef, fileSystem, toml)
 	if (stored.lastSyncedHash == null) return
-	saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(lastSyncedHash = null))
+	saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(lastSyncedHash = null, lastSyncedSettingsHash = null))
 }
