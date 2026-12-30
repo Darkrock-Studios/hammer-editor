@@ -1,14 +1,9 @@
 package com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor
 
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.HdCloseButton
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,15 +19,18 @@ import com.darkrockstudios.apps.hammer.*
 import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
 import com.darkrockstudios.apps.hammer.common.compose.*
 import com.darkrockstudios.apps.hammer.common.compose.designsystem.*
+import com.darkrockstudios.apps.hammer.common.compose.entitypicker.EntityPickerDialog
 import com.darkrockstudios.apps.hammer.common.compose.references.EntryReferenceBuckets
 import com.darkrockstudios.apps.hammer.common.compose.references.ReferenceBucket
-import com.darkrockstudios.apps.hammer.common.compose.references.entryTypes
 import com.darkrockstudios.apps.hammer.common.compose.references.label
 import com.darkrockstudios.apps.hammer.common.compose.references.referenceBucket
 import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogFilter
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogRef
 import com.darkrockstudios.apps.hammer.common.data.tagindex.replaceTagPrefix
-import com.darkrockstudios.apps.hammer.common.encyclopedia.EntryRefChipLabel
 import com.darkrockstudios.apps.hammer.common.timeline.TimelinePlacementChips
 import com.darkrockstudios.apps.hammer.common.util.format
 import kotlinx.datetime.TimeZone
@@ -41,13 +39,6 @@ import kotlin.time.Instant
 
 val SCENE_METADATA_MIN_WIDTH = 300.dp
 val SCENE_METADATA_MAX_WIDTH = 600.dp
-
-@Composable
-private fun ReferenceBucket.searchPlaceholder(): String = when (this) {
-	ReferenceBucket.Characters -> Res.string.scene_editor_metadata_references_add_dialog_search_characters.get()
-	ReferenceBucket.Locations -> Res.string.scene_editor_metadata_references_add_dialog_search_locations.get()
-	ReferenceBucket.Other, ReferenceBucket.Scenes -> Res.string.scene_editor_metadata_references_add_dialog_search_other.get()
-}
 
 @Composable
 fun SceneMetadataPanelUi(
@@ -256,6 +247,9 @@ fun SceneMetadataPanelUi(
 	AddReferenceDialog(
 		component = component,
 		visible = showAddDialog,
+		choices = state.entryChoices,
+		confirmedIds = state.metadata.confirmedReferences,
+		dismissedIds = state.metadata.dismissedReferences,
 		onDismiss = { showAddDialog = false },
 	)
 
@@ -416,122 +410,47 @@ private fun AdvancedBody(sceneId: Int, filename: String, path: String) {
 private fun AddReferenceDialog(
 	component: SceneMetadataPanel,
 	visible: Boolean,
+	choices: List<CatalogItem>,
+	confirmedIds: Set<Int>,
+	dismissedIds: Set<Int>,
 	onDismiss: () -> Unit,
 ) {
-	var query by rememberSaveable { mutableStateOf("") }
-	var tab by rememberSaveable { mutableStateOf(ReferenceBucket.Characters) }
+	// Entries ticked since the picker opened, and whether each was dismissed before, so unticking one undoes it.
+	val wasDismissed = remember(visible) { mutableMapOf<Int, Boolean>() }
 
-	val suggestions = remember(query, tab) {
-		component.searchEntriesForAdd(query, types = tab.entryTypes())
-	}
-
-	AnimatedDialog(
+	EntityPickerDialog(
 		visible = visible,
-		onCloseRequest = onDismiss,
-		dismissOnTapOutside = true,
-	) {
-		AddReferenceCard(
-			tab = tab,
-			onTabChange = {
-				tab = it
-				query = ""
-			},
-			query = query,
-			onQueryChange = { query = it },
-			suggestions = suggestions,
-			onAdd = {
-				component.addConfirmedReference(it.entryDef.id)
-				query = ""
-			},
-			onClose = { requestDismiss() },
-		)
-	}
+		title = Res.string.scene_editor_metadata_references_add_dialog_title.get(),
+		items = markDismissed(choices, dismissedIds),
+		filter = EntryFilter,
+		multiple = true,
+		selected = remember(confirmedIds) { confirmedIds.map { CatalogRef(CatalogKind.Entry, it) } },
+		onSelectedChange = { refs ->
+			val picked = refs.map { it.id }.toSet()
+			(picked - confirmedIds).forEach { id ->
+				wasDismissed[id] = id in dismissedIds
+				component.addConfirmedReference(id)
+			}
+			(confirmedIds - picked).forEach { id ->
+				if (wasDismissed.remove(id) == false) {
+					component.restoreDismissedReference(id)
+				} else {
+					component.dismissReference(id)
+				}
+			}
+		},
+		onDismiss = onDismiss,
+	)
 }
 
+private val EntryFilter = CatalogFilter(kinds = setOf(CatalogKind.Entry))
+
+/** Notes on each dismissed entry's row that it was dismissed from this scene. */
 @Composable
-internal fun AddReferenceCard(
-	tab: ReferenceBucket,
-	onTabChange: (ReferenceBucket) -> Unit,
-	query: String,
-	onQueryChange: (String) -> Unit,
-	suggestions: List<SceneMetadataPanel.AddSuggestion>,
-	onAdd: (SceneMetadataPanel.AddSuggestion) -> Unit,
-	onClose: () -> Unit,
-) {
-	HdHairlineDialogShell(
-		title = Res.string.scene_editor_metadata_references_add_dialog_title.get(),
-		onClose = null,
-		closeContentDescription = null,
-	) {
-		Row(modifier = Modifier.fillMaxWidth()) {
-			EntryReferenceBuckets.forEach { bucket ->
-				HdTabPill(
-					label = bucket.label(),
-					active = tab == bucket,
-					onClick = { onTabChange(bucket) },
-					modifier = Modifier.weight(1f),
-				)
-			}
-		}
-
-		SpacerL()
-
-		HdSearchField(
-			value = query,
-			onValueChange = onQueryChange,
-			placeholder = tab.searchPlaceholder(),
-			onClear = { onQueryChange("") },
-			modifier = Modifier.fillMaxWidth(),
-		)
-
-		SpacerL()
-
-		Box(
-			modifier = Modifier
-				.fillMaxWidth()
-				.heightIn(min = 120.dp, max = 320.dp),
-		) {
-			if (suggestions.isEmpty()) {
-				Box(
-					modifier = Modifier
-						.fillMaxWidth()
-						.padding(vertical = Ui.Padding.XL),
-					contentAlignment = Alignment.Center,
-				) {
-					Text(
-						text = Res.string.scene_editor_metadata_references_add_dialog_empty.get(),
-						style = MaterialTheme.typography.bodySmall,
-						color = MaterialTheme.colorScheme.onSurfaceVariant,
-					)
-				}
-			} else {
-				LazyColumn(modifier = Modifier.fillMaxWidth()) {
-					items(suggestions, key = { it.entryDef.id }) { suggestion ->
-						SuggestionRow(
-							suggestion = suggestion,
-							onClick = { onAdd(suggestion) },
-						)
-						HorizontalDivider(
-							thickness = Dp.Hairline,
-							color = MaterialTheme.colorScheme.outlineVariant,
-						)
-					}
-				}
-			}
-		}
-
-		SpacerL()
-
-		Row(
-			modifier = Modifier.fillMaxWidth(),
-			horizontalArrangement = Arrangement.End,
-		) {
-			HdHairlineButton(
-				label = Res.string.scene_editor_metadata_references_add_dialog_done.get(),
-				onClick = onClose,
-				emphasised = true,
-			)
-		}
+internal fun markDismissed(choices: List<CatalogItem>, dismissedIds: Set<Int>): List<CatalogItem> {
+	val hint = Res.string.scene_editor_metadata_references_add_dismissed_hint.get()
+	return remember(choices, dismissedIds, hint) {
+		choices.map { if (it.id in dismissedIds) it.copy(detail = hint) else it }
 	}
 }
 
@@ -650,37 +569,5 @@ internal fun AddTagCard(
 				emphasised = true,
 			)
 		}
-	}
-}
-
-@Composable
-private fun SuggestionRow(
-	suggestion: SceneMetadataPanel.AddSuggestion,
-	onClick: () -> Unit,
-) {
-	Row(
-		modifier = Modifier
-			.fillMaxWidth()
-			.clickable(onClick = onClick)
-			.padding(horizontal = Ui.Padding.M, vertical = Ui.Padding.L),
-		verticalAlignment = Alignment.CenterVertically,
-	) {
-		EntryRefChipLabel(
-			type = suggestion.entryDef.type,
-			name = suggestion.entryDef.name,
-		)
-		if (suggestion.isDismissed) {
-			Spacer(Modifier.width(Ui.Padding.M))
-			HdMonoLabel(
-				text = Res.string.scene_editor_metadata_references_add_dismissed_hint.get(),
-				color = MaterialTheme.colorScheme.onSurfaceVariant,
-			)
-		}
-		Spacer(Modifier.weight(1f))
-		Icon(
-			imageVector = Icons.Default.Add,
-			contentDescription = null,
-			tint = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
 	}
 }

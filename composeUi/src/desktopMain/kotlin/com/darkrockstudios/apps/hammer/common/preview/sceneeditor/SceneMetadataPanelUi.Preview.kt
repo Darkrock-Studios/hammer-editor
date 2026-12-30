@@ -68,9 +68,6 @@ private fun previewComponent(
 	override fun dismissReference(entryId: Int) {}
 	override fun restoreDismissedReference(entryId: Int) {}
 	override fun addConfirmedReference(entryId: Int) {}
-	override fun searchEntriesForAdd(query: String, types: Set<EntryType>, maxResults: Int) =
-		emptyList<SceneMetadataPanel.AddSuggestion>()
-
 	override fun navigateToEntry(entryDef: EntryDef) {}
 	override fun addTags(input: String) {}
 	override fun removeTag(tag: String) {}

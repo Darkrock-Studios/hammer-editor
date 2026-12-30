@@ -1,32 +1,43 @@
 package com.darkrockstudios.apps.hammer.common.preview.sceneeditor
 
-import com.darkrockstudios.apps.hammer.common.preview.PreviewScrim
 import androidx.compose.runtime.Composable
-import com.darkrockstudios.apps.hammer.common.components.storyeditor.sceneeditor.scenemetadata.SceneMetadataPanel
-import com.darkrockstudios.apps.hammer.common.compose.references.ReferenceBucket
-import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryDef
+import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.common.compose.entitypicker.EntityPickerCard
+import com.darkrockstudios.apps.hammer.common.compose.resources.get
 import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.EntryType
-import com.darkrockstudios.apps.hammer.common.preview.fakeProjectDef
-import com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor.AddReferenceCard
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogFilter
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogItem
+import com.darkrockstudios.apps.hammer.common.data.entitycatalog.CatalogKind
+import com.darkrockstudios.apps.hammer.common.preview.PreviewScrim
+import com.darkrockstudios.apps.hammer.common.storyeditor.sceneeditor.markDismissed
+import com.darkrockstudios.apps.hammer.scene_editor_metadata_references_add_dialog_title
 
-/** Adding an encyclopedia reference from the scene info panel, over a scrim. */
+/** Adding encyclopedia references from the scene info panel, over a scrim. */
 @Composable
 internal fun AddReferenceScrimPreview() {
-	val project = fakeProjectDef()
-	fun person(id: Int, name: String, dismissed: Boolean = false) =
-		SceneMetadataPanel.AddSuggestion(EntryDef(project, id, EntryType.PERSON, name), dismissed)
+	fun entry(id: Int, name: String, type: EntryType, vararg aliases: String) =
+		CatalogItem(CatalogKind.Entry, id, name, aliases = aliases.toList(), entryType = type)
+
+	val alandra = entry(1, "Alandra Vey", EntryType.PERSON, "The Heir")
+	val items = listOf(
+		alandra,
+		entry(2, "Bastion Roke", EntryType.PERSON),
+		entry(3, "The Ferryman", EntryType.PERSON),
+		entry(4, "The Sunken Quarter", EntryType.PLACE),
+	)
 	PreviewScrim {
-		AddReferenceCard(
-			tab = ReferenceBucket.Characters,
+		EntityPickerCard(
+			title = Res.string.scene_editor_metadata_references_add_dialog_title.get(),
+			items = markDismissed(items, dismissedIds = setOf(3)),
+			filter = CatalogFilter(kinds = setOf(CatalogKind.Entry)),
+			multiple = true,
+			selected = listOf(alandra.ref),
+			onSelectedChange = {},
+			tabs = listOf(CatalogKind.Entry),
+			tab = CatalogKind.Entry,
 			onTabChange = {},
 			query = "",
 			onQueryChange = {},
-			suggestions = listOf(
-				person(1, "Alandra Vey"),
-				person(2, "Bastion Roke"),
-				person(3, "The Ferryman", dismissed = true),
-			),
-			onAdd = {},
 			onClose = {},
 		)
 	}

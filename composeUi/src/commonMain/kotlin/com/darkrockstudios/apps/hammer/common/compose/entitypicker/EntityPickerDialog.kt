@@ -78,7 +78,7 @@ import com.darkrockstudios.apps.hammer.global_search_filter_timeline
  * Only items [filter] accepts are offered, with a tab for each of its kinds when it has more than
  * one. With [multiple], picking a row toggles it in [selected] and Done closes; otherwise picking one
  * replaces the selection and closes. The search has the focus, and Enter picks the first row, or with
- * [multiple] adds it and clears the search for the next. Not tied to plugins: it takes the catalog
+ * [multiple] adds the first match and clears the search for the next. Not tied to plugins: it takes the catalog
  * and reports picks.
  */
 @Composable
@@ -103,107 +103,139 @@ fun EntityPickerDialog(
 		dismissOnTapOutside = true,
 		onDismissed = { query = "" },
 	) {
-		val matches = remember(items, query, filter, tab) {
-			filterCatalog(items, query, filter.copy(kinds = setOfNotNull(tab)))
-		}
-		val focusRequester = remember { FocusRequester() }
-		LaunchedEffect(Unit) { focusRequester.requestFocus() }
-
-		fun pick(item: CatalogItem) {
-			if (multiple) {
-				onSelectedChange(if (item.ref in selected) selected - item.ref else selected + item.ref)
-			} else {
-				onSelectedChange(listOf(item.ref))
-				requestDismiss()
-			}
-		}
-		HdHairlineDialogShell(
+		EntityPickerCard(
 			title = title,
+			items = items,
+			filter = filter,
+			multiple = multiple,
+			selected = selected,
+			onSelectedChange = onSelectedChange,
+			tabs = tabs,
+			tab = tab,
+			onTabChange = { tab = it },
+			query = query,
+			onQueryChange = { query = it },
 			onClose = { requestDismiss() },
-			closeContentDescription = Res.string.entity_picker_close.get(),
-		) {
-			if (tabs.size > 1) {
-				Row(modifier = Modifier.fillMaxWidth()) {
-					tabs.forEach { kind ->
-						HdTabPill(
-							label = kind.label(),
-							active = tab == kind,
-							onClick = { tab = kind },
-							modifier = Modifier.weight(1f),
-						)
-					}
-				}
-				SpacerL()
-			}
+		)
+	}
+}
 
-			HdSearchField(
-				value = query,
-				onValueChange = { query = it },
-				placeholder = Res.string.entity_picker_search.get(),
-				onSearch = {
-					val first = matches.firstOrNull() ?: return@HdSearchField
-					if (!multiple) return@HdSearchField pick(first)
-					if (first.ref !in selected) pick(first)
-					query = ""
-				},
-				onClear = { query = "" },
-				focusRequester = focusRequester,
-				modifier = Modifier.fillMaxWidth(),
-			)
+@Composable
+internal fun EntityPickerCard(
+	title: String,
+	items: List<CatalogItem>,
+	filter: CatalogFilter,
+	multiple: Boolean,
+	selected: List<CatalogRef>,
+	onSelectedChange: (List<CatalogRef>) -> Unit,
+	tabs: List<CatalogKind>,
+	tab: CatalogKind?,
+	onTabChange: (CatalogKind) -> Unit,
+	query: String,
+	onQueryChange: (String) -> Unit,
+	onClose: () -> Unit,
+) {
+	val matches = remember(items, query, filter, tab) {
+		filterCatalog(items, query, filter.copy(kinds = setOfNotNull(tab)))
+	}
+	val focusRequester = remember { FocusRequester() }
+	LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-			SpacerL()
-
-			Box(
-				modifier = Modifier
-					.fillMaxWidth()
-					.heightIn(min = 120.dp, max = 320.dp),
-			) {
-				if (matches.isEmpty()) {
-					Box(
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(vertical = Ui.Padding.XL),
-						contentAlignment = Alignment.Center,
-					) {
-						Text(
-							text = (if (query.isBlank()) Res.string.entity_picker_none else Res.string.entity_picker_empty).get(),
-							style = MaterialTheme.typography.bodySmall,
-							color = MaterialTheme.colorScheme.onSurfaceVariant,
-						)
-					}
-				} else {
-					LazyColumn(modifier = Modifier.fillMaxWidth()) {
-						items(matches.take(MAX_ROWS), key = { "${it.kind.id}:${it.id}" }) { item ->
-							PickerRow(item = item, picked = item.ref in selected, multiple = multiple, onToggle = { pick(item) })
-							HorizontalDivider(
-								thickness = Dp.Hairline,
-								color = MaterialTheme.colorScheme.outlineVariant,
-							)
-						}
-						if (matches.size > MAX_ROWS) {
-							item(key = "more") {
-								HdMonoLabel(
-									text = Res.string.entity_picker_more.get(matches.size - MAX_ROWS),
-									modifier = Modifier.padding(Ui.Padding.L),
-								)
-							}
-						}
-					}
-				}
-			}
-
-			if (multiple) {
-				SpacerL()
-				Row(
-					modifier = Modifier.fillMaxWidth(),
-					horizontalArrangement = Arrangement.End,
-				) {
-					HdHairlineButton(
-						label = Res.string.entity_picker_done.get(),
-						onClick = { requestDismiss() },
-						emphasised = true,
+	fun pick(item: CatalogItem) {
+		if (multiple) {
+			onSelectedChange(if (item.ref in selected) selected - item.ref else selected + item.ref)
+		} else {
+			onSelectedChange(listOf(item.ref))
+			onClose()
+		}
+	}
+	HdHairlineDialogShell(
+		title = title,
+		onClose = { onClose() },
+		closeContentDescription = Res.string.entity_picker_close.get(),
+	) {
+		if (tabs.size > 1) {
+			Row(modifier = Modifier.fillMaxWidth()) {
+				tabs.forEach { kind ->
+					HdTabPill(
+						label = kind.label(),
+						active = tab == kind,
+						onClick = { onTabChange(kind) },
+						modifier = Modifier.weight(1f),
 					)
 				}
+			}
+			SpacerL()
+		}
+
+		HdSearchField(
+			value = query,
+			onValueChange = onQueryChange,
+			placeholder = Res.string.entity_picker_search.get(),
+			onSearch = {
+				val first = matches.firstOrNull() ?: return@HdSearchField
+				if (!multiple) return@HdSearchField pick(first)
+				if (query.isBlank()) return@HdSearchField
+				if (first.ref !in selected) pick(first)
+				onQueryChange("")
+			},
+			onClear = { onQueryChange("") },
+			focusRequester = focusRequester,
+			modifier = Modifier.fillMaxWidth(),
+		)
+
+		SpacerL()
+
+		Box(
+			modifier = Modifier
+				.fillMaxWidth()
+				.heightIn(min = 120.dp, max = 320.dp),
+		) {
+			if (matches.isEmpty()) {
+				Box(
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(vertical = Ui.Padding.XL),
+					contentAlignment = Alignment.Center,
+				) {
+					Text(
+						text = (if (query.isBlank()) Res.string.entity_picker_none else Res.string.entity_picker_empty).get(),
+						style = MaterialTheme.typography.bodySmall,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+					)
+				}
+			} else {
+				LazyColumn(modifier = Modifier.fillMaxWidth()) {
+					items(matches.take(MAX_ROWS), key = { "${it.kind.id}:${it.id}" }) { item ->
+						PickerRow(item = item, picked = item.ref in selected, multiple = multiple, onToggle = { pick(item) })
+						HorizontalDivider(
+							thickness = Dp.Hairline,
+							color = MaterialTheme.colorScheme.outlineVariant,
+						)
+					}
+					if (matches.size > MAX_ROWS) {
+						item(key = "more") {
+							HdMonoLabel(
+								text = Res.string.entity_picker_more.get(matches.size - MAX_ROWS),
+								modifier = Modifier.padding(Ui.Padding.L),
+							)
+						}
+					}
+				}
+			}
+		}
+
+		if (multiple) {
+			SpacerL()
+			Row(
+				modifier = Modifier.fillMaxWidth(),
+				horizontalArrangement = Arrangement.End,
+			) {
+				HdHairlineButton(
+					label = Res.string.entity_picker_done.get(),
+					onClick = { onClose() },
+					emphasised = true,
+				)
 			}
 		}
 	}
