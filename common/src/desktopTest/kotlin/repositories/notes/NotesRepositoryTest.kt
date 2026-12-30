@@ -594,6 +594,50 @@ class NotesRepositoryTest : BaseTest() {
 		assertEquals(downloaded.copy(props = incoming), storedNote(40))
 	}
 
+	@Test
+	fun `mergeSyncedBag changes only the bag and records no change`() = runTest {
+		val repo = createLoadedRepository()
+		coEvery { syncJournal.recordsChanges() } returns true
+		repo.setProperty(12, "board", "color", "teal")
+		val edited = storedNote(12).copy(content = "Edited", tags = setOf("#beta", " spaced "))
+		datasource.updateNote(edited)
+		val incoming: PropertyBag =
+			mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1), "place:0a1b2c3d" to PropertyEntry("1,2,0", at = 1)))
+
+		repo.noteContentChangedFlow.test {
+			repo.mergeSyncedBag(12, edited.created, incoming)
+			awaitItem()
+		}
+
+		assertEquals(mapOf<String, String?>("color" to "teal", "place:0a1b2c3d" to "1,2,0"), storedNote(12).values())
+		assertEquals(edited, storedNote(12).copy(props = edited.props))
+		assertEquals(storedNote(12), repo.findNoteForId(12))
+		coVerify(exactly = 1) { syncJournal.recordBagChange() }
+		coVerify(exactly = 0) { syncJournal.markEntityAsDirty(any()) }
+	}
+
+	@Test
+	fun `mergeSyncedBag leaves another note with the id alone`() = runTest {
+		val repo = createLoadedRepository()
+		val before = storedNote(12)
+
+		repo.mergeSyncedBag(12, before.created + 1.seconds, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+
+		assertEquals(before, storedNote(12))
+	}
+
+	@Test
+	fun `mergeSyncedBag does nothing for a note that is gone`() = runTest {
+		val repo = createLoadedRepository()
+		coEvery { syncJournal.recordIdDeletion(any()) } just Runs
+		val created = storedNote(12).created
+		repo.deleteNote(12)
+
+		repo.mergeSyncedBag(12, created, mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+
+		assertFalse(ffs.exists(datasource.getNotePath(12).toOkioPath()))
+	}
+
 	companion object {
 		@JvmStatic
 		fun provideCreateFailureTestData(): Stream<Arguments> {

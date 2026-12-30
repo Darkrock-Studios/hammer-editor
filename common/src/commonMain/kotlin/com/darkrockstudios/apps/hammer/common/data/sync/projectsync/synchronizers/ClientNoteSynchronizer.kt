@@ -91,6 +91,10 @@ class ClientNoteSynchronizer(
 		return true
 	}
 
+	override suspend fun mergeUnhashed(serverEntity: ApiProjectEntity.NoteEntity) {
+		serverEntity.props?.let { notesRepository.mergeSyncedBag(serverEntity.id, serverEntity.created, it) }
+	}
+
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
 		notesRepository.reIdNote(oldId, newId)
 		return emptySet()

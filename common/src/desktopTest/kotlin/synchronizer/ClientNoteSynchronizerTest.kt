@@ -162,6 +162,19 @@ class ClientNoteSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `mergeUnhashed merges the server's bag and never stores the note`() = runTest {
+		val created = Instant.fromEpochSeconds(200)
+		val serverEntity = ApiProjectEntity.NoteEntity(id = 5, content = "server body", created = created, props = bag)
+
+		newSynchronizer().mergeUnhashed(serverEntity)
+		newSynchronizer().mergeUnhashed(serverEntity.copy(id = 6, props = null))
+
+		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(any(), any(), any()) }
+		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(5, created, bag) }
+		coVerify(exactly = 0) { notesRepository.storeSynced(any(), any()) }
+	}
+
+	@Test
 	fun `createEntityForId carries the bag`() = runTest {
 		repositoryHolds(noteContainer(5, props = bag), noteContainer(6))
 

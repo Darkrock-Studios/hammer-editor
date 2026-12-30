@@ -101,6 +101,13 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	}
 
 	abstract suspend fun storeEntity(serverEntity: T, syncId: String, onLog: OnSyncLog): Boolean
+
+	/**
+	 * Merges what [serverEntity] carries beyond its hash, for a download whose hash is the local entity's.
+	 * That entity may have been edited since it was hashed, so nothing the hash covers may be written.
+	 */
+	open suspend fun mergeUnhashed(serverEntity: T) = Unit
+
 	/**
 	 * Gives the entity [oldId] the id [newId]. Returns the ids of other entities whose stored
 	 * content this changed (references rewritten to [newId]), which must be uploaded in the same sync.

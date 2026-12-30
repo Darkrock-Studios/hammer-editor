@@ -14,6 +14,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.ClientProjec
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityConflictHandler
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityDeleteOperationState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityOriginalState
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntityTransferState
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
@@ -281,8 +282,16 @@ class EntityTransferOperation(
 				)
 			}
 
-			// The baseline is left unrecorded, so saving these edits later conflicts with the server's copy.
-			if (localType != null && entitySynchronizers[localType].hasUnsavedEdits(id)) {
+			if (id in syncJournal.deletedIds()) {
+				Napier.d("Not storing ID $id, deleted here during the sync")
+				return CResult.success()
+			}
+
+			val contentMatches = serverEntity.hash() == localEntityHash
+
+			// The baseline stays as it was, so uploading these edits conflicts only if the server's copy
+			// has changed since.
+			if (!contentMatches && localType != null && entitySynchronizers[localType].hasUnsavedEdits(id)) {
 				onLog(
 					syncLogW(
 						strRes.get(Res.string.sync_log_entity_download_skipped_unsaved, id),
@@ -293,8 +302,8 @@ class EntityTransferOperation(
 			}
 
 			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
-			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
-			val success = storeDownloaded(serverEntity, syncId, onLog)
+			if (!contentMatches && serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
+			val success = storeDownloaded(serverEntity, contentMatches, syncId, onLog)
 
 			if (success) {
 				// Lock the downloaded entity's hash in as the conflict baseline: it's exactly
@@ -357,15 +366,20 @@ class EntityTransferOperation(
 		}
 	}
 
-	/** Stores a downloaded entity. A store that throws counts as failed, so the other entities still sync. */
+	/**
+	 * Stores a downloaded entity, or only what its hash doesn't cover when [contentMatches]. A store that
+	 * throws counts as failed, so the other entities still sync.
+	 */
 	@Suppress("TooGenericExceptionCaught")
 	private suspend fun storeDownloaded(
 		serverEntity: ApiProjectEntity,
+		contentMatches: Boolean,
 		syncId: String,
 		onLog: OnSyncLog,
 	): Boolean =
 		try {
-			when (serverEntity) {
+			if (contentMatches) mergeUnhashed(serverEntity)
+			else when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
 						serverEntity,
@@ -415,6 +429,13 @@ class EntityTransferOperation(
 			Napier.e("Failed to store downloaded entity ${serverEntity.id}", e)
 			false
 		}
+
+	@Suppress("UNCHECKED_CAST")
+	private suspend fun mergeUnhashed(serverEntity: ApiProjectEntity): Boolean {
+		val synchronizer = entitySynchronizers[serverEntity.type.toEntityType()] as EntitySynchronizer<ApiProjectEntity>
+		synchronizer.mergeUnhashed(serverEntity)
+		return true
+	}
 
 	/**
 	 * When storing a downloaded entity leaves the local copy hashing differently from the server's

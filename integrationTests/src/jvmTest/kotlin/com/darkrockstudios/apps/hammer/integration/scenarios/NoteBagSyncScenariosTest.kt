@@ -182,6 +182,23 @@ class NoteBagSyncScenariosTest : RoundTripTestBase() {
 		assertResyncMovesNothing(a)
 	}
 
+	@Test
+	@Timeout(value = 60)
+	fun `a note deleted while its new text downloads stays deleted`() = runBlocking {
+		val (a, b, note) = twoDevicesWithNote()
+		b.editText(note, "From B")
+		assertTrue(b.syncNoConflict(), "B pushes its text")
+
+		beforeSending("/download_entity/$note") { a.notes.deleteNote(note) }
+		assertTrue(a.syncNoConflict(), "A downloads around its deletion")
+		assertEquals(emptyList(), a.notes.getNotes())
+
+		assertTrue(a.syncNoConflict(), "A sends its deletion")
+		assertTrue(b.syncNoConflict(), "B takes the deletion")
+		assertEquals(emptyList(), b.notes.getNotes())
+		assertConverged(project, a, b)
+	}
+
 	private suspend fun twoDevicesWithNote(): Triple<HeadlessClient, HeadlessClient, Int> {
 		val a = newClient(project)
 		val note = a.createNote("Text")

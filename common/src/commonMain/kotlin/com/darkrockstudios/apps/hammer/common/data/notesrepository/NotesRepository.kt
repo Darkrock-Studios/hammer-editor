@@ -32,6 +32,7 @@ import org.koin.core.scope.Scope
 import org.koin.core.scope.ScopeCallback
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 class NotesRepository(
 	projectDef: ProjectDef,
@@ -189,6 +190,17 @@ class NotesRepository(
 			),
 			replacing = stored,
 		)
+		_noteContentChangedFlow.emit(Unit)
+	}
+
+	/**
+	 * Sync only. Merges [incoming] into the bag of the note as it is now, and records nothing as changed. Does
+	 * nothing when the note is gone, or was created at another time: that is a different note under the same id.
+	 */
+	suspend fun mergeSyncedBag(noteId: Int, created: Instant, incoming: PropertyBag) = mutex.withLock {
+		val stored = notesDatasource.findNote(noteId)
+		val note = stored.note?.takeIf { it.created == created } ?: return@withLock
+		saveNote(note.copy(props = mergeBags(note.props, incoming)), replacing = stored)
 		_noteContentChangedFlow.emit(Unit)
 	}
 

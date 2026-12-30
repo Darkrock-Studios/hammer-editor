@@ -31,6 +31,8 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.koin.dsl.module
 import synchronizer.MockSynchronizers
 import synchronizer.addSynchronizers
@@ -524,6 +526,94 @@ class EntityTransferOperationTest : BaseTest() {
 		verifyNoteUploads(1)
 		assertEquals(emptyList(), shownToUser)
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+	}
+
+	@Test
+	fun `a note whose text matches the server's has only its bag merged`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redBag)
+		// Marked by an edit made after the text was hashed.
+		coEvery { mockSynchronizers.noteSynchronizer.hasUnsavedEdits(4) } returns true
+
+		val result = op.run(singleDownloadState(4))
+
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeUnhashed(note) }
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) }
+		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+	}
+
+	@Test
+	fun `a note whose text matches the server's leaves the statistics alone`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redBag, localBag = redBag)
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 0) { syncStatisticsRefresher.contentChanged() }
+	}
+
+	@Test
+	fun `a note whose text differs from the server's is stored whole`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redBag, localBag = redBag)
+		coEvery { mockSynchronizers.noteSynchronizer.getEntityHash(4) } returns "older-text"
+
+		op.run(singleDownloadState(4))
+
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.storeEntity(note, any(), any()) }
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
+		coVerify(exactly = 1) { syncStatisticsRefresher.contentChanged() }
+	}
+
+	@Test
+	fun `a failed merge of a bag records no baseline and fails the transfer`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redBag, localBag = redBag)
+		coEvery { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) } throws IllegalStateException("disk full")
+
+		val result = op.run(singleDownloadState(4))
+
+		assertTrue(isSuccess(result))
+		assertFalse(assertIs<EntityTransferState>(result.data).allSuccess)
+		coVerify(exactly = 0) { syncJournal.recordSyncedHash(any(), any()) }
+	}
+
+	@ParameterizedTest
+	@EnumSource(ApiProjectEntity.Type::class)
+	fun `an entity deleted here during the sync is not stored again`(entityType: ApiProjectEntity.Type) = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val entityClass = when (entityType) {
+			ApiProjectEntity.Type.SCENE -> ApiProjectEntity.SceneEntity::class
+			ApiProjectEntity.Type.NOTE -> ApiProjectEntity.NoteEntity::class
+			ApiProjectEntity.Type.TIMELINE_EVENT -> ApiProjectEntity.TimelineEventEntity::class
+			ApiProjectEntity.Type.ENCYCLOPEDIA_ENTRY -> ApiProjectEntity.EncyclopediaEntryEntity::class
+			ApiProjectEntity.Type.SCENE_DRAFT -> ApiProjectEntity.SceneDraftEntity::class
+			ApiProjectEntity.Type.IMAGE -> ApiProjectEntity.ImageEntity::class
+		}
+		val entity: ApiProjectEntity = mockkClass(entityClass)
+		every { entity.id } returns 4
+		every { entity.type } returns entityType
+		every { entity.hash() } returns "server-hash-4"
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+			Result.success(mockk { every { this@mockk.entity } returns entity })
+		coEvery { syncJournal.deletedIds() } returns setOf(4)
+
+		val result = op.run(singleDownloadState(4))
+
+		coVerify(exactly = 0) {
+			mockSynchronizers.sceneSynchronizer.storeEntity(any(), any(), any())
+			mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any())
+			mockSynchronizers.timelineSynchronizer.storeEntity(any(), any(), any())
+			mockSynchronizers.encyclopediaSynchronizer.storeEntity(any(), any(), any())
+			mockSynchronizers.sceneDraftSynchronizer.storeEntity(any(), any(), any())
+			mockSynchronizers.imageSynchronizer.storeEntity(any(), any(), any())
+			syncJournal.recordSyncedHash(any(), any())
+			syncStatisticsRefresher.contentChanged()
+		}
+		assertTrue(isSuccess(result))
+		assertTrue(assertIs<EntityTransferState>(result.data).allSuccess)
 	}
 
 	private fun serveScene(sceneId: Int) {
