@@ -276,10 +276,11 @@ class ClientAccountSynchronizer(
 	 * can skip syncing this session.
 	 *
 	 * A project is only probed when it is provably clean: it has both hashes cached at the current
-	 * algorithm version, no pending entity work (`dirty`/`newIds`), no pending property bag change and no
-	 * unsynced project-data edit. (`deletedIds` is deliberately excluded: it is a persistent tombstone
-	 * set, not pending work — matching [SyncJournal.needsSync] — and deletions are already caught by
-	 * the project-wide hash itself.) A cached hash coexisting with pending work is an invariant
+	 * algorithm version, no pending entity work (`dirty`/`newIds`), no pending property bag change, no
+	 * restored backup still to be checked and no unsynced project-data edit. (`deletedIds` is
+	 * deliberately excluded: it is a persistent tombstone set, not pending work, which matches
+	 * [SyncJournal.needsSync], and deletions are already caught by the project-wide hash itself.)
+	 * A cached hash coexisting with pending work is an invariant
 	 * violation (a mutation that failed to clear the cache) — we log it and fall back to a full sync.
 	 *
 	 * The whole probe is best-effort: any failure (an unreadable journal, an I/O error, a probe call
@@ -296,7 +297,7 @@ class ClientAccountSynchronizer(
 				val cachedHash = syncData.cachedProjectHash ?: continue
 				val cachedBagHash = syncData.cachedBagHash ?: continue
 				// A lite sync can cache a hash without running the restore check; it must still run.
-				if (syncData.verifyAllEntities) continue
+				if (syncData.verifyAllEntities || syncData.restoredBoards != null) continue
 
 				val entityWorkPending = syncData.dirty.isNotEmpty() || syncData.newIds.isNotEmpty() ||
 					syncData.bagChangedAt != null

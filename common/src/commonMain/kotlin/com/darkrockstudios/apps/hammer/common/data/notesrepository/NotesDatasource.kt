@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.readTomlOrNull
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.stampedAt
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.InvalidSceneFilename
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcherNow
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
@@ -75,6 +76,25 @@ class NotesDatasource(
 		val newNote = fileSystem.readToml<NoteContainer>(oldPath, toml).note.copy(id = newId)
 		writeNote(getNotePath(newId).toOkioPath(), NoteContainer(newNote), movingFrom = oldPath)
 		return@withContext newNote
+	}
+
+	/**
+	 * Makes what last changed in a note's bag before [at] count as changed then, for a project just restored from
+	 * a backup. Works by file, not by id, as two files can hold the same one. A file that can't be read or written
+	 * is left as it is.
+	 */
+	suspend fun stampBags(at: Long) = withContext(ioDispatcher) {
+		val paths = fileSystem.listRecursively(getNotesDirectory().toOkioPath()).filterNotePathsOkio()
+		paths.forEach { path ->
+			val note = loadNoteOrNull(path)?.note ?: return@forEach
+			val stamped = note.copy(props = note.props.stampedAt(at))
+			if (stamped == note) return@forEach
+			try {
+				writeNote(path, NoteContainer(stamped))
+			} catch (e: IOException) {
+				Napier.e("Failed to update the property bag of restored note: ${path.toHPath().path}", e)
+			}
+		}
 	}
 
 	private fun writeNote(path: Path, note: NoteContainer, movingFrom: Path? = null) {

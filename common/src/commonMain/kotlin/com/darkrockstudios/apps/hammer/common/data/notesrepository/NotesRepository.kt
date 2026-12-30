@@ -210,10 +210,6 @@ class NotesRepository(
 		_noteContentChangedFlow.emit(Unit)
 	}
 
-	/** Compares whole seconds, as the note hash does: copies whose hashes match must merge their bags, or they never settle. */
-	private fun NoteContent.isCopyCreatedAt(created: Instant): Boolean =
-		this.created.epochSeconds == created.epochSeconds
-
 	private suspend fun saveNote(note: NoteContent, replacing: NotesDatasource.StoredNote) {
 		notesDatasource.updateNote(note, replacing)
 		replaceInList(note.id, note)
@@ -252,6 +248,10 @@ class NotesRepository(
 		const val MAX_TAG_SIZE = 32
 	}
 }
+
+/** Compares whole seconds, as the note hash does: copies whose hashes match must merge their bags, or they never settle. */
+internal fun NoteContent.isCopyCreatedAt(created: Instant): Boolean =
+	this.created.epochSeconds == created.epochSeconds
 
 /** The write would take an owner's section of a property bag past [MAX_OWNER_BYTES]. */
 class PropertyLimitExceeded : Exception()

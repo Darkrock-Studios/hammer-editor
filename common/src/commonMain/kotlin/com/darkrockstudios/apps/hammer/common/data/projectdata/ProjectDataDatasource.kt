@@ -89,9 +89,16 @@ fun readStoredProjectData(
 	projectDef: ProjectDef,
 	fileSystem: FileSystem,
 	toml: Toml,
-): StoredProjectData {
+): StoredProjectData = readStoredProjectDataOrNull(projectDef, fileSystem, toml) ?: StoredProjectData()
+
+/** [readStoredProjectData] for a caller that saves what it read: null, not defaults, when there is nothing to read. */
+private fun readStoredProjectDataOrNull(
+	projectDef: ProjectDef,
+	fileSystem: FileSystem,
+	toml: Toml,
+): StoredProjectData? {
 	val path = projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME
-	if (!fileSystem.exists(path)) return StoredProjectData()
+	if (!fileSystem.exists(path)) return null
 
 	var failure: Throwable? = null
 	val stored = fileSystem.readTomlOrNull<StoredProjectData>(path, toml) { e -> failure = e }
@@ -102,7 +109,7 @@ fun readStoredProjectData(
 	} else {
 		setAsideUnreadable(projectDef, fileSystem, path, failure)
 	}
-	return StoredProjectData()
+	return null
 }
 
 private fun setAsideUnreadable(
@@ -158,4 +165,21 @@ fun clearProjectDataSyncBaseline(
 	val stored = readStoredProjectData(projectDef, fileSystem, toml)
 	if (stored.lastSyncedHash == null) return
 	saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(lastSyncedHash = null, lastSyncedSettingsHash = null))
+}
+
+/**
+ * Makes boards that last changed before [at] count as changed then, for a project just restored from a backup.
+ * Returns the ids of the boards that aren't deleted: none when the settings can't be read, which are then left alone.
+ */
+fun stampBoards(projectDef: ProjectDef, fileSystem: FileSystem, toml: Toml, at: Long): Set<String> {
+	val stored = readStoredProjectDataOrNull(projectDef, fileSystem, toml) ?: return emptySet()
+	val stamped = stored.data.boards.map { it.copy(at = maxOf(at, it.at)) }
+	if (stamped != stored.data.boards) {
+		try {
+			saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(data = stored.data.copy(boards = stamped)))
+		} catch (e: IOException) {
+			Napier.e("Restored '${projectDef.name}' but failed to update its boards", e)
+		}
+	}
+	return stamped.filter { it.name != null }.mapTo(mutableSetOf()) { it.id }
 }

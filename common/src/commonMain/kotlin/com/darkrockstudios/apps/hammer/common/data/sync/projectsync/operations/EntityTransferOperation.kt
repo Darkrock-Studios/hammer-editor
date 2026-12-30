@@ -155,6 +155,8 @@ class EntityTransferOperation(
 			state.serverSyncData.idSequence
 		}.toSet() + state.rewrittenIds
 
+		val restoredWithBoards = state.resolvedClientSyncData.restoredBoards?.boardIds.orEmpty().isNotEmpty()
+
 		val totalIds = combinedSequence.size
 		var currentIndex = 0
 
@@ -179,6 +181,7 @@ class EntityTransferOperation(
 					// so finalize never ran to clear the dirty list) advances syncedHashes but leaves
 					// the dirty entry stale. On retry the stale baseline would forge a phantom conflict.
 					val originalHash = state.resolvedClientSyncData.syncedHashes[thisId]
+					val bagMerged = !restoredWithBoards || mergeServerBag(thisId, state.serverSyncData.syncId, onLog)
 					val success =
 						uploadEntity(
 							thisId,
@@ -196,7 +199,7 @@ class EntityTransferOperation(
 						Napier.d("Upload failed for ID $thisId")
 					}
 
-					allSuccess && success
+					allSuccess && bagMerged && success
 				}
 				// Otherwise download the server's copy
 				else {
@@ -245,6 +248,31 @@ class EntityTransferOperation(
 		}
 
 		return allSuccess
+	}
+
+	/**
+	 * Merges the server's bag into note [id] before it is uploaded, and nothing else: its text is conflict-checked
+	 * by the upload. A restore marks every note dirty, so without this the upload would leave on the server what was
+	 * added to the boards since the backup. False when the bag is still to be merged: the upload can go ahead, but
+	 * the sync must not count as finished, as that would drop the record of the restore.
+	 */
+	private suspend fun mergeServerBag(id: Int, syncId: String, onLog: OnSyncLog): Boolean {
+		if (entitySynchronizers.findEntityType(id) != EntityType.Note) return true
+
+		val response = serverProjectApi.downloadEntity(projectDef.id, id, localHash = null, syncId = syncId)
+		val error = response.exceptionOrNull()
+		if (error is EntityNotFoundException) return true
+		error.throwIfSyncSessionInvalid()
+
+		// The server chose the id and type it answered with, so neither is trusted.
+		val serverNote = (response.getOrNull()?.entity as? ApiProjectEntity.NoteEntity)?.takeIf { it.id == id }
+		val merged = serverNote != null && storeDownloaded(serverNote, bagOnly = true, syncId, onLog)
+		if (!merged) {
+			val message = strRes.get(Res.string.sync_log_entity_download_failed_general, id)
+			Napier.e(message, error)
+			onLog(syncLogE(message, projectDef))
+		}
+		return merged
 	}
 
 	private suspend fun downloadEntry(
@@ -303,7 +331,7 @@ class EntityTransferOperation(
 
 			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
 			if (!contentMatches && serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
-			val success = storeDownloaded(serverEntity, contentMatches, syncId, onLog)
+			val success = storeDownloaded(serverEntity, bagOnly = contentMatches, syncId, onLog)
 
 			if (success) {
 				// Lock the downloaded entity's hash in as the conflict baseline: it's exactly
@@ -367,18 +395,18 @@ class EntityTransferOperation(
 	}
 
 	/**
-	 * Stores a downloaded entity, or only what its hash doesn't cover when [contentMatches]. A store that
+	 * Stores a downloaded entity, or only what its hash doesn't cover when [bagOnly]. A store that
 	 * throws counts as failed, so the other entities still sync.
 	 */
 	@Suppress("TooGenericExceptionCaught")
 	private suspend fun storeDownloaded(
 		serverEntity: ApiProjectEntity,
-		contentMatches: Boolean,
+		bagOnly: Boolean,
 		syncId: String,
 		onLog: OnSyncLog,
 	): Boolean =
 		try {
-			if (contentMatches) mergeUnhashed(serverEntity)
+			if (bagOnly) mergeUnhashed(serverEntity)
 			else when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(

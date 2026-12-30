@@ -24,10 +24,12 @@ import com.darkrockstudios.apps.hammer.common.data.migrator.Migration3_4
 import com.darkrockstudios.apps.hammer.common.data.migrator.PROJECT_DATA_VERSION
 import com.darkrockstudios.apps.hammer.common.data.imagesrepository.ImagesDatasource
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasource
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectdata.clearProjectDataSyncBaseline
 import com.darkrockstudios.apps.hammer.common.data.projectdata.saveStoredProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectdata.stampBoards
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository.Companion.MAX_FILENAME_LENGTH
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository.Companion.RECOVERED_PROJECT_NAME
@@ -38,6 +40,7 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDa
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.clearProjectSyncBaseline
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.markProjectRestored
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.updateProjectSyncData
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
 import com.darkrockstudios.apps.hammer.common.data.toMsg
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_DEFAULT
@@ -309,6 +312,25 @@ class ProjectsRepository(
 		if (isProjectInUse(projectDef)) throw ProjectInUseException(projectDef.name)
 		markProjectRestored(projectDef, fileSystem, json, serverKnowsProject)
 		clearProjectDataSyncBaseline(projectDef, fileSystem, toml)
+	}
+
+	/**
+	 * Lets the board layout of a project just restored from a backup win over the server's. Its bag entries and
+	 * boards count as changed at [at], the time of the restore, and the journal records it for the next full sync
+	 * (see [RestoredBoards]). A project without a journal has never synced, so it has nothing to win over. Runs
+	 * after [resetSyncStateAfterRestore], which drops the record of an earlier restore.
+	 *
+	 * The order matters if this stops partway. The record comes last, since it makes the sync remove what the
+	 * server has: before the backup's own layout is in place, it would only take cards away. Boards come before
+	 * the notes, as placements on an unknown board are ignored.
+	 */
+	suspend fun recordRestoredBoards(projectDef: ProjectDef, at: Long) {
+		if (isProjectInUse(projectDef)) throw ProjectInUseException(projectDef.name)
+		val boardIds = stampBoards(projectDef, fileSystem, toml, at)
+		NotesDatasource(projectDef, fileSystem, toml).stampBags(at)
+		updateProjectSyncData(projectDef, fileSystem, json) { current ->
+			current?.copy(restoredBoards = RestoredBoards(at, boardIds))?.withoutCachedHashes()
+		}
 	}
 
 	fun loadProjectMetadata(projectDef: ProjectDef): ProjectMetadata =

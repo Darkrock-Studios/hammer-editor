@@ -103,8 +103,9 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	abstract suspend fun storeEntity(serverEntity: T, syncId: String, onLog: OnSyncLog): Boolean
 
 	/**
-	 * Merges what [serverEntity] carries beyond its hash, for a download whose hash is the local entity's.
-	 * That entity may have been edited since it was hashed, so nothing the hash covers may be written.
+	 * Merges what [serverEntity] carries beyond its hash, for a download whose hash is the local entity's or
+	 * whose text is still to be conflict-checked. Nothing the hash covers may be written: the local entity
+	 * may differ, or have been edited since it was hashed.
 	 */
 	open suspend fun mergeUnhashed(serverEntity: T) = Unit
 

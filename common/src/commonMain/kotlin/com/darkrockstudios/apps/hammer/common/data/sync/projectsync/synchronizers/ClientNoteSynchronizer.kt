@@ -6,10 +6,13 @@ import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
+import com.darkrockstudios.apps.hammer.common.data.notesrepository.isCopyCreatedAt
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.mergeAfterRestore
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
@@ -86,13 +89,23 @@ class ClientNoteSynchronizer(
 			tags = serverEntity.tags,
 		)
 
-		notesRepository.storeSynced(updatedNote, incoming = serverEntity.props)
+		notesRepository.storeSynced(updatedNote, incoming = incomingBag(serverEntity))
 
 		return true
 	}
 
 	override suspend fun mergeUnhashed(serverEntity: ApiProjectEntity.NoteEntity) {
-		serverEntity.props?.let { notesRepository.mergeSyncedBag(serverEntity.id, serverEntity.created, it) }
+		incomingBag(serverEntity)?.let { notesRepository.mergeSyncedBag(serverEntity.id, serverEntity.created, it) }
+	}
+
+	/** The bag to merge into the local note. After a restore, that undoes what was added since the backup. */
+	private suspend fun incomingBag(serverEntity: ApiProjectEntity.NoteEntity): PropertyBag? {
+		val serverBag = serverEntity.props ?: return null
+		val restored = syncJournal.restoredBoards() ?: return serverBag
+		// A note not held here was added since the backup, and keeps its place on the boards.
+		val local = notesRepository.findNoteForId(serverEntity.id)?.takeIf { it.isCopyCreatedAt(serverEntity.created) }
+			?: return serverBag
+		return mergeAfterRestore(local.props, serverBag, restored)
 	}
 
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {

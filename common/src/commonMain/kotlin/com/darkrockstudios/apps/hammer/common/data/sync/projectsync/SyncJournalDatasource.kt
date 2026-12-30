@@ -207,7 +207,8 @@ fun clearProjectSyncBaseline(
  * [ProjectSynchronizationData.verifyAllEntities]). The confirmed hashes and dirty baselines are
  * kept: they are what makes the server raise a conflict when it changed since the backup, whereas
  * a null baseline would let the restored copy overwrite it unchecked. The cached project hashes are
- * dropped so the pre-sync probe cannot skip the project.
+ * dropped so the pre-sync probe cannot skip the project. So is [ProjectSynchronizationData.restoredBoards],
+ * which came from an earlier restore: a restore records its own afterwards.
  *
  * A missing or corrupt journal is left for the next sync to rebuild, unless [serverKnowsProject]:
  * a rebuilt journal lists every entity as clean, so the server's copy of each would silently replace
@@ -237,6 +238,7 @@ fun markProjectRestored(
 		current.copy(
 			currentSyncId = null,
 			verifyAllEntities = true,
+			restoredBoards = null,
 		).withoutCachedHashes()
 	}
 }

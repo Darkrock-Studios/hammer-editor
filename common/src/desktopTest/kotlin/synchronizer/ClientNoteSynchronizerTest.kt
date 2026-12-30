@@ -9,6 +9,7 @@ import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContainer
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteContent
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogLevel
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncLogMessage
@@ -74,6 +75,7 @@ class ClientNoteSynchronizerTest : BaseTest() {
 	override fun setup() {
 		super.setup()
 		MockKAnnotations.init(this)
+		coEvery { syncJournal.restoredBoards() } returns null
 
 		setupKoin(module {
 			scope<ProjectDefScope> {
@@ -172,6 +174,49 @@ class ClientNoteSynchronizerTest : BaseTest() {
 		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(any(), any(), any()) }
 		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(5, created, bag) }
 		coVerify(exactly = 0) { notesRepository.storeSynced(any(), any()) }
+	}
+
+	private val restored = RestoredBoards(at = 100, boardIds = setOf("a"))
+	private val placed: PropertyBag = mapOf("board" to mapOf("place:a" to PropertyEntry("1,2,0", at = 50)))
+	private val takenOff: PropertyBag = mapOf("board" to mapOf("place:a" to PropertyEntry(null, at = 100)))
+
+	private fun serverNote(createdSecond: Long) = ApiProjectEntity.NoteEntity(
+		id = 5,
+		content = "server body",
+		created = Instant.fromEpochSeconds(createdSecond),
+		props = placed,
+	)
+
+	@Test
+	fun `a restored note merges the server's bag without the placements added since the backup`() = runTest {
+		coEvery { syncJournal.restoredBoards() } returns restored
+		repositoryHolds(noteContainer(5))
+
+		newSynchronizer().mergeUnhashed(serverNote(createdSecond = 100))
+		newSynchronizer().storeEntity(serverNote(createdSecond = 100), "sync-1", {})
+
+		coVerify(exactly = 1) { notesRepository.mergeSyncedBag(5, any(), takenOff) }
+		coVerify(exactly = 1) { notesRepository.storeSynced(match { it.id == 5 }, incoming = takenOff) }
+	}
+
+	@Test
+	fun `a note added since the backup keeps its placements`() = runTest {
+		coEvery { syncJournal.restoredBoards() } returns restored
+		every { notesRepository.findNoteForId(5) } returns null
+
+		newSynchronizer().storeEntity(serverNote(createdSecond = 100), "sync-1", {})
+
+		coVerify(exactly = 1) { notesRepository.storeSynced(any(), incoming = placed) }
+	}
+
+	@Test
+	fun `another note under a restored note's id keeps its placements`() = runTest {
+		coEvery { syncJournal.restoredBoards() } returns restored
+		repositoryHolds(noteContainer(5))
+
+		newSynchronizer().storeEntity(serverNote(createdSecond = 101), "sync-1", {})
+
+		coVerify(exactly = 1) { notesRepository.storeSynced(any(), incoming = placed) }
 	}
 
 	@Test

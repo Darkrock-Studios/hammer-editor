@@ -9,6 +9,7 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectInUseException
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectRenameFailed
@@ -311,6 +312,20 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		writeProjectSyncData(
 			def,
 			cleanProjectSyncData(hash = "kappa-hash").copy(bagChangedAt = Instant.fromEpochSeconds(1)),
+		)
+
+		val result = createSynchronizer().probeUnchangedProjects(listOf(def))
+
+		assertTrue(result.isEmpty())
+		coVerify(exactly = 0) { serverProjectsApi.probeProjectChanges(any()) }
+	}
+
+	@Test
+	fun `a project with restored boards waiting for a full sync is not probed`() = runTest {
+		val def = projectDef("Lambda", ProjectId("uuid-lambda"))
+		writeProjectSyncData(
+			def,
+			cleanProjectSyncData(hash = "lambda-hash").copy(restoredBoards = RestoredBoards(at = 1, boardIds = setOf("a"))),
 		)
 
 		val result = createSynchronizer().probeUnchangedProjects(listOf(def))

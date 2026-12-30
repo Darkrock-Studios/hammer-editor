@@ -20,6 +20,7 @@ import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
@@ -378,6 +379,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		snapshot: ProjectSynchronizationData = projectData,
 		/** Hashes the notes on disk, once finalize asks for them. */
 		hashNotes: () -> Set<EntityHash> = { emptySet() },
+		allSuccess: Boolean = true,
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -416,7 +418,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
 				maxId = 12,
 				newClientIds = listOf(12),
-				allSuccess = true,
+				allSuccess = allSuccess,
 			),
 			onProgress = mockk(relaxed = true),
 			onLog = mockk(relaxed = true),
@@ -484,6 +486,22 @@ class FinalizeSyncOperationTest : BaseTest() {
 		executeFullSync(pending, endSync = Result.failure(IOException("offline")), snapshot = pending)
 
 		assertEquals(bagChange, assertNotNull(syncJournalDatasource.loadSyncDataOrNull()).bagChangedAt)
+	}
+
+	@Test
+	fun `a full sync clears the record of restored boards and a failed or lite one keeps it`() = runTest {
+		val restored = projectData.copy(restoredBoards = RestoredBoards(at = 1, boardIds = setOf("a")))
+
+		assertNull(finalizeFullSync(restored, snapshot = restored).restoredBoards)
+
+		val lite = finalizeLiteSync(leftDirty = emptyList(), snapshot = restored)
+		assertEquals(restored.restoredBoards, lite.restoredBoards)
+
+		executeFullSync(restored, endSync = Result.failure(IOException("offline")), snapshot = restored)
+		assertEquals(restored.restoredBoards, assertNotNull(syncJournalDatasource.loadSyncDataOrNull()).restoredBoards)
+
+		executeFullSync(restored, snapshot = restored, allSuccess = false)
+		assertEquals(restored.restoredBoards, assertNotNull(syncJournalDatasource.loadSyncDataOrNull()).restoredBoards)
 	}
 
 	@Test

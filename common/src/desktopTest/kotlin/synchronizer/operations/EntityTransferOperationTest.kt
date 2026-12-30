@@ -15,8 +15,10 @@ import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.base.props.PropertyBag
 import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
+import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
+import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.operations.EntityTransferOperation
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
@@ -561,6 +563,167 @@ class EntityTransferOperationTest : BaseTest() {
 		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeUnhashed(note) }
 		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) }
 		coVerify(exactly = 1) { syncJournal.recordSyncedHash(4, note.hash()) }
+	}
+
+	private val restoredBoards = RestoredBoards(at = 100, boardIds = setOf("0a1b2c3d"))
+
+	/** Note [id] was restored, so it is dirty against the hash the backup's journal had for it. */
+	private fun restoredNoteState(
+		id: Int = 4,
+		restored: RestoredBoards? = restoredBoards,
+		newClientIds: List<Int> = emptyList(),
+	): EntityDeleteOperationState {
+		val base = singleDownloadState(id, newClientIds = newClientIds)
+		val dirty = EntityOriginalState(id, "backup-hash")
+		return EntityDeleteOperationState(
+			onlyNew = false,
+			clientSyncData = base.clientSyncData.copy(
+				dirty = listOf(dirty),
+				syncedHashes = mapOf(id to "backup-hash"),
+				verifyAllEntities = true,
+				restoredBoards = restored,
+			),
+			entityState = base.entityState,
+			serverSyncData = base.serverSyncData,
+			collatedIds = base.collatedIds.copy(dirtyEntities = mutableListOf(dirty)),
+			maxId = id,
+			newClientIds = newClientIds,
+		)
+	}
+
+	private fun assertTransferred(expected: Boolean, result: CResult<SyncOperationState>) {
+		assertTrue(isSuccess(result))
+		assertEquals(expected, assertIs<EntityTransferState>(result.data).allSuccess)
+	}
+
+	@Test
+	fun `a restored note takes the server's bag before it is uploaded`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redAndPlacedBag, localBag = redBag)
+		coEvery { mockSynchronizers.noteSynchronizer.getEntityHash(4) } returns "restored-text"
+
+		assertTransferred(true, op.run(restoredNoteState()))
+
+		coVerifyOrder {
+			serverProjectApi.downloadEntity(any(), 4, null, null, "sync-id")
+			mockSynchronizers.noteSynchronizer.mergeUnhashed(note)
+			mockSynchronizers.noteSynchronizer.uploadEntity(4, "sync-id", "backup-hash", any(), any(), false, any(), any())
+		}
+		verifyNoteUploads(1)
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.storeEntity(any(), any(), any()) }
+		// The server's copy has not been agreed to: its text still has to be conflict-checked.
+		coVerify(exactly = 0) { syncJournal.recordSyncedHash(any(), any()) }
+	}
+
+	@Test
+	fun `a restored note the backup still lists as new takes the server's bag too`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redAndPlacedBag, localBag = redBag)
+
+		assertTransferred(true, op.run(restoredNoteState(newClientIds = listOf(4))))
+
+		coVerify(exactly = 1) { mockSynchronizers.noteSynchronizer.mergeUnhashed(note) }
+		verifyNoteUploads(1, originalHash = "backup-hash")
+	}
+
+	@Test
+	fun `a dirty note is uploaded without a download when no backup with boards was restored`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redAndPlacedBag, localBag = redBag)
+
+		for (restored in listOf(null, restoredBoards.copy(boardIds = emptySet()))) {
+			assertTransferred(true, op.run(restoredNoteState(restored = restored)))
+		}
+
+		coVerify(exactly = 0) { serverProjectApi.downloadEntity(any(), any(), any(), any(), any()) }
+		verifyNoteUploads(2, originalHash = "backup-hash")
+	}
+
+	@Test
+	fun `only notes are downloaded before their upload after a restore`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(4) } returns true
+		coEvery {
+			mockSynchronizers.sceneSynchronizer.uploadEntity(4, any(), any(), any(), any(), any(), any(), any())
+		} returns true
+
+		assertTransferred(true, op.run(restoredNoteState()))
+
+		coVerify(exactly = 0) { serverProjectApi.downloadEntity(any(), any(), any(), any(), any()) }
+	}
+
+	@Test
+	fun `a note the server lacks is just uploaded`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = null, localBag = redBag)
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+			Result.failure(EntityNotFoundException(4))
+
+		assertTransferred(true, op.run(restoredNoteState()))
+
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
+		verifyNoteUploads(1, originalHash = "backup-hash")
+	}
+
+	@Test
+	fun `a restored note whose bag can't be fetched is uploaded and the sync stays unfinished`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = null, localBag = redBag)
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+			Result.failure(IllegalStateException("timed out"))
+		val state = restoredNoteState()
+
+		assertTransferred(false, op.run(state))
+
+		verifyNoteUploads(1, originalHash = "backup-hash")
+		assertEquals(emptyList(), state.collatedIds.dirtyEntities)
+	}
+
+	@Test
+	fun `a restored note whose bag can't be stored is uploaded and the sync stays unfinished`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = redAndPlacedBag, localBag = redBag)
+		coEvery { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) } throws IllegalStateException("disk full")
+
+		assertTransferred(false, op.run(restoredNoteState()))
+
+		verifyNoteUploads(1, originalHash = "backup-hash")
+	}
+
+	@Test
+	fun `a restored note ignores the bag of another entity sent in its place`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		val note = serveNote(serverBag = redAndPlacedBag, localBag = redBag)
+		val scene = mockk<ApiProjectEntity.SceneEntity> {
+			every { id } returns 4
+			every { type } returns ApiProjectEntity.Type.SCENE
+		}
+
+		for (wrong in listOf(LoadEntityResponse(note.copy(id = 5)), LoadEntityResponse(scene))) {
+			coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+				Result.success(wrong)
+			assertTransferred(false, op.run(restoredNoteState()))
+		}
+
+		coVerify(exactly = 0) { mockSynchronizers.noteSynchronizer.mergeUnhashed(any()) }
+		coVerify(exactly = 0) { mockSynchronizers.sceneSynchronizer.mergeUnhashed(any()) }
+	}
+
+	@Test
+	fun `a dead sync session found while fetching a restored note's bag stops the transfer`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		serveNote(serverBag = null, localBag = redBag)
+		coEvery { serverProjectApi.downloadEntity(any(), 4, any(), any(), any()) } returns
+			Result.failure(
+				HttpFailureException(
+					HttpStatusCode.BadRequest,
+					HttpResponseError("Error", "Invalid session", ApiErrorCode.SYNC_SESSION_INVALID),
+				)
+			)
+
+		assertFailsWith<HttpFailureException> { op.run(restoredNoteState()) }
+
+		verifyNoteUploads(0)
 	}
 
 	@Test
