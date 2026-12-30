@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common
 
 import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
 import io.github.aakira.napier.Antilog
 import io.github.aakira.napier.LogLevel
 import io.github.aakira.napier.Napier
@@ -39,6 +40,22 @@ class KermitToNapierTest {
 		Logger.withTag("PlatformSpellChecker").w("timed out", error)
 
 		assertEquals(listOf(Entry(LogLevel.WARNING, "PlatformSpellChecker", error, "timed out")), entries)
+	}
+
+	@Test
+	fun `Every Kermit severity keeps its level`() {
+		val levels = mapOf(
+			Severity.Verbose to LogLevel.VERBOSE,
+			Severity.Debug to LogLevel.DEBUG,
+			Severity.Info to LogLevel.INFO,
+			Severity.Warn to LogLevel.WARNING,
+			Severity.Error to LogLevel.ERROR,
+			Severity.Assert to LogLevel.ASSERT,
+		)
+
+		Severity.entries.forEach { Logger.log(it, "tag", null, it.name) }
+
+		assertEquals(levels, entries.associate { Severity.valueOf(it.message!!) to it.level })
 	}
 
 	@Test
