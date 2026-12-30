@@ -2,7 +2,7 @@ import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
 import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.registerLinuxDistributionTasks
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -12,6 +12,7 @@ plugins {
 	alias(libs.plugins.kotlin.serialization)
 	alias(libs.plugins.compose.compiler)
 	alias(libs.plugins.jetbrains.compose)
+	alias(libs.plugins.nucleus)
 	alias(libs.plugins.jetbrains.kover)
 	alias(libs.plugins.aboutlibraries.plugin)
 }
@@ -148,7 +149,7 @@ val proguardLibraryRules = tasks.register("proguardLibraryRules") {
 	}
 }
 
-compose.desktop {
+nucleus {
 	application {
 		javaHome = packagingJavaHome
 		mainClass = "com.darkrockstudios.apps.hammer.desktop.MainKt"
@@ -162,9 +163,12 @@ compose.desktop {
 				TargetFormat.Rpm
 			)
 			modules = ArrayList(runtimeModules)
+			appName = "Hammer"
 			packageName = "hammer"
 			packageVersion = libs.versions.app.get()
 			description = "A simple tool for building stories."
+			homepage = "https://github.com/Darkrock-Studios/hammer-editor"
+			vendor = "Dark Rock Studios"
 			copyright = "© 2025 Adam W. Brown, All rights reserved."
 			licenseFile.set(project.file("../LICENSE"))
 			outputBaseDir.set(project.layout.buildDirectory.dir("installers"))
@@ -184,6 +188,20 @@ compose.desktop {
 			}
 
 			linux {
+				debMaintainer = "Dark Rock Studios"
+				appCategory = "Office"
+				rpmLicenseType = "MIT"
+				// The JRE's, Skiko's and Nucleus's libraries (the GUI links GTK 3 and EGL), named so both Debian 12 and Ubuntu 24.04 resolve them.
+				// Without a list, electron-builder declares Electron's own dependencies.
+				debDepends = listOf(
+					"libasound2t64 | libasound2", "libc6", "libegl1", "libexpat1", "libfontconfig1", "libfreetype6",
+					"libgcc-s1", "libgl1", "libgtk-3-0t64 | libgtk-3-0", "libstdc++6", "libx11-6", "libxext6", "libxi6", "libxrender1",
+					"libxtst6", "xdg-utils", "zlib1g",
+				)
+				rpmRequires = listOf(
+					"alsa-lib", "fontconfig", "freetype", "gtk3", "libX11", "libXext", "libXi", "libXrender", "libXtst",
+					"libglvnd-egl", "libglvnd-glx", "xdg-utils",
+				)
 				shortcut = true
 
 				iconFile.set(project.file("icons/linux.png"))
@@ -194,7 +212,7 @@ compose.desktop {
 				dockName = "Hammer"
 				appCategory = "public.app-category.productivity"
 				minimumSystemVersion = "12.0"
-				appStore = isAppStoreRelease
+				pkg { appStore = isAppStoreRelease }
 
 				iconFile.set(project.file("icons/macos.icns"))
 
@@ -372,33 +390,6 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
 	inputs.property("packagingJavaHome", packagingJavaHome)
 }
-// ProGuard reads JDK classes from jmods, which Temurin 25 lacks; the code targets the toolchain's API anyway.
-// Set late because Compose sets javaHome in its own afterEvaluate.
-afterEvaluate {
-	val jvm = JavaLanguageVersion.of(libs.versions.jvm.get().toInt())
-	val proguardJavaHome = runCatching {
-		javaToolchains.launcherFor { languageVersion.set(jvm); vendor.set(JvmVendorSpec.ADOPTIUM) }.get()
-	}.getOrElse { javaToolchains.launcherFor { languageVersion.set(jvm) }.get() }
-		.metadata.installationPath.asFile.absolutePath
-	tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>().configureEach {
-		javaHome.set(proguardJavaHome)
-	}
-}
-// Linux jpackage launchers before JDK 27 often segfault at startup with a classpath as long as ours
-// (JDK-8380085). The launcher comes from the JDK running jpackage; the bundled runtime stays on
-// desktopRuntimeJvm. Temurin, for the same glibc reason as packagingJavaHome.
-if (org.gradle.internal.os.OperatingSystem.current().isLinux) {
-	val jpackageJavaHome = javaToolchains.launcherFor {
-		languageVersion.set(JavaLanguageVersion.of(libs.versions.linuxJpackageJvm.get().toInt()))
-		vendor.set(JvmVendorSpec.ADOPTIUM)
-	}.map { it.metadata.installationPath.asFile.absolutePath }
-	afterEvaluate {
-		tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
-			javaHome.set(jpackageJavaHome)
-			inputs.property("jpackageJavaHome", jpackageJavaHome)
-		}
-	}
-}
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
 	dependsOn(extractMacosNativeLibs, compileMacosBookmarksLib)
 }
@@ -511,31 +502,6 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
 			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
 		}
 	}
-}
-
-// Workaround for https://bugs.openjdk.org/browse/JDK-8356048: jpackage replaces the custom icon
-// with its default Duke icon when it builds a deb or rpm from an app image, even with --icon, and
-// jpackage 27 ignores a <launcher>.png in the resource dir too. It runs a post-image script after
-// writing its icon, so the script copies ours back.
-// TODO Remove this and prepareLinuxPackageResources once the JDK we package with fixes that bug.
-val linuxPackageResourcesDir = project.layout.buildDirectory.dir("jpackage-linux-resources")
-val prepareLinuxPackageResources by tasks.registering {
-	val icon = project.file("icons/linux.png").absolutePath.replace("'", "'\\''")
-	val script = linuxPackageResourcesDir.map { it.file("hammer-post-image.sh") }
-	inputs.property("icon", icon)
-	outputs.file(script)
-	doLast {
-		script.get().asFile.writeText("cp '$icon' \"\$JpAppImageDir/opt/hammer/lib/hammer.png\"\n")
-	}
-}
-
-tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().matching {
-	it.name.startsWith("package") && (it.name.endsWith("Deb") || it.name.endsWith("Rpm"))
-}.configureEach {
-	inputs.files(prepareLinuxPackageResources).withPropertyName("linuxPackageResources")
-	freeArgs.addAll("--resource-dir", linuxPackageResourcesDir.get().asFile.absolutePath)
-	// Compose passes linux.rpmLicenseType to deb builds too, which jpackage 27 rejects.
-	if (name.endsWith("Rpm")) freeArgs.addAll("--linux-rpm-license-type", "MIT")
 }
 
 tasks.matching { it.name == "packageReleasePkg" }.configureEach {

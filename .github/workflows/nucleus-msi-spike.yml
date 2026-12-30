@@ -1,0 +1,73 @@
+name: Nucleus MSI upgrade spike
+
+# Installs the latest released MSI, upgrades it with one packaged by Nucleus, and checks that
+# exactly one working copy is left. Delete with the spike branch.
+on:
+  push:
+    branches: [ "work/nucleus-packaging-migration-*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  msi-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: gradle
+
+      - name: Build the Nucleus MSI
+        run: ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi
+
+      - name: Install the released MSI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R Darkrock-Studios/hammer-editor -p hammer.msi -D released
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "$PWD\released\hammer.msi", '/qn', '/norestart', '/l*v', "$PWD\released.log"
+          if ($p.ExitCode -ne 0) { throw "Released MSI exited $($p.ExitCode)" }
+
+      - name: Upgrade and check
+        run: |
+          function Get-Hammer {
+            Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+              Where-Object { $_.DisplayName -like '*hammer*' } |
+              Select-Object DisplayName, DisplayVersion, InstallLocation, PSChildName
+          }
+          Write-Host 'Before:'; $before = @(Get-Hammer); $before | Format-List
+          if ($before.Count -ne 1) { throw "Expected one install before the upgrade, found $($before.Count)" }
+
+          $msi = Get-ChildItem desktop\build\installers\main-release\msi\*.msi | Select-Object -First 1
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $msi.FullName, '/qn', '/norestart', '/l*v', "$PWD\upgrade.log"
+          if ($p.ExitCode -ne 0) { throw "Nucleus MSI exited $($p.ExitCode)" }
+
+          Write-Host 'After:'; $after = @(Get-Hammer); $after | Format-List
+          if ($after.Count -ne 1) { throw "Expected one install after the upgrade, found $($after.Count)" }
+          if ($after[0].PSChildName -eq $before[0].PSChildName) { throw 'The product code did not change' }
+
+          Get-ChildItem "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Programs" -Directory -Filter '*hammer*' -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host $_.FullName; Get-ChildItem $_.FullName | Format-Table Name, Length }
+          $cli = @(Get-ChildItem "$env:ProgramFiles" -Recurse -Filter hammer-cli.exe -ErrorAction SilentlyContinue)
+          if ($cli.Count -ne 1) { throw "Expected one hammer-cli.exe, found $($cli.Count)" }
+          & $cli[0].FullName sync status
+          if ($LASTEXITCODE -ne 0) { throw "hammer-cli exited $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: msi-spike
+          path: |
+            desktop/build/installers/main-release/msi/*.msi
+            *.log
+          if-no-files-found: ignore
