@@ -12,9 +12,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.tagindex.cleanTags
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectDefaultDispatcher
-import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcherNow
 import io.github.aakira.napier.Napier
-import korlibs.io.async.asyncImmediately
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,7 +20,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.scope.Scope
@@ -39,8 +36,6 @@ class TimeLineRepository(
 	private val syncJournal: SyncJournal by projectInject()
 	private val dispatcherDefault: CoroutineContext by injectDefaultDispatcher()
 
-	// Get this one eagerly, it's used during Koin teardown when we can't get it from the scope
-	private val dispatcherIo: CoroutineContext = injectIoDispatcherNow()
 	private val scope = CoroutineScope(dispatcherDefault)
 
 	// Guards every read-modify-write of the timeline. Not reentrant: locked bodies never call a public mutator.
@@ -421,15 +416,6 @@ class TimeLineRepository(
 	}
 
 	override fun onScopeClose(scope: Scope) {
-		_timelineFlow.replayCache.firstOrNull()?.let { timeLineContainer ->
-			// This is whack. It's here to fix hanging tests,
-			// it seems very picky about being the same context
-			runBlocking {
-				asyncImmediately(dispatcherIo) {
-					datasource.storeTimeline(timeLineContainer, projectDef)
-				}.await()
-			}
-		}
 		this.scope.cancel("Project closed")
 	}
 
