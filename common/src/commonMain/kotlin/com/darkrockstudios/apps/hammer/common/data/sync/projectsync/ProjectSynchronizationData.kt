@@ -3,7 +3,6 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 import com.darkrockstudios.apps.hammer.base.GroupId
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.EntityType
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
@@ -89,11 +88,6 @@ data class ProjectSynchronizationData(
 	 * mark their entity dirty: that would upload its text against an old baseline.
 	 */
 	val bagChangedAt: Instant? = null,
-	/**
-	 * Set when a backup was restored, so that its board layout wins over the server's. Unlike
-	 * [verifyAllEntities], nothing else sets it, and a sync that doesn't finish keeps it.
-	 */
-	val restoredBoards: RestoredBoards? = null,
 ) {
 	/** Keeps the pre-sync change probe from skipping the project. */
 	fun withoutCachedHashes() = copy(cachedProjectHash = null, cachedBagHash = null)

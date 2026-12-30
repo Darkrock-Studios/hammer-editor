@@ -7,7 +7,6 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.createProjectScope
 import com.darkrockstudios.apps.hammer.common.data.projectbackup.BackupRestoreResult
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataRepository
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
@@ -125,22 +124,6 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 		assertNull(journal.cachedProjectHash)
 		assertNull(journal.cachedBagHash)
 		assertEquals(0, journal.hashAlgoVersion)
-	}
-
-	@Test
-	fun `a pending restore of boards survives an id change and a server change`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		val restored = RestoredBoards(at = 100, boardIds = setOf("a"))
-		ffs.write(syncJournalPath()) {
-			writeUtf8(json.encodeToString(seededJournal.copy(restoredBoards = restored)))
-		}
-		val repo = projectsRepository()
-
-		repo.setProjectId(projectDef, ProjectId("id-on-the-new-server"))
-		assertEquals(restored, readJournal().restoredBoards)
-
-		repo.clearAllSyncBaselines()
-		assertEquals(restored, readJournal().restoredBoards)
 	}
 
 	@Test

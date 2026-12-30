@@ -587,7 +587,7 @@ The risk is asymmetric:
 
 So the one rule the client must uphold is: **never skip a project that has un-synced local changes.** As long as a local change is recorded before a project could be reported unchanged, the probe can only ever *defer* a sync, never hide one; it adds no divergence risk beyond what the existing change tracking already guards.
 
-How the client decides a project is eligible, and how it caches its own project-wide hashes to avoid re-hashing every entity on each open, is a client implementation detail, not part of the wire protocol. Hammer's client doesn't probe a project that has no cached bag hash (the journal of a version that didn't know about bags), a bag change still to be sent, or a [restored backup](#restored-board-layout) still to be synced. It syncs those normally.
+How the client decides a project is eligible, and how it caches its own project-wide hashes to avoid re-hashing every entity on each open, is a client implementation detail, not part of the wire protocol. Hammer's client doesn't probe a project that has no cached bag hash (the journal of a version that didn't know about bags), or a bag change still to be sent. It syncs those normally.
 
 ---
 
@@ -1034,13 +1034,9 @@ A note whose text was edited too is uploaded with its bag, and the entries only 
 
 ### Restored board layout
 
-When a backup is restored, its board layout wins on every device. Merging alone would undo it, since the server's entries are newer. The restore gives every bag entry and board the time of the restore, unless its own is later, so the backup's positions, colors and board names win and a board deleted since comes back. It then records that time and the ids of the backup's boards, without the deleted ones, in the journal (`restoredBoards`).
+When a backup is restored, its board layout wins on every device. Merging alone would undo it, since the server's entries are newer. The restore gives every bag entry and board the time of the restore, unless its own is later, so the backup's positions, colors and board names win and a board deleted since comes back. From there they sync and merge as usual.
 
-While the record is there, the client removes what was added since the backup from the notes the backup had: a color, or a placement on a recorded board, that the note here doesn't have and that was set no later than the restore. The removal is an ordinary bag entry, which other devices merge as usual. The first full sync after a restore marks every note dirty (see [Dirty Entity](#terminology)), and an upload alone would leave those entries on the server, so the client first downloads each note it is about to upload and merges only its bag.
-
-Boards and notes added since the backup are kept, and so is anything changed after the restore, on any device. Times come from each device's own clock, so a change made before the restore on a device whose clock runs ahead can win over it. A backup without boards may be older than boards, so nothing is removed for one. The same goes for a restore that couldn't save the board times, which records no boards. A note that still has a color or a placement on a recorded board from before the restore, since its file couldn't be updated, merges its bag as usual, without removals.
-
-A completed full sync clears the record. A lite, failed or cancelled sync keeps it, and a bag download that failed counts as a failed sync; applying the record again changes nothing. The project isn't probed while it is there. A later restore replaces it. A project without a journal has never synced, so it gets no record.
+What was added since the backup is kept: boards, notes, and a color or a placement the backup's copy of a note doesn't have. Anything changed after the restore wins, on any device. Times come from each device's own clock, so a change made before the restore on a device whose clock runs ahead can win over it.
 
 ## Project Data Sync (non-entity blob)
 

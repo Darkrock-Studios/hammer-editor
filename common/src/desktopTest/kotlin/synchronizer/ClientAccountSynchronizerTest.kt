@@ -9,7 +9,6 @@ import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.ServerSettings
 import com.darkrockstudios.apps.hammer.common.data.migrator.DataMigrator
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectInUseException
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectOwner
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectRenameFailed
@@ -302,7 +301,6 @@ class ClientAccountSynchronizerTest : BaseTest() {
 		val unprobed = listOf(
 			clean.copy(cachedBagHash = null),
 			clean.copy(bagChangedAt = Instant.fromEpochSeconds(1)),
-			clean.copy(restoredBoards = RestoredBoards(at = 1, boardIds = setOf("a"))),
 		)
 
 		for (journal in unprobed) {

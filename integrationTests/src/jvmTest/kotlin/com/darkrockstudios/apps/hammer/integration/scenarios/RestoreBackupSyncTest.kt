@@ -324,9 +324,10 @@ class RestoreBackupSyncTest : RoundTripTestBase() {
 			assertTrue(b.syncNoConflict(), "B downloads the changes")
 
 			val restored = restore(a, backup)
-			if (interrupted) failing("/download_entity/$plain") { assertFalse(restored.syncNoConflict()) }
+			if (interrupted) failing("/upload_entity/$placed") { assertFalse(restored.syncNoConflict()) }
 			assertEquals(emptyList(), restored.syncResolvingProjectData())
 			assertEquals(emptyList(), b.syncResolvingProjectData())
+			assertEquals(emptyList(), restored.syncResolvingProjectData(), "takes the server's additions to its bags")
 
 			for (device in listOf(restored, b)) {
 				assertEquals(mapOf<String, String?>(PLOT to "Plot", IDEAS to "Ideas"), device.boards())
@@ -335,7 +336,11 @@ class RestoreBackupSyncTest : RoundTripTestBase() {
 					mapOf<String, String?>(BoardProps.COLOR to "red", BoardProps.place(IDEAS) to "2,2,0"),
 					device.bag(colored),
 				)
-				assertEquals(mapOf(BoardProps.COLOR to null, BoardProps.place(PLOT) to null), device.bag(plain))
+				// Added since the backup, so kept.
+				assertEquals(
+					mapOf<String, String?>(BoardProps.COLOR to "green", BoardProps.place(PLOT) to "1,1,0"),
+					device.bag(plain),
+				)
 			}
 			assertConverged(project, restored, b)
 			assertResyncMovesNothing(restored)
@@ -359,6 +364,7 @@ class RestoreBackupSyncTest : RoundTripTestBase() {
 			val restored = restore(a, backup)
 			assertEquals(emptyList(), restored.syncResolvingProjectData())
 			assertEquals(emptyList(), b.syncResolvingProjectData())
+			assertEquals(emptyList(), restored.syncResolvingProjectData(), "takes the server's additions to its bags")
 
 			for (device in listOf(restored, b)) {
 				assertEquals(mapOf<String, String?>(PLOT to "Plot", IDEAS to "Ideas", newBoard to "New"), device.boards())
@@ -390,6 +396,7 @@ class RestoreBackupSyncTest : RoundTripTestBase() {
 
 			assertEquals(emptyList(), restored.syncResolvingProjectData())
 			assertEquals(emptyList(), b.syncResolvingProjectData())
+			assertEquals(emptyList(), restored.syncResolvingProjectData(), "takes the server's changes to its bags")
 
 			for (device in listOf(restored, b)) {
 				assertEquals(mapOf<String, String?>(PLOT to "Renamed", IDEAS to "Ideas"), device.boards())

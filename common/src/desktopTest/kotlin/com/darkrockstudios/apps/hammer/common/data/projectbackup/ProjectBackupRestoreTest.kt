@@ -216,7 +216,7 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 	private fun placedOnA(at: Long): PropertyBag = mapOf("board" to mapOf("place:a" to PropertyEntry("1,2,0", at)))
 
 	@Test
-	fun `a restore stamps note bags and boards with the restore time and records it`() = scope.runTest {
+	fun `a restore stamps note bags and boards with the restore time`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		val later = at + 1000
 		writeNote(
@@ -258,46 +258,9 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			readSettings(),
 		)
 		val journal = readJournal()
-		assertEquals(RestoredBoards(at, setOf("a", "b")), journal.restoredBoards)
 		assertTrue(journal.verifyAllEntities)
 		assertNull(journal.cachedProjectHash)
 		assertNull(journal.cachedBagHash)
-	}
-
-	@Test
-	fun `the record survives the restored project getting a fresh id`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeBoards(BoardDef("a", "Plot", 10))
-		writeJournal()
-		val repo = projectsRepository()
-		val oldId = repo.listedProjectId(projectDef)
-		val backups = backupService(repo, now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-		repo.deleteProject(projectDef)
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
-
-		assertNotEquals(oldId, repo.listedProjectId(projectDef))
-		assertEquals(RestoredBoards(at, setOf("a")), readJournal().restoredBoards)
-	}
-
-	@Test
-	fun `a second restore records the boards of its own backup`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeNote(1, placedOnA(10))
-		writeBoards(BoardDef("a", "Plot", 10), BoardDef("b", "Cast", 10))
-		// The backup was taken while an earlier restore was waiting for its first sync.
-		writeJournal(syncedJournal.copy(restoredBoards = RestoredBoards(5, setOf("old"))))
-		backUpAndRestore()
-		assertEquals(RestoredBoards(at, setOf("a", "b")), readJournal().restoredBoards)
-		writeBoards(BoardDef("a", "Plot", at), BoardDef("b", null, at + 5))
-		val secondBackups = backupService(projectsRepository(), now = Instant.fromEpochMilliseconds(at + 60_000))
-		val secondBackup = assertNotNull(secondBackups.createBackup(projectDef))
-
-		assertEquals(BackupRestoreResult.Restored, secondBackups.restoreBackup(secondBackup))
-
-		assertEquals(RestoredBoards(at + 60_000, setOf("a")), readJournal().restoredBoards)
-		assertEquals(placedOnA(at + 60_000), readBag(1))
 	}
 
 	@Test
@@ -314,32 +277,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 
 		assertEquals(note, ffs.read(notePath(1)) { readUtf8() })
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
-		assertEquals(emptySet(), assertNotNull(readJournal().restoredBoards).boardIds)
-	}
-
-	@Test
-	fun `a restored project that never synced is stamped but gets no journal`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeNote(1, placedOnA(10))
-		writeBoards(BoardDef("a", "Plot", 10))
-		backUpAndRestore()
-
-		assertEquals(placedOnA(at), readBag(1))
-		assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
-		assertFalse(ffs.exists(journalPath))
-	}
-
-	@Test
-	fun `a backup from before the first sync is recorded when the project has synced since`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeBoards(BoardDef("a", "Plot", 10))
-		val backups = backupService(projectsRepository(), now = restoredAt)
-		val backup = assertNotNull(backups.createBackup(projectDef))
-		writeJournal()
-
-		assertEquals(BackupRestoreResult.Restored, backups.restoreBackup(backup))
-
-		assertEquals(RestoredBoards(at, setOf("a")), readJournal().restoredBoards)
 	}
 
 	@Test
@@ -360,11 +297,10 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
 		assertEquals(placedOnA(at), readBag(1))
-		assertEquals(RestoredBoards(at, emptySet()), readJournal().restoredBoards)
 	}
 
 	@Test
-	fun `boards that can't be saved are left out of the record`() = scope.runTest {
+	fun `notes are stamped even if the boards can't be saved`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		writeNote(1, placedOnA(10))
 		writeBoards(BoardDef("a", "Plot", 10))
@@ -381,7 +317,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 
 		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
 		assertEquals(placedOnA(at), readBag(1))
-		assertEquals(RestoredBoards(at, emptySet()), readJournal().restoredBoards)
 	}
 
 	@Test
@@ -427,7 +362,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			listOf(1, 2, 3, 4).map { NotesDatasource.getNoteFilenameFromId(it) },
 			ffs.list(notePath(1).parent!!).map { it.name },
 		)
-		assertEquals(RestoredBoards(at, setOf("a")), readJournal().restoredBoards)
 	}
 
 	@Test
@@ -440,27 +374,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 
 		assertEquals(placedOnA(at), readBag(1))
 		assertEquals(placedOnA(at), readNote(copy).props)
-	}
-
-	@Test
-	fun `a restore that stops while stamping notes records nothing`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeNote(1, placedOnA(10))
-		writeBoards(BoardDef("a", "Plot", 10))
-		writeJournal(syncedJournal.copy(restoredBoards = RestoredBoards(5, setOf("old"))))
-		val stops = object : ForwardingFileSystem(ffs) {
-			override fun atomicMove(source: Path, target: Path) {
-				check(target != notePath(1)) { "stopped" }
-				super.atomicMove(source, target)
-			}
-		}
-
-		backUpAndRestore(stops)
-
-		assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
-		// Without the layout in place, the record would only take away the server's newer one.
-		assertNull(readJournal().restoredBoards)
-		assertTrue(readJournal().verifyAllEntities)
 	}
 
 	@Test
@@ -486,7 +399,6 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 			assertTrue(restore.isCancelled)
 			(1..3).forEach { assertEquals(placedOnA(at), readBag(it), "note $it, cancelled at $cancelAt") }
 			assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
-			assertEquals(RestoredBoards(at, setOf("a")), readJournal().restoredBoards)
 		}
 	}
 
@@ -515,28 +427,5 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		assertEquals("written after the backup", ffs.read(laterWork) { readUtf8() })
 		assertTrue(ffs.exists(cacheDir))
 		assertFalse(ffs.exists(staging))
-	}
-
-	@Test
-	fun `a healed or adopted project records no restored boards`() = scope.runTest {
-		createProject(ffs, PROJECT_1_NAME)
-		writeNote(1, placedOnA(10))
-		writeBoards(BoardDef("a", "Plot", 10))
-		writeJournal(syncedJournal.copy(restoredBoards = RestoredBoards(5, setOf("a"))))
-		val repo = projectsRepository()
-
-		ffs.delete(projectDir / ProjectMetadata.FILENAME)
-		repo.healUnmarkedProjectDirectories().single()
-
-		assertNull(readJournal().restoredBoards)
-		assertTrue(readJournal().verifyAllEntities)
-
-		writeJournal()
-		ffs.delete(projectDir / ProjectMetadata.FILENAME)
-		assertNotNull(repo.adoptUnmarkedDirectory(PROJECT_1_NAME, ProjectId.randomUUID(), serverKnowsProject = true))
-
-		assertNull(readJournal().restoredBoards)
-		assertEquals(placedOnA(10), readBag(1))
-		assertEquals(listOf(BoardDef("a", "Plot", 10)), readSettings().data.boards)
 	}
 }

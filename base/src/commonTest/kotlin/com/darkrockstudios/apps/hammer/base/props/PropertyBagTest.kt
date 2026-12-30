@@ -129,6 +129,22 @@ class PropertyBagTest {
 	}
 
 	@Test
+	fun `stamping raises only the times before it`() {
+		val bag = mapOf(
+			"board" to mapOf("color" to PropertyEntry("red", 50), "place:a" to PropertyEntry(null, 100)),
+			"plugin" to mapOf("key" to PropertyEntry("value", 150), "gone" to PropertyEntry(null, 1)),
+		)
+
+		assertEquals(
+			mapOf(
+				"board" to mapOf("color" to PropertyEntry("red", 100), "place:a" to PropertyEntry(null, 100)),
+				"plugin" to mapOf("key" to PropertyEntry("value", 150), "gone" to PropertyEntry(null, 100)),
+			),
+			bag.stampedAt(100),
+		)
+	}
+
+	@Test
 	fun `hash is pinned`() {
 		val bag = mapOf(
 			"plugin.z" to mapOf("k" to PropertyEntry("日", 3)),

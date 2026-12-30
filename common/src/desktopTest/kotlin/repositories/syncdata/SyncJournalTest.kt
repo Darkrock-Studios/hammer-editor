@@ -13,7 +13,6 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesDatasour
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDatasource
 import com.darkrockstudios.apps.hammer.common.data.timelinerepository.TimeLineDatasource
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.*
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournalDatasource.Companion.SYNC_FILE_NAME
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
@@ -543,22 +542,6 @@ class SyncJournalTest : BaseTest() {
 		val stored = repo.loadSyncData()
 		assertTrue(stored.bagChangedAt!! in before..Clock.System.now())
 		assertEquals(synced.copy(cachedProjectHash = null, cachedBagHash = null, bagChangedAt = stored.bagChangedAt), stored)
-	}
-
-	@Test
-	fun `a pending restore of boards needs a sync and is not lost to a journal change`() = runTest {
-		createProject(ffs, PROJECT_2_NAME)
-		every { globalSettingsStore.hasServer } returns true
-		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
-		val restored = RestoredBoards(at = 1, boardIds = setOf("a"))
-		repo.saveSyncData(emptyJournal(lastId = 26).copy(restoredBoards = restored))
-
-		assertTrue(repo.needsSync())
-		repo.recordBagChange()
-		repo.markEntityAsDirty(12)
-		repo.clearSyncBaseline()
-
-		assertEquals(restored, repo.restoredBoards())
 	}
 
 	@Test

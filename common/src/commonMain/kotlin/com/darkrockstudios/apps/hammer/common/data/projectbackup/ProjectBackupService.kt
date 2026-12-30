@@ -259,7 +259,7 @@ open class ProjectBackupService(
 	 * so the next sync conflict-checks every entity and the project data against the server instead
 	 * of letting either side silently overwrite the other. This holds whether or not the id changed,
 	 * and when the backup predates the first sync of a live project it replaces ([liveSynced]). The
-	 * board layout is the exception: the backup's wins (see [ProjectsRepository.recordRestoredBoards]).
+	 * board layout is the exception: the backup's wins (see [ProjectsRepository.stampRestoredLayout]).
 	 *
 	 * The content is already in place, so a failure here is logged rather than reported as a failed
 	 * restore. The id is set even when the migration fails: startup retries the migration, which
@@ -286,7 +286,7 @@ open class ProjectBackupService(
 			Napier.e("Restored '${restoredDef.name}' but failed to reset its sync state", e)
 		}
 		try {
-			projectsRepository.recordRestoredBoards(restoredDef, at = clock.now().toEpochMilliseconds())
+			projectsRepository.stampRestoredLayout(restoredDef, at = clock.now().toEpochMilliseconds())
 		} catch (e: Exception) {
 			Napier.e("Restored '${restoredDef.name}' but failed to keep its board layout", e)
 		}

@@ -56,7 +56,7 @@ one of these:
 - `RetryAfterFailedUploadTest`: a retry doesn't duplicate what the failed sync uploaded, and another device doesn't upload over it
 - `EntryImageUpgradeTest`: a migrated entry image uploads without conflict, with or without another device repairing the entry's server hash first
 - `NoteBagSyncScenariosTest`: a note's property bag and the list of boards between two devices, with an older app or server on the other side, and past the probe
-- `RestoreBackupSyncTest`: a restored backup conflicts with the server's newer copy, except for its board layout, which wins on every device
+- `RestoreBackupSyncTest`: a restored backup conflicts with the server's newer copy, except for its board layout, which wins on every device while cards added since stay
 - `ProjectCoverSyncTest`: a cover follows its image to another device and is cleared when the image is deleted
 - `SyncFuzzTest` — single-entity edit/rename fuzz (legacy; `MixedSyncFuzzTest` is the broader net)
 - `CoAuthoringSyncTest`: two accounts on one project: invite, edits, conflicts, park and resume, leave, owner delete, stats by author

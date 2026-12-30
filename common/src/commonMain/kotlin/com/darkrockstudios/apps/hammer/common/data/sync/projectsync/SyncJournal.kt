@@ -3,7 +3,6 @@ package com.darkrockstudios.apps.hammer.common.data.sync.projectsync
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.id.IdAllocator
-import com.darkrockstudios.apps.hammer.common.data.projectbackup.RestoredBoards
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.util.NetworkConnectivity
@@ -32,16 +31,13 @@ class SyncJournal(
 
 	suspend fun needsSync(): Boolean {
 		loadSyncData().apply {
-			return dirty.isNotEmpty() || newIds.isNotEmpty() || verifyAllEntities ||
-				bagChangedAt != null || restoredBoards != null
+			return dirty.isNotEmpty() || newIds.isNotEmpty() || verifyAllEntities || bagChangedAt != null
 		}
 	}
 
 	suspend fun deletedIds(): Set<Int> {
 		return datasource.loadSyncDataOrNull()?.deletedIds ?: emptySet()
 	}
-
-	suspend fun restoredBoards(): RestoredBoards? = datasource.loadSyncDataOrNull()?.restoredBoards
 
 	suspend fun shouldAutoSync(): Boolean = globalSettingsStore.hasServer &&
 		globalSettingsStore.globalSettings.automaticSyncing &&

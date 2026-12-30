@@ -140,8 +140,6 @@ class FinalizeSyncOperation(
 							// marks, and the probe ignores the cached hash.
 							verifyAllEntities = settledVerifyAll || checkPending,
 							bagChangedAt = pendingBagChange,
-							// A lite sync merges nothing from the server.
-							restoredBoards = snapshot.restoredBoards.takeIf { state.onlyNew },
 						)
 					}
 

@@ -45,6 +45,10 @@ fun PropertyBag.with(owner: String, key: String, value: String?, now: Long): Pro
 	return this + (owner to entries + (key to PropertyEntry(value, at)))
 }
 
+/** What last changed before [at] counts as changed then. */
+fun PropertyBag.stampedAt(at: Long): PropertyBag =
+	mapValues { (_, entries) -> entries.mapValues { (_, entry) -> entry.copy(at = maxOf(at, entry.at)) } }
+
 /** UTF-8 bytes of keys and values under [owner]. */
 fun PropertyBag.ownerSize(owner: String): Int =
 	this[owner].orEmpty().entries.sumOf { (key, entry) ->
