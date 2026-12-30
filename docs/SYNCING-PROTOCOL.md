@@ -667,7 +667,7 @@ You may however have `syncID`s for multiple different projects simultaneously.
 These are Project level `syncID`s. Account syncing use separate Account level `syncID`s. There may only be one valid Account level `syncID` at a time, and if there is a valid Account `syncID`, then no Project level `syncID`s are allowed to be created. The Account level sync must finish before any Project level syncs may begin; a Project level session that began first carries on, and the Account level `delete`, `rename` and `move` of its project wait for it (see [Project membership](#project-membership)). Both the caller's own Account level session and, for a co-author, the owner's answer `409` with `project_sync_in_progress` and `Retry-After`, and the client waits (see [Busy project](#busy-project-409-project_sync_in_progress) and [Project membership](#project-membership)).
 
 ### Entity Update Sequence
-The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash). The client synchronizes those IDs in that order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
+The server will inspect the provided ClientState, and then return a sequence of Entity IDs: every server Entity the client is missing or holds a different version of (compared by hash), then every id in the ClientState that the server neither stores nor has recorded as deleted. The client uploads those last ones, which may have failed to upload before. It works through the sequence in order, then appends any local Entities the server doesn't know about yet (IDs above the server's `lastId`).
 
 `ProjectEntityRepository.getUpdateSequence` lists Images first, then scenes, drafts, notes, timeline events and encyclopedia entries: every other type can refer to an Image, so a device receives the image before the text that embeds it. Drafts follow the scenes that own them.
 
@@ -1124,7 +1124,7 @@ flowchart TD
     W --> I[FinalizeSync]
 ```
 
-`IdConflictResolution` re-IDs each id in `newIds` at or below the server's `lastId`, unless the server's copy is this device's own upload from a sync that then failed. Uploads don't raise `lastId`, and only a successful sync clears `newIds`, so the id alone can't tell. The client calls `download_entity` with the id's `syncedHashes` hash or, if there is none (the upload's response may have been lost), the local Entity's hash:
+`IdConflictResolution` re-IDs each id in `newIds` at or below the server's `lastId`, unless the server's copy is this device's own upload from a sync that then failed. That `lastId` is the highest of the one the last finished sync saved, the stored Entity ids and the deleted ids, so it covers what a failed sync uploaded. Only a successful sync clears `newIds`, so the id alone can't tell whose upload it is. The client calls `download_entity` with the id's `syncedHashes` hash or, if there is none (the upload's response may have been lost), the local Entity's hash:
 
 - `304`, or a copy whose hash is the local Entity's (a later upload's response may have been lost): the Entity keeps its id and stays in `newIds`, so this sync uploads any later edits. The matched hash becomes its conflict baseline.
 - Any other copy or `404`: the Entity is re-IDed. A different copy might be a newer version of the upload or another device's Entity uploaded over it, so both are kept, even if that leaves a duplicate.
@@ -1133,7 +1133,9 @@ flowchart TD
 
 An Entity that would keep its id is still re-IDed if it refers to a re-IDed one, directly or through others (`referencedIds`). Keeping it would upload it pointing at the re-IDed Entity: a Scene would leave a folder that another device renamed. A matching hash doesn't prove such an Entity is this device's either. Two devices can each place their own Scene on the timeline under the same ids, and the placements hash the same.
 
-An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked or removed from `newIds`, because another device could still upload its own Entity over them. At or below `lastId`, that device would re-ID its Entity instead, and the project's sync session stops other devices changing the server's copy before this sync uploads.
+A `404` is the exception: with nothing on the server to be taken from, an uploaded Entity that refers to the re-IDed one keeps its id and uploads again with the new reference. A new id would leave its first upload behind as a duplicate.
+
+An id with neither hash, or in the server's `deletedIds`, is re-IDed without asking. Ids above `lastId` aren't checked: the server holds nothing under them. At or below it, another device would re-ID its own Entity instead of uploading over the server's copy, and the project's sync session stops other devices changing the server's copy before this sync uploads.
 
 Before the first re-ID, the `syncedHashes` of every Entity to be re-IDed are dropped. If the sync stops partway, a retry then compares the rest by their current content, so it can't keep one that now points at a re-IDed Entity.
 

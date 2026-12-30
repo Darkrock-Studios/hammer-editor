@@ -93,17 +93,12 @@ class ProjectEntityRepository(
 			return ownerSyncingFailure(callerId, projectDef)
 		}
 
-		var projectSyncData = projectEntityDatasource.loadProjectSyncData(owner, projectDef)
+		val projectSyncData = projectEntityDatasource.loadProjectSyncData(owner, projectDef)
 
-		if (projectSyncData.lastId < 0) {
-			val lastId = projectEntityDatasource.findLastId(owner, projectDef)
-			projectSyncData = projectSyncData.copy(lastId = lastId ?: -1)
-		}
-
-		val updateSequence = getUpdateSequence(owner, projectDef, clientState, lite)
+		val updateSequence = getUpdateSequence(owner, projectDef, clientState, projectSyncData.deletedIds, lite)
 		val syncBegan = ProjectSynchronizationBegan(
 			syncId = newSyncId,
-			lastId = projectSyncData.lastId,
+			lastId = projectEntityDatasource.findHighestUsedId(owner, projectDef, projectSyncData),
 			lastSync = projectSyncData.lastSync,
 			idSequence = updateSequence,
 			deletedIds = projectSyncData.deletedIds,
@@ -392,6 +387,7 @@ class ProjectEntityRepository(
 		owner: OwnerId,
 		projectDef: ProjectDefinition,
 		clientState: ClientEntityState?,
+		deletedIds: Set<Int>,
 		lite: Boolean
 	): List<Int> {
 		val updateSequence = mutableSetOf<Int>()
@@ -416,8 +412,26 @@ class ProjectEntityRepository(
 				projectDef,
 				clientState
 			)
+			updateSequence += findMissingIds(owner, projectDef, clientState, deletedIds)
 		}
 
 		return updateSequence.toList()
+	}
+
+	/**
+	 * What only the client holds. It uploads these when listed: an upload that failed can be below the
+	 * last id, where the client expects the server to have everything it doesn't list as new.
+	 */
+	private suspend fun findMissingIds(
+		owner: OwnerId,
+		projectDef: ProjectDefinition,
+		clientState: ClientEntityState?,
+		deletedIds: Set<Int>,
+	): List<Int> {
+		val clientIds = clientState?.entities.orEmpty().map { it.id }
+		if (clientIds.isEmpty()) return emptyList()
+
+		val storedIds = projectEntityDatasource.getEntityDefs(owner, projectDef).mapTo(HashSet()) { it.id }
+		return clientIds.filter { it !in storedIds && it !in deletedIds }.sorted()
 	}
 }

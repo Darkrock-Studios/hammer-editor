@@ -93,3 +93,14 @@ interface ProjectEntityDatasource {
 		type: ApiProjectEntity.Type,
 	): List<EntityHash>
 }
+
+/** Only a finished sync raises the saved last id, so one that stopped partway leaves stored and deleted ids above it. */
+suspend fun ProjectEntityDatasource.findHighestUsedId(
+	owner: OwnerId,
+	projectDef: ProjectDefinition,
+	syncData: ProjectSyncData,
+): Int = maxOf(
+	syncData.lastId,
+	findLastId(owner, projectDef) ?: -1,
+	syncData.deletedIds.maxOrNull() ?: -1,
+)

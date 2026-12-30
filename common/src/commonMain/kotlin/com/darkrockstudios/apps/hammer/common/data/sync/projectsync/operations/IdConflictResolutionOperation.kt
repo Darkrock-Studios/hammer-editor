@@ -130,10 +130,17 @@ class IdConflictResolutionOperation(
 				// Checked before any re-ID, so a failed check leaves every entity where it was.
 				val checkedIds = clientSyncData.newIds.filter { it <= lastUsedServerId }
 				val ourHashes = mutableMapOf<Int, String>()
+				val missingIds = mutableSetOf<Int>()
 				for (id in checkedIds) {
-					findOurServerHash(id, clientSyncData, serverSyncData)?.let { ourHashes[id] = it }
+					when (val copy = findServerCopy(id, clientSyncData, serverSyncData)) {
+						is ServerCopy.Ours -> ourHashes[id] = copy.hash
+						ServerCopy.Missing -> missingIds += id
+						ServerCopy.Other -> Unit
+					}
 				}
-				val clashingIds = withReferrers(checkedIds - ourHashes.keys, ourHashes.keys)
+				// The server has nothing under a missing id for a referrer to be taken from, so one that already
+				// uploaded keeps its id: a new one would leave its first upload behind as a duplicate.
+				val clashingIds = withReferrers(checkedIds - ourHashes.keys - missingIds, ourHashes.keys) + missingIds
 				// Before the first re-ID: if the sync stops partway, a retry would keep a referrer that still
 				// matched its recorded hash, though it now points at a re-IDed entity.
 				syncJournal.forgetSyncedHashes(clashingIds)
@@ -225,26 +232,41 @@ class IdConflictResolutionOperation(
 		}
 	}
 
+	/** What the server holds under a new entity's id. */
+	private sealed interface ServerCopy {
+		/** This device's entity, uploaded by a sync that then failed. */
+		data class Ours(val hash: String) : ServerCopy
+
+		data object Missing : ServerCopy
+
+		/** Another entity, one that can't be read, or a deletion. */
+		data object Other : ServerCopy
+	}
+
 	/**
-	 * The hash of the server's copy of new entity [id] if it is this device's, uploaded by a sync that
-	 * then failed, else null. A copy matches by its recorded hash, or by the local hash when an upload's
-	 * response may have been lost. A copy that has changed since could be another device's entity, so it
-	 * doesn't count. Throws if the server can't be asked. Only for ids up to the server's last id:
-	 * another device could still upload its own entity over a later one.
+	 * A copy is ours if it matches the recorded hash, or the local hash when an upload's response may have
+	 * been lost. One that has changed since could be another device's entity, so it isn't. Throws if the
+	 * server can't be asked. Only for ids up to the server's last id: a server that doesn't count unfinished
+	 * syncs in it may hold later ones, which another device could still upload over.
 	 */
-	private suspend fun findOurServerHash(
+	private suspend fun findServerCopy(
 		id: Int,
 		clientSyncData: ProjectSynchronizationData,
 		serverSyncData: ProjectSynchronizationBegan,
-	): String? {
-		if (id in serverSyncData.deletedIds) return null
-		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id) ?: return null
+	): ServerCopy {
+		if (id in serverSyncData.deletedIds) return ServerCopy.Other
+		val hash = clientSyncData.syncedHashes[id] ?: entitySynchronizers.getLocalEntityHash(id)
+			?: return ServerCopy.Other
 		val result = serverProjectApi.downloadEntity(projectDef.id, id, hash, serverSyncData.syncId)
 		return when (val error = result.exceptionOrNull()) {
-			null -> entitySynchronizers.getLocalEntityHash(id)?.takeIf { it == result.getOrThrow().entity.hash() }
-			is EntityNotModifiedException -> hash
-			is EntityNotFoundException -> null
-			else -> if (error.apiErrorCode() == ApiErrorCode.ENTITY_UNREADABLE) null else throw error
+			null -> {
+				val serverHash = result.getOrThrow().entity.hash()
+				if (entitySynchronizers.getLocalEntityHash(id) == serverHash) ServerCopy.Ours(serverHash) else ServerCopy.Other
+			}
+
+			is EntityNotModifiedException -> ServerCopy.Ours(hash)
+			is EntityNotFoundException -> ServerCopy.Missing
+			else -> if (error.apiErrorCode() == ApiErrorCode.ENTITY_UNREADABLE) ServerCopy.Other else throw error
 		}
 	}
 

@@ -1,5 +1,10 @@
 package com.darkrockstudios.apps.hammer.project.repository
 
+import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
+import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
+import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.project.EntityDefinition
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.project.OwnerSyncInProgressException
 import com.darkrockstudios.apps.hammer.project.ProjectEntityRepository
@@ -68,10 +73,51 @@ class ProjectEntityRepositorySyncTest : ProjectEntityRepositoryBaseTest() {
 			assertTrue(isSuccess(result))
 			val syncBegan = result.data
 			assertEquals(syncId, syncBegan.syncId)
-			assertEquals(syncData.lastId, syncBegan.lastId)
+			assertEquals(7, syncBegan.lastId)
 			assertEquals(syncData.lastSync, syncBegan.lastSync)
 			assertEquals(syncData.deletedIds, syncBegan.deletedIds)
 		}
+	}
+
+	@Test
+	fun `Begin Project Sync counts stored and deleted ids above the saved last id`() = runTest {
+		assertEquals(5, beginSyncLastId(saved = 5, stored = null, deleted = emptySet()))
+		assertEquals(5, beginSyncLastId(saved = 5, stored = 4, deleted = setOf(3)))
+		assertEquals(8, beginSyncLastId(saved = 5, stored = 8, deleted = setOf(7)))
+		assertEquals(9, beginSyncLastId(saved = 5, stored = 8, deleted = setOf(9)))
+	}
+
+	@Test
+	fun `Begin Project Sync lists what only the client holds, unless it was deleted`() = runTest {
+		clientState = ClientEntityState(listOf(4, 3, 2, 1).map { EntityHash(it, "hash-$it") }.toSet())
+		listOf(
+			imageSynchronizer, sceneSynchronizer, sceneDraftSynchronizer,
+			noteSynchronizer, encyclopediaSynchronizer, timelineEventSynchronizer,
+		).forEach { coEvery { it.getUpdateSequence(any(), any(), any()) } returns emptyList() }
+		coEvery { projectEntityDatasource.getEntityDefs(any(), any(), any()) } returns
+			listOf(EntityDefinition(2, ApiProjectEntity.Type.NOTE))
+
+		val began = beginSync(saved = 4, stored = 2, deleted = setOf(3))
+
+		assertEquals(listOf(1, 4), began.idSequence)
+	}
+
+	private suspend fun beginSyncLastId(saved: Int, stored: Int?, deleted: Set<Int>): Int =
+		beginSync(saved, stored, deleted).lastId
+
+	private suspend fun beginSync(saved: Int, stored: Int?, deleted: Set<Int>): ProjectSynchronizationBegan {
+		val owner = OwnerId.unchecked(userId)
+		coEvery { projectsSessionManager.hasActiveSyncSession(any()) } returns false
+		coEvery { projectEntityDatasource.checkProjectExists(owner, projectDefinition) } returns true
+		coEvery { projectEntityDatasource.loadProjectSyncData(owner, projectDefinition) } returns
+			ProjectSyncData(lastSync = clock.now(), lastId = saved, deletedIds = deleted)
+		coEvery { projectEntityDatasource.findLastId(owner, projectDefinition) } returns stored
+		mockCreateSession("sync-id")
+
+		val result = createProjectRepository().beginProjectSync(userId, owner, projectDefinition, clientState, false)
+
+		assertTrue(isSuccess(result))
+		return result.data
 	}
 
 	@Test

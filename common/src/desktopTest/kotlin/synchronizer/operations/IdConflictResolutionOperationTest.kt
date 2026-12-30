@@ -414,7 +414,8 @@ class IdConflictResolutionOperationTest : BaseTest() {
 		val timeline = mockSynchronizers.timelineSynchronizer
 		coEvery { timeline.ownsEntity(any()) } returns true
 		coEvery { timeline.reIdEntity(any(), any()) } returns emptySet()
-		// 10 refers to 11, which refers to 12, which isn't on the server. 13 refers to none of them.
+		// 10 refers to 11, which refers to 12, which is another device's. 13 refers to none of them.
+		stubServerHoldsAnotherNote(12)
 		for ((id, references) in mapOf(10 to setOf(11), 11 to setOf(12), 13 to emptySet())) {
 			coEvery { timeline.createEntityForId(id) } returns ApiProjectEntity.TimelineEventEntity(
 				id = id,
@@ -433,6 +434,38 @@ class IdConflictResolutionOperationTest : BaseTest() {
 
 		assertEquals(listOf(14, 15, 16, 13), data.newClientIds)
 		assertEquals(mapOf(13 to "synced-13"), data.clientSyncData.syncedHashes)
+	}
+
+	@Test
+	fun `A matching entity keeps its id if the one it refers to never uploaded`() = runTest {
+		val op = createOperation(getProjectDef(PROJECT_2_NAME))
+		coEvery { idAllocator.peekLastId() } returns 12
+		stubNobodyOwns()
+		val timeline = mockSynchronizers.timelineSynchronizer
+		coEvery { timeline.ownsEntity(any()) } returns true
+		coEvery { timeline.reIdEntity(11, 13) } returns setOf(12)
+		coEvery { timeline.createEntityForId(12) } returns ApiProjectEntity.TimelineEventEntity(
+			id = 12,
+			order = 0,
+			label = null,
+			content = "",
+			references = setOf(11),
+		)
+		coEvery { serverProjectApi.downloadEntity(any(), 12, any(), any()) } returns
+			Result.failure(EntityNotModifiedException(12))
+		val clientData = newIdsData(11, 12).copy(syncedHashes = mapOf(12 to "synced-12"))
+
+		val data = runResolution(op, clientData, serverLastId = 12)
+
+		assertEquals(listOf(13, 12), data.newClientIds)
+		assertEquals(listOf(EntityOriginalState(12, "synced-12")), data.collatedIds.dirtyEntities)
+		assertEquals(setOf(12), data.collatedIds.rewrittenIds)
+	}
+
+	private fun stubServerHoldsAnotherNote(id: Int) {
+		val note = ApiProjectEntity.NoteEntity(id = id, content = "Theirs", created = Instant.fromEpochSeconds(0))
+		coEvery { serverProjectApi.downloadEntity(any(), id, any(), any()) } returns
+			Result.success(LoadEntityResponse(note))
 	}
 
 	@Test
