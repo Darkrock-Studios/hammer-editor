@@ -740,6 +740,30 @@ class ProjectDataSyncOperationTest : BaseTest() {
 	}
 
 	@Test
+	fun `a board added to default settings takes the server's theme when no settings hash was recorded`() = runTest {
+		datasource.save(
+			StoredProjectData(ProjectData(boards = listOf(boardHere)), lastSyncedHash = ProjectDataHasher.hash(ProjectData())),
+		)
+		assertTakesThemeAndUploadsBoard()
+	}
+
+	@Test
+	fun `a board added before the first sync takes the server's theme`() = runTest {
+		datasource.save(StoredProjectData(ProjectData(boards = listOf(boardHere))))
+		assertTakesThemeAndUploadsBoard()
+	}
+
+	private suspend fun assertTakesThemeAndUploadsBoard() {
+		val server = FakeServer(ProjectData(theme = themeThere))
+
+		assertSyncsWithoutBroker()
+
+		val merged = ProjectData(theme = themeThere, boards = listOf(boardHere))
+		assertEquals(listOf(merged), server.uploads)
+		assertEquals(synced(merged), datasource.load())
+	}
+
+	@Test
 	fun `a board deleted there disappears here`() = runTest {
 		datasource.save(synced(agreed))
 		val deleted = agreed.boards.single().copy(name = null, at = 9)
