@@ -6,6 +6,8 @@ CREATE TABLE story_entity (
     content TEXT NOT NULL,
     hash TEXT NOT NULL,
     cipher TEXT,
+    -- Hash of a note's property bag. Null reads as an empty bag; always null for other types.
+    bag_hash TEXT,
     -- 64 MiB; must match MAX_ENTITY_CONTENT_LENGTH in ProjectEntityDatabaseDatasource.
     CONSTRAINT story_entity_content_max CHECK (length(content) <= 67108864),
     FOREIGN KEY(user_id) REFERENCES account(id) ON DELETE CASCADE,
@@ -35,13 +37,13 @@ WHERE user_id = :userId AND project_id = :projectId AND id = :id AND type = :typ
 LIMIT 1;
 
 getEntityHashes:
-SELECT id, hash
+SELECT id, hash, type, bag_hash
 FROM story_entity
 WHERE user_id = :userId AND project_id = :projectId
 ORDER BY id;
 
 getEntityHashesByType:
-SELECT id, hash
+SELECT id, hash, type, bag_hash
 FROM story_entity
 WHERE user_id = :userId AND project_id = :projectId AND type = :type
 ORDER BY id;
@@ -120,17 +122,17 @@ getType:
 SELECT type FROM story_entity WHERE user_id = :userId AND project_id = :projectId AND id = :id;
 
 insertNew:
-INSERT INTO story_entity(user_id, project_id, id, type, content, hash, cipher)
-VALUES (:userId, :projectId, :id, :type, :content, :hash, :cipher);
+INSERT INTO story_entity(user_id, project_id, id, type, content, hash, cipher, bag_hash)
+VALUES (:userId, :projectId, :id, :type, :content, :hash, :cipher, :bagHash);
 
 update:
 UPDATE story_entity
-SET content = :content, hash = :hash, cipher = :cipher
+SET content = :content, hash = :hash, cipher = :cipher, bag_hash = :bagHash
 WHERE user_id = :userId AND project_id = :projectId AND id = :id;
 
 updateHash:
 UPDATE story_entity
-SET hash = :hash
+SET hash = :hash, bag_hash = :bagHash
 WHERE user_id = :userId AND project_id = :projectId AND id = :id;
 
 deleteEntity:

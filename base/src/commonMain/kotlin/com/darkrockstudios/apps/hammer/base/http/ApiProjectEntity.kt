@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.base.http
 
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import korlibs.crypto.encoding.Base64
@@ -66,6 +67,11 @@ sealed interface ApiProjectEntity {
 		val content: String,
 		val created: Instant,
 		val tags: Set<String> = emptySet(),
+		/**
+		 * Null means the sender doesn't know about bags, so nothing may be deleted because of it.
+		 * Left out of [hash]: PropertyBagHasher covers it.
+		 */
+		val props: PropertyBag? = null,
 	) : ApiProjectEntity {
 		override fun hash(): String = EntityHasher.hashNote(
 			id = id,

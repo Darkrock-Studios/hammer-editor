@@ -8,6 +8,7 @@ const val HEADER_SERVER_VERSION = "X-Server-Version"
 const val HEADER_CLIENT_VERSION = "X-Client-Version"
 const val HEADER_SYNC_ID = "X-Sync-Id"
 const val HEADER_ENTITY_HASH = "X-Entity-Hash"
+const val HEADER_ENTITY_BAG_HASH = "X-Entity-Bag-Hash"
 const val HEADER_ORIGINAL_HASH = "X-Original-Hash"
 const val HEADER_ENTITY_TYPE = "X-Entity-Type"
 

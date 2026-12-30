@@ -22,7 +22,7 @@ class EncryptionModeGuardTest : BaseTest() {
 	private fun insertEntity(id: Long, cipher: String?) {
 		db().storyEntityQueries.insertNew(
 			userId = 1, projectId = 1, id = id, type = "scene",
-			content = "x", hash = "h", cipher = cipher,
+			content = "x", hash = "h", cipher = cipher, bagHash = null,
 		)
 	}
 

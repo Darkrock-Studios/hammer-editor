@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.DeleteIdsResponse
+import com.darkrockstudios.apps.hammer.base.http.HEADER_ENTITY_BAG_HASH
 import com.darkrockstudios.apps.hammer.base.http.HEADER_ENTITY_HASH
 import com.darkrockstudios.apps.hammer.base.http.HEADER_ENTITY_TYPE
 import com.darkrockstudios.apps.hammer.base.http.HEADER_ORIGINAL_HASH
@@ -323,6 +324,7 @@ private fun Route.downloadEntity(log: Logger) {
 	get("/download_entity/{entityId}") {
 		val principal = call.principal<ServerUserIdPrincipal>()!!
 		val entityHash = call.request.headers[HEADER_ENTITY_HASH]
+		val bagHash = call.request.headers[HEADER_ENTITY_BAG_HASH]
 
 		val access = call.requireProjectAccess() ?: return@get
 		val projectDef = access.projectDef
@@ -332,7 +334,7 @@ private fun Route.downloadEntity(log: Logger) {
 		val result = projectEntityRepository.loadEntity(principal.id, access.owner, projectDef, entityId, syncId)
 
 		if (isSuccess(result)) {
-			respondDownloadedEntity(log, entityId, entityHash, result.data)
+			respondDownloadedEntity(log, entityId, entityHash, bagHash, result.data)
 		} else {
 			respondDownloadFailure(log, entityId, result)
 		}
@@ -343,16 +345,19 @@ private suspend fun RoutingContext.respondDownloadedEntity(
 	log: Logger,
 	entityId: Int,
 	entityHash: String?,
+	bagHash: String?,
 	serverEntity: ApiProjectEntity,
 ) {
 	val serverEntityHash = serverEntity.hash()
+	val serverBagHash = serverEntity.bagHash()
+	val bagMatches = bagHash == null || serverBagHash == null || bagHash == serverBagHash
 
-	if (entityHash != null && entityHash == serverEntityHash) {
+	if (entityHash != null && entityHash == serverEntityHash && bagMatches) {
 		call.respond(HttpStatusCode.NotModified)
 		return
 	}
 
-	log.info("Entity Download for ID $entityId because hash mismatched:\nClient: $entityHash\nServer: $serverEntityHash")
+	log.info("Entity Download for ID $entityId because hash mismatched:\nClient: $entityHash, bag: $bagHash\nServer: $serverEntityHash, bag: $serverBagHash")
 	call.response.headers.append(HEADER_ENTITY_TYPE, serverEntity.type.toString())
 	when (serverEntity) {
 		is ApiProjectEntity.SceneEntity -> call.respond(serverEntity)

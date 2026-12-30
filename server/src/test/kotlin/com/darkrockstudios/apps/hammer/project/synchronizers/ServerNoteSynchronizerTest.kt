@@ -3,9 +3,16 @@ package com.darkrockstudios.apps.hammer.project.synchronizers
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.project.EntityDefinition
+import com.darkrockstudios.apps.hammer.project.EntityNotFound
+import com.darkrockstudios.apps.hammer.project.EntityTypeConflictException
 import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.utilities.SResult
+import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
@@ -16,6 +23,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ServerNoteSynchronizerTest :
@@ -50,6 +60,7 @@ class ServerNoteSynchronizerTest :
 			content = "Test Content Different",
 			created = Instant.fromEpochSeconds(123),
 			tags = setOf("alpha", "beta"),
+			props = emptyMap(),
 		)
 	}
 
@@ -100,6 +111,196 @@ class ServerNoteSynchronizerTest :
 
 		assertEquals(emptyList(), result)
 	}
+
+	@Test
+	fun `saving without a bag keeps the stored bag`() = runTest {
+		val stored = createExistingEntity().copy(props = color("red", at = 1))
+		mockStored(stored)
+
+		val result = save(createNewEntity().copy(props = null), originalHash = stored.hash())
+
+		assertTrue(isSuccess(result))
+		assertEquals(createNewEntity().copy(props = color("red", at = 1)), savedEntity.captured)
+	}
+
+	@Test
+	fun `saving merges the bag`() = runTest {
+		val stored = createExistingEntity().copy(props = color("red", at = 1))
+		mockStored(stored)
+
+		val result = save(createNewEntity().copy(props = color("blue", at = 2)), originalHash = stored.hash())
+
+		assertTrue(isSuccess(result))
+		assertEquals(color("blue", at = 2), savedEntity.captured.props)
+	}
+
+	@Test
+	fun `saving an older bag keeps the newer stored entry`() = runTest {
+		val stored = createExistingEntity().copy(props = color("red", at = 3))
+		mockStored(stored)
+
+		save(createNewEntity().copy(props = color("blue", at = 2)), originalHash = stored.hash())
+
+		assertEquals(color("red", at = 3), savedEntity.captured.props)
+	}
+
+	@Test
+	fun `a forced save merges the bag`() = runTest {
+		mockStored(createExistingEntity().copy(props = color("red", at = 1)))
+
+		val result = save(
+			createNewEntity().copy(props = color("blue", at = 2)),
+			originalHash = "stale",
+			force = true,
+		)
+
+		assertTrue(isSuccess(result))
+		assertEquals(color("blue", at = 2), savedEntity.captured.props)
+	}
+
+	@Test
+	fun `a forced save without a bag keeps the stored bag`() = runTest {
+		mockStored(createExistingEntity().copy(props = color("red", at = 1)))
+
+		save(createNewEntity().copy(props = null), originalHash = null, force = true)
+
+		assertEquals(color("red", at = 1), savedEntity.captured.props)
+	}
+
+	@Test
+	fun `matching content with a stale baseline is not a conflict`() = runTest {
+		mockStored(createNewEntity().copy(props = color("red", at = 1)))
+
+		val result = save(createNewEntity().copy(props = color("blue", at = 2)), originalHash = "stale")
+
+		assertTrue(isSuccess(result))
+		assertEquals(color("blue", at = 2), savedEntity.captured.props)
+	}
+
+	@Test
+	fun `different content with a stale baseline still conflicts`() = runTest {
+		mockStored(createExistingEntity().copy(props = null))
+
+		val result = save(createNewEntity(), originalHash = "stale")
+
+		assertFalse(isSuccess(result))
+		val conflict = assertIs<EntityConflictException>(result.exception)
+		assertEquals(emptyMap(), assertIs<ApiProjectEntity.NoteEntity>(conflict.entity).props)
+		assertFalse(savedEntity.isCaptured)
+	}
+
+	@Test
+	fun `a note saved over a missing row or one of another type is stored as sent`() = runTest {
+		val note = createNewEntity().copy(props = color("blue", at = 2))
+		listOf(
+			EntityNotFound(note.id),
+			EntityTypeConflictException(id = note.id, existingType = "scene", submittedType = "note"),
+		).forEach { failure ->
+			mockStored(createExistingEntity())
+			coEvery {
+				datasource.loadEntity(any(), any(), any(), any(), ApiProjectEntity.NoteEntity.serializer())
+			} returns SResult.failure(failure)
+
+			save(note, originalHash = null)
+
+			assertEquals(note, savedEntity.captured)
+		}
+	}
+
+	@Test
+	fun `loading a note with no bag returns an empty one`() = runTest {
+		mockStored(createExistingEntity().copy(props = null))
+
+		val result = createSynchronizer().loadEntity(owner, mockk(), 1)
+
+		assertTrue(isSuccess(result))
+		assertEquals(emptyMap(), result.data.props)
+	}
+
+	@Test
+	fun `update sequence lists a note whose bag differs`() = runTest {
+		mockStoredBags(mapOf(1 to color("red", at = 1), 2 to color("red", at = 1)))
+
+		val result = updateSequence(
+			clientHash(1, PropertyBagHasher.hash(color("red", at = 1))),
+			clientHash(2, PropertyBagHasher.hash(color("blue", at = 2))),
+			clientHash(3, PropertyBagHasher.EMPTY),
+		)
+
+		assertEquals(listOf(2), result)
+	}
+
+	@Test
+	fun `update sequence lists a note once and in id order`() = runTest {
+		mockStoredBags(mapOf(1 to color("red", at = 1), 3 to color("red", at = 1)))
+
+		val result = updateSequence(
+			clientHash(1, PropertyBagHasher.EMPTY),
+			EntityHash(2, "different", PropertyBagHasher.EMPTY),
+			EntityHash(3, "different", PropertyBagHasher.EMPTY),
+		)
+
+		assertEquals(listOf(1, 2, 3), result)
+	}
+
+	@Test
+	fun `update sequence ignores the bag when the client sent none`() = runTest {
+		mockStoredBags(mapOf(1 to color("red", at = 1)))
+
+		val result = updateSequence(clientHash(1, null), clientHash(2, null), clientHash(3, null))
+
+		assertEquals(emptyList(), result)
+	}
+
+	@Test
+	fun `update sequence skips a note with no stored bag when the client sent EMPTY`() = runTest {
+		mockStoredBags(emptyMap())
+
+		val result = updateSequence(
+			clientHash(1, PropertyBagHasher.EMPTY),
+			clientHash(2, PropertyBagHasher.EMPTY),
+			clientHash(3, PropertyBagHasher.EMPTY),
+		)
+
+		assertEquals(emptyList(), result)
+	}
+
+	private val owner = OwnerId.unchecked(1L)
+	private val savedEntity = slot<ApiProjectEntity.NoteEntity>()
+
+	private fun color(value: String, at: Long): PropertyBag =
+		mapOf("board" to mapOf("color" to PropertyEntry(value, at)))
+
+	private fun mockStored(stored: ApiProjectEntity.NoteEntity) {
+		coEvery {
+			datasource.loadEntity(any(), any(), any(), any(), ApiProjectEntity.NoteEntity.serializer())
+		} returns SResult.success(stored)
+		coEvery { datasource.loadEntityHash(any(), any(), any()) } returns SResult.success(stored.hash())
+		coEvery {
+			datasource.storeEntity(any(), any(), capture(savedEntity), any(), ApiProjectEntity.NoteEntity.serializer())
+		} returns SResult.success(Unit)
+	}
+
+	private suspend fun save(
+		note: ApiProjectEntity.NoteEntity,
+		originalHash: String?,
+		force: Boolean = false,
+	): SResult<Unit> = createSynchronizer().saveEntity(owner, mockk(), note, originalHash, force)
+
+	private fun mockStoredBags(bags: Map<Int, PropertyBag>) {
+		coEvery { datasource.getEntityDefsByType(any(), any(), any()) } returns entityDefs()
+		val hashId = slot<Int>()
+		coEvery { datasource.loadEntityHash(any(), any(), capture(hashId)) } answers {
+			SResult.success(entities[hashId.captured - 1].hash())
+		}
+		coEvery { datasource.getEntityHashes(any(), any(), ApiProjectEntity.Type.NOTE) } returns
+			entities.map { EntityHash(it.id, it.hash(), PropertyBagHasher.hash(bags[it.id])) }
+	}
+
+	private fun clientHash(id: Int, bagHash: String?) = EntityHash(id, entities[id - 1].hash(), bagHash)
+
+	private suspend fun updateSequence(vararg client: EntityHash): List<Int> =
+		createSynchronizer().getUpdateSequence(owner, mockk(), ClientEntityState(client.toSet()))
 
 	private val entities = listOf(
 		ApiProjectEntity.NoteEntity(

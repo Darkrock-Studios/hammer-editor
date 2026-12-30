@@ -24,6 +24,18 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 	/** Why [entity] must not be stored, or null when it may be. Runs before the conflict check. */
 	protected open fun validate(entity: T): Exception? = null
 
+	/** Whether a save has to load the stored entity for [mergeStored]. */
+	protected open val mergesStored: Boolean = false
+
+	/**
+	 * What to store when [incoming] is saved over [stored]. [stored] is null when there is no readable
+	 * entity of this type, or when [mergesStored] is false.
+	 */
+	protected open fun mergeStored(stored: T?, incoming: T): T = incoming
+
+	/** Shapes a stored entity for the client. */
+	protected open fun outgoing(entity: T): T = entity
+
 	private suspend fun hashEntity(
 		owner: OwnerId,
 		projectDef: ProjectDefinition,
@@ -58,7 +70,7 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 		val existingEntityHashResult = datasource.loadEntityHash(owner, projectDef, entity.id)
 		return if (isSuccess(existingEntityHashResult)) {
 			val existingHash = existingEntityHashResult.data
-			if (originalHash != null && existingHash != originalHash) {
+			if (originalHash != null && existingHash != originalHash && existingHash != hashEntity(entity)) {
 				val existingEntityResult = datasource.loadEntity(
 					owner,
 					projectDef,
@@ -70,11 +82,13 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 					val existingEntity = existingEntityResult.data
 					// The stored hash column can be stale (written by an older hash algorithm). When the
 					// stored content still hashes to the client's baseline, the client saw this exact
-					// version, so it is not a conflict; storing repairs the column.
-					if (hashEntity(existingEntity) == originalHash) {
+					// version, so it is not a conflict; storing repairs the column. Nor is content identical
+					// to what is stored, whatever the baseline.
+					val storedHash = hashEntity(existingEntity)
+					if (storedHash == originalHash || storedHash == hashEntity(entity)) {
 						null
 					} else {
-						EntityConflictException.fromEntity(existingEntity)
+						EntityConflictException.fromEntity(outgoing(existingEntity))
 					}
 				} else {
 					null
@@ -105,7 +119,9 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 			force,
 		)
 		return if (conflict == null) {
-			datasource.storeEntity(owner, projectDef, entity, entityType, entityClazz.serializer())
+			val stored = if (mergesStored) loadStored(owner, projectDef, entity.id) else null
+			val merged = mergeStored(stored, entity)
+			datasource.storeEntity(owner, projectDef, merged, entityType, entityClazz.serializer())
 		} else {
 			SResult.failure(conflict)
 		}
@@ -116,8 +132,15 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 		owner: OwnerId,
 		projectDef: ProjectDefinition,
 		entityId: Int,
-	): SResult<T> =
-		datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+	): SResult<T> {
+		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+		return if (isSuccess(result)) SResult.success(outgoing(result.data)) else result
+	}
+
+	private suspend fun loadStored(owner: OwnerId, projectDef: ProjectDefinition, entityId: Int): T? {
+		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+		return if (isSuccess(result)) result.data else null
+	}
 
 	suspend fun deleteEntity(
 		owner: OwnerId,

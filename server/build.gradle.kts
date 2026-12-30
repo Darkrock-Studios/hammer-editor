@@ -42,7 +42,7 @@ sqldelight {
 			packageName.set("com.darkrockstudios.apps.hammer.database")
 			dialect(libs.sqldelight.postgresql.dialect.get().toString())
 			srcDirs("src/main/sqldelight")
-			version = 14
+			version = 18
 			schemaOutputDirectory.set(project.file("build/generated/sqldelight"))
 		}
 	}

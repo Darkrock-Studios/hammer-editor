@@ -55,14 +55,14 @@ class EncryptionConvergenceTest : BaseTest() {
 		val content = enc.encrypt(plain, cipherSecret)
 		db().storyEntityQueries.insertNew(
 			userId = userId, projectId = 1, id = id, type = "scene",
-			content = content, hash = "hash-$id", cipher = tag ?: enc.cipherName(),
+			content = content, hash = "hash-$id", cipher = tag ?: enc.cipherName(), bagHash = null,
 		)
 	}
 
 	private fun insertPlaintextNullCipher(id: Long, plain: String) {
 		db().storyEntityQueries.insertNew(
 			userId = userId, projectId = 1, id = id, type = "scene",
-			content = plain, hash = "hash-$id", cipher = null,
+			content = plain, hash = "hash-$id", cipher = null, bagHash = null,
 		)
 	}
 

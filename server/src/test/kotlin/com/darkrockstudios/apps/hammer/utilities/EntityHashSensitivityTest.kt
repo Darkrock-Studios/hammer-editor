@@ -6,6 +6,7 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
@@ -60,6 +61,18 @@ class EntityHashSensitivityTest {
 			"An ApiProjectEntity Type has no hash-sensitivity spec. Add a Spec(...) for the new " +
 				"entity subtype to `allSpecs` so its fields are structurally checked against its hasher."
 		)
+	}
+
+	@Test
+	fun `a note's hash leaves out its property bag`() {
+		val note = ApiProjectEntity.NoteEntity(
+			id = 1,
+			content = "content",
+			created = Instant.fromEpochMilliseconds(0),
+		)
+		val withBag = note.copy(props = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+
+		assertEquals(note.hash(), withBag.hash())
 	}
 
 	private fun assertEveryFieldAffectsHash(spec: Spec<*>) {
@@ -364,7 +377,9 @@ class EntityHashSensitivityTest {
 	companion object {
 		// `type` is the polymorphic discriminator on ApiProjectEntity - effectively constant for a
 		// given subclass and not meaningfully mutable.
-		private val EXEMPT_FIELDS = setOf("type")
+		//
+		// `props` is a note's property bag, which has its own hash (PropertyBagHasher).
+		private val EXEMPT_FIELDS = setOf("type", "props")
 
 		// Recurse into nested classes only when they're our own DTOs; Instant, enums and
 		// collections must stay leaves.

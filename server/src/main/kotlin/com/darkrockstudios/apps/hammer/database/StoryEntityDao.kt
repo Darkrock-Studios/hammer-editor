@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.database
 import com.darkrockstudios.apps.hammer.Story_entity
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.project.EntityDefinition
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import com.darkrockstudios.apps.hammer.utilities.injectIoDispatcher
@@ -83,6 +84,7 @@ class StoryEntityDao(
 		content: String,
 		cipher: String,
 		hash: String,
+		bagHash: String?,
 	) = withContext(ioDispatcher) {
 		queries.insertNew(
 			userId = userId,
@@ -91,7 +93,8 @@ class StoryEntityDao(
 			type = type,
 			content = content,
 			hash = hash,
-			cipher = cipher
+			cipher = cipher,
+			bagHash = bagHash,
 		)
 	}
 
@@ -103,6 +106,7 @@ class StoryEntityDao(
 		content: String,
 		cipher: String,
 		hash: String,
+		bagHash: String?,
 	): SResult<Unit> = withContext(ioDispatcher) {
 		val curType =
 			queries.getType(userId = userId, projectId = projectId, id = id).executeAsOne()
@@ -116,6 +120,7 @@ class StoryEntityDao(
 				content = content,
 				hash = hash,
 				cipher = cipher,
+				bagHash = bagHash,
 			)
 			SResult.success(Unit)
 		}
@@ -130,6 +135,7 @@ class StoryEntityDao(
 		content: String,
 		cipher: String,
 		hash: String,
+		bagHash: String?,
 	): SResult<Unit> = withContext(ioDispatcher) {
 		return@withContext if (queries.checkExists(userId = userId, projectId, id = id)
 				.executeAsOne()
@@ -146,6 +152,7 @@ class StoryEntityDao(
 					content = content,
 					hash = hash,
 					cipher = cipher,
+					bagHash = bagHash,
 				)
 				SResult.success(Unit)
 			}
@@ -158,6 +165,7 @@ class StoryEntityDao(
 				content = content,
 				hash = hash,
 				cipher = cipher,
+				bagHash = bagHash,
 			)
 			SResult.success(Unit)
 		}
@@ -181,9 +189,9 @@ class StoryEntityDao(
 			queries.getEntity(userId = userId, projectId = projectId, id = id).executeAsOneOrNull()
 		}
 
-	suspend fun updateEntityHash(userId: Long, projectId: Long, id: Long, hash: String) =
+	suspend fun updateEntityHash(userId: Long, projectId: Long, id: Long, hash: String, bagHash: String?) =
 		withContext(ioDispatcher) {
-			queries.updateHash(userId = userId, projectId = projectId, id = id, hash = hash)
+			queries.updateHash(userId = userId, projectId = projectId, id = id, hash = hash, bagHash = bagHash)
 		}
 
 	suspend fun getEntityHash(userId: Long, projectId: Long, id: Long): String? =
@@ -201,7 +209,7 @@ class StoryEntityDao(
 	suspend fun getEntityHashes(userId: Long, projectId: Long): List<EntityHash> =
 		withContext(ioDispatcher) {
 			queries.getEntityHashes(userId = userId, projectId = projectId).executeAsList().map {
-				EntityHash(id = it.id.toInt(), hash = it.hash)
+				entityHash(it.id, it.hash, it.type, it.bag_hash)
 			}
 		}
 
@@ -216,7 +224,16 @@ class StoryEntityDao(
 				projectId = projectId,
 				type = type.toStringId(),
 			).executeAsList().map {
-				EntityHash(id = it.id.toInt(), hash = it.hash)
+				entityHash(it.id, it.hash, it.type, it.bag_hash)
 			}
 		}
+
+	private fun entityHash(id: Long, hash: String, type: String, bagHash: String?) = EntityHash(
+		id = id.toInt(),
+		hash = hash,
+		bagHash = when (ApiProjectEntity.Type.fromString(type)) {
+			ApiProjectEntity.Type.NOTE -> bagHash ?: PropertyBagHasher.EMPTY
+			else -> null
+		},
+	)
 }

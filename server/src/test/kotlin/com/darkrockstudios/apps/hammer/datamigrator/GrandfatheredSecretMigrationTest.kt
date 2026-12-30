@@ -60,7 +60,7 @@ class GrandfatheredSecretMigrationTest : BaseTest() {
 		queries.projectQueries.createProject(userId = 1, name = "P", uuid = "5f5a2a1a-0c3f-4a7e-9a4c-2b1f6d7e8c90")
 		queries.storyEntityQueries.insertNew(
 			userId = 1, projectId = 1, id = 1, type = "scene",
-			content = "ciphertext", hash = "h1", cipher = "aesgcm:v1",
+			content = "ciphertext", hash = "h1", cipher = "aesgcm:v1", bagHash = null,
 		)
 	}
 

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.project
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import kotlinx.serialization.KSerializer
 
@@ -80,7 +81,10 @@ interface ProjectEntityDatasource {
 	/** False when the account already holds another project under [newProjectName]. */
 	suspend fun renameProject(owner: OwnerId, projectId: ProjectId, newProjectName: String): Boolean
 
-	/** All of a project's entity ids paired with their cached hashes, in one query, sorted by id. */
+	/**
+	 * All of a project's entity ids paired with their cached hashes, in one query, sorted by id.
+	 * Notes also carry their bag's hash.
+	 */
 	suspend fun getEntityHashes(
 		owner: OwnerId,
 		projectDef: ProjectDefinition,
@@ -93,6 +97,10 @@ interface ProjectEntityDatasource {
 		type: ApiProjectEntity.Type,
 	): List<EntityHash>
 }
+
+/** Hash of a note's property bag, stored and compared beside the entity's own hash. Null for every other type. */
+fun ApiProjectEntity.bagHash(): String? =
+	(this as? ApiProjectEntity.NoteEntity)?.let { PropertyBagHasher.hash(it.props) }
 
 /** Only a finished sync raises the saved last id, so one that stopped partway leaves stored and deleted ids above it. */
 suspend fun ProjectEntityDatasource.findHighestUsedId(

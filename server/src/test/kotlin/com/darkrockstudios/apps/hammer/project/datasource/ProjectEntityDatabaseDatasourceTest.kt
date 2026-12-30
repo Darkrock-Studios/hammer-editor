@@ -6,6 +6,9 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.createTokenBase64
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyBag
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.database.*
 import com.darkrockstudios.apps.hammer.e2e.util.SharedPostgresTestDatabase
 import com.darkrockstudios.apps.hammer.encryption.AesGcmContentEncryptor
@@ -596,6 +599,81 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 		assertNotEquals(afterAes.content, afterPlain.content)
 	}
 
+	@Test
+	fun `Store Entity - Note Bag Hash Follows The Stored Bag`() = runTest {
+		setupAccount(testDatabase)
+		testDatabase.serverDatabase.projectQueries
+			.createProject(userId, projectDef.name, projectDef.uuid.id)
+		val datasource = createDatasource()
+
+		storeNote(datasource, testNote)
+		assertEquals(PropertyBagHasher.EMPTY, getRow(1).bag_hash)
+
+		storeNote(datasource, testNote.copy(props = testBag))
+		assertEquals(PropertyBagHasher.hash(testBag), getRow(1).bag_hash)
+		assertEquals(testNote.hash(), getRow(1).hash)
+	}
+
+	@Test
+	fun `Load Entity - Stale Bag Hash - Repaired On Read`() = runTest {
+		setupAccount(testDatabase)
+		testDatabase.serverDatabase.projectQueries
+			.createProject(userId, projectDef.name, projectDef.uuid.id)
+		val datasource = createDatasource()
+		storeNote(datasource, testNote.copy(props = testBag))
+		testDatabase.serverDatabase.storyEntityQueries.updateHash(
+			hash = testNote.hash(),
+			bagHash = null,
+			userId = userId,
+			projectId = 1,
+			id = 1,
+		)
+
+		val loaded = datasource.loadEntity(
+			owner, projectDef, 1,
+			ApiProjectEntity.Type.NOTE,
+			ApiProjectEntity.NoteEntity.serializer(),
+		)
+
+		assertTrue(isSuccess(loaded))
+		assertEquals(testBag, loaded.data.props)
+		assertEquals(PropertyBagHasher.hash(testBag), getRow(1).bag_hash)
+	}
+
+	@Test
+	fun `Get Entity Hashes - Bag Hash For Notes Only`() = runTest {
+		setupEntities(testDatabase, contentEncryptor)
+		val datasource = createDatasource()
+		storeNote(datasource, testNote.copy(id = 20, props = testBag))
+		val noteBags = mapOf(16 to PropertyBagHasher.EMPTY, 20 to PropertyBagHasher.hash(testBag))
+
+		val all = datasource.getEntityHashes(owner, projectDef)
+		assertEquals(noteBags, all.filter { it.bagHash != null }.associate { it.id to it.bagHash })
+
+		val notes = datasource.getEntityHashes(owner, projectDef, ApiProjectEntity.Type.NOTE)
+		assertEquals(noteBags, notes.associate { it.id to it.bagHash })
+
+		val scenes = datasource.getEntityHashes(owner, projectDef, ApiProjectEntity.Type.SCENE)
+		assertTrue(scenes.isNotEmpty() && scenes.all { it.bagHash == null })
+	}
+
+	private val testBag: PropertyBag = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1)))
+
+	private val testNote = ApiProjectEntity.NoteEntity(
+		id = 1,
+		content = "note",
+		created = Instant.fromEpochSeconds(123),
+	)
+
+	private suspend fun storeNote(datasource: ProjectEntityDatabaseDatasource, note: ApiProjectEntity.NoteEntity) {
+		val result = datasource.storeEntity(
+			owner, projectDef, note,
+			ApiProjectEntity.Type.NOTE,
+			ApiProjectEntity.NoteEntity.serializer(),
+		)
+		assertTrue(isSuccess(result))
+	}
+
 	private suspend fun loadScene(
 		datasource: ProjectEntityDatabaseDatasource,
 		entityId: Int,
@@ -644,6 +722,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 			content = content,
 			cipher = cipherTag,
 			hash = hash ?: entity.hash(),
+			bagHash = null,
 		)
 		return entity
 	}
@@ -707,6 +786,7 @@ class ProjectEntityDatabaseDatasourceTest : BaseTest() {
 			content = runBlocking { encryptor.encrypt("test-content", cipherSecret) },
 			cipher = contentEncryptor.cipherName(),
 			hash = "test-hash",
+			bagHash = null,
 		)
 	}
 
