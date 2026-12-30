@@ -16,8 +16,10 @@ import com.darkrockstudios.apps.hammer.common.util.format
 import com.darkrockstudios.apps.hammer.common.util.zip.unzipToDirectory
 import com.darkrockstudios.apps.hammer.common.util.zip.zipDirectory
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.*
 import okio.FileNotFoundException
 import okio.FileSystem
@@ -232,8 +234,11 @@ open class ProjectBackupService(
 				// The restored project can keep the replaced one's id, so its caches would pass as current.
 				// Cleared first, so a failure leaves the project as it was. A project is named for its folder.
 				ProjectCachePaths.clear(fileSystem, targetOkioPath.name, targetDir)
-				swapIntoPlace(archiveRoot(extracted), targetOkioPath, displaced)
-				adoptIdentity(backupDef.projectName, targetDir, liveId, liveSynced)
+				// Closing the dialog cancels the caller, which must not leave a swapped-in project half settled.
+				withContext(NonCancellable) {
+					swapIntoPlace(archiveRoot(extracted), targetOkioPath, displaced)
+					adoptIdentity(backupDef.projectName, targetDir, liveId, liveSynced)
+				}
 				BackupRestoreResult.Restored
 			} catch (e: Exception) {
 				Napier.e("Failed to restore backup: ${backupDef.path.name}", e)

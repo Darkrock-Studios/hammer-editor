@@ -20,6 +20,11 @@ fun PropertyBag.stampedAt(at: Long): PropertyBag =
 /**
  * Merges the bags of a note the backup had. A color, or a placement on one of the backup's boards, that only
  * [server] has was added since the backup, so it is removed unless it was set after the restore.
+ *
+ * A note the restore couldn't stamp, or one added since the backup, gets the plain merge: without the backup's own
+ * placement winning, a removal could leave it on no board. It has a color or such a placement from before the
+ * restore. A stamped note never does, even after a failed sync, as those arrive as removals. Removals, other boards
+ * and other owners don't count, since a stamped note takes older ones from the server.
  */
 fun mergeAfterRestore(local: PropertyBag, server: PropertyBag, restored: RestoredBoards): PropertyBag {
 	val merged = mergeBags(local, server)
@@ -28,6 +33,11 @@ fun mergeAfterRestore(local: PropertyBag, server: PropertyBag, restored: Restore
 
 	val localEntries = local[BoardProps.OWNER].orEmpty()
 	val restoredKeys = restored.boardIds.mapTo(mutableSetOf(BoardProps.COLOR), BoardProps::place)
+	val stamped = localEntries.none { (key, entry) ->
+		key in restoredKeys && entry.value != null && entry.at < restored.at
+	}
+	if (!stamped) return merged
+
 	val removals = server[BoardProps.OWNER].orEmpty()
 		.filter { (key, entry) ->
 			key in restoredKeys && key !in localEntries && entry.value != null && entry.at <= restored.at

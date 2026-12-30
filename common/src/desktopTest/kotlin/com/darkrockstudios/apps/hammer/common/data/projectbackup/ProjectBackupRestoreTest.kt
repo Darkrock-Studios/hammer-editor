@@ -24,11 +24,14 @@ import com.darkrockstudios.apps.hammer.common.fileio.okio.isWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import createProject
 import getProjectDef
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import listedProjectId
 import okio.ForwardingFileSystem
 import okio.IOException
 import okio.Path
+import okio.Sink
 import okio.Source
 import org.junit.jupiter.api.Test
 import repositories.projectsrepository.ProjectsRepositoryBaseTest
@@ -369,6 +372,29 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
+	fun `boards that can't be saved are left out of the record`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		writeNote(1, placedOnA(10))
+		writeBoards(BoardDef("a", "Plot", 10))
+		writeJournal()
+		val settings = ffs.read(settingsPath) { readUtf8() }
+		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
+		val locked = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				if (file == settingsPath) throw IOException("locked")
+				return super.sink(file, mustCreate)
+			}
+		}
+
+		val result = backupService(projectsRepository(locked), locked, restoredAt).restoreBackup(backup)
+
+		assertEquals(BackupRestoreResult.Restored, result)
+		assertEquals(settings, ffs.read(settingsPath) { readUtf8() })
+		assertEquals(placedOnA(at), readBag(1))
+		assertEquals(RestoredBoards(at, emptySet()), readJournal().restoredBoards)
+	}
+
+	@Test
 	fun `damaged settings are set aside by a restore and nothing is saved over them`() = scope.runTest {
 		createProject(ffs, PROJECT_1_NAME)
 		writeNote(1, placedOnA(10))
@@ -451,9 +477,64 @@ class ProjectBackupRestoreTest : ProjectsRepositoryBaseTest() {
 		val result = backupService(projectsRepository(stops), stops, restoredAt).restoreBackup(backup)
 
 		assertEquals(BackupRestoreResult.Restored, result)
+		assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
 		// Without the layout in place, the record would only take away the server's newer one.
 		assertNull(readJournal().restoredBoards)
 		assertTrue(readJournal().verifyAllEntities)
+	}
+
+	@Test
+	fun `a restore cancelled once the project is swapped in still finishes`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		(1..3).forEach { writeNote(it, placedOnA(10)) }
+		writeBoards(BoardDef("a", "Plot", 10))
+		writeJournal()
+		val backup = assertNotNull(backupService(projectsRepository()).createBackup(projectDef))
+
+		for (cancelAt in listOf(projectDir, notePath(1))) {
+			lateinit var restore: Job
+			val cancels = object : ForwardingFileSystem(ffs) {
+				override fun atomicMove(source: Path, target: Path) {
+					if (target == cancelAt) restore.cancel()
+					super.atomicMove(source, target)
+				}
+			}
+			val backups = backupService(projectsRepository(cancels), cancels, restoredAt)
+			restore = launch { backups.restoreBackup(backup) }
+			restore.join()
+
+			assertTrue(restore.isCancelled)
+			(1..3).forEach { assertEquals(placedOnA(at), readBag(it), "note $it, cancelled at $cancelAt") }
+			assertEquals(listOf(BoardDef("a", "Plot", at)), readSettings().data.boards)
+			assertEquals(RestoredBoards(at, setOf("a")), readJournal().restoredBoards)
+		}
+	}
+
+	@Test
+	fun `a restore cancelled while unzipping leaves the project untouched`() = scope.runTest {
+		createProject(ffs, PROJECT_1_NAME)
+		val repo = projectsRepository()
+		val backup = assertNotNull(backupService(repo).createBackup(projectDef))
+		val listed = repo.getProjects().single()
+		val cacheDir = ProjectCachePaths.projectCacheDirectory(ffs, listed)
+		ffs.write(ProjectCachePaths.fileToWrite(ffs, cacheDir, listed, "stats.toml")) { writeUtf8("") }
+		ffs.write(laterWork) { writeUtf8("written after the backup") }
+		val staging = backup.path.toOkioPath().parent!! / ".restore"
+		lateinit var restore: Job
+		val cancels = object : ForwardingFileSystem(ffs) {
+			override fun sink(file: Path, mustCreate: Boolean): Sink {
+				if (file.isWithin(staging)) restore.cancel()
+				return super.sink(file, mustCreate)
+			}
+		}
+		val backups = backupService(repo, cancels)
+		restore = launch { backups.restoreBackup(backup) }
+		restore.join()
+
+		assertTrue(restore.isCancelled)
+		assertEquals("written after the backup", ffs.read(laterWork) { readUtf8() })
+		assertTrue(ffs.exists(cacheDir))
+		assertFalse(ffs.exists(staging))
 	}
 
 	@Test
