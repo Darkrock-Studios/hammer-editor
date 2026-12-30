@@ -62,7 +62,9 @@ abstract class ProjectEntityRepositoryBaseTest : BaseTest() {
 		imageSynchronizer = mockk()
 		projectEntityDatasource = mockk()
 
-		clientState = mockk()
+		coEvery { projectEntityDatasource.findLastId(any(), any()) } returns null
+
+		clientState = ClientEntityState(emptySet())
 
 		// beginProjectSync inspects any existing session for the key, then reclaims it.
 		every { projectSessionManager.getActiveSyncSession(any()) } returns null
