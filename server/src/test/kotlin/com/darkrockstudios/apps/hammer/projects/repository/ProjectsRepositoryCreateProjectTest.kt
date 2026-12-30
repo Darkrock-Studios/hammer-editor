@@ -131,6 +131,22 @@ class ProjectsRepositoryCreateProjectTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
+	fun `Create Project, a concurrent retry inserting before the name check is idempotent`() = runTest {
+		val created = ProjectDefinition(projectName, projectId)
+		coEvery { projectEntityDatasource.findProjectByName(OwnerId.unchecked(userId), projectName) } returns created
+		coEvery { projectsDatasource.getProjectGroupId(userId, projectId) } returns groupId
+
+		createProjectsRepository().apply {
+			val result = createProject(userId, syncId, projectName, projectId)
+
+			assertTrue(isSuccess(result))
+			assertEquals(created, result.data.project)
+			assertTrue(result.data.alreadyExisted)
+			assertEquals(groupId, result.data.groupId)
+		}
+	}
+
+	@Test
 	fun `Create Project, id held by another account is refused`() = runTest {
 		coEvery { projectEntityDatasource.createProject(OwnerId.unchecked(userId), projectName, projectId) } returns null
 

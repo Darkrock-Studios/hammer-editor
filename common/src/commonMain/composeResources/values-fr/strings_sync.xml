@@ -179,7 +179,7 @@
 	<string name="sync_log_account_project_deleted_elsewhere">Le projet %1$s a été supprimé sur un autre appareil, il ne sera donc pas créé sur le serveur</string>
 	<string name="sync_log_account_project_adopt_conflict">Le projet %1$s n'a pas été créé sur le serveur : le serveur de projet de ce nom est celui avec lequel %2$s se synchronise. Il sera réessayé à la prochaine synchronisation</string>
 	<string name="sync_log_account_project_id_reminted">Projet %1$s: son identifiant appartient à un autre compte, attribuez luis-en un nouveau</string>
-	<string name="sync_log_account_project_renamed_name_taken">Your project %1$s is now called %2$s. Another of your projects already has the name %1$s on the server, most likely because it was renamed on another device. Both projects are kept and synced; rename either one whenever you like</string>
+	<string name="sync_log_account_project_renamed_name_taken">Your project %1$s is now called %2$s. Another of your projects already has the name %1$s on the server, most likely because it was renamed on another device. Both projects are kept; rename either one whenever you like</string>
 	<string name="sync_log_account_project_name_awaits_delete">Project %1$s was not created on the server yet: the project of that name you deleted is still on the server. It will be retried on the next sync</string>
 	<string name="sync_log_account_project_needs_account_sync">Le projet %1$s doit être synchronisé à partir de la liste de projets. Fermez-le et synchronisez-le</string>
 	<string name="sync_log_account_project_in_use">Projet %1$signoré : il est en cours d'utilisation. Fermez-le et synchronisez à nouveau</string>

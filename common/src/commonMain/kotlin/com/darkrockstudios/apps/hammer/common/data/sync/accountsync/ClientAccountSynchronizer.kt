@@ -140,7 +140,7 @@ class ClientAccountSynchronizer(
 				)
 				ledger.seedProjects(legacySeeds)
 				legacyRenamesSeeded = true
-				val unsettledProjects = projectAttributeSyncPhase.reconcile(
+				val unsettled = projectAttributeSyncPhase.reconcile(
 					syncId = serverSyncData.syncId,
 					serverProjects = liveServerProjects,
 					serverGroups = serverSyncData.groups,
@@ -153,11 +153,7 @@ class ClientAccountSynchronizer(
 
 				yield()
 
-				val namesToBeFreed = namesToBeFreed(
-					serverSyncData.projects,
-					unsettledProjects,
-					clientSyncData.projectBaselines + legacySeeds,
-				)
+				val namesToBeFreed = namesToBeFreed(serverSyncData.projects, unsettled.renames)
 				syncCreatedProjects(
 					serverSyncData,
 					liveServerProjects,
@@ -173,7 +169,7 @@ class ClientAccountSynchronizer(
 
 				// After the project phases, so the groups are already empty on both sides. A server group
 				// still holding a project that did not move out is deleted by a later session.
-				val stillHolding = liveServerProjects.filter { it.uuid in unsettledProjects }.mapNotNullTo(mutableSetOf()) { it.groupId }
+				val stillHolding = liveServerProjects.filter { it.uuid in unsettled.projects }.mapNotNullTo(mutableSetOf()) { it.groupId }
 				val groupDeletes = pendingGroupDeletes.copy(onServer = pendingGroupDeletes.onServer.filter { it.uuid !in stillHolding })
 				groupSyncPhase.applyDeletions(serverSyncData.syncId, groupDeletes, ledger, onLog, onUnauthorized)
 
@@ -574,8 +570,7 @@ class ClientAccountSynchronizer(
 	 */
 	private suspend fun namesToBeFreed(
 		serverProjects: Collection<ApiProjectDefinition>,
-		unsettledProjects: Set<ProjectId>,
-		baselines: Map<ProjectId, ProjectBaseline>,
+		failedRenames: Set<ProjectId>,
 	): Map<String, NameHolder> {
 		val awaitingDelete = accountSyncDatasource.load().projectsToDelete
 		return serverProjects.mapNotNull { serverProject ->
@@ -583,9 +578,8 @@ class ClientAccountSynchronizer(
 			val holder = when {
 				serverProject.ownerId != null -> null
 				id in awaitingDelete -> NameHolder.AwaitingDelete
-				id in unsettledProjects -> projectsRepository.getProjectTree().projects
+				id in failedRenames -> projectsRepository.getProjectTree().projects
 					.firstOrNull { it.id == id }
-					?.takeIf { nameThreeWay(it.name, serverProject.name, baselines[id]?.name) == Winner.PushLocal }
 					?.let(NameHolder::AwaitingRename)
 
 				else -> null

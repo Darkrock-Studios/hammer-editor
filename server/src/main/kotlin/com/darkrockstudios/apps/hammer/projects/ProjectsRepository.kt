@@ -206,8 +206,11 @@ class ProjectsRepository(
 		if (projectId in getDeletedProjects(userId))
 			return SResult.failure(ProjectDeletedException(projectId))
 
-		if (projectEntityDatasource.findProjectByName(owner, projectName) != null)
-			return SResult.failure(ProjectNameTaken(projectName))
+		projectEntityDatasource.findProjectByName(owner, projectName)?.let { holder ->
+			// A concurrent retry of this same create can insert it after the id check above.
+			return if (holder.uuid == projectId) SResult.success(existingProjectResult(userId, holder))
+			else SResult.failure(ProjectNameTaken(projectName))
+		}
 
 		projectEntityDatasource.createProject(owner, projectName, projectId)?.let { created ->
 			val group = groupId?.let { projectsDatasource.getGroup(userId, it) }

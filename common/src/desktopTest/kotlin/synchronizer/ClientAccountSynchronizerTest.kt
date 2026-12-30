@@ -718,6 +718,27 @@ class ClientAccountSynchronizerTest : BaseTest() {
 	}
 
 	@Test
+	fun `syncProjects creates under a name freed by a rename even when that project's move failed`() = runTest {
+		val renamedId = ProjectId.randomUUID()
+		val newId = ProjectId.randomUUID()
+		val groupId = GroupId.randomUUID()
+		writeSyncData(emptySyncData().copy(projectBaselines = mapOf(renamedId to ProjectBaseline("Foo", groupId))))
+		coEvery { serverProjectsApi.beginProjectsSync() } returns Result.success(
+			emptyServerResponse().copy(projects = setOf(ApiProjectDefinition("Foo", renamedId, groupId)))
+		)
+		stubLocalProjects(listOf(projectDef("Bar", renamedId), projectDef("Foo", newId)))
+		coEvery { serverProjectsApi.renameProject(renamedId, "sync-1", "Bar") } returns Result.success("ok")
+		coEvery { serverProjectsApi.moveProject(renamedId, null, "sync-1") } returns
+			Result.failure(conflict(ApiErrorCode.PROJECT_SYNC_IN_PROGRESS))
+		coEvery { serverProjectsApi.createProject("Foo", newId, "sync-1") } returns
+			Result.success(CreateProjectResponse(newId, alreadyExisted = false))
+
+		createSynchronizer().syncProjects(onLog = {}, onUnauthorized = {})
+
+		assertEquals(ProjectBaseline("Foo"), readSyncData().projectBaselines[newId])
+	}
+
+	@Test
 	fun `syncProjects waits for the name of a project whose delete failed to reach the server`() = runTest {
 		val deletedId = ProjectId.randomUUID()
 		val newId = ProjectId.randomUUID()

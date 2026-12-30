@@ -27,4 +27,11 @@ class SuffixedNameTest {
 
 		assertEquals("a".repeat(MAX_PROJECT_NAME_LENGTH - 5) + " (2)", suffixedName(name, 2))
 	}
+
+	@Test
+	fun `a cut never splits a surrogate pair`() {
+		val kept = "a".repeat(MAX_PROJECT_NAME_LENGTH - 5)
+
+		assertEquals("$kept (2)", suffixedName(kept + "\uD801\uDC00", 2))
+	}
 }

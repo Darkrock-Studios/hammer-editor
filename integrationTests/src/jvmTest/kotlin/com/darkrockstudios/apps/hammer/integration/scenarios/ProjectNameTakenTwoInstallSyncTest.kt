@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.integration.scenarios
 
+import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
 import com.darkrockstudios.apps.hammer.common.data.isSuccess
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
@@ -85,9 +86,9 @@ class ProjectNameTakenTwoInstallSyncTest : RoundTripTestBase() {
 		return log
 	}
 
-	private suspend fun projectNames(install: Path): Set<String> {
+	private suspend fun projectIdsByName(install: Path): Map<String, ProjectId> {
 		switchInstall(install)
-		return projectsRepository.getProjectTree().projects.mapTo(mutableSetOf()) { it.name }
+		return projectsRepository.getProjectTree().projects.associate { it.name to it.id }
 	}
 
 	@Test
@@ -106,6 +107,7 @@ class ProjectNameTakenTwoInstallSyncTest : RoundTripTestBase() {
 		// B has not seen the rename, and its own new project takes the name first.
 		switchInstall(installB)
 		assertTrue(isSuccess(projectsRepository.createProject("Novel", seedDefaultLanguage = false)))
+		val newNovel = projectsRepository.getProjectTree().projects.single { it.name == "Novel" }
 		// Taking "Novel" for Draft is refused while B's own Novel holds the folder name.
 		val first = sync(installB, "B: rename blocked, new Novel renamed aside", allowErrors = true)
 		assertTrue(
@@ -116,7 +118,8 @@ class ProjectNameTakenTwoInstallSyncTest : RoundTripTestBase() {
 		sync(installB, "B takes Novel for Draft")
 		sync(installA, "A pulls Novel (2)")
 
-		assertEquals(setOf("Novel", "Novel (2)"), projectNames(installA), "install A")
-		assertEquals(setOf("Novel", "Novel (2)"), projectNames(installB), "install B")
+		val expected = mapOf("Novel" to draft.id, "Novel (2)" to newNovel.id)
+		assertEquals(expected, projectIdsByName(installA), "install A")
+		assertEquals(expected, projectIdsByName(installB), "install B")
 	}
 }

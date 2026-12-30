@@ -207,7 +207,10 @@ private const val MAX_NAME_SUFFIX = 99
 /** "[name] ([suffix])", with [name] cut short when the whole would exceed the name length limit. */
 internal fun suffixedName(name: String, suffix: Int): String {
 	val tail = " ($suffix)"
-	return name.take(MAX_PROJECT_NAME_LENGTH - tail.length).trimEnd() + tail
+	val cut = name.take(MAX_PROJECT_NAME_LENGTH - tail.length)
+	// The name validator refuses half a surrogate pair.
+	val whole = if (cut.lastOrNull()?.isHighSurrogate() == true) cut.dropLast(1) else cut
+	return whole.trimEnd() + tail
 }
 
 private fun CResult<*>.renameFailureReason(): ProjectRenameFailed.Reason? =
