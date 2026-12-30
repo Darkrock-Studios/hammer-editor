@@ -177,8 +177,8 @@ class ProjectsRepository(
 	}
 
 	/**
-	 * Idempotent on [projectId]. When the account already has a project named [projectName] under a
-	 * different id, that project is returned so the client adopts its id.
+	 * Idempotent on [projectId]. Refused with [ProjectNameTaken] when another of the account's
+	 * projects already has [projectName].
 	 *
 	 * [groupId] places a newly created project; an unknown group places it at the top level. An
 	 * existing project is never moved, and the result reports where it actually lives.
@@ -206,9 +206,8 @@ class ProjectsRepository(
 		if (projectId in getDeletedProjects(userId))
 			return SResult.failure(ProjectDeletedException(projectId))
 
-		projectEntityDatasource.findProjectByName(owner, projectName)?.let { sameName ->
-			return SResult.success(existingProjectResult(userId, sameName))
-		}
+		if (projectEntityDatasource.findProjectByName(owner, projectName) != null)
+			return SResult.failure(ProjectNameTaken(projectName))
 
 		projectEntityDatasource.createProject(owner, projectName, projectId)?.let { created ->
 			val group = groupId?.let { projectsDatasource.getGroup(userId, it) }

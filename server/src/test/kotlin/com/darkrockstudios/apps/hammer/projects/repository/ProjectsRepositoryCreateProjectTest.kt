@@ -10,6 +10,7 @@ import com.darkrockstudios.apps.hammer.project.ProjectAccessResult
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectDeletedException
 import com.darkrockstudios.apps.hammer.project.ProjectIdTakenException
+import com.darkrockstudios.apps.hammer.project.ProjectNameTaken
 import com.darkrockstudios.apps.hammer.projects.ProjectGroup
 import com.darkrockstudios.apps.hammer.projects.ProjectsSyncData
 import com.darkrockstudios.apps.hammer.utilities.ServerResult
@@ -117,16 +118,14 @@ class ProjectsRepositoryCreateProjectTest : ProjectsRepositoryBaseTest() {
 	}
 
 	@Test
-	fun `Create Project, same name under another id returns the existing id`() = runTest {
+	fun `Create Project, same name under another id is refused`() = runTest {
 		val existing = ProjectDefinition(projectName, ProjectId("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d"))
 		coEvery { projectEntityDatasource.findProjectByName(OwnerId.unchecked(userId), projectName) } returns existing
 
 		createProjectsRepository().apply {
 			val result = createProject(userId, syncId, projectName, projectId)
 
-			assertTrue(isSuccess(result))
-			assertEquals(existing, result.data.project)
-			assertTrue(result.data.alreadyExisted)
+			assertIs<ProjectNameTaken>((result as ServerResult.Failure).exception)
 			coVerify(exactly = 0) { projectEntityDatasource.createProject(any(), any(), any()) }
 		}
 	}
@@ -177,23 +176,6 @@ class ProjectsRepositoryCreateProjectTest : ProjectsRepositoryBaseTest() {
 
 			assertTrue(isSuccess(result))
 			assertNull(result.data.groupId)
-			coVerify(exactly = 0) { projectsDatasource.setProjectGroup(any(), any(), any()) }
-		}
-	}
-
-	@Test
-	fun `Create Project, adoption reports the existing placement and never moves it`() = runTest {
-		val existing = ProjectDefinition(projectName, ProjectId("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d"))
-		val existingGroup = GroupId("0f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b")
-		coEvery { projectEntityDatasource.findProjectByName(OwnerId.unchecked(userId), projectName) } returns existing
-		coEvery { projectsDatasource.getProjectGroupId(userId, existing.uuid) } returns existingGroup
-
-		createProjectsRepository().apply {
-			val result = createProject(userId, syncId, projectName, projectId, groupId)
-
-			assertTrue(isSuccess(result))
-			assertTrue(result.data.alreadyExisted)
-			assertEquals(existingGroup, result.data.groupId)
 			coVerify(exactly = 0) { projectsDatasource.setProjectGroup(any(), any(), any()) }
 		}
 	}

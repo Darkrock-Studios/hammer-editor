@@ -65,13 +65,18 @@ again.
 - **Created, or already present under that ID:** the ID stands. The create is idempotent, so
   repeating it after a lost response is safe. That includes a project the account co-authors, which
   answers `alreadyExisted = true` with a null `groupId`.
-- **Same name, different ID:** the account already has a live project with that name, so the server
-  answers with that project's ID (`alreadyExisted = true`) and the client adopts it. Adopting an ID
-  clears the project's sync baseline, which described a different server project, except the entity
-  baselines of a project flagged for a full conflict check (see **Dirty Entity**). If another local
-  project already holds that ID (it was renamed away from this name and the rename has not reached
-  the server), the client does not adopt it: the create counts as failed and is retried on a later
-  sync, after the rename lands.
+- **`409` with `project_name_taken`:** another of the account's projects has that name. Account
+  sync renames the local project to the first free `name (n)` and creates it under that name; the
+  sync log says so. Project sync fails and asks for an account sync. Matching by name happens only on
+  the client, before any upload (below), so a name taken here is one this device holds under another
+  name: usually a project renamed elsewhere whose rename has not reached this device yet.
+  A name still held only because this device's own delete or rename of that project failed this
+  session is not sent at all: the create waits for a later sync, once the name is free.
+- **Same name, different ID:** servers from before `project_name_taken` answer a name match with
+  that project's ID (`alreadyExisted = true`). The client adopts it, clearing the project's sync
+  baseline except the entity baselines of a project flagged for a full conflict check (see
+  **Dirty Entity**), unless another local project already holds that ID; then the create counts as
+  failed and is retried on a later sync.
 - **`403` with `not_member`:** another account's project holds the ID and has not been shared with
   this one. The client mints a fresh one and retries once.
 - **`409` with `project_id_taken`:** another account created a project under the ID between the
@@ -170,15 +175,14 @@ sequenceDiagram
 			Server -->> Client: 200 OK (projectId, alreadyExisted)
 			deactivate Server
 			activate Client
-			Note left of Server: projectId differs from the request<br/>when a same-name project is adopted
 			alt Missing parameter or header, malformed projectId, or invalid syncId
 				Server -->> Client: 400 Bad Request
 			else Invalid project name
 				Server -->> Client: 406 Not Acceptable
 			else ID held by a project not shared with this account
 				Server -->> Client: 403 Forbidden (errorCode not_member)
-			else ID tombstoned, or lost to a concurrent create
-				Server -->> Client: 409 Conflict (errorCode project_deleted or project_id_taken)
+			else Name taken, ID tombstoned, or ID lost to a concurrent create
+				Server -->> Client: 409 Conflict (errorCode project_name_taken, project_deleted or project_id_taken)
 			end
 		end
 	end
