@@ -1070,7 +1070,7 @@
         },
         {
             "uniqueId": "com.darkrockstudios:platform-spellcheckerkt",
-            "artifactVersion": "1.6.0",
+            "artifactVersion": "1.6.1",
             "name": "PlatformSpellChecker",
             "description": "A Kotlin Multiplatform library providing spell checking functionality for Android, iOS, and Desktop (JVM and Kotlin/Native on macOS, Linux, and Windows)",
             "website": "https://github.com/Darkrock-Studios/PlatformSpellCheckerKt",
