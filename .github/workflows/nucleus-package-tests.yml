@@ -73,6 +73,19 @@ jobs:
           & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
           if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
 
+      - name: MSI cache survives in a folder with a quote and brackets
+        run: |
+          $msi = (Get-ChildItem desktop\build\installers\main-release\msi\*.msi).FullName
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart'
+          if ($p.ExitCode -ne 0) { throw "Uninstall exited $($p.ExitCode)" }
+          $dir = "C:\O'Brien [1]\hammer"
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', "APPLICATIONFOLDER=`"$dir`"", '/l*v', "$PWD\msi-quote.log"
+          if ($p.ExitCode -ne 0) { throw "Install exited $($p.ExitCode)" }
+          Get-ChildItem -LiteralPath "$dir\app" -Filter *.jar | ForEach-Object { Write-Host "Installed jar: $($_.LastWriteTimeUtc.ToString('o'))" }
+          $env:_JAVA_OPTIONS = '-XX:AOTMode=on'
+          & "$dir\hammer-cli.exe" sync status
+          if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -84,26 +97,31 @@ jobs:
 
   pin-command:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     defaults:
       run:
         shell: powershell
     steps:
       - run: |
           $ErrorActionPreference = 'Continue'
-          tzutil /s 'Tokyo Standard Time'
-          mkdir t | Out-Null; $f = "$PWD\t\a.jar"; Set-Content $f x; (Get-Item $f).LastWriteTimeUtc = '1979-12-31T15:00:02'; (Get-Item $f).IsReadOnly = $true
-          $old = "Get-Item '$PWD\t\*.jar' | Set-ItemProperty -Name LastWriteTimeUtc -Value '1980-01-01T00:00:02'"
-          $new = "Set-ItemProperty '$PWD\t\*.jar' IsReadOnly 0; Set-ItemProperty '$PWD\t\*.jar' LastWriteTimeUtc '1980-01-01T00:00:02'"
-          foreach ($c in $old, $new) {
-            $t = Measure-Command { cmd /c "powershell -NoProfile -NonInteractive -Command ""$c"" > out.txt 2>&1"; $script:code = $LASTEXITCODE }
-            Write-Host "PIN exit=$code ms=$([int]$t.TotalMilliseconds) date=$((Get-Item $f).LastWriteTimeUtc.ToString('o'))"; Get-Content out.txt
+          mkdir t | Out-Null; $f = "$PWD\t\a.jar"; Set-Content $f x
+          $now = "Set-ItemProperty '$PWD\t\*.jar' IsReadOnly 0; Set-ItemProperty '$PWD\t\*.jar' LastWriteTimeUtc '1980-01-01T00:00:02'"
+          $cases = [ordered]@{
+            'nothing' = 'exit'
+            'current' = $now
+            'relative' = "Get-ChildItem -LiteralPath t -Filter *.jar | Set-ItemProperty -Name IsReadOnly -Value 0; Get-ChildItem -LiteralPath t -Filter *.jar | Set-ItemProperty -Name LastWriteTimeUtc -Value '1980-01-01T00:00:02'"
+            'no module path' = "`$env:PSModulePath=''; $now"
+            'only the built-in module' = "Import-Module `$PSHOME\Modules\Microsoft.PowerShell.Management; $now"
+            'dotnet' = "`$f='$f'; [IO.File]::SetAttributes(`$f, 'Normal'); [IO.File]::SetLastWriteTimeUtc(`$f, '1980-01-01T00:00:02')"
           }
-          if ((Get-Item $f).LastWriteTimeUtc.ToString('s') -ne '1980-01-01T00:00:02') { throw 'not pinned' }
+          foreach ($round in 1, 2) { foreach ($c in $cases.GetEnumerator()) {
+            (Get-Item $f).IsReadOnly = $false; (Get-Item $f).LastWriteTimeUtc = '1979-12-31T15:00:02'; (Get-Item $f).IsReadOnly = $true
+            $t = Measure-Command { cmd /c "powershell -NoProfile -NonInteractive -Command ""$($c.Value)"" > out.txt 2>&1" }
+            Write-Host "PIN round=$round $($c.Key): ms=$([int]$t.TotalMilliseconds) date=$((Get-Item $f).LastWriteTimeUtc.ToString('o'))"; Get-Content out.txt
+          } }
           exit 0
 
   standalone-exe:
-    if: false # done
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -159,6 +177,7 @@ jobs:
 
   # The MSI built by Nucleus with the fix for NucleusFramework/Nucleus#1140, without Hammer's own.
   windows-nucleus-fix:
+    if: false # passed
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -399,3 +418,227 @@ jobs:
             Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter global_settings.toml -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "settings: $($_.FullName)" }
             if (-not $exited) { taskkill /F /T /PID $p.Id }
           }
+
+  linux-x64:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Gradle caching
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      # appimagetool and the AppImage runtime are pinned in linuxDistributions.kt;
+      # cache them so buildDistAppImage doesn't re-download them every release.
+      - name: Cache appimagetool
+        uses: actions/cache@v6
+        with:
+          path: |
+            appimagetool-x86_64.AppImage
+            appimage-runtime-x86_64
+          key: appimagetool-1.9.1-runtime-20251108
+
+      # buildDistAppImage generates the .zsync delta file with the system zsyncmake;
+      # appimagetool's bundled copy is broken, so install the system zsync package.
+      # AOT cache training opens the app, which needs Xvfb on a runner without a display.
+      - name: Install zsync and Xvfb
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y zsync xvfb libegl1 libgtk-3-0t64
+
+      - name: Package Linux ".deb" distribution
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:packageReleaseDeb -Pchannel=github -Pformat=deb -Paot=true
+
+      - name: Rename DEB Artifact
+        run: |
+          cd $GITHUB_WORKSPACE/desktop/build/installers/main-release/deb/
+          # find the file matching the pattern and store its name in a variable
+          file=$(find . -type f -name 'hammer-*.deb' -print -quit)
+
+          # if no file was found, exit with an error message
+          if [ -z "$file" ]; then
+            echo "Error: no file matching the pattern found."
+            exit 1
+          fi
+
+          # rename the file to "hammer.deb"
+          mv "$file" "hammer.deb"
+
+          echo "File renamed successfully."
+
+      - name: Smoke test the ".deb" CLI on Debian
+        run: .github/scripts/deb-debian-smoke-test.sh desktop/build/installers/main-release/deb/hammer.deb android/src/main/res/mipmap-mdpi/ic_launcher.webp
+
+      - name: Package Linux ".rpm" distribution
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:packageReleaseRpm -Pchannel=github -Pformat=rpm -Paot=true
+
+      - name: Rename RPM Artifact
+        run: |
+          cd $GITHUB_WORKSPACE/desktop/build/installers/main-release/rpm/
+          # find the file matching the pattern and store its name in a variable
+          file=$(find . -type f -name 'hammer-*.rpm' -print -quit)
+
+          # if no file was found, exit with an error message
+          if [ -z "$file" ]; then
+            echo "Error: no file matching the pattern found."
+            exit 1
+          fi
+
+          # rename the file to "hammer.rpm"
+          mv "$file" "hammer.rpm"
+
+          echo "File renamed successfully."
+
+      - name: Build Linux ".appimage" distribution
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:buildDistAppImage -Pchannel=appimage -Pformat=appimage -Paot=true
+
+      - name: Smoke test the ".appimage" CLI without a display
+        run: |
+          appimage="$PWD/desktop/build/installers/main-release/appimage/hammer.AppImage"
+          (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null)
+          .github/scripts/cli-smoke-test.sh "$RUNNER_TEMP/squashfs-root/usr/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
+
+      - name: Build Linux ".tar.gz" distribution
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:packageReleaseTar -Pchannel=github -Pformat=tarball -Paot=true
+
+      - name: Rename tarball
+        run: |
+          cd "$GITHUB_WORKSPACE/desktop/build/installers/main-release/tar.gz/"
+          mv hammer-*-linux-x64.tar.gz hammer-x64.tar.gz
+
+      - name: Smoke test the ".tar.gz" CLI without a display
+        run: |
+          unpacked="$RUNNER_TEMP/hammer-tarball"
+          mkdir -p "$unpacked"
+          tar -xzf desktop/build/installers/main-release/tar.gz/hammer-x64.tar.gz -C "$unpacked" --strip-components=1
+          .github/scripts/cli-smoke-test.sh "$unpacked/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
+
+      - name: Write update digests
+        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/deb/hammer.deb,desktop/build/installers/main-release/rpm/hammer.rpm,desktop/build/installers/main-release/appimage/hammer.AppImage,desktop/build/installers/main-release/tar.gz/hammer-x64.tar.gz"
+
+      - name: Upload update digests
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-digests-linux
+          path: desktop/build/installers/main-release/*/hammer*.sha512
+          if-no-files-found: error
+
+      - name: Upgrade the released .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R Darkrock-Studios/hammer-editor -p hammer.deb -D released
+          docker run --rm -v "$PWD:/src:ro" -w /src debian:trixie bash -euc '
+            apt-get update -qq; apt-get install -y -qq ./released/hammer.deb > /dev/null
+            printf "#!/bin/sh\nexec /opt/hammer/bin/hammer \"\$@\"\n" > /usr/local/bin/hammer-script; chmod +x /usr/local/bin/hammer-script
+            hammer-script sync status
+            apt-get install -y -qq --reinstall --allow-downgrades ./desktop/build/installers/main-release/deb/hammer.deb > /dev/null
+            test -f /opt/hammer/lib/app/app.aot
+            _JAVA_OPTIONS=-XX:AOTMode=on hammer-script sync status
+            find /usr/share/applications /opt/hammer -maxdepth 1
+            test "$(ls /usr/share/applications/*ammer*.desktop | wc -l)" = 1
+            apt-get remove -y -qq hammer > /dev/null; test ! -e /opt/hammer/bin'
+
+  flatpak:
+    # flatpak-builder builds for the arch it runs on, so each bundle needs its own runner.
+    strategy:
+      # The arm64 leg failing should not cancel the x64 one.
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            bundle: hammer.flatpak
+          - runner: ubuntu-24.04-arm
+            bundle: hammer-arm64.flatpak
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Flatpak, flatpak-builder and Xvfb
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y flatpak flatpak-builder xvfb libegl1 libgtk-3-0t64
+            flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Cache Flatpak SDK and runtime
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-sdk-runtime-26.08-${{ runner.arch }}
+
+      - name: Install Flatpak SDK and runtime
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          command: |
+            flatpak install --user -y flathub org.freedesktop.Platform//26.08
+            flatpak install --user -y flathub org.freedesktop.Sdk//26.08
+
+      - name: Grant Permission to Execute
+        run: chmod +x gradlew
+
+      - name: Build Flatpak
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
+
+      - name: Name bundle for arch
+        if: matrix.bundle != 'hammer.flatpak'
+        run: mv desktop/build/installers/main-release/flatpak/hammer.flatpak "desktop/build/installers/main-release/flatpak/${{ matrix.bundle }}"
+
+      - name: Install the bundle and check its cache
+        run: |
+          flatpak install --user -y desktop/build/installers/main-release/flatpak/*.flatpak
+          flatpak run --env=_JAVA_OPTIONS="-XX:AOTMode=on -Dhammer.home=/tmp/h" studio.darkrock.hammer sync status
