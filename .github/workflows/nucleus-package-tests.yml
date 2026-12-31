@@ -31,8 +31,8 @@ jobs:
       - working-directory: spell
         run: ./gradlew :PlatformSpellChecker:publishKotlinMultiplatformPublicationToMavenLocal :PlatformSpellChecker:publishDesktopPublicationToMavenLocal "-Plibrary.version=1.6.1-SNAPSHOT"
       - run: (Get-Content gradle/libs.versions.toml) -replace '^platform-spellcheckerkt = "1.6.0"', 'platform-spellcheckerkt = "1.6.1-SNAPSHOT"' | Set-Content gradle/libs.versions.toml
-      - name: Build the MSI and EXE
-        run: ./gradlew :desktop:packageReleaseMsi :desktop:packageReleaseExe -Pchannel=github -Pformat=msi -Paot=true
+      - name: Build the MSI
+        run: ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi -Paot=true
 
       - name: Upgrade the released MSI from another time zone
         env:
@@ -79,18 +79,51 @@ jobs:
           & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
           if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
 
-      - name: EXE over the MSI
+      - name: Build the standalone exe twice
         if: always()
         run: |
-          $exe = Get-ChildItem desktop\build\installers\main-release\exe\*.exe | Select-Object -First 1
-          Write-Host $exe.FullName
-          $p = Start-Process $exe.FullName -Wait -PassThru -ArgumentList '/S'
-          Write-Host "exit $($p.ExitCode)"
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like '*hammer*' } | Format-List DisplayName, DisplayVersion, InstallLocation, UninstallString
-          $cli = @(Get-ChildItem "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Recurse -Filter hammer-cli.exe -ErrorAction SilentlyContinue)
+          choco install nsis -y --no-progress | Select-Object -Last 3
+          $exe = 'desktop\build\installers\main-release\exe\hammer.exe'
+          ./gradlew :desktop:packageReleaseStandaloneExe -Pchannel=github -Pformat=exe -Paot=true
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          Copy-Item $exe one.exe
+          ./gradlew :desktop:packageReleaseStandaloneExe -Pchannel=github -Pformat=exe -Paot=true -x generateReleaseAotCache -x createReleaseDistributable
+          if ($LASTEXITCODE -ne 0) { throw 'second build failed' }
+          Copy-Item $exe two.exe
+          Get-Item one.exe, two.exe, desktop\build\installers\main-release\msi\*.msi | Format-Table Name, Length
+
+      - name: Run the standalone exe
+        if: always()
+        timeout-minutes: 10
+        run: |
+          $app = "$env:LOCALAPPDATA\Hammer\standalone\app"
+          function Get-App { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($app) }) }
+          function Start-Timed($file) {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            Start-Process $file
+            while ($t.Elapsed.TotalSeconds -lt 120) {
+              if (Get-App | Where-Object { $_.MainWindowHandle -ne 0 }) { Write-Host "$file window after $($t.ElapsedMilliseconds) ms"; return }
+              Start-Sleep -Milliseconds 20
+            }
+            throw "$file opened no window"
+          }
+          function Stop-App { Get-App | Stop-Process -Force; Start-Sleep 3 }
+          Start-Timed "$PWD\one.exe"; Stop-App
+          1..3 | ForEach-Object { Start-Timed "$PWD\one.exe"; Stop-App }
           $env:_JAVA_OPTIONS = '-XX:AOTMode=on'
-          foreach ($c in $cli) { Write-Host "== $($c.FullName)"; & $c.FullName sync status; Write-Host "exit $LASTEXITCODE" }
+          & "$app\hammer-cli.exe" sync status
+          if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
+          $env:_JAVA_OPTIONS = $null
+
+          $first = Get-Content "$app\build.txt"
+          Start-Timed "$PWD\one.exe"
+          $p = Start-Process "$PWD\two.exe" -PassThru; Start-Sleep 8
+          Write-Host "While running, two.exe shows: $((Get-Process -Id $p.Id).MainWindowTitle)"
+          if ((Get-Content "$app\build.txt") -ne $first) { throw 'The running app was replaced' }
+          Stop-Process -Id $p.Id -Force; Stop-App
+          Start-Timed "$PWD\two.exe"; Stop-App
+          if ((Get-Content "$app\build.txt") -eq $first) { throw 'The update was not unpacked' }
+          Get-ChildItem "$env:LOCALAPPDATA\Hammer\standalone"
 
       - uses: actions/upload-artifact@v7
         if: always()
