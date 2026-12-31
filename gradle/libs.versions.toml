@@ -392,6 +392,7 @@ jetbrains_compose = { id = "org.jetbrains.compose", version.ref = "jetbrains_com
 compose_compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose_report_generator = { id = "dev.shreyaspatil.compose-compiler-report-generator", version.ref = "compose_compiler_report_generator" }
 composeai_preview = { id = "ee.schimke.composeai.preview", version.ref = "composeai_preview" }
+nucleus = { id = "dev.nucleusframework", version.ref = "nucleus" }
 jetbrains_kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "jetbrains_kover" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor_plugin" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
