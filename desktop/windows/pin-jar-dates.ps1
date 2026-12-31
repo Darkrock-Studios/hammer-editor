@@ -25,12 +25,13 @@ $view = Invoke-Sql 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Actio
 $row = Invoke-Com $view 'Fetch' $null
 $installFiles = $row.GetType().InvokeMember('IntegerData', 'GetProperty', $null, $row, @(1))
 
-# The MSI installs read-only files, whose date PowerShell cannot change. The date is the one Nucleus gives the jars
-# before training. Square brackets and braces mean something else to MSI. The path is relative because the install folder
-# may contain quotes or brackets.
-$command = '"[System64Folder]WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command ' +
-	'"Get-ChildItem -LiteralPath app -Filter *.jar | Set-ItemProperty -Name IsReadOnly -Value 0; ' +
-	'Get-ChildItem -LiteralPath app -Filter *.jar | Set-ItemProperty -Name LastWriteTimeUtc -Value ''1980-01-01T00:00:02''"'
+# The MSI installs read-only files, whose date cannot be changed. The date is the one Nucleus gives the jars before
+# training. The path is relative and the calls are .NET's because PowerShell cannot work in a folder with brackets.
+$command = 'foreach ($f in [IO.Directory]::GetFiles(''app'', ''*.jar'')) { ' +
+	'[IO.File]::SetAttributes($f, ''Normal''); [IO.File]::SetLastWriteTimeUtc($f, ''1980-01-01T00:00:02'') }'
+# MSI expands brackets and braces unless they are written as [\x].
+$command = '"[System64Folder]WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "' +
+	($command -replace '[\[\]{}]', '[\$0]') + '"'
 # Run a command from a folder (34), ignore its result (64), during the install (1024), as the installer (2048).
 Invoke-Sql 'INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (?, ?, ?, ?)' `
 	@('PinJarDates', 3170, 'APPLICATIONFOLDER', $command) | Out-Null
