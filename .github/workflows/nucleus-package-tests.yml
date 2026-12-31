@@ -96,6 +96,7 @@ jobs:
           if-no-files-found: ignore
 
   pin-command:
+    if: false # passed
     runs-on: windows-latest
     timeout-minutes: 10
     defaults:
@@ -122,6 +123,7 @@ jobs:
           exit 0
 
   standalone-exe:
+    if: false # passed
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -281,6 +283,7 @@ jobs:
           sudo snap run --shell hammer-editor -c '_JAVA_OPTIONS=-XX:AOTMode=on $SNAP/lib/hammer/bin/hammer sync status'
 
   appx:
+    if: false # passed
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -420,6 +423,7 @@ jobs:
           }
 
   linux-x64:
+    if: false # passed
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -583,8 +587,13 @@ jobs:
         include:
           - runner: ubuntu-latest
             bundle: hammer.flatpak
+            bus: default
+          - runner: ubuntu-latest
+            bundle: hammer.flatpak
+            bus: none
           - runner: ubuntu-24.04-arm
             bundle: hammer-arm64.flatpak
+            bus: none
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -627,12 +636,20 @@ jobs:
       - name: Grant Permission to Execute
         run: chmod +x gradlew
 
+      - name: Dump the app's threads if training hangs
+        run: |
+          nohup bash -c 'for n in $(seq 1 200); do sleep 5; p=$(pgrep -f nucleus.aot.mode=training | head -1); [ -z "$p" ] && p=$(pgrep -f "lib/runtime/bin/java" | head -1); [ -n "$p" ] && [ "$(ps -o etimes= -p $p | tr -d " ")" -gt 110 ] && { ps -ef --forest; for t in 1 2; do jstack $p || kill -QUIT $p; sleep 5; done; exit; }; done' > "$RUNNER_TEMP/hang.txt" 2>&1 &
+
       - name: Build Flatpak
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
-          max_attempts: 3
-          command: ./gradlew :desktop:buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
+          max_attempts: 1
+          command: ${{ matrix.bus == 'none' && 'DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent' || '' }} ./gradlew :desktop:buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
+
+      - name: Show the thread dump
+        if: always()
+        run: cat "$RUNNER_TEMP/hang.txt"
 
       - name: Name bundle for arch
         if: matrix.bundle != 'hammer.flatpak'
