@@ -176,7 +176,8 @@ nucleus {
 			appResourcesRootDir.set(project.layout.buildDirectory.dir("macos-native-libs"))
 
 			windows {
-				menuGroup = "Hammer"
+				// No menuGroup: Nucleus also makes it a folder above the install directory, which would
+				// move upgraded installs and break the CLI scripts pointing at the old path.
 				shortcut = true
 				console = false
 				// Thar be dragons: this is the MSI UpgradeCode every installed copy carries. jpackage

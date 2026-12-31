@@ -48,6 +48,12 @@ jobs:
           Write-Host 'Before:'; $before = @(Get-Hammer); $before | Format-List
           if ($before.Count -ne 1) { throw "Expected one install before the upgrade, found $($before.Count)" }
 
+          # What Settings writes to put the CLI on the PATH: a script holding the absolute path.
+          $shim = "$env:RUNNER_TEMP\hammer.cmd"
+          $oldCli = "$($before[0].InstallLocation)hammer-cli.exe"
+          if (-not (Test-Path $oldCli)) { throw "No $oldCli in the released install" }
+          Set-Content $shim "@echo off`r`n`"$oldCli`" %*"
+
           $msi = Get-ChildItem desktop\build\installers\main-release\msi\*.msi | Select-Object -First 1
           $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $msi.FullName, '/qn', '/norestart', '/l*v', "$PWD\upgrade.log"
           if ($p.ExitCode -ne 0) { throw "Nucleus MSI exited $($p.ExitCode)" }
@@ -58,6 +64,13 @@ jobs:
 
           Get-ChildItem "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Programs" -Directory -Filter '*hammer*' -ErrorAction SilentlyContinue |
             ForEach-Object { Write-Host $_.FullName; Get-ChildItem $_.FullName | Format-Table Name, Length }
+          $after = (Get-ChildItem "$env:ProgramFiles\hammer\hammer.exe" -ErrorAction SilentlyContinue)
+          if (-not $after) { throw 'hammer.exe is no longer in Program Files\hammer' }
+          & cmd /c $shim sync status
+          if ($LASTEXITCODE -ne 0) { throw "The CLI script written for the old install exited $LASTEXITCODE" }
+          $links = @(Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*hammer*.lnk')
+          $links | ForEach-Object { Write-Host "Start menu: $($_.FullName)" }
+          if ($links.Count -ne 1) { throw "Expected one Start menu shortcut, found $($links.Count)" }
           $cli = @(Get-ChildItem "$env:ProgramFiles" -Recurse -Filter hammer-cli.exe -ErrorAction SilentlyContinue)
           if ($cli.Count -ne 1) { throw "Expected one hammer-cli.exe, found $($cli.Count)" }
           & $cli[0].FullName sync status
