@@ -845,6 +845,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Flatpak
+        # Installing Flatpak also installs desktop portals. They do not work on the runner, and the app
+        # hangs on them during AOT cache training, so it gets no session bus.
+        env:
+          DBUS_SESSION_BUS_ADDRESS: unix:path=/nonexistent
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
