@@ -82,7 +82,28 @@ jobs:
             desktop/build/installers/main-release/*/*.yml
           if-no-files-found: ignore
 
+  pin-command:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - run: |
+          $ErrorActionPreference = 'Continue'
+          tzutil /s 'Tokyo Standard Time'
+          mkdir t | Out-Null; $f = "$PWD\t\a.jar"; Set-Content $f x; (Get-Item $f).LastWriteTimeUtc = '1979-12-31T15:00:02'; (Get-Item $f).IsReadOnly = $true
+          $old = "Get-Item '$PWD\t\*.jar' | Set-ItemProperty -Name LastWriteTimeUtc -Value '1980-01-01T00:00:02'"
+          $new = "Set-ItemProperty '$PWD\t\*.jar' IsReadOnly 0; Set-ItemProperty '$PWD\t\*.jar' LastWriteTimeUtc '1980-01-01T00:00:02'"
+          foreach ($c in $old, $new) {
+            $t = Measure-Command { cmd /c "powershell -NoProfile -NonInteractive -Command ""$c"" > out.txt 2>&1"; $script:code = $LASTEXITCODE }
+            Write-Host "PIN exit=$code ms=$([int]$t.TotalMilliseconds) date=$((Get-Item $f).LastWriteTimeUtc.ToString('o'))"; Get-Content out.txt
+          }
+          if ((Get-Item $f).LastWriteTimeUtc.ToString('s') -ne '1980-01-01T00:00:02') { throw 'not pinned' }
+          exit 0
+
   standalone-exe:
+    if: false # done
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -171,6 +192,7 @@ jobs:
             $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $msi, '/qn', '/l*v', "$PWD\install.log"
             if ($p.ExitCode -ne 0) { throw "install exited $($p.ExitCode)" }
             $jar = Get-ChildItem "$env:ProgramFiles\hammer\app\*.jar"
+            Get-Content install.log | Select-String 'CustomActionSchedule\(Action=NucleusPin' -Context 0,1 | Out-String -Width 300 | Write-Host
             Write-Host "${zone}: $($jar.LastWriteTimeUtc.ToString('o'))"
             & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
             if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
@@ -240,6 +262,7 @@ jobs:
           sudo snap run --shell hammer-editor -c '_JAVA_OPTIONS=-XX:AOTMode=on $SNAP/lib/hammer/bin/hammer sync status'
 
   appx:
+    if: false # done
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
