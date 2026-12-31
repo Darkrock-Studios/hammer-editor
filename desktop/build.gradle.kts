@@ -165,11 +165,10 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 	}
 	doLast {
 		check(home.resolve("tour-complete").exists()) { "The app did not finish its AOT training tour; see its output above." }
-		// The console launcher was copied before the cache was added to the app's config.
-		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
-			val config = distributableDir.get().asFile.walk().first { it.name == "hammer.cfg" }
-			config.copyTo(config.resolveSibling("hammer-cli.cfg"), overwrite = true)
-		}
+		// Nucleus adds the cache to the first launcher config it finds; Windows has two.
+		val configs = distributableDir.get().asFile.walk().filter { it.name == "hammer.cfg" || it.name == "hammer-cli.cfg" }.toList()
+		val trained = configs.first { "-XX:AOTCache=" in it.readText() }
+		configs.filter { it != trained }.forEach { trained.copyTo(it, overwrite = true) }
 	}
 }
 
