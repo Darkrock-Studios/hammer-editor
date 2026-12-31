@@ -262,7 +262,6 @@ jobs:
           sudo snap run --shell hammer-editor -c '_JAVA_OPTIONS=-XX:AOTMode=on $SNAP/lib/hammer/bin/hammer sync status'
 
   appx:
-    if: false # done
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -272,7 +271,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21', cache: gradle }
-      - run: ./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix -Paot=true
+      - run: ./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix
       - name: Install it with a throwaway certificate and check
         run: |
           $appx = (Get-ChildItem desktop\build\installers\main-release\appx\*.appx).FullName
@@ -292,10 +291,7 @@ jobs:
           $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\hammer.exe"
           & $alias sync status
           if ($LASTEXITCODE -ne 0) { throw "The hammer alias exited $LASTEXITCODE" }
-          Get-ChildItem "$($pkg.InstallLocation)\app\app\*.jar", "desktop\build\installers\main-release\app\hammer\app\*.jar" | ForEach-Object { Write-Host "$($_.FullName) $($_.LastWriteTimeUtc.ToString('o'))" }
-          $env:_JAVA_OPTIONS = '-XX:AOTMode=on -Xlog:aot*=info,class+path=info'
-          & $alias sync status
-          if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
+          if (Get-ChildItem $pkg.InstallLocation -Recurse -Filter *.aot) { throw 'The package has an AOT cache' }
 
   macos-signed:
     if: false # passed
