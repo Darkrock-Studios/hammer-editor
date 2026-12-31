@@ -70,6 +70,8 @@ FunctionEnd
 Section
 	${If} $Unpacked != "${BUILD}"
 		RMDir /r "${HOME}\unpacking"
+		; Puts the old app back if the last swap was cut short; fails harmlessly when there is an app.
+		Rename "${HOME}\old" "${HOME}\app"
 		RMDir /r "${HOME}\old"
 		; Finds a running app before the long unpacking rather than after it.
 		Call SetOldAppAside
