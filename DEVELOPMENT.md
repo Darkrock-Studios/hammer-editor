@@ -208,7 +208,7 @@ restructuring everything.
 
 ### The desktop AOT cache
 
-`-Paot=true` adds a JDK AOT cache to every desktop package, which makes the app start faster:
+`-Paot=true` adds a JDK AOT cache to a desktop package, which makes the app start faster:
 
 ```
 ./gradlew :desktop:packageReleaseDeb -Paot=true
@@ -218,6 +218,9 @@ The build makes the cache by opening the packaged app and touring the example pr
 so it needs a display, or `Xvfb` installed on Linux. `-Dhammer.home` points that run at an empty directory, away from your projects. The JVM
 ignores the cache if an installer changes a jar's modification time: the app still works, but starts at its
 normal speed.
+
+The Microsoft Store package is built without it: Windows dates the installed files itself, so the JVM would never use
+the cache.
 
 ### The standalone Windows exe
 
