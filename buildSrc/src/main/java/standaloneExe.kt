@@ -12,8 +12,7 @@ fun Project.registerStandaloneExeTask(appVersion: String) {
 		group = "distribution"
 		description = "Builds the standalone Windows hammer.exe. Requires NSIS to be installed."
 
-		dependsOn("createReleaseDistributable")
-		dependsOn(aotCacheTask())
+		dependsOn(releaseAppImage())
 
 		val appImage = layout.buildDirectory.dir("installers/main-release/app/hammer")
 		val output = layout.buildDirectory.file("installers/main-release/exe/hammer.exe")

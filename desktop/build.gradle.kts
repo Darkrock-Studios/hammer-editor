@@ -37,7 +37,7 @@ val developerIdIdentity: String? =
 	}
 val isDeveloperIdRelease: Boolean = developerIdIdentity != null
 
-// Keep JNA classes and the pre-bundled libjnidispatch.jnilib at one version.
+// Keep jna and jna-platform at one version.
 configurations.all {
 	resolutionStrategy {
 		force("net.java.dev.jna:jna:5.19.1")
@@ -150,18 +150,20 @@ val proguardLibraryRules = tasks.register("proguardLibraryRules") {
 	}
 }
 
+// -Paot=true trains the JDK's AOT cache into the app image.
+val shipsAotCache: Boolean = providers.gradleProperty("aot").orNull.toBoolean()
+
 // Training opens the app, so it gets an empty home: it must never touch real projects or settings.
 // The build directory can be too deep for the app's Unix socket.
 val aotTrainingHome = File(System.getProperty("java.io.tmpdir"), "hammer-aot-training")
 tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAotCacheTask>().configureEach {
 	val home = aotTrainingHome
 	val flatpak = packageFormat() == PackageFormat.FLATPAK
-	val jars = fileTree(layout.buildDirectory.dir("installers/main-release/app/hammer/lib/app")) { include("*.jar") }
 	doFirst {
 		home.deleteRecursively()
 		home.mkdirs()
 		// Flatpak dates every installed file 0, and the JVM rejects a cache whose jar has another date.
-		if (flatpak) jars.forEach { it.setLastModified(0) }
+		if (flatpak) distributableDir.get().asFile.walk().filter { it.extension == "jar" }.forEach { it.setLastModified(0) }
 	}
 	doLast {
 		check(home.resolve("tour-complete").exists()) { "The app did not finish its AOT training tour; see its output above." }
@@ -172,7 +174,12 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 	}
 }
 
-if (providers.gradleProperty("aot").orNull.toBoolean()) {
+// Nucleus leaves packages of older versions in the folder, where the release scripts could pick one up.
+tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractElectronBuilderPackageTask>().configureEach {
+	doFirst { destinationDir.get().asFile.deleteRecursively() }
+}
+
+if (shipsAotCache) {
 	tasks.matching { it.name == "packageReleaseMsi" }.configureEach {
 		doLast {
 			val msi = layout.buildDirectory.dir("installers/main-release/msi").get().asFile
@@ -186,7 +193,7 @@ if (providers.gradleProperty("aot").orNull.toBoolean()) {
 
 nucleus {
 	application {
-		// Leaves lastJdk with nothing to do: desktopRuntimeJvm picks the bundled JDK instead.
+		// Overrides the JDK that nucleusOptimization would download.
 		javaHome = packagingJavaHome
 		nucleusOptimization = true
 		mainClass = "com.darkrockstudios.apps.hammer.desktop.MainKt"
@@ -204,7 +211,7 @@ nucleus {
 			appName = "Hammer"
 			packageName = "hammer"
 			aotCache {
-				enabled = providers.gradleProperty("aot").orNull.toBoolean()
+				enabled = shipsAotCache
 				extraTrainingJvmArgs("-Dhammer.home=$aotTrainingHome", "-Duser.home=$aotTrainingHome")
 			}
 			packageVersion = libs.versions.app.get()
@@ -292,7 +299,7 @@ nucleus {
 				if (isDeveloperIdRelease) {
 					signing {
 						sign.set(true)
-						// jpackage prepends "Developer ID Application: " (and "Developer ID Installer: "
+						// Nucleus prepends "Developer ID Application: " (and "Developer ID Installer: "
 						// for the pkg), so only the name after the prefix is given.
 						identity.set(
 							developerIdIdentity!!
@@ -448,19 +455,14 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 }
 // jpackage gives the app one launcher, and a GUI one shows no output in a terminal, so the command
 // line gets a console twin of it. The installers and the MSIX are built from this app image.
-mapOf(
-	"createDistributable" to "main/app",
-	"createReleaseDistributable" to "main-release/app",
-).forEach { (task, directory) ->
-	tasks.matching { it.name == task }.configureEach {
-		doLast {
-			if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
-				val appImage = project.layout.buildDirectory.dir("installers/$directory/hammer").get().asFile
-				addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
-				if (packageFormat() == PackageFormat.MSIX) {
-					// Nucleus has no splash screen setting, so the manifest reads it from the app folder.
-					rootProject.file("msix/Assets/SplashScreen.png").copyTo(appImage.resolve("SplashScreen.png"), overwrite = true)
-				}
+tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractJPackageTask>().configureEach {
+	doLast {
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			val appImage = destinationDir.get().asFile.resolve("hammer")
+			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
+			if (packageFormat() == PackageFormat.MSIX) {
+				// Nucleus has no splash screen setting, so the manifest reads it from the app folder.
+				rootProject.file("msix/Assets/SplashScreen.png").copyTo(appImage.resolve("SplashScreen.png"), overwrite = true)
 			}
 		}
 	}

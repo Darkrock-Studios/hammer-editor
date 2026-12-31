@@ -1,5 +1,6 @@
 # Adds a step to the MSI that sets the installed jar's date to the one its AOT cache was made with.
 # Windows Installer stores dates without a time zone, and the JVM rejects the cache if the date differs.
+# TODO Remove this once Nucleus does it: https://github.com/NucleusFramework/Nucleus/pull/1143
 param([Parameter(Mandatory)][string]$Msi)
 $ErrorActionPreference = 'Stop'
 

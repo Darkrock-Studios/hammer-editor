@@ -99,6 +99,6 @@
 -dontwarn org.slf4j.**
 -dontwarn javax.annotation.**
 -dontwarn dev.nucleusframework.**
-# Only Nucleus's Gradle plugin adds this class, for opt-in partial redraw, which Hammer does not use.
+# Nucleus's Gradle plugin adds this class, for partial redraw.
 -dontwarn androidx.compose.ui.node.TaoLayerTreeAccess
 -dontnote dev.nucleusframework.**

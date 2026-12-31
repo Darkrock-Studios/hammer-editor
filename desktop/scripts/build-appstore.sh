@@ -10,8 +10,6 @@
 #     the login keychain (see plan Phase 2a).
 #   - desktop/embedded.provisionprofile and desktop/runtime.provisionprofile
 #     in place (see plan Phase 2c). Both are gitignored.
-#   - desktop/resources/macos/libjnidispatch.jnilib pre-extracted from JNA
-#     5.18.1 (see plan Phase 1e).
 #
 # Important: builds signed with "3rd Party Mac Developer" certificates only
 # run when installed via TestFlight or the App Store — you cannot launch the
@@ -35,7 +33,7 @@ for f in \
 do
 	if [[ ! -e "$f" ]]; then
 		echo "ERROR: required file missing: $f" >&2
-		echo "       See plan phases 1e / 2c / 3a." >&2
+		echo "       See plan phases 2c / 3a." >&2
 		exit 1
 	fi
 done
@@ -46,7 +44,7 @@ if ! security find-identity -v -p codesigning | grep -q "3rd Party Mac Developer
 	exit 1
 fi
 
-# jpackage signs the .app with the Application cert (above) and the .pkg with
+# Nucleus signs the .app with the Application cert (above) and the .pkg with
 # the Installer cert. The installer cert isn't a codesigning identity, so it
 # doesn't show under `-p codesigning` — check the basic identity list. Missing
 # it fails ~9 minutes into the build at :desktop:packageReleasePkg with the

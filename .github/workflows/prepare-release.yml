@@ -234,7 +234,13 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :buildDistAppImage -Pchannel=appimage -Pformat=appimage -Paot=true
+          command: ./gradlew :desktop:buildDistAppImage -Pchannel=appimage -Pformat=appimage -Paot=true
+
+      - name: Smoke test the ".appimage" CLI without a display
+        run: |
+          appimage="$PWD/desktop/build/installers/main-release/appimage/hammer.AppImage"
+          (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null)
+          .github/scripts/cli-smoke-test.sh "$RUNNER_TEMP/squashfs-root/usr/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
 
       - name: Build Linux ".tar.gz" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -547,7 +553,7 @@ jobs:
         if: env.MAC_DEVELOPER_ID_IDENTITY != ''
         working-directory: desktop/build/installers/main-release
         run: |
-          # jpackage does not sign the DMG container itself, so `spctl -t open` would reject it
+          # Nucleus does not sign the DMG container itself, so `spctl -t open` would reject it
           # for having no signature of its own. The stapled ticket and the signed app inside are
           # what Gatekeeper actually relies on, so those are what is checked.
           xcrun stapler validate dmg/hammer.dmg
@@ -843,7 +849,7 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
+          command: ./gradlew :desktop:buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
 
       - name: Name bundle for arch
         if: matrix.bundle != 'hammer.flatpak'

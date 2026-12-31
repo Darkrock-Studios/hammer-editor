@@ -24,6 +24,10 @@ VIAddVersionKey "CompanyName" "Dark Rock Studios"
 VIAddVersionKey "LegalCopyright" "Dark Rock Studios"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+; The check reads the whole file on every start.
+CRCCheck off
+; A skipped file would leave a broken app that every later start takes for a complete one.
+AllowSkipFiles off
 ShowInstDetails nevershow
 AutoCloseWindow true
 BrandingText " "
@@ -33,27 +37,20 @@ Page instfiles
 Var Unpacked
 Var StartedIn
 
-!macro CheckUnpacked
-	StrCpy $Unpacked ""
-	ClearErrors
-	FileOpen $0 "${HOME}\app\build.txt" r
-	${IfNot} ${Errors}
-		FileRead $0 $Unpacked
-		FileClose $0
-	${EndIf}
-!macroend
-
 Function .onInit
 	System::Call 'kernel32::GetCurrentDirectory(i ${NSIS_MAX_STRLEN}, t .r0)'
 	StrCpy $StartedIn $0
 	; A second start during the first unpacking waits for it. Windows releases the mutex on exit.
 	System::Call 'kernel32::CreateMutex(p 0, i 0, t "HammerStandaloneUnpack") p .r1'
 	System::Call 'kernel32::WaitForSingleObject(p r1, i -1)'
-	!insertmacro CheckUnpacked
+	ClearErrors
+	FileOpen $0 "${HOME}\app\build.txt" r
+	${IfNot} ${Errors}
+		FileRead $0 $Unpacked
+		FileClose $0
+	${EndIf}
 	${If} $Unpacked == "${BUILD}"
 		SetSilent silent
-	${Else}
-		SetSilent normal
 	${EndIf}
 FunctionEnd
 

@@ -28,8 +28,9 @@ fun requireLinux(taskName: String) {
 	}
 }
 
-/** Trains the AOT cache into the app image. Registered only by `-Paot=true`, so this is empty otherwise. */
-internal fun Project.aotCacheTask() = tasks.matching { it.name == "generateReleaseAotCache" }
+/** Builds the release app image, and with `-Paot=true` trains its AOT cache. For `:desktop` only. */
+internal fun Project.releaseAppImage() =
+	tasks.matching { it.name == "createReleaseDistributable" || it.name == "generateReleaseAotCache" }
 
 /**
  * Registers the buildDistSnap task for building Snap packages.
@@ -40,8 +41,7 @@ fun Project.registerBuildDistSnapTask(appVersion: String) {
 		group = "distribution"
 		description = "Builds a Snap package for Linux distribution. Requires snapcraft to be installed."
 
-		dependsOn(":desktop:createReleaseDistributable")
-		dependsOn(aotCacheTask())
+		dependsOn(releaseAppImage())
 
 		doFirst {
 			requireLinux("buildDistSnap")
@@ -73,8 +73,7 @@ fun Project.registerBuildDistAppImageTask() {
 		group = "distribution"
 		description = "Builds an AppImage for Linux distribution. Requires wget to download appimagetool."
 
-		dependsOn(":desktop:createReleaseDistributable")
-		dependsOn(aotCacheTask())
+		dependsOn(releaseAppImage())
 
 		doFirst {
 			requireLinux("buildDistAppImage")
@@ -220,8 +219,7 @@ fun Project.registerBuildDistFlatpakTask() {
 		description =
 			"Builds a Flatpak package for Linux distribution. Requires flatpak and flatpak-builder to be installed."
 
-		dependsOn(":desktop:createReleaseDistributable")
-		dependsOn(aotCacheTask())
+		dependsOn(releaseAppImage())
 
 		doFirst {
 			requireLinux("buildDistFlatpak")
