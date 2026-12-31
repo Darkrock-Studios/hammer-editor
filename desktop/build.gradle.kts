@@ -445,14 +445,13 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 mapOf(
 	"createDistributable" to "main/app",
 	"createReleaseDistributable" to "main-release/app",
-	"createReleaseSandboxedDistributable" to "main-release/app-sandboxed",
 ).forEach { (task, directory) ->
 	tasks.matching { it.name == task }.configureEach {
 		doLast {
 			if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
 				val appImage = project.layout.buildDirectory.dir("installers/$directory/hammer").get().asFile
 				addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
-				if (name == "createReleaseSandboxedDistributable") {
+				if (packageFormat() == PackageFormat.MSIX) {
 					// Nucleus has no splash screen setting, so the manifest reads it from the app folder.
 					rootProject.file("msix/Assets/SplashScreen.png").copyTo(appImage.resolve("SplashScreen.png"), overwrite = true)
 				}
