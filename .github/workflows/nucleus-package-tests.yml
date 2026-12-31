@@ -73,8 +73,26 @@ jobs:
           & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
           if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
 
-      - name: Build the standalone exe twice
+      - uses: actions/upload-artifact@v7
         if: always()
+        with:
+          name: windows
+          path: |
+            *.log
+            desktop/build/installers/main-release/*/*.yml
+          if-no-files-found: ignore
+
+  standalone-exe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - name: Build the standalone exe twice
         run: |
           choco install nsis -y --no-progress | Select-Object -Last 3
           $exe = 'desktop\build\installers\main-release\exe\hammer.exe'
@@ -84,10 +102,9 @@ jobs:
           ./gradlew :desktop:packageReleaseStandaloneExe -Pchannel=github -Pformat=exe -Paot=true -x generateReleaseAotCache -x createReleaseDistributable
           if ($LASTEXITCODE -ne 0) { throw 'second build failed' }
           Copy-Item $exe two.exe
-          Get-Item one.exe, two.exe, desktop\build\installers\main-release\msi\*.msi | Format-Table Name, Length
+          Get-Item one.exe, two.exe | Format-Table Name, Length
 
       - name: Run the standalone exe
-        if: always()
         timeout-minutes: 10
         run: |
           $app = "$env:LOCALAPPDATA\Hammer\standalone\app"
@@ -118,15 +135,6 @@ jobs:
           Start-Timed "$PWD\two.exe"; Stop-App
           if ((Get-Content "$app\build.txt") -eq $first) { throw 'The update was not unpacked' }
           Get-ChildItem "$env:LOCALAPPDATA\Hammer\standalone"
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: windows
-          path: |
-            *.log
-            desktop/build/installers/main-release/*/*.yml
-          if-no-files-found: ignore
 
   # The MSI built by Nucleus with the fix for NucleusFramework/Nucleus#1140, without Hammer's own.
   windows-nucleus-fix:
@@ -166,6 +174,11 @@ jobs:
             Write-Host "${zone}: $($jar.LastWriteTimeUtc.ToString('o'))"
             & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
             if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
+            # Control: the date an MSI leaves without the fix must make the JVM refuse the cache.
+            $jar.LastWriteTimeUtc = [datetime]'1979-12-31T15:00:02'
+            & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
+            Write-Host "Control with the date shifted: exit $LASTEXITCODE"
+            if ($LASTEXITCODE -eq 0) { throw 'The shifted date was accepted' }
             $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/x', $msi, '/qn'
             if ($p.ExitCode -ne 0) { throw "uninstall exited $($p.ExitCode)" }
             if (Test-Path "$env:ProgramFiles\hammer\app") { throw 'Uninstalling left files' }
