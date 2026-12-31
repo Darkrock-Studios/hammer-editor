@@ -206,6 +206,20 @@ physically present in a store binary even when unreachable. If a store ever obje
 presence rather than behaviour, promote that one case to a real source set rather than
 restructuring everything.
 
+### The desktop AOT cache
+
+`-Paot=true` adds a JDK AOT cache to the `packageRelease*` installers, the AppImage and the tarball, which makes the
+app start faster. The Snap, Flatpak and MSIX tasks ignore it, and it is not yet set up for signed macOS builds:
+
+```
+./gradlew :desktop:packageReleaseDeb -Paot=true
+```
+
+The build makes the cache by opening the packaged app and touring the example project for about 30 seconds,
+so it needs a display, or `Xvfb` installed on Linux. `-Dhammer.home` points that run at an empty directory, away from your projects. The JVM
+ignores the cache if an installer changes a jar's modification time: the app still works, but starts at its
+normal speed.
+
 ### The F-Droid build flag
 
 Predates the channel constant and is still the switch for the two things that must happen

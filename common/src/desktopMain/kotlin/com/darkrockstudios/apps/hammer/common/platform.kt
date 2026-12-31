@@ -18,12 +18,20 @@ private val AUTHOR = "DarkrockStudios"
 
 actual fun getHomeDirectory(): String = System.getProperty("user.home")
 
-actual fun getCacheDirectory(): String = File(appDirs.getUserCacheDir(configDir(), DATA_VERSION, AUTHOR)).absolutePath
+/**
+ * Keeps all of Hammer's data under one directory, for runs that must not touch the user's own.
+ * `user.home` alone does not: XDG variables and the Windows shell folders override it.
+ */
+private fun hammerHome(): File? = System.getProperty("hammer.home")?.let(::File)
+
+actual fun getCacheDirectory(): String =
+	(hammerHome()?.resolve("cache/${configDir()}") ?: File(appDirs.getUserCacheDir(configDir(), DATA_VERSION, AUTHOR))).absolutePath
 
 private val IMAGE_CACHE_DIR = "images"
 actual fun getImageCacheDirectory(): String = File(getCacheDirectory(), IMAGE_CACHE_DIR).absolutePath
 
-actual fun getDefaultRootDocumentDirectory(): String = getDocumentsDirectory().absolutePath
+actual fun getDefaultRootDocumentDirectory(): String =
+	(hammerHome()?.resolve("Documents") ?: getDocumentsDirectory()).absolutePath
 
 private val CONFIG_DIR = "hammer"
 private fun configDir(): String {
@@ -35,7 +43,8 @@ private fun configDir(): String {
 }
 
 actual fun getConfigDirectory(): String =
-	File(appDirs.getUserConfigDir(configDir(), CONFIG_DATA_VERSION.toString(), AUTHOR)).absolutePath
+	(hammerHome()?.resolve("config/${configDir()}")
+		?: File(appDirs.getUserConfigDir(configDir(), CONFIG_DATA_VERSION.toString(), AUTHOR))).absolutePath
 
 actual fun getLogDirectory(): String? = File(getConfigDirectory(), "logs").absolutePath
 

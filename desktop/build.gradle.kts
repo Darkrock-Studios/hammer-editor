@@ -113,7 +113,7 @@ val packagingJavaHome: String = run {
 	launcher.metadata.installationPath.asFile.absolutePath
 }
 
-// Temurin 25 ships no jmods (JEP 493), and such a JDK cannot link jdk.jlink, or jdk.jpackage on top of it.
+// Temurin 25+ ships no jmods (JEP 493), and such a JDK cannot link jdk.jlink, or jdk.jpackage on top of it.
 val runtimeModules: List<String> = providers.exec {
 	commandLine(File(packagingJavaHome, "bin/java").absolutePath, "--list-modules")
 }.standardOutput.asText.get().lines()
@@ -149,9 +149,22 @@ val proguardLibraryRules = tasks.register("proguardLibraryRules") {
 	}
 }
 
+// Training opens the app, so it gets an empty home: it must never touch real projects or settings.
+// The build directory can be too deep for the app's Unix socket.
+val aotTrainingHome = File(System.getProperty("java.io.tmpdir"), "hammer-aot-training")
+tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAotCacheTask>().configureEach {
+	val home = aotTrainingHome
+	doFirst {
+		home.deleteRecursively()
+		home.mkdirs()
+	}
+}
+
 nucleus {
 	application {
+		// Leaves lastJdk with nothing to do: desktopRuntimeJvm picks the bundled JDK instead.
 		javaHome = packagingJavaHome
+		nucleusOptimization = true
 		mainClass = "com.darkrockstudios.apps.hammer.desktop.MainKt"
 		nativeDistributions {
 			targetFormats(
@@ -165,6 +178,10 @@ nucleus {
 			modules = ArrayList(runtimeModules)
 			appName = "Hammer"
 			packageName = "hammer"
+			aotCache {
+				enabled = providers.gradleProperty("aot").orNull.toBoolean()
+				extraTrainingJvmArgs("-Dhammer.home=$aotTrainingHome", "-Duser.home=$aotTrainingHome")
+			}
 			packageVersion = libs.versions.app.get()
 			description = "A simple tool for building stories."
 			homepage = "https://github.com/Darkrock-Studios/hammer-editor"
@@ -263,6 +280,8 @@ nucleus {
 		jvmArgs("-Dcompose.application.configure.swing.globals=false")
 		// JNA, Skiko, and Nucleus load natives; JDK 24+ warns on every restricted call otherwise.
 		jvmArgs("--enable-native-access=ALL-UNNAMED")
+		// JVM warnings default to stdout, where a rejected AOT cache would corrupt the CLI's JSON.
+		jvmArgs("-Xlog:disable", "-Xlog:all=warning:stderr")
 		if (isAppStoreRelease) {
 			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
 			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
@@ -385,7 +404,7 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 		logger.lifecycle("Compiled ${outFile.name}")
 	}
 }
-// Compose does not rerun these when javaHome moves to another JDK of the same version, so an
+// Nucleus does not rerun these when javaHome moves to another JDK of the same version, so an
 // existing build would keep bundling the old runtime.
 tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
 	inputs.property("packagingJavaHome", packagingJavaHome)

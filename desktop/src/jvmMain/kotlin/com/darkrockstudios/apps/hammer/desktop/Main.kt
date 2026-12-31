@@ -303,6 +303,13 @@ fun main(args: Array<String>) {
 
 		setSingletonImageLoaderFactory { imageLoader }
 
+		if (isAotTraining) {
+			LaunchedEffect(Unit) {
+				exerciseForAotTraining(applicationState)
+				exitApplication()
+			}
+		}
+
 		LaunchedEffect(quickShortcuts) {
 			quickShortcuts.projectClicks.collect { def -> applicationState.requestOpen(def) }
 		}

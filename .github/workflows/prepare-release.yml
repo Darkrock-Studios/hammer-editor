@@ -209,7 +209,7 @@ jobs:
         run: |
           cd $GITHUB_WORKSPACE/desktop/build/installers/main-release/deb/
           # find the file matching the pattern and store its name in a variable
-          file=$(find . -type f -name 'hammer_*.deb' -print -quit)
+          file=$(find . -type f -name 'hammer-*.deb' -print -quit)
 
           # if no file was found, exit with an error message
           if [ -z "$file" ]; then
@@ -218,12 +218,9 @@ jobs:
           fi
 
           # rename the file to "hammer.deb"
-          mv "$file" "${file/hammer_*/hammer}.deb"
+          mv "$file" "hammer.deb"
 
           echo "File renamed successfully."
-
-      - name: Make DEB installable on Debian
-        run: .github/scripts/deb-make-portable.sh desktop/build/installers/main-release/deb/hammer.deb
 
       - name: Smoke test the ".deb" CLI on Debian
         run: .github/scripts/deb-debian-smoke-test.sh desktop/build/installers/main-release/deb/hammer.deb android/src/main/res/mipmap-mdpi/ic_launcher.webp
@@ -342,16 +339,12 @@ jobs:
       - name: Rename DEB Artifact
         run: |
           cd $GITHUB_WORKSPACE/desktop/build/installers/main-release/deb/
-          file=$(find . -type f -name 'hammer_*_arm64.deb' -print -quit)
+          file=$(find . -type f -name 'hammer-*-arm64.deb' -print -quit)
           if [ -z "$file" ]; then
-            echo "Error: no hammer_*_arm64.deb found."
+            echo "Error: no hammer-*-arm64.deb found."
             exit 1
           fi
           mv "$file" "hammer-arm64.deb"
-
-      # Raspberry Pi OS is Debian, often without a desktop; see the script for what jpackage gets wrong there.
-      - name: Make DEB installable on Debian
-        run: .github/scripts/deb-make-portable.sh desktop/build/installers/main-release/deb/hammer-arm64.deb
 
       # A Pi used as a writing device may have no display server at all; the CLI must still run.
       - name: Smoke test the ".deb" CLI without a display

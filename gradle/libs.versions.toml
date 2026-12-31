@@ -6,10 +6,9 @@ data_version = "1.0"
 # Kotlin
 flatlaf = "3.8"
 jvm = "21"
-# The JDK bundled into desktop packages; its AOT cache needs 25+.
-desktopRuntimeJvm = "25"
-# Runs jpackage on Linux: older launchers crash reading a long classpath (JDK-8380085).
-linuxJpackageJvm = "27"
+# The JDK bundled into desktop packages. Its AOT cache needs 25+, and Linux launchers from
+# before 27 crash reading a long classpath (JDK-8380085).
+desktopRuntimeJvm = "27"
 kache = "2.1.1"
 kotlin = "2.4.21"
 serialization = "1.13.0"

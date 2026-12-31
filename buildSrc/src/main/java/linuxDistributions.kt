@@ -28,6 +28,9 @@ fun requireLinux(taskName: String) {
 	}
 }
 
+/** Trains the AOT cache into the app image. Registered only by `-Paot=true`, so this is empty otherwise. */
+private fun Project.aotCacheTask() = tasks.matching { it.name == "generateReleaseAotCache" }
+
 /**
  * Registers the buildDistSnap task for building Snap packages.
  * Requires snapcraft to be installed on Linux.
@@ -68,6 +71,7 @@ fun Project.registerBuildDistAppImageTask() {
 		description = "Builds an AppImage for Linux distribution. Requires wget to download appimagetool."
 
 		dependsOn(":desktop:createReleaseDistributable")
+		dependsOn(aotCacheTask())
 
 		doFirst {
 			requireLinux("buildDistAppImage")
@@ -121,7 +125,8 @@ fun Project.registerBuildDistAppImageTask() {
 
 			// Copy the application
 			providers.exec {
-				commandLine("cp", "-r", "${appSourceDir.absolutePath}/.", usrDir.absolutePath)
+				// -a keeps the jar's modification time, which the AOT cache is checked against.
+				commandLine("cp", "-a", "${appSourceDir.absolutePath}/.", usrDir.absolutePath)
 			}.result.get()
 
 			// Create desktop file
@@ -224,6 +229,7 @@ fun Project.registerBuildDistTarballTask() {
 		description = "Builds a .tar.gz of the Linux app image for the current arch."
 
 		dependsOn(":desktop:createReleaseDistributable")
+		dependsOn(aotCacheTask())
 
 		doFirst {
 			requireLinux("buildDistTarball")
