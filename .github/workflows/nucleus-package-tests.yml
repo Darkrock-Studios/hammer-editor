@@ -1,0 +1,145 @@
+name: Nucleus package tests
+
+# Temporary: builds the packages this machine cannot, and checks they install, upgrade and keep
+# their AOT cache. Delete before merging.
+on:
+  push:
+    branches: [ "work/nucleus-packaging-aot" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nucleus-package-tests
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+
+      - name: Build the MSI and EXE
+        run: ./gradlew :desktop:packageReleaseMsi :desktop:packageReleaseExe -Pchannel=github -Pformat=msi -Paot=true
+
+      - name: Upgrade the released MSI from another time zone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Get-Hammer {
+            Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+              Where-Object { $_.DisplayName -like '*hammer*' } |
+              Select-Object DisplayName, DisplayVersion, InstallLocation, PSChildName
+          }
+          function Install-Msi($path) {
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $path, '/qn', '/norestart', '/l*v', "$PWD\msi-$((Get-Date).Ticks).log"
+            if ($p.ExitCode -ne 0) { throw "$path exited $($p.ExitCode)" }
+          }
+          $built = Get-ChildItem desktop\build\installers\main-release\app\hammer\app\*.jar
+          Write-Host "Built jar: $($built.LastWriteTimeUtc.ToString('o'))"
+          gh release download -R Darkrock-Studios/hammer-editor -p hammer.msi -D released
+          Install-Msi "$PWD\released\hammer.msi"
+          $before = @(Get-Hammer); $before | Format-List
+          $shim = "$env:RUNNER_TEMP\hammer.cmd"
+          $oldCli = "$($before[0].InstallLocation)hammer-cli.exe"
+          if (-not (Test-Path $oldCli)) { throw "No $oldCli in the released install" }
+          Set-Content $shim "@echo off`r`n`"$oldCli`" %*"
+
+          tzutil /s 'Tokyo Standard Time'
+          Install-Msi (Get-ChildItem desktop\build\installers\main-release\msi\*.msi).FullName
+          $after = @(Get-Hammer); $after | Format-List
+          if ($after.Count -ne 1) { throw "Expected one install, found $($after.Count)" }
+          if ($after[0].PSChildName -eq $before[0].PSChildName) { throw 'The product code did not change' }
+          & cmd /c $shim sync status
+          if ($LASTEXITCODE -ne 0) { throw "The CLI script written for the old install exited $LASTEXITCODE" }
+          $links = @(Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*hammer*.lnk')
+          $links | ForEach-Object { Write-Host "Start menu: $($_.FullName)" }
+          if ($links.Count -ne 1) { throw "Expected one Start menu shortcut, found $($links.Count)" }
+
+      - name: MSI cache survives
+        run: |
+          $jar = Get-ChildItem "$env:ProgramFiles\hammer\app\*.jar"
+          Write-Host "Installed jar: $($jar.LastWriteTimeUtc.ToString('o'))"
+          Get-Content "$env:ProgramFiles\hammer\app\hammer-cli.cfg"
+          $env:_JAVA_OPTIONS = '-XX:AOTMode=on'
+          & "$env:ProgramFiles\hammer\hammer-cli.exe" sync status
+          if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
+
+      - name: EXE over the MSI
+        if: always()
+        run: |
+          $exe = Get-ChildItem desktop\build\installers\main-release\exe\*.exe | Select-Object -First 1
+          Write-Host $exe.FullName
+          $p = Start-Process $exe.FullName -Wait -PassThru -ArgumentList '/S'
+          Write-Host "exit $($p.ExitCode)"
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like '*hammer*' } | Format-List DisplayName, DisplayVersion, InstallLocation, UninstallString
+          $cli = @(Get-ChildItem "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Recurse -Filter hammer-cli.exe -ErrorAction SilentlyContinue)
+          $env:_JAVA_OPTIONS = '-XX:AOTMode=on'
+          foreach ($c in $cli) { Write-Host "== $($c.FullName)"; & $c.FullName sync status; Write-Host "exit $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows
+          path: |
+            *.log
+            desktop/build/installers/main-release/*/*.yml
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: ./gradlew :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg -Paot=true
+      - name: Install from the DMG and check
+        run: |
+          mount="$(mktemp -d)"
+          PAGER=cat hdiutil attach desktop/build/installers/main-release/dmg/*.dmg -mountpoint "$mount" -nobrowse -readonly <<< "Y"
+          ditto "$mount"/*.app "$RUNNER_TEMP/Hammer.app"
+          hdiutil detach "$mount" -force
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/Hammer.app" || echo "signature problem"
+          .github/scripts/cli-smoke-test.sh "$RUNNER_TEMP/Hammer.app/Contents/MacOS/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: sudo apt-get update && sudo apt-get install -y jq unzip xvfb
+      - run: ./gradlew :desktop:packageReleaseDeb :desktop:packageReleaseTar -Pchannel=github -Pformat=deb -Paot=true
+      - run: |
+          cp desktop/build/installers/main-release/deb/hammer-*-arm64.deb hammer.deb
+          .github/scripts/deb-debian-smoke-test.sh hammer.deb android/src/main/res/mipmap-mdpi/ic_launcher.webp
+          mkdir t && tar -xzf desktop/build/installers/main-release/tar.gz/hammer-*-linux-arm64.tar.gz -C t --strip-components=1
+          .github/scripts/cli-smoke-test.sh t/bin/hammer android/src/main/res/mipmap-mdpi/ic_launcher.webp
+
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: ./gradlew :desktop:generateReleaseAotCache -Pchannel=snap -Pformat=snap -Paot=true
+      - uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+        id: build-snap
+      - run: |
+          sudo snap install --dangerous "${{ steps.build-snap.outputs.snap }}"
+          snap connections hammer-editor
+          hammer-editor sync status
+          sudo snap run --shell hammer-editor -c '_JAVA_OPTIONS=-XX:AOTMode=on $SNAP/lib/hammer/bin/hammer sync status'
