@@ -54,21 +54,26 @@ Function .onInit
 	${EndIf}
 FunctionEnd
 
+; Windows refuses to rename the folder of a running program.
+Function SetOldAppAside
+	${If} ${FileExists} "${HOME}\app\*.*"
+		ClearErrors
+		Rename "${HOME}\app" "${HOME}\old"
+		${If} ${Errors}
+			MessageBox MB_OK|MB_ICONEXCLAMATION "Another version of Hammer is running. Close it, then open this one again."
+			SetErrorLevel 1
+			Quit
+		${EndIf}
+	${EndIf}
+FunctionEnd
+
 Section
 	${If} $Unpacked != "${BUILD}"
 		RMDir /r "${HOME}\unpacking"
 		RMDir /r "${HOME}\old"
-		${If} ${FileExists} "${HOME}\app\*.*"
-			; Windows refuses to rename the folder of a running program.
-			ClearErrors
-			Rename "${HOME}\app" "${HOME}\old"
-			${If} ${Errors}
-				MessageBox MB_OK|MB_ICONEXCLAMATION "Another version of Hammer is running. Close it, then open this one again."
-				SetErrorLevel 1
-				Quit
-			${EndIf}
-			RMDir /r "${HOME}\old"
-		${EndIf}
+		; Finds a running app before the long unpacking rather than after it.
+		Call SetOldAppAside
+		Rename "${HOME}\old" "${HOME}\app"
 
 		ClearErrors
 		SetOutPath "${HOME}\unpacking"
@@ -77,12 +82,20 @@ Section
 		FileWrite $0 "${BUILD}"
 		FileClose $0
 		SetOutPath $StartedIn
-		Rename "${HOME}\unpacking" "${HOME}\app"
+		${IfNot} ${Errors}
+			Call SetOldAppAside
+			Rename "${HOME}\unpacking" "${HOME}\app"
+		${Else}
+			; Reading the error flag cleared it.
+			SetErrors
+		${EndIf}
 		${If} ${Errors}
+			Rename "${HOME}\old" "${HOME}\app"
 			MessageBox MB_OK|MB_ICONSTOP "Hammer could not be unpacked to ${HOME}. Check that the disk has space, then try again."
 			SetErrorLevel 1
 			Quit
 		${EndIf}
+		RMDir /r "${HOME}\old"
 	${EndIf}
 
 	${GetParameters} $0

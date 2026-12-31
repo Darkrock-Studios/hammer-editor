@@ -166,7 +166,7 @@ Every build is stamped with the distribution vehicle it was produced for, via
 `-Pchannel=<token>`:
 
 ```
-./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store
+./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix
 ```
 
 Omitting it produces a `dev` build. An unknown token fails the build rather than
