@@ -31,7 +31,7 @@ plugs:
 
 apps:
     hammer-editor:
-        command: bin/hammer
+        command: lib/hammer/bin/hammer
         extensions: [ gnome ]
         environment:
             # JNA asks for libhunspell-1.7.so; only the versioned .so.0 is staged, which
@@ -54,50 +54,13 @@ apps:
             - hunspell-dictionaries
 
 parts:
+    # Built before snapcraft runs, with
+    # ./gradlew :desktop:generateReleaseAotCache -Pchannel=snap -Pformat=snap -Paot=true
     hammer:
-        plugin: nil
-        source: .
-        build-packages:
-            - wget
-        override-build: |
-            set -euo pipefail
-
-            # A full JDK, not a JRE: the build resolves its toolchain to this
-            # JVM and jpackage bundles it into lib/runtime/, so jlink and
-            # jpackage have to be present.
-            echo "Downloading Temurin JDK..."
-            wget https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12%2B8/OpenJDK21U-jdk_x64_linux_hotspot_21.0.12_8.tar.gz -O jdk.tar.gz
-            echo "e4446ff06a276155697597cc0f1b15da004ff083f4964a35271ecee567177370  jdk.tar.gz" | sha256sum -c -
-            tar -xzf jdk.tar.gz
-            export JAVA_HOME=$PWD/jdk-21.0.12+8
-            export PATH=$JAVA_HOME/bin:$PATH
-
-            # Fail fast if the extract didn't produce a usable toolchain.
-            test -x "$JAVA_HOME/bin/java"
-            test -x "$JAVA_HOME/bin/jlink"
-            test -x "$JAVA_HOME/bin/jpackage"
-
-            echo "Building with JDK (JAVA_HOME=$JAVA_HOME)"
-            java -version
-
-            chmod +x ./gradlew
-            ./gradlew :desktop:jvmJar -Pchannel=snap -Pformat=snap --no-daemon
-            ./gradlew :desktop:createDistributable -Pchannel=snap -Pformat=snap -x desktopTest --no-daemon
-
-            # The installers/ path comes from outputBaseDir in
-            # desktop/build.gradle.kts; the app tree carries its own JVM at
-            # lib/runtime/, which the launcher below points JAVA_HOME at.
-            mkdir -p $CRAFT_PART_INSTALL/lib
-            cp -r desktop/build/installers/main/app/hammer $CRAFT_PART_INSTALL/lib/hammer
-
-            mkdir -p $CRAFT_PART_INSTALL/bin
-            cat > $CRAFT_PART_INSTALL/bin/hammer << 'EOF'
-            #!/bin/bash
-            export JAVA_HOME=$SNAP/lib/hammer/lib/runtime
-            export PATH=$JAVA_HOME/bin:$PATH
-            exec $SNAP/lib/hammer/bin/hammer "$@"
-            EOF
-            chmod +x $CRAFT_PART_INSTALL/bin/hammer
+        plugin: dump
+        source: desktop/build/installers/main-release/app
+        organize:
+            hammer: lib/hammer
 
     hunspell:
         plugin: nil

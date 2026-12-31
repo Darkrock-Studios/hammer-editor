@@ -72,7 +72,7 @@ jobs:
           timeout_minutes: 30
           max_attempts: 3
           shell: pwsh
-          command: ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi
+          command: ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi -Paot=true
 
       - name: Rename MSI Artifact
         shell: cmd
@@ -189,21 +189,22 @@ jobs:
 
       # buildDistAppImage generates the .zsync delta file with the system zsyncmake;
       # appimagetool's bundled copy is broken, so install the system zsync package.
-      - name: Install zsync
+      # AOT cache training opens the app, which needs Xvfb on a runner without a display.
+      - name: Install zsync and Xvfb
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 10
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y zsync
+            sudo apt-get install -y zsync xvfb
 
       - name: Package Linux ".deb" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :desktop:packageReleaseDeb -Pchannel=github -Pformat=deb
+          command: ./gradlew :desktop:packageReleaseDeb -Pchannel=github -Pformat=deb -Paot=true
 
       - name: Rename DEB Artifact
         run: |
@@ -230,7 +231,7 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :desktop:packageReleaseRpm -Pchannel=github -Pformat=rpm
+          command: ./gradlew :desktop:packageReleaseRpm -Pchannel=github -Pformat=rpm -Paot=true
 
       - name: Rename RPM Artifact
         run: |
@@ -254,24 +255,29 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew buildDistAppImage -Pchannel=appimage -Pformat=appimage
+          command: ./gradlew :buildDistAppImage -Pchannel=appimage -Pformat=appimage -Paot=true
 
       - name: Build Linux ".tar.gz" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew buildDistTarball -Pchannel=github -Pformat=tarball
+          command: ./gradlew :desktop:packageReleaseTar -Pchannel=github -Pformat=tarball -Paot=true
+
+      - name: Rename tarball
+        run: |
+          cd "$GITHUB_WORKSPACE/desktop/build/installers/main-release/tar.gz/"
+          mv hammer-*-linux-x64.tar.gz hammer-x64.tar.gz
 
       - name: Smoke test the ".tar.gz" CLI without a display
         run: |
           unpacked="$RUNNER_TEMP/hammer-tarball"
           mkdir -p "$unpacked"
-          tar -xzf desktop/build/installers/main-release/tarball/hammer-x64.tar.gz -C "$unpacked"
-          .github/scripts/cli-smoke-test.sh "$unpacked/hammer/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
+          tar -xzf desktop/build/installers/main-release/tar.gz/hammer-x64.tar.gz -C "$unpacked" --strip-components=1
+          .github/scripts/cli-smoke-test.sh "$unpacked/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
 
       - name: Write update digests
-        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/deb/hammer.deb,desktop/build/installers/main-release/rpm/hammer.rpm,desktop/build/installers/main-release/appimage/hammer.AppImage,desktop/build/installers/main-release/tarball/hammer-x64.tar.gz"
+        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/deb/hammer.deb,desktop/build/installers/main-release/rpm/hammer.rpm,desktop/build/installers/main-release/appimage/hammer.AppImage,desktop/build/installers/main-release/tar.gz/hammer-x64.tar.gz"
 
       - name: Upload update digests
         uses: actions/upload-artifact@v7
@@ -289,7 +295,7 @@ jobs:
           prerelease: true
           artifactErrorsFailBuild: true
           allowUpdates: true
-          artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/deb/hammer.deb,${{ github.workspace }}/desktop/build/installers/main-release/rpm/hammer.rpm,${{ github.workspace }}/desktop/build/installers/main-release/appimage/hammer.AppImage,${{ github.workspace }}/desktop/build/installers/main-release/appimage/hammer.AppImage.zsync,${{ github.workspace }}/desktop/build/installers/main-release/tarball/hammer-x64.tar.gz"
+          artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/deb/hammer.deb,${{ github.workspace }}/desktop/build/installers/main-release/rpm/hammer.rpm,${{ github.workspace }}/desktop/build/installers/main-release/appimage/hammer.AppImage,${{ github.workspace }}/desktop/build/installers/main-release/appimage/hammer.AppImage.zsync,${{ github.workspace }}/desktop/build/installers/main-release/tar.gz/hammer-x64.tar.gz"
 
   # Raspberry Pi and other aarch64 boards. jpackage and the bundled JRE and Skiko all follow the
   # build machine, so this needs a native arm64 runner rather than a cross build.
@@ -318,7 +324,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-gradle-
 
-      # jpackage's .deb step shells out to fakeroot, and the smoke tests use jq and unzip; the arm64
+      # The smoke tests use jq and unzip, and AOT cache training opens the app in Xvfb; the arm64
       # runner image may not carry them.
       - name: Install packaging and smoke test tools
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -327,14 +333,14 @@ jobs:
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y fakeroot jq unzip
+            sudo apt-get install -y jq unzip xvfb
 
       - name: Package Linux arm64 ".deb" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :desktop:packageReleaseDeb -Pchannel=github -Pformat=deb
+          command: ./gradlew :desktop:packageReleaseDeb -Pchannel=github -Pformat=deb -Paot=true
 
       - name: Rename DEB Artifact
         run: |
@@ -360,17 +366,22 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew buildDistTarball -Pchannel=github -Pformat=tarball
+          command: ./gradlew :desktop:packageReleaseTar -Pchannel=github -Pformat=tarball -Paot=true
+
+      - name: Rename tarball
+        run: |
+          cd "$GITHUB_WORKSPACE/desktop/build/installers/main-release/tar.gz/"
+          mv hammer-*-linux-arm64.tar.gz hammer-arm64.tar.gz
 
       - name: Smoke test the ".tar.gz" CLI without a display
         run: |
           unpacked="$RUNNER_TEMP/hammer-tarball"
           mkdir -p "$unpacked"
-          tar -xzf desktop/build/installers/main-release/tarball/hammer-arm64.tar.gz -C "$unpacked"
-          .github/scripts/cli-smoke-test.sh "$unpacked/hammer/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
+          tar -xzf desktop/build/installers/main-release/tar.gz/hammer-arm64.tar.gz -C "$unpacked" --strip-components=1
+          .github/scripts/cli-smoke-test.sh "$unpacked/bin/hammer" android/src/main/res/mipmap-mdpi/ic_launcher.webp
 
       - name: Write update digests
-        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/deb/hammer-arm64.deb,desktop/build/installers/main-release/tarball/hammer-arm64.tar.gz"
+        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/deb/hammer-arm64.deb,desktop/build/installers/main-release/tar.gz/hammer-arm64.tar.gz"
 
       - name: Upload update digests
         uses: actions/upload-artifact@v7
@@ -388,7 +399,7 @@ jobs:
           prerelease: true
           artifactErrorsFailBuild: true
           allowUpdates: true
-          artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/deb/hammer-arm64.deb,${{ github.workspace }}/desktop/build/installers/main-release/tarball/hammer-arm64.tar.gz"
+          artifacts: "${{ github.workspace }}/desktop/build/installers/main-release/deb/hammer-arm64.deb,${{ github.workspace }}/desktop/build/installers/main-release/tar.gz/hammer-arm64.tar.gz"
 
   macos:
     needs: tests
@@ -484,7 +495,7 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg
+          command: ./gradlew :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg -Paot=true
 
       # Submits the DMG to Apple, waits for the verdict, and staples the ticket so it opens
       # offline. It runs before the rename because the task looks for the packaged file name.
@@ -498,7 +509,7 @@ jobs:
           MAC_NOTARIZATION_APPLE_ID: ${{ secrets.MAC_NOTARIZATION_APPLE_ID }}
           MAC_NOTARIZATION_PASSWORD: ${{ secrets.MAC_NOTARIZATION_PASSWORD }}
           MAC_NOTARIZATION_TEAM_ID: ${{ secrets.MAC_NOTARIZATION_TEAM_ID }}
-        run: ./gradlew :desktop:notarizeReleaseDmg -x :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg
+        run: ./gradlew :desktop:notarizeReleaseDmg -x :desktop:packageReleaseDmg -Pchannel=github -Pformat=dmg -Paot=true
 
       - name: Rename DMG Artifact
         run: |
@@ -522,7 +533,7 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg
+          command: ./gradlew :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg -Paot=true
 
       - name: Notarize MacOS ".pkg" distribution
         if: env.MAC_DEVELOPER_ID_IDENTITY != ''
@@ -531,7 +542,7 @@ jobs:
           MAC_NOTARIZATION_APPLE_ID: ${{ secrets.MAC_NOTARIZATION_APPLE_ID }}
           MAC_NOTARIZATION_PASSWORD: ${{ secrets.MAC_NOTARIZATION_PASSWORD }}
           MAC_NOTARIZATION_TEAM_ID: ${{ secrets.MAC_NOTARIZATION_TEAM_ID }}
-        run: ./gradlew :desktop:notarizeReleasePkg -x :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg
+        run: ./gradlew :desktop:notarizeReleasePkg -x :desktop:packageReleasePkg -Pchannel=github -Pformat=pkg -Paot=true
 
       - name: Rename PKG Artifact
         run: |
@@ -758,6 +769,22 @@ jobs:
       - name: Grant Permission to Execute
         run: chmod +x gradlew
 
+      - name: Install Xvfb for AOT cache training
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+
+      - name: Build the app
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 3
+          command: ./gradlew :desktop:generateReleaseAotCache -Pchannel=snap -Pformat=snap -Paot=true
+
       - name: Build Snap
         uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
         id: build-snap
@@ -804,14 +831,14 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Install Flatpak and flatpak-builder
+      - name: Install Flatpak, flatpak-builder and Xvfb
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 10
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y flatpak flatpak-builder
+            sudo apt-get install -y flatpak flatpak-builder xvfb
             flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
       - name: Cache Flatpak SDK and runtime
@@ -837,7 +864,7 @@ jobs:
         with:
           timeout_minutes: 30
           max_attempts: 3
-          command: ./gradlew buildDistFlatpak -Pchannel=flathub -Pformat=flatpak
+          command: ./gradlew buildDistFlatpak -Pchannel=flathub -Pformat=flatpak -Paot=true
 
       - name: Name bundle for arch
         if: matrix.bundle != 'hammer.flatpak'

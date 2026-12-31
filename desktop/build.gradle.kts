@@ -1,6 +1,8 @@
 import com.darkrockstudios.build.DistributionChannel
 import com.darkrockstudios.build.distributionChannel
+import com.darkrockstudios.build.PackageFormat
 import com.darkrockstudios.build.addWindowsConsoleLauncher
+import com.darkrockstudios.build.packageFormat
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
@@ -154,9 +156,20 @@ val proguardLibraryRules = tasks.register("proguardLibraryRules") {
 val aotTrainingHome = File(System.getProperty("java.io.tmpdir"), "hammer-aot-training")
 tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAotCacheTask>().configureEach {
 	val home = aotTrainingHome
+	val flatpak = packageFormat() == PackageFormat.FLATPAK
+	val jars = fileTree(layout.buildDirectory.dir("installers/main-release/app/hammer/lib/app")) { include("*.jar") }
 	doFirst {
 		home.deleteRecursively()
 		home.mkdirs()
+		// Flatpak dates every installed file 0, and the JVM rejects a cache whose jar has another date.
+		if (flatpak) jars.forEach { it.setLastModified(0) }
+	}
+	doLast {
+		// The console launcher was copied before the cache was added to the app's config.
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			val config = distributableDir.get().asFile.walk().first { it.name == "hammer.cfg" }
+			config.copyTo(config.resolveSibling("hammer-cli.cfg"), overwrite = true)
+		}
 	}
 }
 
@@ -173,7 +186,8 @@ nucleus {
 				TargetFormat.Msi,
 				TargetFormat.Exe,
 				TargetFormat.Deb,
-				TargetFormat.Rpm
+				TargetFormat.Rpm,
+				TargetFormat.Tar
 			)
 			modules = ArrayList(runtimeModules)
 			appName = "Hammer"
@@ -193,7 +207,8 @@ nucleus {
 			appResourcesRootDir.set(project.layout.buildDirectory.dir("macos-native-libs"))
 
 			windows {
-				menuGroup = "Hammer"
+				// No menuGroup: Nucleus also makes it a folder above the install directory, which would
+				// move upgraded installs and break the CLI scripts pointing at the old path.
 				shortcut = true
 				console = false
 				// Thar be dragons: this is the MSI UpgradeCode every installed copy carries. jpackage
@@ -419,6 +434,8 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 	description = "Remove com.apple.quarantine xattr from the built .app before signing"
 	onlyIf { org.gradle.internal.os.OperatingSystem.current().isMacOsX }
 	dependsOn("createReleaseDistributable")
+	// The cache is written into the bundle, so it has to be there before the bundle is sealed.
+	dependsOn(tasks.matching { it.name == "generateReleaseAotCache" })
 	val appDir = layout.buildDirectory.dir("installers/main-release/app")
 	val execOps = project.providers
 	doLast {
