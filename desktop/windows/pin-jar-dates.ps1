@@ -24,9 +24,11 @@ $view = Invoke-Sql 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Actio
 $row = Invoke-Com $view 'Fetch' $null
 $installFiles = $row.GetType().InvokeMember('IntegerData', 'GetProperty', $null, $row, @(1))
 
-# The date Nucleus gives the jars before training. Square brackets and braces mean something else to MSI.
+# The MSI installs read-only files, whose date PowerShell cannot change. The date is the one Nucleus gives the jars
+# before training. Square brackets and braces mean something else to MSI.
 $command = '"[System64Folder]WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command ' +
-	'"Get-Item ''[APPLICATIONFOLDER]app\*.jar'' | Set-ItemProperty -Name LastWriteTimeUtc -Value ''1980-01-01T00:00:02''"'
+	'"Set-ItemProperty ''[APPLICATIONFOLDER]app\*.jar'' IsReadOnly 0; ' +
+	'Set-ItemProperty ''[APPLICATIONFOLDER]app\*.jar'' LastWriteTimeUtc ''1980-01-01T00:00:02''"'
 # Run a command from a folder (34), ignore its result (64), during the install (1024), as the installer (2048).
 Invoke-Sql 'INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (?, ?, ?, ?)' `
 	@('PinJarDates', 3170, 'APPLICATIONFOLDER', $command) | Out-Null
