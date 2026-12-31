@@ -25,12 +25,6 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21', cache: gradle }
 
-      # The launch crash fix, until PlatformSpellCheckerKt publishes it.
-      - uses: actions/checkout@v7
-        with: { repository: Darkrock-Studios/PlatformSpellCheckerKt, ref: fix/windows-com-apartment, path: spell }
-      - working-directory: spell
-        run: ./gradlew :PlatformSpellChecker:publishKotlinMultiplatformPublicationToMavenLocal :PlatformSpellChecker:publishDesktopPublicationToMavenLocal "-Plibrary.version=1.6.1-SNAPSHOT"
-      - run: (Get-Content gradle/libs.versions.toml) -replace '^platform-spellcheckerkt = "1.6.0"', 'platform-spellcheckerkt = "1.6.1-SNAPSHOT"' | Set-Content gradle/libs.versions.toml
       - name: Build the MSI
         run: ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi -Paot=true
 
@@ -196,12 +190,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21', cache: gradle }
-      # The launch crash fix, until PlatformSpellCheckerKt publishes it.
-      - uses: actions/checkout@v7
-        with: { repository: Darkrock-Studios/PlatformSpellCheckerKt, ref: fix/windows-com-apartment, path: spell }
-      - working-directory: spell
-        run: ./gradlew :PlatformSpellChecker:publishKotlinMultiplatformPublicationToMavenLocal :PlatformSpellChecker:publishDesktopPublicationToMavenLocal "-Plibrary.version=1.6.1-SNAPSHOT"
-      - run: (Get-Content gradle/libs.versions.toml) -replace '^platform-spellcheckerkt = "1.6.0"', 'platform-spellcheckerkt = "1.6.1-SNAPSHOT"' | Set-Content gradle/libs.versions.toml
       - run: ./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix -Paot=true
       - name: Install it with a throwaway certificate and check
         run: |
@@ -213,6 +201,7 @@ jobs:
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Select-Object -Last 1
           & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $appx
           if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+          tzutil /s 'Tokyo Standard Time'
           Add-AppxPackage $appx
           $pkg = Get-AppxPackage DarkRockStudios.HammerEditor
           $pkg | Format-List Name, Version, PackageFamilyName, InstallLocation
@@ -221,7 +210,8 @@ jobs:
           $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\hammer.exe"
           & $alias sync status
           if ($LASTEXITCODE -ne 0) { throw "The hammer alias exited $LASTEXITCODE" }
-          $env:_JAVA_OPTIONS = '-XX:AOTMode=on'
+          Get-ChildItem "$($pkg.InstallLocation)\app\app\*.jar", "desktop\build\installers\main-release\app\hammer\app\*.jar" | ForEach-Object { Write-Host "$($_.FullName) $($_.LastWriteTimeUtc.ToString('o'))" }
+          $env:_JAVA_OPTIONS = '-XX:AOTMode=on -Xlog:aot*=info,class+path=info'
           & $alias sync status
           if ($LASTEXITCODE -ne 0) { throw "The AOT cache was rejected ($LASTEXITCODE)" }
 
