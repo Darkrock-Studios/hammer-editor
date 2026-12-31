@@ -1,0 +1,43 @@
+name: First launch test
+on:
+  push:
+    branches: [ "test/windows-first-launch-crash" ]
+permissions:
+  contents: read
+jobs:
+  first-launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [ released, fixed ]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - if: matrix.build == 'fixed'
+        run: |
+          ./gradlew :desktop:packageReleaseMsi -Pchannel=github -Pformat=msi
+          Copy-Item (Get-ChildItem desktop\build\installers -Recurse -Filter *.msi).FullName hammer.msi
+      - if: matrix.build == 'released'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v4.1.0 -p hammer.msi
+      - name: Launch it three times
+        run: |
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "$PWD\hammer.msi", '/qn'
+          if ($p.ExitCode -ne 0) { throw "install exited $($p.ExitCode)" }
+          $crashed = 0
+          foreach ($n in 1, 2, 3) {
+            $p = Start-Process "$env:ProgramFiles\hammer\hammer-cli.exe" -PassThru -RedirectStandardOutput "out$n.txt" -RedirectStandardError "err$n.txt"
+            $exited = $p.WaitForExit(30000)
+            $titles = (Get-Process | Where-Object { $_.Path -like "$env:ProgramFiles\hammer\*" -and $_.MainWindowTitle }).MainWindowTitle
+            Write-Host "RESULT launch ${n}: exited=$exited code=$(if ($exited) { $p.ExitCode }) window='$titles'"
+            if ($exited) { $crashed++; Get-Content "err$n.txt" | Select-Object -Last 8 } else { taskkill /F /T /PID $p.Id | Out-Null }
+          }
+          if ('${{ matrix.build }}' -eq 'fixed' -and $crashed) { throw "$crashed launches crashed" }
+          if ('${{ matrix.build }}' -eq 'released' -and -not $crashed) { throw 'The crash did not show, so this proves nothing' }
