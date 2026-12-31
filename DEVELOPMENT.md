@@ -219,6 +219,12 @@ so it needs a display, or `Xvfb` installed on Linux. `-Dhammer.home` points that
 ignores the cache if an installer changes a jar's modification time: the app still works, but starts at its
 normal speed.
 
+### The standalone Windows exe
+
+`:desktop:packageReleaseStandaloneExe` (with NSIS installed) builds `hammer.exe`, which runs without being
+installed. Its first start unpacks the app to `%LOCALAPPDATA%\Hammer\standalone`, and later starts run it
+from there. Deleting the exe and that folder removes it. The script is `desktop/windows/standalone.nsi`.
+
 ### The F-Droid build flag
 
 Predates the channel constant and is still the switch for the two things that must happen

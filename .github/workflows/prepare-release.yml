@@ -98,37 +98,16 @@ jobs:
 
           echo Successfully renamed file to "hammer.msi"
 
-      - name: Package Windows ".exe" distribution
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Package Windows standalone ".exe"
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 30
           max_attempts: 3
           shell: pwsh
-          command: ./gradlew :desktop:packageReleaseExe -Pchannel=github -Pformat=exe
-
-      - name: Rename EXE Artifact
-        shell: cmd
-        run: |
-          setlocal enabledelayedexpansion
-
-          set "pattern=hammer-*.exe"
-          set "newName=hammer.exe"
-          set "foundFile="
-
-          for /r %%i in (%pattern%) do (
-            set "foundFile=%%i"
-          )
-
-          if defined foundFile (
-          echo Renaming !foundFile! to %newName%
-            ren "!foundFile!" "%newName%"
-          ) else (
-            echo No file matching pattern found.
-          )
-
-          endlocal
-
-          echo Successfully renamed file to "hammer.exe"
+          command: ./gradlew :desktop:packageReleaseStandaloneExe -Pchannel=github -Pformat=exe -Paot=true
 
       - name: Write update digests
         shell: pwsh

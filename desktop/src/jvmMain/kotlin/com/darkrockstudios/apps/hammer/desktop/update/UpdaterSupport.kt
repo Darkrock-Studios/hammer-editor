@@ -15,13 +15,14 @@ fun channelMayUpdate(channel: DistributionChannel): Boolean =
 
 /**
  * The Nucleus executable type whose release asset this install updates from, or null when the
- * format has no self-update path at all. The EXE is a wrapped MSI, so the MSI upgrades either.
+ * format has no self-update path at all.
  * The DMG and PKG both leave a bundle that only a signed, notarized zip could swap, and the
- * release has no such zip yet, so they are told about releases without downloading them. A
- * tarball was unpacked wherever the user chose, so it is told too.
+ * release has no such zip yet, so they are told about releases without downloading them. The
+ * standalone EXE and a tarball were put wherever the user chose, so they are told too.
  */
 fun nucleusExecutableType(format: PackageFormat): String? = when (format) {
-	PackageFormat.MSI, PackageFormat.EXE -> "msi"
+	PackageFormat.MSI -> "msi"
+	PackageFormat.EXE -> "exe"
 	PackageFormat.DEB -> "deb"
 	PackageFormat.RPM -> "rpm"
 	PackageFormat.APPIMAGE -> "appimage"
@@ -32,8 +33,8 @@ fun nucleusExecutableType(format: PackageFormat): String? = when (format) {
 
 /** Formats Nucleus installs and relaunches on its own; the rest are told and sent to the release page. */
 fun canInstallInPlace(format: PackageFormat): Boolean = when (format) {
-	PackageFormat.MSI, PackageFormat.EXE, PackageFormat.DEB, PackageFormat.RPM, PackageFormat.APPIMAGE -> true
-	PackageFormat.NONE, PackageFormat.DMG, PackageFormat.PKG, PackageFormat.MSIX,
+	PackageFormat.MSI, PackageFormat.DEB, PackageFormat.RPM, PackageFormat.APPIMAGE -> true
+	PackageFormat.NONE, PackageFormat.EXE, PackageFormat.DMG, PackageFormat.PKG, PackageFormat.MSIX,
 	PackageFormat.SNAP, PackageFormat.FLATPAK, PackageFormat.TARBALL -> false
 }
 

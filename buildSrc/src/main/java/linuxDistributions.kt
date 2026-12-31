@@ -29,7 +29,7 @@ fun requireLinux(taskName: String) {
 }
 
 /** Trains the AOT cache into the app image. Registered only by `-Paot=true`, so this is empty otherwise. */
-private fun Project.aotCacheTask() = tasks.matching { it.name == "generateReleaseAotCache" }
+internal fun Project.aotCacheTask() = tasks.matching { it.name == "generateReleaseAotCache" }
 
 /**
  * Registers the buildDistSnap task for building Snap packages.

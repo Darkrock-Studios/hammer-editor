@@ -4,6 +4,7 @@ import com.darkrockstudios.build.PackageFormat
 import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.packageFormat
 import com.darkrockstudios.build.registerLinuxDistributionTasks
+import com.darkrockstudios.build.registerStandaloneExeTask
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
 
@@ -161,6 +162,11 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 		home.mkdirs()
 		// Flatpak dates every installed file 0, and the JVM rejects a cache whose jar has another date.
 		if (flatpak) jars.forEach { it.setLastModified(0) }
+		// NSIS rounds file dates to 2 seconds, and the JVM checks those of the jar and its own modules.
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+			distributableDir.get().asFile.walk().filter { it.isFile }
+				.forEach { it.setLastModified(it.lastModified() / 2000 * 2000) }
+		}
 	}
 	doLast {
 		check(home.resolve("tour-complete").exists()) { "The app did not finish its AOT training tour; see its output above." }
@@ -183,7 +189,6 @@ nucleus {
 				TargetFormat.Dmg,
 				TargetFormat.Pkg,
 				TargetFormat.Msi,
-				TargetFormat.Exe,
 				TargetFormat.AppX,
 				TargetFormat.Deb,
 				TargetFormat.Rpm,
@@ -333,6 +338,7 @@ aboutLibraries {
 }
 
 registerLinuxDistributionTasks(libs.versions.app.get())
+registerStandaloneExeTask(libs.versions.app.get())
 
 // Compile the Objective-C bookmark helper used by sandboxed App Store builds
 // to persist user-selected directory access across relaunches (App Review
