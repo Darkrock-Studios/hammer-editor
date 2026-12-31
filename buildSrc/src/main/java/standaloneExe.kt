@@ -25,7 +25,8 @@ fun Project.registerStandaloneExeTask(appVersion: String) {
 			val exe = output.get().asFile
 			exe.parentFile.mkdirs()
 			val installed = System.getenv("ProgramFiles(x86)")?.let { file("$it/NSIS/makensis.exe") }
-			providers.exec {
+			val nsis = providers.exec {
+				isIgnoreExitValue = true
 				commandLine(
 					installed?.takeIf { it.exists() }?.path ?: "makensis",
 					"-V2",
@@ -35,7 +36,10 @@ fun Project.registerStandaloneExeTask(appVersion: String) {
 					"-DVERSION=$appVersion",
 					"$script",
 				)
-			}.result.get().assertNormalExitValue()
+			}
+			check(nsis.result.get().exitValue == 0) {
+				"NSIS failed:\n${nsis.standardOutput.asText.get()}${nsis.standardError.asText.get()}"
+			}
 		}
 	}
 }

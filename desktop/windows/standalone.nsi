@@ -75,7 +75,7 @@ Section
 
 		ClearErrors
 		SetOutPath "${HOME}\unpacking"
-		File /r "${APP_IMAGE}/*"
+		File /r "${APP_IMAGE}\*"
 		FileOpen $0 "${HOME}\unpacking\build.txt" w
 		FileWrite $0 "${BUILD}"
 		FileClose $0
