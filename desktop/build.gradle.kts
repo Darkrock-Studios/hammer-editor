@@ -6,8 +6,6 @@ import com.darkrockstudios.build.packageFormat
 import com.darkrockstudios.build.registerLinuxDistributionTasks
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 plugins {
 	alias(libs.plugins.kotlin.multiplatform)
@@ -165,6 +163,7 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 		if (flatpak) jars.forEach { it.setLastModified(0) }
 	}
 	doLast {
+		check(home.resolve("tour-complete").exists()) { "The app did not finish its AOT training tour; see its output above." }
 		// The console launcher was copied before the cache was added to the app's config.
 		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
 			val config = distributableDir.get().asFile.walk().first { it.name == "hammer.cfg" }
@@ -185,6 +184,7 @@ nucleus {
 				TargetFormat.Pkg,
 				TargetFormat.Msi,
 				TargetFormat.Exe,
+				TargetFormat.AppX,
 				TargetFormat.Deb,
 				TargetFormat.Rpm,
 				TargetFormat.Tar
@@ -217,6 +217,16 @@ nucleus {
 				upgradeUuid = "BA26F056-C16C-38AF-BD48-C993BEAFBE7A"
 
 				iconFile.set(project.file("icons/windows.ico"))
+
+				appx {
+					customManifest.set(rootProject.file("msix/AppxManifest.xml"))
+					// The Store rejects a version whose fourth part is not 0.
+					setBuildNumber = false
+					storeLogo.set(rootProject.file("msix/Assets/StoreLogo.png"))
+					square44x44Logo.set(rootProject.file("msix/Assets/Square44x44Logo.png"))
+					square150x150Logo.set(rootProject.file("msix/Assets/Square150x150Logo.png"))
+					wide310x150Logo.set(rootProject.file("msix/Assets/Wide310x150Logo.png"))
+				}
 			}
 
 			linux {
@@ -297,13 +307,7 @@ nucleus {
 		jvmArgs("--enable-native-access=ALL-UNNAMED")
 		// JVM warnings default to stdout, where a rejected AOT cache would corrupt the CLI's JSON.
 		jvmArgs("-Xlog:disable", "-Xlog:all=warning:stderr")
-		if (isAppStoreRelease) {
-			// Load libjnidispatch.jnilib from Contents/app/resources/, never extract.
-			jvmArgs("-Djna.nounpack=true", "-Djna.nosys=true")
-			// Lets Nucleus' System.loadLibrary find our pre-bundled signed dylibs
-			// instead of falling back to extraction (Gatekeeper blocks that).
-			jvmArgs("-Djava.library.path=\$APPDIR/resources")
-		} else if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
 			// Nucleus tries System.loadLibrary before extracting its own ANGLE, and the default
 			// path includes System32 and PATH, where another app's libEGL/libGLESv2 can win and
 			// fail Skia's DirectContext at startup. Nothing is bundled here, so it extracts its own.
@@ -330,52 +334,9 @@ aboutLibraries {
 
 registerLinuxDistributionTasks(libs.versions.app.get())
 
-// Pulled from the resolved jars so versions stay in sync with the deps.
-val extractMacosNativeLibs = tasks.register("extractMacosNativeLibs") {
-	group = "macOS"
-	description = "Extract macOS arm64 native libs from JNA + Nucleus jars into resources/macos/"
-	onlyIf { org.gradle.internal.os.OperatingSystem.current().isMacOsX }
-
-	val outDir = layout.buildDirectory.dir("macos-native-libs/macos").get().asFile
-	outputs.dir(outDir)
-
-	val nativeLibs = listOf(
-		Triple("net.java.dev.jna", "jna", "com/sun/jna/darwin-aarch64/libjnidispatch.jnilib"),
-		Triple("dev.nucleusframework", "nucleus.launcher-macos", "nucleus/native/darwin-aarch64/libnucleus_launcher_macos.dylib"),
-		Triple("dev.nucleusframework", "nucleus.darkmode-detector", "nucleus/native/darwin-aarch64/libnucleus_darkmode.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-core", "nucleus/native/darwin-aarch64/libnucleus_layout_direction.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_dnd.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_deco.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_native_view.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_macos_popup.dylib"),
-		Triple("dev.nucleusframework", "nucleus.window-runtime", "nucleus/native/darwin-aarch64/libnucleus_tao_metal.dylib"),
-	)
-
-	val runtime = configurations.named("jvmRuntimeClasspath")
-	inputs.files(runtime).withPropertyName("jvmRuntimeClasspath")
-		.withPathSensitivity(PathSensitivity.RELATIVE)
-
-	doLast {
-		outDir.mkdirs()
-		val artifacts = runtime.get().resolvedConfiguration.resolvedArtifacts
-		nativeLibs.forEach { (group, artifact, entry) ->
-			val jar = artifacts.firstOrNull {
-				it.moduleVersion.id.group == group && it.moduleVersion.id.name == artifact
-			}?.file ?: error("$group:$artifact not found on jvmRuntimeClasspath")
-			val outFile = outDir.resolve(entry.substringAfterLast('/'))
-			ZipFile(jar).use { zip ->
-				val ze = zip.getEntry(entry) ?: error("$entry not found in ${jar.name}")
-				outFile.outputStream().use { out -> zip.getInputStream(ze).copyTo(out) }
-			}
-			logger.lifecycle("Extracted ${outFile.name} from ${jar.name}")
-		}
-	}
-}
 // Compile the Objective-C bookmark helper used by sandboxed App Store builds
 // to persist user-selected directory access across relaunches (App Review
-// 2.4.5(i)). Lives in macos-native/ and ships next to the other dylibs so
-// signMacAppResources picks it up.
+// 2.4.5(i)). Nucleus moves it into Contents/Frameworks and signs it.
 val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 	group = "macOS"
 	description = "Compile libhammer_bookmarks.dylib (security-scoped bookmark helper)"
@@ -388,8 +349,7 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 	val outFile = outDir.resolve("libhammer_bookmarks.dylib")
 
 	// Declared as an input so a flags-only edit — another framework, a version-min
-	// bump — reruns the task instead of leaving a stale dylib UP-TO-DATE for
-	// signMacAppResources to sign into the bundle. The absolute -o and source
+	// bump — reruns the task instead of leaving a stale dylib UP-TO-DATE. The absolute -o and source
 	// paths stay out of it; inputs.file/outputs.file already cover those, and
 	// baking them in would make the fingerprint machine-specific.
 	val clangArgs = listOf(
@@ -424,24 +384,26 @@ val compileMacosBookmarksLib = tasks.register("compileMacosBookmarksLib") {
 tasks.matching { it.name == "checkRuntime" || it.name == "createRuntimeImage" }.configureEach {
 	inputs.property("packagingJavaHome", packagingJavaHome)
 }
-tasks.matching { it.name == "prepareAppResources" }.configureEach {
-	dependsOn(extractMacosNativeLibs, compileMacosBookmarksLib)
+tasks.matching { it.name == "prepareAppResources" || it.name == "prepareSandboxedAppResources" }.configureEach {
+	dependsOn(compileMacosBookmarksLib)
 }
+
+// Nucleus packages the App Store pkg from its sandboxed app image.
+val macAppImage = if (isAppStoreRelease) "SandboxedDistributable" to "app-sandboxed" else "Distributable" to "app"
 
 // Any quarantine xattr on bundled files trips App Store validation.
 val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 	group = "macOS"
-	description = "Remove com.apple.quarantine xattr from the built .app before signing"
+	description = "Remove com.apple.quarantine xattr from the built .app before packaging"
 	onlyIf { org.gradle.internal.os.OperatingSystem.current().isMacOsX }
-	dependsOn("createReleaseDistributable")
-	// The cache is written into the bundle, so it has to be there before the bundle is sealed.
-	dependsOn(tasks.matching { it.name == "generateReleaseAotCache" })
-	val appDir = layout.buildDirectory.dir("installers/main-release/app")
+	val (image, imageDir) = macAppImage
+	dependsOn("createRelease$image")
+	val appDir = layout.buildDirectory.dir("installers/main-release/$imageDir")
 	val execOps = project.providers
 	doLast {
 		val dir = appDir.get().asFile
 		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
-			?: error("No .app bundle found in $dir after createReleaseDistributable")
+			?: error("No .app bundle found in $dir")
 		// xattr -d has exited 1 on GitHub's macOS runners for reasons its swallowed output never
 		// showed, so its exit code is not trusted; the listing below is. -s acts on symlinks
 		// themselves instead of following them.
@@ -472,244 +434,29 @@ val unquarantineMacApp = tasks.register("unquarantineMacApp") {
 		}
 	}
 }
-// Compose Desktop doesn't sign files under Contents/app/resources/ — they
-// end up adhoc-signed and fail App Store validation (ITMS-90238).
-val signMacAppResources = tasks.register("signMacAppResources") {
-	group = "macOS"
-	description = "Re-sign Mach-O files under Contents/app/resources/ and re-seal the bundle"
-	onlyIf { (isAppStoreRelease || isDeveloperIdRelease) && org.gradle.internal.os.OperatingSystem.current().isMacOsX }
-	dependsOn(unquarantineMacApp)
-	val appDir = layout.buildDirectory.dir("installers/main-release/app")
-	// Developer ID builds are unsandboxed and carry no provisioning profile, so they need their
-	// own entitlements; reusing the App Store ones would fail notarization.
-	val appEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "entitlements.plist")
-	val runtimeEntitlements = project.file(if (isDeveloperIdRelease) "entitlements-developer-id.plist" else "runtime-entitlements.plist")
-	val signingIdentity = developerIdIdentity?.let {
-		"Developer ID Application: " + it.removePrefix("Developer ID Application: ")
-	} ?: "3rd Party Mac Developer Application: Adam Brown (8P3G3HT4J5)"
-	val execOps = project.providers
-	doLast {
-		val dir = appDir.get().asFile
-		val app = dir.listFiles { f -> f.isDirectory && f.name.endsWith(".app") }?.firstOrNull()
-			?: error("No .app bundle found in $dir")
-		val resourcesDir = app.resolve("Contents/app/resources")
-		if (resourcesDir.isDirectory) {
-			resourcesDir.walkTopDown().filter {
-				it.isFile && (it.name.endsWith(".dylib") ||
-					it.name.endsWith(".jnilib") ||
-					it.name.endsWith(".so"))
-			}.forEach { f ->
-				logger.lifecycle("Re-signing ${f.relativeTo(app)}")
-				execOps.exec {
-					executable = "codesign"
-					args(
-						"--force",
-						"--options", "runtime",
-						"--timestamp",
-						"--entitlements", runtimeEntitlements.absolutePath,
-						"--sign", signingIdentity,
-						f.absolutePath
-					)
-				}.result.get()
-			}
-		}
-		// Re-seal the outermost bundle (no --deep) to pick up the new hashes.
-		logger.lifecycle("Re-sealing ${app.name}")
-		execOps.exec {
-			executable = "codesign"
-			args(
-				"--force",
-				"--options", "runtime",
-				"--timestamp",
-				"--entitlements", appEntitlements.absolutePath,
-				"--sign", signingIdentity,
-				app.absolutePath
-			)
-		}.result.get()
-	}
-}
 // jpackage gives the app one launcher, and a GUI one shows no output in a terminal, so the command
 // line gets a console twin of it. The installers and the MSIX are built from this app image.
-tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
-	doLast {
-		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
-			val variant = if (name == "createReleaseDistributable") "main-release" else "main"
-			val appImage = project.layout.buildDirectory.dir("installers/$variant/app/hammer").get().asFile
-			addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
-		}
-	}
-}
-
-tasks.matching { it.name == "packageReleasePkg" }.configureEach {
-	dependsOn(signMacAppResources)
-}
-
-// jpackage lists macOS 10.11 as an allowed OS version beside the configured minimum. App Store
-// Connect rejects that (90264): the lowest allowed version must equal LSMinimumSystemVersion.
-// The pkg is rewritten without that entry and signed again with the installer certificate.
-val fixMacPkgMinimumSystemVersion = tasks.register("fixMacPkgMinimumSystemVersion") {
-	group = "macOS"
-	description = "Remove jpackage's macOS 10.11 allowed-os-versions entry from the App Store pkg"
-	// A finalizer runs even when packaging failed, and the output directory may hold an older pkg.
-	onlyIf {
-		val packaging = tasks.named("packageReleasePkg").get().state
-		isAppStoreRelease && org.gradle.internal.os.OperatingSystem.current().isMacOsX &&
-			packaging.executed && packaging.failure == null
-	}
-	val pkgDir = layout.buildDirectory.dir("installers/main-release/pkg")
-	val workDir = layout.buildDirectory.dir("tmp/fixMacPkgMinimumSystemVersion")
-	val installerIdentity = "3rd Party Mac Developer Installer: Adam Brown (8P3G3HT4J5)"
-	val execOps = project.providers
-	doLast {
-		val pkg = pkgDir.get().asFile.listFiles { f -> f.name.endsWith(".pkg") }?.firstOrNull()
-			?: error("No .pkg found in ${pkgDir.get().asFile}")
-		val work = workDir.get().asFile.apply { deleteRecursively(); mkdirs() }
-		val expanded = work.resolve("expanded")
-		execOps.exec { executable = "pkgutil"; args("--expand", pkg.absolutePath, expanded.absolutePath) }.result.get()
-		val distribution = expanded.resolve("Distribution")
-		val original = distribution.readText()
-		val fixed = original.lines().filterNot { it.contains("""<os-version min="10.11"""") }.joinToString("\n")
-		if (fixed == original) {
-			logger.lifecycle("${pkg.name} declares no macOS 10.11 entry, leaving it as built")
-			return@doLast
-		}
-		distribution.writeText(fixed)
-		val unsigned = work.resolve("unsigned.pkg")
-		val signed = work.resolve("signed.pkg")
-		execOps.exec { executable = "pkgutil"; args("--flatten", expanded.absolutePath, unsigned.absolutePath) }.result.get()
-		execOps.exec {
-			executable = "productsign"
-			args("--sign", installerIdentity, unsigned.absolutePath, signed.absolutePath)
-		}.result.get()
-		Files.move(signed.toPath(), pkg.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-		logger.lifecycle("Removed the macOS 10.11 entry from ${pkg.name}")
-	}
-}
-
-tasks.matching { it.name == "packageReleasePkg" }.configureEach {
-	finalizedBy(fixMacPkgMinimumSystemVersion)
-}
-
-// The Developer ID DMG is packaged from the same app image, whose resources jpackage leaves
-// ad-hoc signed, which notarization rejects. Only wired up when signing is on, so an unsigned
-// local DMG build does not start running the quarantine check.
-if (isDeveloperIdRelease) {
-	tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
-		dependsOn(signMacAppResources)
-	}
-}
-
-// MSIX packaging task for Windows Store
-tasks.register("packageMsix") {
-	group = "distribution"
-	description = "Creates an MSIX package for Microsoft Store submission"
-
-	// Only run on Windows
-	onlyIf {
-		org.gradle.internal.os.OperatingSystem.current().isWindows
-	}
-
-	// Depend on the distributable being created first
-	dependsOn("createDistributable")
-
-	doLast {
-		val appVersion = libs.versions.app.get()
-		val msixVersion = "$appVersion.0" // MSIX requires 4-part version
-
-		val buildDir = project.layout.buildDirectory.get().asFile
-		val distributableDir = buildDir.resolve("installers/main/app/hammer")
-		val msixDir = project.rootDir.resolve("msix")
-		val outputMsix = buildDir.resolve("installers/Hammer-${appVersion}.msix")
-
-		// Copy manifest
-		println("Copying AppxManifest.xml...")
-		val manifestSrc = msixDir.resolve("AppxManifest.xml")
-		val manifestDst = distributableDir.resolve("AppxManifest.xml")
-		manifestSrc.copyTo(manifestDst, overwrite = true)
-
-		// Update version in manifest (only in Identity element)
-		println("Updating version to $msixVersion...")
-		val manifestContent = manifestDst.readText()
-		val updatedManifest = manifestContent.replace(
-			Regex("""(<Identity[^>]*Version=")[\d\.]+""""),
-			"$1$msixVersion\""
-		)
-		manifestDst.writeText(updatedManifest)
-
-		// Copy assets
-		println("Copying Assets...")
-		val assetsSrc = msixDir.resolve("Assets")
-		val assetsDst = distributableDir.resolve("Assets")
-		assetsSrc.copyRecursively(assetsDst, overwrite = true)
-
-		// Find makeappx.exe
-		val makeappxPath = findMakeAppx()
-		if (makeappxPath == null) {
-			throw GradleException(
-				"makeappx.exe not found. Please install Windows SDK.\n" +
-				"Download from: https://developer.microsoft.com/en-us/windows/downloads/windows-sdk/"
-			)
-		}
-
-		println("Packaging MSIX with makeappx...")
-		val pack = project.providers.exec {
-			commandLine(
-				makeappxPath,
-				"pack",
-				"/d", distributableDir.absolutePath,
-				"/p", outputMsix.absolutePath,
-				"/o"
-			)
-			isIgnoreExitValue = true
-		}
-		val result = pack.result.get()
-
-		if (result.exitValue == 0) {
-			println("✓ MSIX package created successfully!")
-			println("  Location: ${outputMsix.absolutePath}")
-			println("  Size: ${String.format("%.2f MB", outputMsix.length() / 1024.0 / 1024.0)}")
-			println("\nReady for Microsoft Store submission!")
-		} else {
-			// makeappx explains a rejection on stdout or stderr, and exits non-zero without saying more.
-			val topLevel = distributableDir.listFiles()?.map { it.name }?.sorted()?.joinToString(", ")
-			throw GradleException(
-				"Failed to create MSIX package (makeappx exited ${result.exitValue})\n" +
-					"stdout:\n${pack.standardOutput.asText.get().trim()}\n" +
-					"stderr:\n${pack.standardError.asText.get().trim()}\n" +
-					"Package root holds: $topLevel"
-			)
-		}
-	}
-}
-
-fun findMakeAppx(): String? {
-	val searchPaths = listOf(
-		"C:\\Program Files (x86)\\Windows Kits\\10\\bin",
-		"C:\\Program Files (x86)\\Windows Kits\\10\\App Certification Kit"
-	)
-
-	// Prefer x64 over x86/arm/arm64 — walk() ordering is filesystem-dependent
-	// and on some runners the arm64 copy is encountered first.
-	val archPriority = listOf("x64", "x86", "arm", "arm64")
-
-	val candidates = mutableListOf<java.io.File>()
-	for (basePath in searchPaths) {
-		val baseDir = file(basePath)
-		if (baseDir.exists()) {
-			baseDir.walk().forEach { f ->
-				if (f.name == "makeappx.exe") {
-					candidates += f
+mapOf(
+	"createDistributable" to "main/app",
+	"createReleaseDistributable" to "main-release/app",
+	"createReleaseSandboxedDistributable" to "main-release/app-sandboxed",
+).forEach { (task, directory) ->
+	tasks.matching { it.name == task }.configureEach {
+		doLast {
+			if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
+				val appImage = project.layout.buildDirectory.dir("installers/$directory/hammer").get().asFile
+				addWindowsConsoleLauncher(appImage, launcher = "hammer", name = "hammer-cli")
+				if (name == "createReleaseSandboxedDistributable") {
+					// Nucleus has no splash screen setting, so the manifest reads it from the app folder.
+					rootProject.file("msix/Assets/SplashScreen.png").copyTo(appImage.resolve("SplashScreen.png"), overwrite = true)
 				}
 			}
 		}
 	}
-
-	return candidates
-		.sortedBy { f ->
-			val arch = f.parentFile?.name?.lowercase() ?: ""
-			archPriority.indexOf(arch).let { if (it == -1) Int.MAX_VALUE else it }
-		}
-		.firstOrNull()
-		?.absolutePath
 }
 
+if (isAppStoreRelease || isDeveloperIdRelease) {
+	tasks.matching { it.name == "packageReleasePkg" || it.name == "packageReleaseDmg" }.configureEach {
+		dependsOn(unquarantineMacApp)
+	}
+}

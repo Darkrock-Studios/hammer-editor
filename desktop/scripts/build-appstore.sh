@@ -26,8 +26,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
 # Sanity-check the prerequisites that, if missing, cause cryptic failures
-# 10 minutes into the build. (Native libs are extracted at build time by
-# :desktop:extractMacosNativeLibs into build/macos-native-libs/.)
+# 10 minutes into the build.
 for f in \
 	desktop/embedded.provisionprofile \
 	desktop/runtime.provisionprofile \
@@ -62,26 +61,29 @@ fi
 echo "→ Building Hammer for the Mac App Store (build #$BUILD_NUMBER)"
 
 ./gradlew --stop
-./gradlew :desktop:packageReleasePkg -Pchannel=mac-app-store -Pformat=pkg \
+./gradlew :desktop:packageReleasePkg -Pchannel=mac-app-store -Pformat=pkg -Paot=true \
 	-PbuildNumber="$BUILD_NUMBER" \
 	--no-daemon
 
-APP_PATH="$(find desktop/build/installers/main-release/app -maxdepth 1 -name '*.app' -print -quit)"
 PKG_PATH="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
 
-if [[ -z "$APP_PATH" ]] || [[ -z "$PKG_PATH" ]]; then
-	echo "ERROR: build produced no .app or .pkg" >&2
+if [[ -z "$PKG_PATH" ]]; then
+	echo "ERROR: build produced no .pkg" >&2
 	exit 1
 fi
 
 echo
 echo "→ Verifying signatures"
-codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 pkgutil --check-signature "$PKG_PATH"
+# The app is signed for the last time while it is packaged, so check the packaged copy.
+EXPANDED="$(mktemp -d)/pkg"
+pkgutil --expand-full "$PKG_PATH" "$EXPANDED"
+APP_PATH="$(find "$EXPANDED" -maxdepth 4 -name '*.app' -print -quit)"
+codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+test -f "$APP_PATH/Contents/app/app.aot"
 
 echo
 echo "✓ Done."
-echo "  .app: $APP_PATH"
 echo "  .pkg: $PKG_PATH"
 echo
 echo "Next: open Transporter, drag the .pkg in, click Deliver."

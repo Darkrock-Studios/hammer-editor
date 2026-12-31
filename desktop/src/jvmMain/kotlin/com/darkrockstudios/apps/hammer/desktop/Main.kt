@@ -48,6 +48,7 @@ import com.github.ajalt.clikt.core.CliktError
 import com.darkrockstudios.apps.hammer.operations.OperationRegistry
 import com.darkrockstudios.apps.hammer.operations.plugin.PluginRegistry
 import com.darkrockstudios.apps.hammer.plugins.wasmhost.RuntimePlugins
+import dev.nucleusframework.aot.runtime.AotRuntime
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
@@ -132,20 +133,6 @@ private fun writeCrashDump(thread: Thread, throwable: Throwable) {
 	)
 }
 
-/**
- * For sandboxed Mac App Store builds, JNA's default behavior of extracting
- * libjnidispatch.jnilib to a temp dir at runtime is blocked. We pre-bundle
- * the arm64 jnilib in desktop/resources/macos/, which the Compose Desktop
- * plugin installs into Contents/app/resources/ and signs as part of the
- * .app bundle. Pointing JNA at that location before any JNA class loads
- * makes it use the pre-signed copy instead of trying to extract.
- */
-private fun configureJnaForPackagedRuntime() {
-	val resourcesDir = System.getProperty("compose.application.resources.dir") ?: return
-	System.setProperty("jna.boot.library.path", resourcesDir)
-	System.setProperty("jna.library.path", resourcesDir)
-}
-
 /** Logs go to the log file only, since stdout carries the command's JSON, and are flushed before exit. */
 private fun runCli(args: List<String>): Int {
 	// Libraries logging through SLF4J must not write to stdout either; MCP speaks on it.
@@ -190,7 +177,6 @@ fun main(args: Array<String>) {
 		setInDevelopmentMode(Cli.isDevInvocation(args))
 		exitProcess(runCli(Cli.commandArgs(args)))
 	}
-	configureJnaForPackagedRuntime()
 	FileKit.init(appId = "com.darkrockstudios.apps.hammer")
 	val launchArgs = handleArguments(args)
 
@@ -226,7 +212,8 @@ fun main(args: Array<String>) {
 		)
 	}
 
-	SandboxStartup.ensureProjectsDirAccess()
+	// Nobody is there to answer the folder picker during training.
+	if (!AotRuntime.isTraining()) SandboxStartup.ensureProjectsDirAccess()
 
 	Napier.i("Startup: running data migration")
 	runBlocking { getKoin().get<DataMigrator>(DataMigrator::class).handleDataMigration() }

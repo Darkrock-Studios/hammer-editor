@@ -166,7 +166,7 @@ Every build is stamped with the distribution vehicle it was produced for, via
 `-Pchannel=<token>`:
 
 ```
-./gradlew :desktop:packageMsix -Pchannel=ms-store
+./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store
 ```
 
 Omitting it produces a `dev` build. An unknown token fails the build rather than
@@ -208,8 +208,7 @@ restructuring everything.
 
 ### The desktop AOT cache
 
-`-Paot=true` adds a JDK AOT cache to the `packageRelease*` installers, the AppImage and the tarball, which makes the
-app start faster. The Snap, Flatpak and MSIX tasks ignore it, and it is not yet set up for signed macOS builds:
+`-Paot=true` adds a JDK AOT cache to every desktop package, which makes the app start faster:
 
 ```
 ./gradlew :desktop:packageReleaseDeb -Paot=true

@@ -197,7 +197,7 @@ jobs:
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y zsync xvfb
+            sudo apt-get install -y zsync xvfb libegl1 libgtk-3-0t64
 
       - name: Package Linux ".deb" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -333,7 +333,7 @@ jobs:
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y jq unzip xvfb
+            sudo apt-get install -y jq unzip xvfb libegl1 libgtk-3-0t64
 
       - name: Package Linux arm64 ".deb" distribution
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -499,7 +499,7 @@ jobs:
 
       # Submits the DMG to Apple, waits for the verdict, and staples the ticket so it opens
       # offline. It runs before the rename because the task looks for the packaged file name.
-      # -x keeps Gradle from re-running the sign and package tasks (signMacAppResources is never
+      # -x keeps Gradle from re-running the sign and package tasks (the AOT cache is never
       # up to date), so the file notarized is the one the step above built. A single attempt:
       # an Apple rejection is deterministic and retrying only repeats the wait.
       - name: Notarize MacOS ".dmg" distribution
@@ -776,7 +776,7 @@ jobs:
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y xvfb
+            sudo apt-get install -y xvfb libegl1 libgtk-3-0t64
 
       - name: Build the app
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -838,7 +838,7 @@ jobs:
           max_attempts: 3
           command: |
             sudo apt-get update
-            sudo apt-get install -y flatpak flatpak-builder xvfb
+            sudo apt-get install -y flatpak flatpak-builder xvfb libegl1 libgtk-3-0t64
             flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
       - name: Cache Flatpak SDK and runtime

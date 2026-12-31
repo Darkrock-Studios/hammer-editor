@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.common.components.projectroot.ProjectDeep
 import com.darkrockstudios.apps.hammer.common.data.ExampleProjectRepository
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import io.github.aakira.napier.Napier
+import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -20,7 +21,8 @@ private val TRAINING_STOPS = listOf(
 
 /**
  * Walks a training run through the main screens so the cache covers their first visits as well as startup.
- * Training runs in an empty home, where the project list installs the example project.
+ * Training runs in an empty home, where the project list installs the example project. The build fails
+ * without the file written at the end, since a run that crashed early still leaves a valid, near-empty cache.
  */
 internal suspend fun exerciseForAotTraining(app: ApplicationState) {
 	suspend fun settle() = withContext(Dispatchers.Default) { delay(5.seconds) }
@@ -38,4 +40,5 @@ internal suspend fun exerciseForAotTraining(app: ApplicationState) {
 		app.requestOpen(project, stop)
 		settle()
 	}
+	File(System.getProperty("hammer.home"), "tour-complete").createNewFile()
 }
