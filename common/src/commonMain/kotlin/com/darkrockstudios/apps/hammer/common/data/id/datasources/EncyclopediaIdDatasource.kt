@@ -14,7 +14,7 @@ class EncyclopediaIdDatasource(
 			EncyclopediaDatasource.getEncyclopediaDirectory(projectDef, fileSystem).toOkioPath()
 
 		return fileSystem.listRecursively(dir)
-			.filterEntryPathsOkio()
+			.filterEntryPathsOkio(dir)
 			.map { path -> EncyclopediaDatasource.getEntryIdFromFilename(path.name) }
 			.toSet()
 	}

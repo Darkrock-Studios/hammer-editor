@@ -31,7 +31,7 @@ abstract class RationalizerTestBase : BaseTest() {
 	protected lateinit var toml: Toml
 	protected lateinit var rationalizer: ProjectFileRationalizer
 
-	protected val projectDef = ProjectDef(
+	protected open val projectDef = ProjectDef(
 		id = testProjectId("Test Project"),
 		name = "Test Project",
 		path = "/projects/Test Project".toPath().toHPath(),

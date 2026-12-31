@@ -640,11 +640,8 @@ internal fun FileSystem.listScenePathsRecursively(dir: Path): List<Path> =
 		if (metadataOrNull(path)?.isDirectory == true) listOf(path) + listScenePathsRecursively(path) else listOf(path)
 	}
 
-internal fun Path.isInArchivedDirectory(): Boolean {
-	val pathStr = this.toString()
-	return pathStr.contains("${Path.DIRECTORY_SEPARATOR}${SceneDatasource.ARCHIVED_DIRECTORY}${Path.DIRECTORY_SEPARATOR}") ||
-		pathStr.contains("${Path.DIRECTORY_SEPARATOR}${SceneDatasource.ARCHIVED_DIRECTORY}") && this.parent?.name == SceneDatasource.ARCHIVED_DIRECTORY
-}
+/** Archived scenes sit directly in the archive directory. */
+internal fun Path.isInArchivedDirectory(): Boolean = parent?.name == SceneDatasource.ARCHIVED_DIRECTORY
 
 private fun HPath.isInArchivedDirectory(): Boolean {
 	return this.toOkioPath().isInArchivedDirectory()

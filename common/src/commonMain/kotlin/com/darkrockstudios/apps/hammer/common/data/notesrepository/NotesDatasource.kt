@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteCont
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.InvalidSceneFilename
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcherNow
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isHiddenWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
@@ -33,7 +34,7 @@ class NotesDatasource(
 	suspend fun loadNotes(): List<NoteContainer> = withContext(ioDispatcher) {
 		val dir = getNotesDirectory().toOkioPath()
 		val files = fileSystem.listRecursively(dir)
-		val noteFiles = files.filterNotePathsOkio()
+		val noteFiles = files.filterNotePathsOkio(dir)
 
 		val notes = noteFiles.mapNotNull { path -> loadNoteOrNull(path) }.toList()
 		return@withContext notes
@@ -77,7 +78,8 @@ class NotesDatasource(
 	private fun findNotePath(id: Int): Path {
 		val expected = getNotePath(id).toOkioPath()
 		if (fileSystem.exists(expected)) return expected
-		return fileSystem.listRecursively(getNotesDirectory().toOkioPath()).filterNotePathsOkio()
+		val dir = getNotesDirectory().toOkioPath()
+		return fileSystem.listRecursively(dir).filterNotePathsOkio(dir)
 			.firstOrNull { path -> loadNoteOrNull(path)?.note?.id == id }
 			?: expected
 	}
@@ -125,8 +127,9 @@ fun Sequence<HPath>.filterNotesPaths() = filter {
 	!it.name.startsWith(".") && NotesDatasource.NOTE_FILENAME_PATTERN.matches(it.name)
 }.sortedBy { it.name }
 
-fun Sequence<Path>.filterNotePathsOkio() =
-	map { it.toHPath() }
+/** Note files among these paths, all of which are under [notesDir]. */
+fun Sequence<Path>.filterNotePathsOkio(notesDir: Path) =
+	filter { !it.isHiddenWithin(notesDir) }
+		.map { it.toHPath() }
 		.filterNotesPaths()
 		.map { it.toOkioPath() }
-		.filter { path -> !path.segments.any { part -> part.startsWith(".") } }

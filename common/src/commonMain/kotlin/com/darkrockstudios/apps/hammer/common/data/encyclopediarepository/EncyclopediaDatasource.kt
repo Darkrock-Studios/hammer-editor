@@ -8,6 +8,7 @@ import com.darkrockstudios.apps.hammer.common.data.encyclopediarepository.entry.
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository
 import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.InvalidSceneFilename
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.isHiddenWithin
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
@@ -64,8 +65,10 @@ class EncyclopediaDatasource(
 	fun findEntryPath(id: Int): HPath? =
 		listEntryPaths().firstOrNull { getEntryIdFromFilename(it.name) == id }?.toHPath()
 
-	private fun listEntryPaths(): Sequence<Path> =
-		fileSystem.listRecursively(getEncyclopediaDirectory().toOkioPath()).filterEntryPathsOkio()
+	private fun listEntryPaths(): Sequence<Path> {
+		val dir = getEncyclopediaDirectory().toOkioPath()
+		return fileSystem.listRecursively(dir).filterEntryPathsOkio(dir)
+	}
 
 	/** One entry per id: the first path in [listEntryPaths] order wins. */
 	suspend fun loadEntriesImperative(): List<EntryDef> {
@@ -336,11 +339,12 @@ class EncyclopediaDatasource(
 
 class EntryNotFound(val id: Int) : IllegalArgumentException("Failed to find Entry for ID: $id")
 
-fun Sequence<Path>.filterEntryPathsOkio() =
-	map { it.toHPath() }
+/** Entry files among these paths, all of which are under [encyclopediaDir]. */
+fun Sequence<Path>.filterEntryPathsOkio(encyclopediaDir: Path) =
+	filter { !it.isHiddenWithin(encyclopediaDir) }
+		.map { it.toHPath() }
 		.filterEntryPaths()
 		.map { it.toOkioPath() }
-		.filter { path -> !path.segments.any { part -> part.startsWith(".") } }
 
 // Sorted without the extension so an original sorts before copies that append to its name
 // (`Bob.toml` before `Bob.sync-conflict-....toml`); the first path per id is the one used.

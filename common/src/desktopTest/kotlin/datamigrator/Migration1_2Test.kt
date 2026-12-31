@@ -85,6 +85,17 @@ class Migration1_2Test : BaseTest() {
 	}
 
 	@Test
+	fun `renames scenes of a project below a folder named like the buffer directory`() {
+		val project = projDef.copy(path = "/${SceneDatasource.BUFFER_DIRECTORY}/Test Project".toPath().toHPath())
+		val sceneDir = SceneDatasource.getSceneDirectory(project, ffs).toOkioPath()
+		ffs.write(sceneDir.div("0-Scene One-1.md")) { writeUtf8("a") }
+
+		Migration1_2(ffs).migrate(project)
+
+		assertTrue(ffs.exists(sceneDir.div("0~Scene One~1.md")))
+	}
+
+	@Test
 	fun `getSceneFromFilename parses migrated names back to original display`() {
 		val sceneDir = SceneDatasource.getSceneDirectory(projDef, ffs).toOkioPath()
 		ffs.createDirectories(sceneDir)

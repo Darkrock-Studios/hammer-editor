@@ -5,7 +5,6 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDa
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
 import io.github.aakira.napier.Napier
 import okio.FileSystem
-import okio.Path
 
 /**
  * Renames scene files from the legacy `-`-delimited format (e.g. `1-Chapter Name-42.md`)
@@ -32,7 +31,7 @@ class Migration1_2(
 		// Rename deepest paths first so renaming a parent dir doesn't invalidate
 		// pending child paths.
 		fileSystem.listRecursively(sceneDir)
-			.filter { !it.isInBufferDirectory() }
+			.filter { SceneDatasource.BUFFER_DIRECTORY !in it.relativeTo(sceneDir).segments }
 			.toList()
 			.sortedByDescending { it.segments.size }
 			.forEach { path ->
@@ -67,11 +66,6 @@ class Migration1_2(
 			return "$name~$id$suffix"
 		}
 		return null
-	}
-
-	private fun Path.isInBufferDirectory(): Boolean {
-		return toString().contains("${Path.DIRECTORY_SEPARATOR}${SceneDatasource.BUFFER_DIRECTORY}${Path.DIRECTORY_SEPARATOR}") ||
-			parent?.name == SceneDatasource.BUFFER_DIRECTORY
 	}
 
 	private companion object {
