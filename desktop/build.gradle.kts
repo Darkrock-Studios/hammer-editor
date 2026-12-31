@@ -162,11 +162,6 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 		home.mkdirs()
 		// Flatpak dates every installed file 0, and the JVM rejects a cache whose jar has another date.
 		if (flatpak) jars.forEach { it.setLastModified(0) }
-		// NSIS rounds file dates to 2 seconds, and the JVM checks those of the jar and its own modules.
-		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
-			distributableDir.get().asFile.walk().filter { it.isFile }
-				.forEach { it.setLastModified(it.lastModified() / 2000 * 2000) }
-		}
 	}
 	doLast {
 		check(home.resolve("tour-complete").exists()) { "The app did not finish its AOT training tour; see its output above." }
@@ -174,6 +169,18 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAo
 		if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
 			val config = distributableDir.get().asFile.walk().first { it.name == "hammer.cfg" }
 			config.copyTo(config.resolveSibling("hammer-cli.cfg"), overwrite = true)
+		}
+	}
+}
+
+if (providers.gradleProperty("aot").orNull.toBoolean()) {
+	tasks.matching { it.name == "packageReleaseMsi" }.configureEach {
+		doLast {
+			val msi = layout.buildDirectory.dir("installers/main-release/msi").get().asFile
+				.listFiles().orEmpty().single { it.extension == "msi" }
+			providers.exec {
+				commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file("windows/pin-jar-dates.ps1"), "-Msi", msi)
+			}.result.get()
 		}
 	}
 }
