@@ -57,7 +57,7 @@
 	<string name="timeline_milestone_hint">A turning point of the story, marked with a diamond</string>
 	<string name="timeline_milestone_description">Milestone</string>
 	<string name="timeline_subject_label">Placed</string>
-	<string name="timeline_choose_scene">Choose scene</string>
+	<string name="timeline_choose_scene">Scegli una scena</string>
 	<string name="timeline_choose_entry">Choose entry</string>
 	<string name="timeline_pick_scene_title">Place a scene</string>
 	<string name="timeline_pick_entry_title">Place an encyclopedia event</string>
