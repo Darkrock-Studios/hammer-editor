@@ -11,7 +11,7 @@
 	<string name="intro_anywhere_title">Write anywhere</string>
 	<string name="intro_anywhere_body">Hammer runs on Android, desktop and iOS. Turn on sync if you like, and pick up on your phone where you left off on your laptop.</string>
 	<string name="intro_example_title">Take a look around</string>
-	<string name="intro_example_body">We set up Alice in Wonderland as an example project. Poke around in it to see how everything fits together, then start one of your own.</string>
+	<string name="intro_example_body">Abbiamo predisposto "Alice in Wonderland" come progetto di esempio. Dacci un'occhiata per vedere come viene messo insieme il tutto, poi iniziane uno tuo.</string>
 	<string name="intro_skip">Skip</string>
 	<string name="intro_back">Back</string>
 	<string name="intro_next">Successiva</string>
