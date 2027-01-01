@@ -193,7 +193,7 @@ The build side reads the same token through `Project.distributionChannel()` in b
 sandbox entitlements, provisioning profiles, signing) from `-Pchannel=mac-app-store`. Together
 with `-PbuildNumber=N`, that is everything `build-appstore.sh` passes.
 
-Packaging runs carry a second stamp, `-Pformat=<token>` (`msi`, `exe`, `deb`, `rpm`, `dmg`,
+Packaging runs carry a second stamp, `-Pformat=<token>` (`msi`, `deb`, `rpm`, `dmg`,
 `pkg`, `appimage`, `msix`, `snap`, `flatpak`), read the same way into
 `BuildMetadata.PACKAGE_FORMAT` and `PackageFormat.current`. The channel says which vehicle a
 build is for; the format says which installer it came out of, which is what the desktop
@@ -221,12 +221,6 @@ normal speed.
 
 The Microsoft Store package is built without it: Windows dates the installed files itself, so the JVM would never use
 the cache.
-
-### The standalone Windows exe
-
-`:desktop:packageReleaseStandaloneExe` (with NSIS installed) builds `hammer.exe`, which runs without being
-installed. Its first start unpacks the app to `%LOCALAPPDATA%\Hammer\standalone`, and later starts run it
-from there. Deleting the exe and that folder removes it. The script is `desktop/windows/standalone.nsi`.
 
 ### The F-Droid build flag
 

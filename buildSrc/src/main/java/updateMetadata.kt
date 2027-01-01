@@ -16,7 +16,7 @@ data class UpdateAsset(val name: String, val size: Long, val sha512: String)
  * `url` is the bare asset name and the client prefixes the release URL.
  */
 private val UPDATE_METADATA_FILES: Map<String, List<String>> = mapOf(
-	"latest.yml" to listOf("hammer.msi", "hammer.exe"),
+	"latest.yml" to listOf("hammer.msi"),
 	"latest-mac.yml" to listOf("hammer.zip", "hammer.dmg", "hammer.pkg"),
 	"latest-linux.yml" to listOf("hammer.deb", "hammer.rpm", "hammer.AppImage", "hammer-x64.tar.gz"),
 	"latest-linux-arm64.yml" to listOf("hammer-arm64.deb", "hammer-arm64.tar.gz"),

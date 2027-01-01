@@ -4,7 +4,6 @@ import com.darkrockstudios.build.PackageFormat
 import com.darkrockstudios.build.addWindowsConsoleLauncher
 import com.darkrockstudios.build.packageFormat
 import com.darkrockstudios.build.registerLinuxDistributionTasks
-import com.darkrockstudios.build.registerStandaloneExeTask
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import java.util.zip.ZipFile
 
@@ -351,7 +350,6 @@ aboutLibraries {
 }
 
 registerLinuxDistributionTasks(libs.versions.app.get())
-registerStandaloneExeTask(libs.versions.app.get())
 
 // Compile the Objective-C bookmark helper used by sandboxed App Store builds
 // to persist user-selected directory access across relaunches (App Review

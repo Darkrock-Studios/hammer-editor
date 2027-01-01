@@ -98,20 +98,9 @@ jobs:
 
           echo Successfully renamed file to "hammer.msi"
 
-      - name: Install NSIS
-        run: choco install nsis -y --no-progress
-
-      - name: Package Windows standalone ".exe"
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          timeout_minutes: 30
-          max_attempts: 3
-          shell: pwsh
-          command: ./gradlew :desktop:packageReleaseStandaloneExe -Pchannel=github -Pformat=exe -Paot=true
-
       - name: Write update digests
         shell: pwsh
-        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/msi/hammer.msi,desktop/build/installers/main-release/exe/hammer.exe"
+        run: ./gradlew writeAssetDigests "-PassetFiles=desktop/build/installers/main-release/msi/hammer.msi"
 
       - name: Upload update digests
         uses: actions/upload-artifact@v7
@@ -129,7 +118,7 @@ jobs:
           prerelease: true
           artifactErrorsFailBuild: true
           allowUpdates: true
-          artifacts: "${{ github.workspace }}\\desktop\\build\\installers\\main-release\\msi\\hammer.msi,${{ github.workspace }}\\desktop\\build\\installers\\main-release\\exe\\hammer.exe"
+          artifacts: "${{ github.workspace }}\\desktop\\build\\installers\\main-release\\msi\\hammer.msi"
 
   linux:
     needs: tests

@@ -774,7 +774,7 @@ a button that adds a `hammer` command to PATH, or updates or removes it:
 | tarball | A script in `~/.local/bin` running `bin/hammer` wherever the archive was unpacked. Without a desktop, add that `bin` directory to PATH by hand |
 | Mac DMG, pkg | A script in `/usr/local/bin`, written through macOS's own administrator prompt when that directory is not writable |
 | Mac App Store | The sandbox keeps the app from writing it, so Settings shows a command to paste into Terminal |
-| Windows MSI, EXE | `hammer.cmd` in `%LOCALAPPDATA%\Hammer\bin` running `hammer-cli.exe`, with that folder added to the user's own PATH. The standalone EXE unpacks the app to `%LOCALAPPDATA%\Hammer\standalone\app`, and the script points there |
+| Windows MSI | `hammer.cmd` in `%LOCALAPPDATA%\Hammer\bin` running `hammer-cli.exe`, with that folder added to the user's own PATH |
 | Microsoft Store | An app execution alias, `hammer.exe`, on a second, hidden app entry for `hammer-cli.exe` |
 
 Each script carries a marker line, so Hammer only ever replaces or removes its

@@ -29,7 +29,7 @@ fun requireLinux(taskName: String) {
 }
 
 /** Builds the release app image, and with `-Paot=true` trains its AOT cache. For `:desktop` only. */
-internal fun Project.releaseAppImage() =
+private fun Project.releaseAppImage() =
 	tasks.matching { it.name == "createReleaseDistributable" || it.name == "generateReleaseAotCache" }
 
 /**

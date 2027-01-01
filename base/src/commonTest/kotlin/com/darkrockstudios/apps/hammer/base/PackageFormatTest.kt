@@ -14,7 +14,6 @@ class PackageFormatTest {
 		val expected = listOf(
 			"none",
 			"msi",
-			"exe",
 			"deb",
 			"rpm",
 			"dmg",
