@@ -4,12 +4,14 @@ import com.darkrockstudios.apps.hammer.project.OwnerId
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ClientEntityState
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityConflictException
+import com.darkrockstudios.apps.hammer.project.EntityNotFound
 import com.darkrockstudios.apps.hammer.project.ProjectDefinition
 import com.darkrockstudios.apps.hammer.project.ProjectEntityDatasource
 import com.darkrockstudios.apps.hammer.utilities.SResult
 import com.darkrockstudios.apps.hammer.utilities.isSuccess
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.serializer
+import org.slf4j.LoggerFactory
 import kotlin.reflect.KClass
 
 @OptIn(InternalSerializationApi::class)
@@ -23,6 +25,12 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 
 	/** Why [entity] must not be stored, or null when it may be. Runs before the conflict check. */
 	protected open fun validate(entity: T): Exception? = null
+
+	/** What to store when [incoming] is saved. A type that merges reads the stored entity with [loadStored]. */
+	protected open suspend fun mergeStored(owner: OwnerId, projectDef: ProjectDefinition, incoming: T): T = incoming
+
+	/** Shapes a stored entity for the client. */
+	protected open fun outgoing(entity: T): T = entity
 
 	private suspend fun hashEntity(
 		owner: OwnerId,
@@ -58,7 +66,7 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 		val existingEntityHashResult = datasource.loadEntityHash(owner, projectDef, entity.id)
 		return if (isSuccess(existingEntityHashResult)) {
 			val existingHash = existingEntityHashResult.data
-			if (originalHash != null && existingHash != originalHash) {
+			if (originalHash != null && existingHash != originalHash && existingHash != hashEntity(entity)) {
 				val existingEntityResult = datasource.loadEntity(
 					owner,
 					projectDef,
@@ -70,11 +78,13 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 					val existingEntity = existingEntityResult.data
 					// The stored hash column can be stale (written by an older hash algorithm). When the
 					// stored content still hashes to the client's baseline, the client saw this exact
-					// version, so it is not a conflict; storing repairs the column.
-					if (hashEntity(existingEntity) == originalHash) {
+					// version, so it is not a conflict; storing repairs the column. Nor is content identical
+					// to what is stored, whatever the baseline.
+					val storedHash = hashEntity(existingEntity)
+					if (storedHash == originalHash || storedHash == hashEntity(entity)) {
 						null
 					} else {
-						EntityConflictException.fromEntity(existingEntity)
+						EntityConflictException.fromEntity(outgoing(existingEntity))
 					}
 				} else {
 					null
@@ -105,7 +115,8 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 			force,
 		)
 		return if (conflict == null) {
-			datasource.storeEntity(owner, projectDef, entity, entityType, entityClazz.serializer())
+			val merged = mergeStored(owner, projectDef, entity)
+			datasource.storeEntity(owner, projectDef, merged, entityType, entityClazz.serializer())
 		} else {
 			SResult.failure(conflict)
 		}
@@ -116,8 +127,23 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 		owner: OwnerId,
 		projectDef: ProjectDefinition,
 		entityId: Int,
-	): SResult<T> =
-		datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+	): SResult<T> {
+		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+		return if (isSuccess(result)) SResult.success(outgoing(result.data)) else result
+	}
+
+	/** Null when there is no readable entity of this type. */
+	protected suspend fun loadStored(owner: OwnerId, projectDef: ProjectDefinition, entityId: Int): T? {
+		val result = datasource.loadEntity(owner, projectDef, entityId, entityType, entityClazz.serializer())
+		if (isSuccess(result)) return result.data
+
+		if (result.exception !is EntityNotFound) {
+			// Only the type: a parse failure's message can quote the writer's text.
+			val cause = result.exception?.let { it::class.simpleName }
+			logger.warn("Could not read stored entity $entityId, saving without merging it: $cause")
+		}
+		return null
+	}
 
 	suspend fun deleteEntity(
 		owner: OwnerId,
@@ -150,5 +176,9 @@ abstract class ServerEntitySynchronizer<T : ApiProjectEntity>(
 			.map { it.id }
 
 		return entitiesIds
+	}
+
+	private companion object {
+		val logger = LoggerFactory.getLogger(ServerEntitySynchronizer::class.java)
 	}
 }

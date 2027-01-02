@@ -13,6 +13,8 @@ import com.darkrockstudios.apps.hammer.project.ProjectSyncKey
 import com.darkrockstudios.apps.hammer.projects.ProbeProjectChangesUseCase
 import com.darkrockstudios.apps.hammer.project.RawProjectDataDto
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.confirmVerified
 import io.mockk.every
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -57,6 +59,52 @@ class ProbeProjectChangesUseCaseTest : ProjectsRepositoryBaseTest() {
 	fun `differing hash leaves the project out`() = runTest {
 		stubTwoEntities()
 		val result = probe()(userId, listOf(ProjectHashItem(projectId, "stale-hash")))
+		assertTrue(result.isEmpty())
+	}
+
+	private fun stubNoteWithBag(): List<EntityHash> {
+		stubTwoEntities()
+		val hashes = listOf(EntityHash(1, "h1"), EntityHash(2, "h2", bagHash = "bag-2"))
+		coEvery { projectEntityDatasource.getEntityHashes(OwnerId.unchecked(userId), projectDefinition) } returns hashes
+		return hashes
+	}
+
+	@Test
+	fun `matching hash with a different bag hash is changed`() = runTest {
+		stubNoteWithBag()
+		val noBags = ProjectContentHasher.hashBags(emptyList())
+
+		val result = probe()(userId, listOf(ProjectHashItem(projectId, expectedServerHash(), noBags)))
+
+		assertTrue(result.isEmpty())
+	}
+
+	@Test
+	fun `matching hash with no bag hash sent is unchanged`() = runTest {
+		stubNoteWithBag()
+
+		val result = probe()(userId, listOf(ProjectHashItem(projectId, expectedServerHash(), bagHash = null)))
+
+		assertEquals(setOf(projectId), result)
+	}
+
+	@Test
+	fun `both matching is unchanged`() = runTest {
+		val bagHash = ProjectContentHasher.hashBags(stubNoteWithBag())
+
+		val result = probe()(userId, listOf(ProjectHashItem(projectId, expectedServerHash(), bagHash)))
+
+		assertEquals(setOf(projectId), result)
+		coVerify(exactly = 1) { projectEntityDatasource.getEntityHashes(any(), any()) }
+		confirmVerified(projectEntityDatasource)
+	}
+
+	@Test
+	fun `matching bag hash with a different hash is changed`() = runTest {
+		val bagHash = ProjectContentHasher.hashBags(stubNoteWithBag())
+
+		val result = probe()(userId, listOf(ProjectHashItem(projectId, "stale-hash", bagHash)))
+
 		assertTrue(result.isEmpty())
 	}
 

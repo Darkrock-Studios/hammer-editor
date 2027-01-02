@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.darkrockstudios.apps.hammer.Res
+import com.darkrockstudios.apps.hammer.base.board.mergeBoards
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
@@ -430,6 +431,7 @@ internal fun buildResolved(
 			preferLocal = timelinesChoice == DataChoice.LOCAL,
 		),
 		deletedTimelines = deletedTimelines,
+		boards = mergeBoards(local.boards, server.boards),
 	)
 }
 

@@ -189,7 +189,7 @@ class ProjectSyncTest : ProjectSyncTestBase() {
 							entity.id,
 							null,
 						)
-						assertEquals(entity, downloadResponse)
+						assertEquals(entity.copy(props = emptyMap()), downloadResponse)
 					}
 
 					is ApiProjectEntity.TimelineEventEntity -> {

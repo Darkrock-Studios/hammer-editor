@@ -28,6 +28,7 @@ import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataDataso
 import com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData
 import com.darkrockstudios.apps.hammer.common.data.projectdata.clearProjectDataSyncBaseline
 import com.darkrockstudios.apps.hammer.common.data.projectdata.saveStoredProjectData
+import com.darkrockstudios.apps.hammer.common.data.projectdata.stampBoards
 import com.darkrockstudios.apps.hammer.common.data.projectmetadata.ProjectMetadataDatasource
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository.Companion.MAX_FILENAME_LENGTH
 import com.darkrockstudios.apps.hammer.common.data.projectsrepository.ProjectsRepository.Companion.RECOVERED_PROJECT_NAME
@@ -309,6 +310,16 @@ class ProjectsRepository(
 		if (isProjectInUse(projectDef)) throw ProjectInUseException(projectDef.name)
 		markProjectRestored(projectDef, fileSystem, json, serverKnowsProject)
 		clearProjectDataSyncBaseline(projectDef, fileSystem, toml)
+	}
+
+	/**
+	 * Lets the board layout of a project just restored from a backup win over the server's: its bag entries and
+	 * boards count as changed at [at], the time of the restore. What was added since the backup is kept.
+	 */
+	suspend fun stampRestoredLayout(projectDef: ProjectDef, at: Long) {
+		if (isProjectInUse(projectDef)) throw ProjectInUseException(projectDef.name)
+		stampBoards(projectDef, fileSystem, toml, at)
+		NotesDatasource(projectDef, fileSystem, toml).stampBags(at)
 	}
 
 	fun loadProjectMetadata(projectDef: ProjectDef): ProjectMetadata =

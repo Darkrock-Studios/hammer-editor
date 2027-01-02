@@ -56,6 +56,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 		deletedIds = setOf(7),
 		syncedHashes = mapOf(5 to "hash-agreed-with-the-old-server"),
 		cachedProjectHash = "project-hash-agreed-with-the-old-server",
+		cachedBagHash = "bag-hash-agreed-with-the-old-server",
 		hashAlgoVersion = 3,
 	)
 
@@ -68,6 +69,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			StoredProjectData(
 				data = ProjectData(authorName = "Author"),
 				lastSyncedHash = "hash-agreed-with-the-old-server",
+				lastSyncedSettingsHash = "settings-hash-agreed-with-the-old-server",
 			),
 		)
 	}
@@ -90,6 +92,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			val journal = readJournal()
 			assertEquals(emptyMap(), journal.syncedHashes, "confirmed hashes were the old server's")
 			assertNull(journal.cachedProjectHash)
+			assertNull(journal.cachedBagHash)
 			assertEquals(0, journal.hashAlgoVersion)
 			assertNull(journal.currentSyncId, "the sync session belonged to the old server")
 			assertEquals(Instant.DISTANT_PAST, journal.lastSync)
@@ -97,6 +100,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 				storedProjectData().lastSyncedHash,
 				"the project-data baseline must not survive the move",
 			)
+			assertNull(storedProjectData().lastSyncedSettingsHash)
 		}
 
 	@Test
@@ -118,6 +122,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 		assertNull(journal.currentSyncId)
 		assertEquals(Instant.DISTANT_PAST, journal.lastSync)
 		assertNull(journal.cachedProjectHash)
+		assertNull(journal.cachedBagHash)
 		assertEquals(0, journal.hashAlgoVersion)
 	}
 
@@ -246,12 +251,14 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			val journal = readJournal()
 			assertTrue(journal.verifyAllEntities, "the next sync must conflict-check every entity")
 			assertNull(journal.cachedProjectHash, "the pre-sync probe must not skip the restored project")
+			assertNull(journal.cachedBagHash)
 			assertNull(journal.currentSyncId)
 			// Null baselines would let the restored copy overwrite the server unchecked. The backup's
 			// confirmed hashes are what make a newer server copy raise a conflict.
 			assertEquals(seededJournal.syncedHashes, journal.syncedHashes)
 			assertEquals(seededJournal.dirty, journal.dirty)
 			assertNull(storedProjectData().lastSyncedHash, "restored project data must not fast-forward")
+			assertNull(storedProjectData().lastSyncedSettingsHash)
 			assertEquals(ProjectData(authorName = "Author"), storedProjectData().data)
 		}
 
@@ -276,6 +283,7 @@ class ProjectsRepositorySyncBaselineTest : ProjectsRepositoryBaseTest() {
 			assertEquals(seededJournal.dirty, journal.dirty)
 			assertEquals(Instant.DISTANT_PAST, journal.lastSync)
 			assertNull(journal.cachedProjectHash)
+			assertNull(journal.cachedBagHash)
 			assertTrue(journal.verifyAllEntities)
 			assertNull(storedProjectData().lastSyncedHash)
 		}

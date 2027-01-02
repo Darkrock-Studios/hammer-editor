@@ -2,17 +2,20 @@ package com.darkrockstudios.apps.hammer.common.data.projectdata
 
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.readTomlOrNull
-import com.darkrockstudios.apps.hammer.base.http.writeToml
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.injectIoDispatcher
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
+import com.darkrockstudios.apps.hammer.common.fileio.okio.writeAtomically
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
 import okio.FileSystem
 import okio.IOException
@@ -53,10 +56,14 @@ class ProjectDataDatasource(
 }
 
 /** [lastSyncedHash] is replayed as `originalHash` on the next upload for conflict detection. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class StoredProjectData(
 	val data: ProjectData = ProjectData(),
 	val lastSyncedHash: String? = null,
+	/** Hash of the last synced data without its boards. Null in a file last synced by an app that had none. */
+	@EncodeDefault(EncodeDefault.Mode.NEVER)
+	val lastSyncedSettingsHash: String? = null,
 )
 
 /**
@@ -130,16 +137,16 @@ fun saveStoredProjectData(
 	toml: Toml,
 	stored: StoredProjectData,
 ) {
-	fileSystem.writeToml(
-		projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME,
-		toml,
-		stored,
-		header = ProjectDataDatasource.FILE_HEADER,
-	)
+	val body = toml.encodeToString(stored)
+	fileSystem.writeAtomically(projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME) {
+		writeUtf8(ProjectDataDatasource.FILE_HEADER)
+		writeUtf8("\n")
+		writeUtf8(body)
+	}
 }
 
 /**
- * Drops [StoredProjectData.lastSyncedHash] while leaving [StoredProjectData.data] intact, for when
+ * Drops the hashes of what was last synced while leaving [StoredProjectData.data] intact, for when
  * the project starts pointing at a different server project and the old baseline no longer
  * describes any agreement. Never creates the file: no file means no baseline to clear.
  */
@@ -151,5 +158,20 @@ fun clearProjectDataSyncBaseline(
 	if (!fileSystem.exists(projectDef.path.toOkioPath() / ProjectDataDatasource.FILENAME)) return
 	val stored = readStoredProjectData(projectDef, fileSystem, toml)
 	if (stored.lastSyncedHash == null) return
-	saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(lastSyncedHash = null))
+	saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(lastSyncedHash = null, lastSyncedSettingsHash = null))
+}
+
+/**
+ * Makes boards that last changed before [at] count as changed then, for a project just restored from a backup.
+ * Settings that can't be read have no boards to stamp, so the defaults are never saved over them.
+ */
+fun stampBoards(projectDef: ProjectDef, fileSystem: FileSystem, toml: Toml, at: Long) {
+	val stored = readStoredProjectData(projectDef, fileSystem, toml)
+	val stamped = stored.data.boards.map { it.copy(at = maxOf(at, it.at)) }
+	if (stamped == stored.data.boards) return
+	try {
+		saveStoredProjectData(projectDef, fileSystem, toml, stored.copy(data = stored.data.copy(boards = stamped)))
+	} catch (e: IOException) {
+		Napier.e("Restored '${projectDef.name}' but failed to update its boards", e)
+	}
 }

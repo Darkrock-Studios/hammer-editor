@@ -16,8 +16,10 @@ import com.darkrockstudios.apps.hammer.common.util.format
 import com.darkrockstudios.apps.hammer.common.util.zip.unzipToDirectory
 import com.darkrockstudios.apps.hammer.common.util.zip.zipDirectory
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.*
 import okio.FileNotFoundException
 import okio.FileSystem
@@ -232,8 +234,11 @@ open class ProjectBackupService(
 				// The restored project can keep the replaced one's id, so its caches would pass as current.
 				// Cleared first, so a failure leaves the project as it was. A project is named for its folder.
 				ProjectCachePaths.clear(fileSystem, targetOkioPath.name, targetDir)
-				swapIntoPlace(archiveRoot(extracted), targetOkioPath, displaced)
-				adoptIdentity(backupDef.projectName, targetDir, liveId, liveSynced)
+				// Closing the dialog cancels the caller, which must not leave a swapped-in project half settled.
+				withContext(NonCancellable) {
+					swapIntoPlace(archiveRoot(extracted), targetOkioPath, displaced)
+					adoptIdentity(backupDef.projectName, targetDir, liveId, liveSynced)
+				}
 				BackupRestoreResult.Restored
 			} catch (e: Exception) {
 				Napier.e("Failed to restore backup: ${backupDef.path.name}", e)
@@ -253,7 +258,8 @@ open class ProjectBackupService(
 	 * in sync with the server: its sync state is the backup's, describing the server at backup time,
 	 * so the next sync conflict-checks every entity and the project data against the server instead
 	 * of letting either side silently overwrite the other. This holds whether or not the id changed,
-	 * and when the backup predates the first sync of a live project it replaces ([liveSynced]).
+	 * and when the backup predates the first sync of a live project it replaces ([liveSynced]). The
+	 * board layout is the exception: the backup's wins (see [ProjectsRepository.stampRestoredLayout]).
 	 *
 	 * The content is already in place, so a failure here is logged rather than reported as a failed
 	 * restore. The id is set even when the migration fails: startup retries the migration, which
@@ -278,6 +284,11 @@ open class ProjectBackupService(
 			projectsRepository.resetSyncStateAfterRestore(restoredDef, serverKnowsProject = liveSynced)
 		} catch (e: Exception) {
 			Napier.e("Restored '${restoredDef.name}' but failed to reset its sync state", e)
+		}
+		try {
+			projectsRepository.stampRestoredLayout(restoredDef, at = clock.now().toEpochMilliseconds())
+		} catch (e: Exception) {
+			Napier.e("Restored '${restoredDef.name}' but failed to keep its board layout", e)
 		}
 		try {
 			projectsRepository.setProjectId(restoredDef, liveId ?: ProjectId.randomUUID())

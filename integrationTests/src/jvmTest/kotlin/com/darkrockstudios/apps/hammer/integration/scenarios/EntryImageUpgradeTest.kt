@@ -198,6 +198,7 @@ class EntryImageUpgradeTest : RoundTripTestBase() {
 			content = encrypted,
 			cipher = encryptor.cipherName(),
 			hash = hash,
+			bagHash = null,
 		)
 	}
 

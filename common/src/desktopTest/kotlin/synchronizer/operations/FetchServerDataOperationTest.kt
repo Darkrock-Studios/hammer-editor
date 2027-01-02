@@ -299,7 +299,7 @@ class FetchServerDataOperationTest : BaseTest() {
 		val op = createOperation(projectDef) {
 			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
 		}
-		journalFile.saveSyncData(projectData.copy(syncedHashes = mapOf(1 to "hash-1"), cachedProjectHash = "cached"))
+		journalFile.saveSyncData(projectData.copy(syncedHashes = mapOf(1 to "hash-1"), cachedProjectHash = "cached", cachedBagHash = "cached"))
 		val clearedJournal = projectData.copy(
 			lastSync = Instant.DISTANT_PAST,
 			dirty = projectData.dirty.map { it.copy(originalHash = null) },
@@ -327,6 +327,37 @@ class FetchServerDataOperationTest : BaseTest() {
 		assertEquals(began, journalFile.loadSyncDataOrNull())
 		assertEquals(began, data.clientSyncData)
 		coVerify(exactly = 2) { serverProjectApi.beginProjectSync(1L, projId, entityState, false) }
+	}
+
+	@Test
+	fun `A bag changed since the entities were hashed stays newer than the snapshot when the project is recreated`() = runTest {
+		val projectDef = getProjectDef(PROJECT_2_NAME)
+		val ffs = FakeFileSystem()
+		ffs.createDirectories(projectDef.path.toOkioPath())
+		val journalFile = SyncJournalDatasource(projectDef, ffs, createJsonSerializer())
+		val op = createOperation(projectDef) {
+			SyncJournal(projectDef, mockk { every { hasServer } returns true }, mockk(), journalFile)
+		}
+		val changedSince = Instant.fromEpochSeconds(1_800_000_000)
+		journalFile.saveSyncData(projectData.copy(bagChangedAt = changedSince))
+		stubSettings()
+		coEvery { serverProjectApi.beginProjectSync(any(), any(), any(), any()) } returnsMany
+			listOf(Result.failure(gone()), Result.success(beganResponse))
+		coEvery { projectCreateResolver.createInOwnSession(projectDef) } returns
+			ServerCreateOutcome.Created(
+				projectDef.id,
+				projectDef.name,
+				groupId = null,
+				alreadyExisted = true,
+				reminted = false,
+			)
+
+		val result = execute(op)
+
+		assertTrue(isSuccess(result))
+		// Equal times would tell finalize that this sync has sent the change.
+		assertEquals(projectData.bagChangedAt, assertIs<FetchServerDataState>(result.data).clientSyncData.bagChangedAt)
+		assertEquals(changedSince, journalFile.loadSyncDataOrNull()?.bagChangedAt)
 	}
 
 	@Test

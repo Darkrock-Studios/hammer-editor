@@ -54,12 +54,12 @@ class SyncJournalDatasource(
 		updateProjectSyncData(projectDef, fileSystem, json, transform = transform)
 
 	/**
-	 * Clears the cached project-wide hash so the next pre-sync probe can't skip a project whose
-	 * content just changed. No-op when sync data doesn't exist yet or the hash is already cleared,
+	 * Clears the cached project-wide hashes so the next pre-sync probe can't skip a project whose
+	 * content just changed. No-op when sync data doesn't exist yet or the hashes are already cleared,
 	 * so it never creates a journal for a not-yet-synchronized project.
 	 */
 	suspend fun invalidateProjectHash() {
-		update { current -> current?.copy(cachedProjectHash = null) }
+		update { current -> current?.withoutCachedHashes() }
 	}
 
 	/** See [clearProjectSyncBaseline]. */
@@ -197,9 +197,8 @@ fun clearProjectSyncBaseline(
 			lastSync = Instant.DISTANT_PAST,
 			dirty = if (keepBaselines) current.dirty else current.dirty.map { it.copy(originalHash = null) },
 			syncedHashes = if (keepBaselines) current.syncedHashes else emptyMap(),
-			cachedProjectHash = null,
 			hashAlgoVersion = 0,
-		)
+		).withoutCachedHashes()
 	}
 }
 
@@ -207,7 +206,7 @@ fun clearProjectSyncBaseline(
  * Flags a project just restored from a backup for a full conflict check on its next sync (see
  * [ProjectSynchronizationData.verifyAllEntities]). The confirmed hashes and dirty baselines are
  * kept: they are what makes the server raise a conflict when it changed since the backup, whereas
- * a null baseline would let the restored copy overwrite it unchecked. The cached project hash is
+ * a null baseline would let the restored copy overwrite it unchecked. The cached project hashes are
  * dropped so the pre-sync probe cannot skip the project.
  *
  * A missing or corrupt journal is left for the next sync to rebuild, unless [serverKnowsProject]:
@@ -237,9 +236,8 @@ fun markProjectRestored(
 
 		current.copy(
 			currentSyncId = null,
-			cachedProjectHash = null,
 			verifyAllEntities = true,
-		)
+		).withoutCachedHashes()
 	}
 }
 

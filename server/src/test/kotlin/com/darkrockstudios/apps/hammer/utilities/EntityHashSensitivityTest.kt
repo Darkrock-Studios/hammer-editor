@@ -1,11 +1,13 @@
 package com.darkrockstudios.apps.hammer.utilities
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectTheme
 import com.darkrockstudios.apps.hammer.base.http.projectdata.WordCountGoal
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
@@ -62,12 +64,24 @@ class EntityHashSensitivityTest {
 		)
 	}
 
+	@Test
+	fun `a note's hash leaves out its property bag`() {
+		val note = ApiProjectEntity.NoteEntity(
+			id = 1,
+			content = "content",
+			created = Instant.fromEpochMilliseconds(0),
+		)
+		val withBag = note.copy(props = mapOf("board" to mapOf("color" to PropertyEntry("red", at = 1))))
+
+		assertEquals(note.hash(), withBag.hash())
+	}
+
 	private fun assertEveryFieldAffectsHash(spec: Spec<*>) {
 		// Source of truth: the @Serializable descriptor (flattened through owned nested DTOs).
 		// Adding a field anywhere in the tree expands this set, failing the coverage assertion
 		// until a mutation is declared - which then fails the sensitivity loop until the hasher
 		// is updated. No silent passes.
-		val declared = leafPaths(spec.serializer.descriptor) - EXEMPT_FIELDS
+		val declared = leafPaths(spec.serializer.descriptor) - EXEMPT_FIELDS - spec.exemptFields
 		assertEquals(
 			declared, spec.mutations.keys,
 			"Mutations for ${spec.klass.simpleName} are out of sync with its @Serializable descriptor. " +
@@ -118,6 +132,8 @@ class EntityHashSensitivityTest {
 		private val base: T,
 		private val hashOf: (T) -> String,
 		val mutations: Map<String, T>,
+		/** Fields of this DTO alone that its hash leaves out on purpose. */
+		val exemptFields: Set<String> = emptySet(),
 	) {
 		val baseHash: String get() = hashOf(base)
 		fun mutatedHashes(): Map<String, String> = mutations.mapValues { hashOf(it.value) }
@@ -189,6 +205,8 @@ class EntityHashSensitivityTest {
 				"created" to base.copy(created = Instant.fromEpochMilliseconds(1_000_000)),
 				"tags" to base.copy(tags = setOf("different")),
 			),
+			// The property bag has its own hash (PropertyBagHasher).
+			exemptFields = setOf("props"),
 		)
 	}
 
@@ -331,6 +349,7 @@ class EntityHashSensitivityTest {
 					laneOrder = listOf("Keep", "Alice"),
 				),
 			),
+			boards = listOf(BoardDef(id = "0a1b2c3d", name = "Plot", at = 1)),
 		)
 		Spec(
 			klass = ProjectData::class,
@@ -353,6 +372,7 @@ class EntityHashSensitivityTest {
 				"coverImageId" to base.copy(coverImageId = 2),
 				"timelines" to base.copy(timelines = listOf(base.timelines.single().copy(laneOrder = listOf("Alice", "Keep")))),
 				"deletedTimelines" to base.copy(deletedTimelines = setOf("5be210d4")),
+				"boards" to base.copy(boards = listOf(base.boards.single().copy(name = "Cast"))),
 			),
 		)
 	}

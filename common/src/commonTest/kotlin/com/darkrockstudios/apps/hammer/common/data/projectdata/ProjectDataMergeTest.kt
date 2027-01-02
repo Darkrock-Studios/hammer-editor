@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.common.data.projectdata
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarDef
 import com.darkrockstudios.apps.hammer.base.timeline.CalendarPreset
@@ -271,6 +272,40 @@ class ProjectDataMergeTest {
 		assertTrue(local.differsOutsideAutoMerged(server))
 		assertFalse(
 			local.differsOutsideAutoMerged(server.copy(timelines = listOf(main, third))),
+		)
+	}
+
+	private val plot = BoardDef(id = "0a1b2c3d", name = "Plot", at = 10)
+	private val cast = BoardDef(id = "1b2c3d4e", name = "Cast", at = 10)
+
+	@Test
+	fun `boards differing alone need no decision`() {
+		val local = ProjectData(authorName = "Pat", boards = listOf(plot))
+		val server = ProjectData(authorName = "Pat", boards = listOf(cast, plot.copy(name = "Outline", at = 11)))
+
+		assertFalse(local.differsOutsideAutoMerged(server))
+		assertFalse(server.differsOutsideAutoMerged(local))
+		assertEquals(
+			local.copy(boards = listOf(plot.copy(name = "Outline", at = 11), cast)),
+			local.withAutoMerged(server),
+		)
+	}
+
+	@Test
+	fun `reapplyLocalEdits merges boards changed on both sides since the snapshot`() {
+		val base = ProjectData(boards = listOf(plot, cast))
+		val deletedHere = plot.copy(name = null, at = 20)
+		val renamedThere = cast.copy(name = "People", at = 15)
+		val addedHere = BoardDef(id = "2c3d4e5f", name = "Places", at = 21)
+		val addedThere = BoardDef(id = "3d4e5f60", name = "Themes", at = 14)
+
+		assertEquals(
+			listOf(deletedHere, renamedThere, addedHere, addedThere),
+			reapplyLocalEdits(
+				base = base,
+				local = base.copy(boards = listOf(deletedHere, cast, addedHere)),
+				incoming = base.copy(boards = listOf(plot, renamedThere, addedThere)),
+			).boards,
 		)
 	}
 }

@@ -10,5 +10,7 @@ data class ClientEntityState(
 @Serializable
 data class EntityHash(
 	val id: Int,
-	val hash: String
+	val hash: String,
+	/** Hash of a note's property bag. Null for other types, and from a sender that doesn't know about bags. */
+	val bagHash: String? = null,
 )

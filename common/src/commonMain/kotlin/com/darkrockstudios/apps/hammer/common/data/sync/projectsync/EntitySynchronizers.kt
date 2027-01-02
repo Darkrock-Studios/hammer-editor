@@ -163,4 +163,7 @@ class EntitySynchronizers(private val projectDef: ProjectDef) : ProjectScoped {
 			}
 		}
 	}
+
+	/** See [EntitySynchronizer.getBagHash]. */
+	suspend fun getLocalBagHash(id: Int): String? = findEntityType(id)?.let { this[it].getBagHash(id) }
 }

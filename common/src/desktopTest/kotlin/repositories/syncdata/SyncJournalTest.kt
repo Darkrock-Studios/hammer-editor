@@ -52,6 +52,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 class SyncJournalTest : BaseTest() {
@@ -524,6 +527,37 @@ class SyncJournalTest : BaseTest() {
 	}
 
 	@Test
+	fun `a bag change makes the project need a sync and clears the cached hashes`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		every { globalSettingsStore.hasServer } returns true
+		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
+		val synced = emptyJournal(lastId = 26).copy(cachedProjectHash = "cached", cachedBagHash = "cached")
+		repo.saveSyncData(synced)
+		assertFalse(repo.needsSync())
+		val before = Clock.System.now()
+
+		repo.recordBagChange()
+
+		assertTrue(repo.needsSync())
+		val stored = repo.loadSyncData()
+		assertTrue(stored.bagChangedAt!! in before..Clock.System.now())
+		assertEquals(synced.copy(cachedProjectHash = null, cachedBagHash = null, bagChangedAt = stored.bagChangedAt), stored)
+	}
+
+	@Test
+	fun `a bag change is recorded later than the one before it`() = runTest {
+		createProject(ffs, PROJECT_2_NAME)
+		every { globalSettingsStore.hasServer } returns true
+		val repo = createRepository(getProjectDef(PROJECT_2_NAME))
+		val fastClock = Clock.System.now() + 1.days
+		repo.saveSyncData(emptyJournal(lastId = 26).copy(bagChangedAt = fastClock))
+
+		repo.recordBagChange()
+
+		assertEquals(fastClock + 1.milliseconds, repo.loadSyncData().bagChangedAt)
+	}
+
+	@Test
 	fun `Record new ID, once each`() = runTest {
 		createProject(ffs, PROJECT_2_NAME)
 		val projectDef = getProjectDef(PROJECT_2_NAME)
@@ -617,6 +651,7 @@ class SyncJournalTest : BaseTest() {
 		repo.recordNewId(27)
 		repo.markEntityAsDirty(5)
 		repo.recordIdDeletion(7)
+		repo.recordBagChange()
 		repo.recordUntrackedIds()
 
 		assertFalse(datasource.syncDataExists())

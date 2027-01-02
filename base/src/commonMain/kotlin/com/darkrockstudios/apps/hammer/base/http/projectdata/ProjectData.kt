@@ -1,8 +1,12 @@
 package com.darkrockstudios.apps.hammer.base.http.projectdata
 
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineDef
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ProjectData(
 	val authorName: String? = null,
@@ -22,6 +26,9 @@ data class ProjectData(
 	val timelines: List<TimelineDef> = emptyList(),
 	/** Ids of deleted timelines, kept forever so a deletion wins over any merge. */
 	val deletedTimelines: Set<String> = emptySet(),
+	/** Merged by id, never picked. A deleted board stays listed with no name, so a missing one is not a deletion. */
+	@EncodeDefault(EncodeDefault.Mode.NEVER)
+	val boards: List<BoardDef> = emptyList(),
 )
 
 /** Picked as a unit during conflict resolution — one device's primary paired with another's secondary is undesigned. */

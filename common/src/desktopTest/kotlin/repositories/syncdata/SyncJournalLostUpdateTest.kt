@@ -136,6 +136,7 @@ class SyncJournalLostUpdateTest : BaseTest() {
 
 		val stored = stored()
 		assertNull(stored.cachedProjectHash)
+		assertNull(stored.cachedBagHash)
 		assertEquals("h2-new", stored.syncedHashes[2])
 	}
 
@@ -192,6 +193,7 @@ class SyncJournalLostUpdateTest : BaseTest() {
 			deletedIds = setOf(24, 25),
 			syncedHashes = mapOf(1 to "h1", 2 to "h2", 3 to "h3"),
 			cachedProjectHash = "cached",
+			cachedBagHash = "cached",
 		)
 	}
 }

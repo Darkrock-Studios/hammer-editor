@@ -5,6 +5,7 @@ import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.synchronizer.EntityHasher
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.notesrepository.NotesRepository
@@ -12,6 +13,7 @@ import com.darkrockstudios.apps.hammer.common.data.notesrepository.note.NoteCont
 import com.darkrockstudios.apps.hammer.common.data.projectInject
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.OnSyncLog
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncJournal
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.syncLogI
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.ProjectDefScope
 import com.darkrockstudios.apps.hammer.common.server.ServerProjectApi
@@ -30,6 +32,7 @@ class ClientNoteSynchronizer(
 
 	override val projectScope = ProjectDefScope(projectDef)
 	private val notesRepository: NotesRepository by projectInject()
+	private val syncJournal: SyncJournal by projectInject()
 
 	override suspend fun prepareForSync() {
 		notesRepository.loadNotes()
@@ -53,6 +56,12 @@ class ClientNoteSynchronizer(
 		)
 	}
 
+	override suspend fun getBagHash(id: Int): String? =
+		notesRepository.findNoteForId(id)?.let { PropertyBagHasher.hash(it.props) }
+
+	/** A note marked dirty before the sync began is uploaded, so one marked here was edited since. */
+	override suspend fun hasUnsavedEdits(id: Int): Boolean = syncJournal.isEntityDirty(id)
+
 	override suspend fun createEntityForId(id: Int): ApiProjectEntity.NoteEntity {
 		val note = notesRepository.getNoteById(id)?.note
 			?: throw IllegalStateException("Note $id not found")
@@ -61,6 +70,7 @@ class ClientNoteSynchronizer(
 			created = note.created,
 			content = note.content,
 			tags = note.tags,
+			props = note.props,
 		)
 	}
 
@@ -76,12 +86,17 @@ class ClientNoteSynchronizer(
 			tags = serverEntity.tags,
 		)
 
-		notesRepository.updateNote(
-			noteContent = updatedNote,
-			markForSync = false
-		)
+		notesRepository.storeSynced(updatedNote, incoming = serverEntity.props)
 
 		return true
+	}
+
+	/**
+	 * Merges only the server's bag, for a download whose text matches the local note's. The text and
+	 * tags aren't written: they may have been edited since they were hashed.
+	 */
+	suspend fun mergeBag(serverEntity: ApiProjectEntity.NoteEntity) {
+		serverEntity.props?.let { notesRepository.mergeSyncedBag(serverEntity.id, serverEntity.created, it) }
 	}
 
 	override suspend fun reIdEntity(oldId: Int, newId: Int): Set<Int> {
@@ -106,7 +121,7 @@ class ClientNoteSynchronizer(
 			.filter { newIds.contains(it.note.id).not() }
 			.map { note ->
 				val hash = getEntityHash(note.note.id)
-				EntityHash(note.note.id, hash)
+				EntityHash(note.note.id, hash, bagHash = PropertyBagHasher.hash(note.note.props))
 			}.toSet()
 	}
 }

@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.Res
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityType
 import com.darkrockstudios.apps.hammer.base.http.ProjectSynchronizationBegan
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.isFailure
@@ -255,7 +256,8 @@ class EntityTransferOperation(
 			projectId = projectDef.id,
 			entityId = id,
 			syncId = syncId,
-			localHash = localEntityHash
+			localHash = localEntityHash,
+			localBagHash = entitySynchronizers.getLocalBagHash(id),
 		)
 
 		return if (entityResponse.isSuccess) {
@@ -279,8 +281,16 @@ class EntityTransferOperation(
 				)
 			}
 
-			// The baseline is left unrecorded, so saving these edits later conflicts with the server's copy.
-			if (localType != null && entitySynchronizers[localType].hasUnsavedEdits(id)) {
+			if (id in syncJournal.deletedIds()) {
+				Napier.d("Not storing ID $id, deleted here during the sync")
+				return CResult.success()
+			}
+
+			val contentMatches = serverEntity.hash() == localEntityHash
+
+			// The baseline stays as it was, so uploading these edits conflicts only if the server's copy
+			// has changed since.
+			if (!contentMatches && localType != null && entitySynchronizers[localType].hasUnsavedEdits(id)) {
 				onLog(
 					syncLogW(
 						strRes.get(Res.string.sync_log_entity_download_skipped_unsaved, id),
@@ -291,8 +301,8 @@ class EntityTransferOperation(
 			}
 
 			// Marked first, so the mark is saved even if the sync stops before the entity is stored.
-			if (serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
-			val success = storeDownloaded(serverEntity, syncId, onLog)
+			if (!contentMatches && serverEntity.countsInStatistics()) syncStatisticsRefresher.contentChanged()
+			val success = storeDownloaded(serverEntity, bagOnly = contentMatches, syncId, onLog)
 
 			if (success) {
 				// Lock the downloaded entity's hash in as the conflict baseline: it's exactly
@@ -355,15 +365,22 @@ class EntityTransferOperation(
 		}
 	}
 
-	/** Stores a downloaded entity. A store that throws counts as failed, so the other entities still sync. */
+	/**
+	 * Stores a downloaded entity, or only a note's bag when [bagOnly]. A store that
+	 * throws counts as failed, so the other entities still sync.
+	 */
 	@Suppress("TooGenericExceptionCaught")
 	private suspend fun storeDownloaded(
 		serverEntity: ApiProjectEntity,
+		bagOnly: Boolean,
 		syncId: String,
 		onLog: OnSyncLog,
 	): Boolean =
 		try {
-			when (serverEntity) {
+			if (bagOnly) {
+				if (serverEntity is ApiProjectEntity.NoteEntity) entitySynchronizers.noteSynchronizer.mergeBag(serverEntity)
+				true
+			} else when (serverEntity) {
 				is ApiProjectEntity.SceneEntity ->
 					entitySynchronizers.sceneSynchronizer.storeEntity(
 						serverEntity,
@@ -419,6 +436,9 @@ class EntityTransferOperation(
 	 * (e.g. a null field the client backfilled on store), push the enriched copy back so the server
 	 * converges — otherwise it re-sends the same entity on every sync. The hash just recorded as the
 	 * baseline is exactly what the server holds, so a lone client heals without a conflict.
+	 *
+	 * A note is also pushed when its merged bag has more than the server's, unless the server sent no
+	 * bag: it doesn't know about them and would drop the one pushed.
 	 */
 	private suspend fun healServerIfEnriched(
 		id: Int,
@@ -427,15 +447,21 @@ class EntityTransferOperation(
 		onLog: OnSyncLog,
 	) {
 		val localHash = entitySynchronizers.getLocalEntityHash(id) ?: return
-		if (localHash == serverEntity.hash()) return
+		val serverBag = (serverEntity as? ApiProjectEntity.NoteEntity)?.props
+		val bagMatches = serverBag == null ||
+			PropertyBagHasher.hash(serverBag) == entitySynchronizers.getLocalBagHash(id)
+		if (localHash == serverEntity.hash() && bagMatches) return
 
 		Napier.d("Healing server entity $id: local copy is enriched beyond the server's")
 		suspend fun abortOnConflict(entity: ApiProjectEntity): Unit = throw HealConflictException(entity.id)
-		try {
+		val pushed = try {
 			uploadEntity(id, syncId, originalHash = serverEntity.hash(), ::abortOnConflict, onLog)
 		} catch (e: HealConflictException) {
 			Napier.w("Heal upload for entity ${e.entityId} hit a conflict; deferring to a later sync")
+			false
 		}
+		// The sync still succeeds, and finalize would take the bag for sent.
+		if (!pushed && !bagMatches) syncJournal.recordBagChange()
 	}
 
 	private suspend fun uploadEntity(

@@ -142,6 +142,7 @@ abstract class ProjectSyncTestBase : EndToEndTest() {
 		syncId: String,
 		entityId: Int,
 		entityHash: String?,
+		bagHash: String? = null,
 	): HttpResponse {
 		// End Sync
 		val downloadResponse =
@@ -152,6 +153,9 @@ abstract class ProjectSyncTestBase : EndToEndTest() {
 					append(HEADER_SYNC_ID, syncId)
 					if (entityHash != null) {
 						append(HEADER_ENTITY_HASH, entityHash)
+					}
+					if (bagHash != null) {
+						append(HEADER_ENTITY_BAG_HASH, bagHash)
 					}
 				}
 				contentType(ContentType.Application.FormUrlEncoded)			}

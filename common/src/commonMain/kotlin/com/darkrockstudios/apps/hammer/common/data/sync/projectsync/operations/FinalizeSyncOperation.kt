@@ -93,11 +93,13 @@ class FinalizeSyncOperation(
 					// they didn't need to be. A lite sync never offered them, so they wait for the next sync.
 					if (!state.onlyNew) state.collatedIds.dirtyEntities.clear()
 
-					// Cache the project-wide hash of the now-reconciled local state so the next
+					// Cache the project-wide hashes of the now-reconciled local state so the next
 					// app open can probe-skip this project if nothing changed. Computed from the
 					// final state, not the pre-sync snapshot, since entity transfer may have changed it.
 					// None while edits are pending: the probe treats a cached hash as a clean project.
-					val projectHash = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHash() else null
+					// The bags are hashed as they are here, even if the server lacks some of their entries or holds
+					// more: the probe then finds a difference, and the next sync settles it.
+					val projectHashes = if (state.collatedIds.dirtyEntities.isEmpty()) computeProjectHashes() else null
 					val settledVerifyAll = state.onlyNew && snapshot.verifyAllEntities
 					var markedSince = emptyList<Int>()
 					var checkPending = false
@@ -112,7 +114,12 @@ class FinalizeSyncOperation(
 						markedSince = current?.dirty.orEmpty().map { it.id }
 							.filter { it !in snapshotDirtyIds && it !in keptDirtyIds }
 						val deletedSince = current?.deletedIds.orEmpty() - state.collatedIds.combinedDeletions
-						val nothingSince = createdSince.isEmpty() && deletedSince.isEmpty()
+						val bagChangedAt = (current ?: snapshot).bagChangedAt
+						// A lite sync compares no bags, and a change made while the sync ran may have missed it.
+						val pendingBagChange = bagChangedAt.takeIf { state.onlyNew || it != snapshot.bagChangedAt }
+						val hashesToCache = projectHashes.takeIf {
+							createdSince.isEmpty() && deletedSince.isEmpty() && pendingBagChange == null
+						}
 						checkPending = uploaded.isNotEmpty() || skipped.isNotEmpty() || markedSince.isNotEmpty()
 						snapshot.copy(
 							currentSyncId = null,
@@ -125,12 +132,14 @@ class FinalizeSyncOperation(
 							// Deleted ids are pruned (incl. server-driven deletions that bypass recordIdDeletion)
 							// so stale baselines can't mis-fire if an id is reused.
 							syncedHashes = current?.syncedHashes.orEmpty() - state.collatedIds.combinedDeletions,
-							cachedProjectHash = projectHash.takeIf { nothingSince },
+							cachedProjectHash = hashesToCache?.content,
+							cachedBagHash = hashesToCache?.bags,
 							hashAlgoVersion = ProjectContentHasher.ALGO_VERSION,
 							// A full sync has just verified every entity; a lite sync leaves that to the next. Until
 							// the check below commits, the next full sync verifies everything in place of the cleared
 							// marks, and the probe ignores the cached hash.
 							verifyAllEntities = settledVerifyAll || checkPending,
+							bagChangedAt = pendingBagChange,
 						)
 					}
 
@@ -207,12 +216,12 @@ class FinalizeSyncOperation(
 				val dirtyIds = it.dirty.mapTo(HashSet()) { entry -> entry.id }
 				val marks = edited.filter { id -> id !in dirtyIds && id !in it.deletedIds }
 					.map { id -> EntityOriginalState(id, baselines[id]) }
-				it.copy(
+				val checked = it.copy(
 					dirty = it.dirty + marks,
 					syncedHashes = baselines,
-					cachedProjectHash = if (edited.isEmpty()) it.cachedProjectHash else null,
 					verifyAllEntities = verifyAllEntities,
 				)
+				if (edited.isEmpty()) checked else checked.withoutCachedHashes()
 			}
 		}
 	}
@@ -229,9 +238,11 @@ class FinalizeSyncOperation(
 		null
 	}
 
-	/** Null when it can't be computed: the cache is optional, and the sync is already over on the server. */
+	private class ProjectHashes(val content: String, val bags: String)
+
+	/** Null when they can't be computed: the cache is optional, and the sync is already over on the server. */
 	@Suppress("TooGenericExceptionCaught")
-	private suspend fun computeProjectHash(): String? = try {
+	private suspend fun computeProjectHashes(): ProjectHashes? = try {
 		val storedProjectData = projectDataDatasource.load()
 		val projectDataHash = ProjectDataHasher.hash(storedProjectData.data)
 		// A lite sync skips project data, and an edit during a full sync's upload is not on the server.
@@ -242,7 +253,10 @@ class FinalizeSyncOperation(
 			val entityHashes = entitySynchronizers.synchronizers.values
 				.flatMap { it.hashEntities(emptyList()) }
 				.toSet()
-			ProjectContentHasher.hash(entityHashes, projectDataHash)
+			ProjectHashes(
+				content = ProjectContentHasher.hash(entityHashes, projectDataHash),
+				bags = ProjectContentHasher.hashBags(entityHashes),
+			)
 		}
 	} catch (e: CancellationException) {
 		throw e

@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.e2e.util
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.base.http.*
 import com.darkrockstudios.apps.hammer.encryption.ContentEncryptor
+import com.darkrockstudios.apps.hammer.project.bagHash
 import com.darkrockstudios.apps.hammer.utilities.SecureTokenGenerator
 import com.darkrockstudios.apps.hammer.utilities.TokenHasher
 import kotlinx.coroutines.runBlocking
@@ -139,6 +140,7 @@ object E2eTestData {
 			content = encryptedJson,
 			cipher = contentEncryptor.cipherName(),
 			hash = entity.hash(),
+			bagHash = entity.bagHash(),
 		)
 	}
 

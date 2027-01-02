@@ -1,6 +1,7 @@
 package com.darkrockstudios.apps.hammer.common.data.projectdata
 
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.ProjectDataHasher
 import com.darkrockstudios.apps.hammer.common.data.ProjectDef
 import com.darkrockstudios.apps.hammer.common.data.ProjectScoped
 import com.darkrockstudios.apps.hammer.common.data.projectInject
@@ -34,7 +35,7 @@ class ProjectDataRepository(
 		loaded
 	}
 
-	/** Persist a user edit. Does not touch [StoredProjectData.lastSyncedHash]. */
+	/** Persist a user edit. Does not touch the hashes of what was last synced. */
 	suspend fun updateData(transform: (ProjectData) -> ProjectData) = mutex.withLock {
 		val current = _state.value ?: datasource.load()
 		val nextData = transform(current.data)
@@ -47,7 +48,7 @@ class ProjectDataRepository(
 	}
 
 	/**
-	 * Sync-only: drop [StoredProjectData.lastSyncedHash], keeping [ProjectData] intact, for when the
+	 * Sync-only: drop the hashes of what was last synced, keeping [ProjectData] intact, for when the
 	 * project starts pointing at a different server project. Goes through the same lock as every
 	 * other write so a concurrent [updateData] can't persist the stale baseline back out of the
 	 * cache. Never creates the file: no baseline recorded means nothing to clear.
@@ -55,7 +56,7 @@ class ProjectDataRepository(
 	suspend fun clearSyncBaseline() = mutex.withLock {
 		val current = _state.value ?: datasource.load()
 		if (current.lastSyncedHash == null) return@withLock
-		val next = current.copy(lastSyncedHash = null)
+		val next = current.copy(lastSyncedHash = null, lastSyncedSettingsHash = null)
 		datasource.save(next)
 		_state.value = next
 	}
@@ -72,7 +73,11 @@ class ProjectDataRepository(
 	) = mutex.withLock {
 		val current = _state.value ?: datasource.load()
 		val merged = if (current.data == snapshot) data else reapplyLocalEdits(snapshot, current.data, data)
-		val next = StoredProjectData(data = merged, lastSyncedHash = lastSyncedHash)
+		val next = StoredProjectData(
+			data = merged,
+			lastSyncedHash = lastSyncedHash,
+			lastSyncedSettingsHash = ProjectDataHasher.hashSettings(data),
+		)
 		if (current == next) return@withLock
 		datasource.save(next)
 		_state.value = next

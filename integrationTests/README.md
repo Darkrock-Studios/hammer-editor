@@ -12,7 +12,8 @@ The hard part of testing sync is knowing the expected end state. We mostly avoid
 instead assert two properties that any correct sync must satisfy — both on `RoundTripTestBase`:
 
 - **`assertConverged(projectName, vararg clients)`** — every client holds exactly the entity set the
-  server holds, hash for hash. Doesn't care *what* the entities are, only that the sides agree.
+  server holds, hash for hash, and the same property bag on every note. Doesn't care *what* the entities
+  are, only that the sides agree.
 - **`assertResyncSilent(client)`** — an immediate extra sync moves nothing over the wire. Built on
   **`tapWire()`**, an `HttpSend` interceptor that records real traffic (`download_entity` 200 vs 304,
   `upload_entity`). Any client/server hash divergence surfaces here as a re-download or re-upload.
@@ -54,6 +55,8 @@ one of these:
 - `InterruptedReIdTest`: a scene re-IDed by a cancelled sync isn't overwritten when another device takes its new id
 - `RetryAfterFailedUploadTest`: a retry doesn't duplicate what the failed sync uploaded, and another device doesn't upload over it
 - `EntryImageUpgradeTest`: a migrated entry image uploads without conflict, with or without another device repairing the entry's server hash first
+- `NoteBagSyncScenariosTest`: a note's property bag and the list of boards between two devices, with an older app or server on the other side, and past the probe
+- `RestoreBackupSyncTest`: a restored backup conflicts with the server's newer copy, except for its board layout, which wins on every device while cards added since stay
 - `ProjectCoverSyncTest`: a cover follows its image to another device and is cleared when the image is deleted
 - `SyncFuzzTest` — single-entity edit/rename fuzz (legacy; `MixedSyncFuzzTest` is the broader net)
 - `CoAuthoringSyncTest`: two accounts on one project: invite, edits, conflicts, park and resume, leave, owner delete, stats by author

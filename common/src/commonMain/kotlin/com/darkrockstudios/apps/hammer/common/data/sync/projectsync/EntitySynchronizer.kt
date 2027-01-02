@@ -24,6 +24,9 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 
 	abstract suspend fun ownsEntity(id: Int): Boolean
 	abstract suspend fun getEntityHash(id: Int): String?
+
+	/** Hash of the entity's property bag. Null for a type without bags, or when there is no such entity. */
+	open suspend fun getBagHash(id: Int): String? = null
 	abstract suspend fun createEntityForId(id: Int): T
 
 	/** Unsaved edits block a download: storing the server's copy would discard them. */
@@ -98,6 +101,7 @@ abstract class EntitySynchronizer<T : ApiProjectEntity>(
 	}
 
 	abstract suspend fun storeEntity(serverEntity: T, syncId: String, onLog: OnSyncLog): Boolean
+
 	/**
 	 * Gives the entity [oldId] the id [newId]. Returns the ids of other entities whose stored
 	 * content this changed (references rewritten to [newId]), which must be uploaded in the same sync.

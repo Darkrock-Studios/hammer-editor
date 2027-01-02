@@ -32,4 +32,19 @@ object ProjectContentHasher {
 		d.update(projectDataHash, buf)
 		return d.digest().base64Url
 	}
+
+	/**
+	 * The same for the property bags, which [hash] doesn't cover. An entity with no bag adds nothing,
+	 * whether its bag hash is missing or [PropertyBagHasher.EMPTY].
+	 */
+	fun hashBags(entityHashes: Collection<EntityHash>): String {
+		val buf = ByteArray(4)
+		val d = Algorithm.MurmurHash3_X64_128().createDigest()
+		entityHashes.sortedBy { it.id }.forEach { entity ->
+			val bagHash = entity.bagHash?.takeIf { it != PropertyBagHasher.EMPTY } ?: return@forEach
+			d.update(entity.id, buf)
+			d.update(bagHash, buf)
+		}
+		return d.digest().base64Url
+	}
 }

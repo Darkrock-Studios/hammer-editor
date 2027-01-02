@@ -1,5 +1,6 @@
 package com.darkrockstudios.apps.hammer.integration
 
+import com.darkrockstudios.apps.hammer.base.board.mergeBoards
 import com.darkrockstudios.apps.hammer.base.http.Token
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettings
 import com.darkrockstudios.apps.hammer.common.data.globalsettings.GlobalSettingsStore
@@ -13,6 +14,7 @@ import com.darkrockstudios.apps.hammer.common.dependencyinjection.DISPATCHER_MAI
 import com.darkrockstudios.apps.hammer.common.dependencyinjection.mainModule
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflict
 import com.darkrockstudios.apps.hammer.common.data.projectdata.ProjectDataConflictBroker
 import com.darkrockstudios.apps.hammer.common.data.projectdata.mergeDeletedTimelines
@@ -27,9 +29,11 @@ import com.darkrockstudios.apps.hammer.e2e.util.EndToEndTest
 import com.darkrockstudios.apps.hammer.e2e.util.TestAccount
 import com.darkrockstudios.apps.hammer.common.data.sync.accountsync.ClientAccountSynchronizer
 import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.EntitySynchronizers
+import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.synchronizers.ClientNoteSynchronizer
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
+import io.ktor.http.encodedPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.AfterEach
@@ -370,6 +375,21 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		}
 	}
 
+	/**
+	 * Fails requests to a path that ends with [path] during [block]: before they are sent, or once
+	 * answered if [responseOnly].
+	 */
+	protected suspend fun failing(path: String, responseOnly: Boolean = false, block: suspend () -> Unit) {
+		var active = true
+		get<HttpClient>().plugin(HttpSend).intercept { request ->
+			val fail = active && request.url.encodedPath.endsWith(path)
+			if (fail && !responseOnly) throw IOException("Request failed")
+			execute(request).also { if (fail) throw IOException("Response lost") }
+		}
+		block()
+		active = false
+	}
+
 	/** Has the server use every id up to [lastId], as another device would. */
 	protected fun takeIdsOnServer(projectName: String, lastId: Int) {
 		val projectId = assertNotNull(serverNumericProjectIdFor(projectName))
@@ -415,6 +435,7 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 			dictionaryWords = mergeDictionaryWords(local, server),
 			timelines = mergeTimelinesByChoice(local.timelines, server.timelines, deleted, preferLocal = true),
 			deletedTimelines = deleted,
+			boards = mergeBoards(local.boards, server.boards),
 		)
 	}
 
@@ -435,18 +456,39 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 			.associate { it.id to it.hash }
 	}
 
+	/** The id→property bag hash map the server currently holds for a project's notes. */
+	protected fun serverBagHashes(projectName: String): Map<Int, String> {
+		val projectId = serverNumericProjectIdFor(projectName) ?: return emptyMap()
+		return database().serverDatabase.storyEntityQueries
+			.getEntityHashesByType(userId = userId, projectId = projectId, type = ApiProjectEntity.Type.NOTE.toStringId())
+			.executeAsList()
+			.associate { it.id.toInt() to (it.bag_hash ?: PropertyBagHasher.EMPTY) }
+	}
+
+	/** The id→property bag hash map a client computes from its own notes. */
+	private suspend fun clientBagHashes(client: HeadlessClient): Map<Int, String> =
+		client.scope.get<ClientNoteSynchronizer>().hashEntities(emptyList())
+			.associate { it.id to assertNotNull(it.bagHash) }
+
 	/**
-	 * Convergence oracle: every client holds exactly the entity set the server holds, hash for hash.
+	 * Convergence oracle: every client holds exactly the entity set the server holds, hash for hash,
+	 * and the same property bag on every note.
 	 * Model-free — it doesn't care what the entities *should* be, only that client and server agree,
 	 * which is the property every sync must establish.
 	 */
 	protected suspend fun assertConverged(projectName: String, vararg clients: HeadlessClient) {
 		val server = serverEntityHashes(projectName)
+		val serverBags = serverBagHashes(projectName)
 		clients.forEachIndexed { index, client ->
 			assertEquals(
 				server,
 				clientEntityHashes(client),
 				"client #$index did not converge with the server",
+			)
+			assertEquals(
+				serverBags,
+				clientBagHashes(client),
+				"client #$index did not converge with the server's note bags",
 			)
 		}
 	}
@@ -464,13 +506,14 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 	}
 
 	/**
-	 * [assertResyncSilent], and also no entity deleted and no project data uploaded: an immediate
-	 * extra sync moves nothing at all.
+	 * [assertResyncSilent], and also no entity asked for or deleted and no project data uploaded: an
+	 * immediate extra sync moves nothing at all. An entity the server lists on every sync would answer
+	 * 304, so the request itself counts.
 	 */
 	protected suspend fun assertResyncMovesNothing(client: HeadlessClient) {
 		val wire = tapWire()
 		assertTrue(client.syncNoConflict(), "resync should succeed")
-		assertEquals(emptyList(), wire.entitiesPulled(), "resync re-downloaded an entity")
+		assertEquals(emptyList(), wire.downloadRequests(), "resync asked for an entity")
 		assertEquals(emptyList(), wire.entitiesUploaded(), "resync re-uploaded an entity")
 		assertEquals(emptyList(), wire.entitiesDeleted(), "resync deleted an entity")
 		assertEquals(emptyList(), wire.projectDataUploads(), "resync re-uploaded project data")
@@ -492,6 +535,9 @@ abstract class RoundTripTestBase : EndToEndTest(), KoinTest {
 		fun entitiesPulled(): List<Int> = calls
 			.filter { it.path.contains("/download_entity/") && it.status == 200 }
 			.mapNotNull { idFromPath(it.path) }
+
+		/** Entity downloads the client asked for, whatever the answer. */
+		fun downloadRequests(): List<WireCall> = calls.filter { it.path.contains("/download_entity/") }
 
 		/** IDs the client pushed up (upload_entity, any accepted status). */
 		fun entitiesUploaded(): List<Int> = calls

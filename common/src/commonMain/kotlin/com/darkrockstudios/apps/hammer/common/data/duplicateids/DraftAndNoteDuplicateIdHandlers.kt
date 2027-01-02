@@ -12,7 +12,6 @@ import com.darkrockstudios.apps.hammer.common.data.sceneeditorrepository.SceneDa
 import com.darkrockstudios.apps.hammer.common.fileio.HPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toHPath
 import com.darkrockstudios.apps.hammer.common.fileio.okio.toOkioPath
-import kotlinx.serialization.encodeToString
 import net.peanuuutz.tomlkt.Toml
 import okio.ByteString
 import okio.FileSystem
@@ -93,7 +92,7 @@ internal class NoteDuplicateIdHandler(
 	override fun claim(copy: DuplicateCopy, owner: DuplicateCopy, oldId: Int, newId: Int): Set<Int> {
 		val note = toml.decodeOrNull<NoteContainer>(readBytes(copy.path.toOkioPath()))?.note
 			?: error("Note no longer parses: ${copy.path}")
-		val rewritten = note.takeIf { it.id != newId }?.let { toml.encodeToString(NoteContainer(it.copy(id = newId))) }
+		val rewritten = note.takeIf { it.id != newId }?.let { NotesDatasource.encodeNote(NoteContainer(it.copy(id = newId)), toml) }
 		rewriteOrMove(copy.path, canonicalPath(copy, newId), rewritten)
 		return emptySet()
 	}

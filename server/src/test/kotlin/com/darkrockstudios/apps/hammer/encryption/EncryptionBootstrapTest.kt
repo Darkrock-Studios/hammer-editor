@@ -80,7 +80,7 @@ class EncryptionBootstrapTest : BaseTest() {
 	private suspend fun insertEntity(id: Long, plain: String, enc: ContentEncryptor) {
 		db().storyEntityQueries.insertNew(
 			userId = userId, projectId = 1, id = id, type = "scene",
-			content = enc.encrypt(plain, cipherSecret), hash = "h$id", cipher = enc.cipherName(),
+			content = enc.encrypt(plain, cipherSecret), hash = "h$id", cipher = enc.cipherName(), bagHash = null,
 		)
 	}
 

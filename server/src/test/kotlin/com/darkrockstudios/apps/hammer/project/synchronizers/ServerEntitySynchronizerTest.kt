@@ -193,6 +193,30 @@ abstract class ServerEntitySynchronizerTest<C : ApiProjectEntity, T : ServerEnti
 	}
 
 	@Test
+	fun `Save Entity - Stale baseline, identical content`() = runTest {
+		val entity = createNewEntity()
+		val synchronizer = createSynchronizer()
+
+		coEvery {
+			datasource.loadEntity(any(), any(), any(), any(), entityClazz.serializer())
+		} returns SResult.success(entity)
+		coEvery {
+			datasource.storeEntity(any(), any(), entity, any(), entityClazz.serializer())
+		} returns SResult.success(Unit)
+
+		listOf(entity.hash(), "stale-column-hash").forEach { storedHash ->
+			coEvery { datasource.loadEntityHash(any(), any(), any()) } returns SResult.success(storedHash)
+
+			val result = synchronizer.saveEntity(OwnerId.unchecked(1L), mockk(), entity, "stale-baseline", false)
+
+			assertTrue(isSuccess(result), "stored hash: $storedHash")
+		}
+		coVerify(exactly = 2) {
+			datasource.storeEntity(any(), any(), entity, any(), entityClazz.serializer())
+		}
+	}
+
+	@Test
 	fun `Load Entity`() = runTest {
 		val userId = 1L
 		val entityId = 1

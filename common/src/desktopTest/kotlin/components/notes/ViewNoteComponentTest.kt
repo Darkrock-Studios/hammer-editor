@@ -1,5 +1,6 @@
 package components.notes
 
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.common.components.actions.ActionRegistry
 import com.darkrockstudios.apps.hammer.common.components.actions.ChordKey
 import com.darkrockstudios.apps.hammer.common.components.actions.HammerActions
@@ -143,6 +144,28 @@ class ViewNoteComponentTest : ComponentTest() {
 			assertEquals("from server", comp.noteText.value)
 			assertEquals(setOf("b"), comp.state.value.tags)
 		}
+
+	@Test
+	fun `a bag change leaves an edit and its dirty state alone`() = runTest(mainTestDispatcher) {
+		val original = note(content = "orig", tags = setOf("a"))
+		val comp = startWith(original)
+		comp.beginEdit()
+		val moved = original.copy(props = mapOf("board" to mapOf("color" to PropertyEntry("teal", at = 1))))
+		notesListFlow.emit(listOf(NoteContainer(moved)))
+		advanceUntilIdle()
+		assertFalse(comp.isEditingAndDirty())
+		assertEquals("orig", comp.noteText.value)
+
+		comp.onContentChanged("my draft")
+		comp.onTagsChanged(setOf("wip"))
+		notesListFlow.emit(listOf(NoteContainer(original)))
+		advanceUntilIdle()
+
+		assertTrue(comp.isEditingAndDirty())
+		assertEquals("my draft", comp.noteText.value)
+		assertEquals(setOf("wip"), comp.state.value.tags)
+		assertEquals(original, comp.state.value.note)
+	}
 
 	@Test
 	fun `a note changed elsewhere replaces an untouched edit`() = runTest(mainTestDispatcher) {

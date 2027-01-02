@@ -10,6 +10,38 @@ class ProjectContentHasherTest {
 	private val pd = "project-data-hash"
 
 	@Test
+	fun `entity order does not affect the bag hash`() {
+		val forward = listOf(EntityHash(1, "a", "bag-1"), EntityHash(2, "b", "bag-2"))
+		assertEquals(ProjectContentHasher.hashBags(forward), ProjectContentHasher.hashBags(forward.reversed()))
+	}
+
+	@Test
+	fun `missing and empty bags add nothing to the bag hash`() {
+		val bag = EntityHash(2, "b", "bag-2")
+		val withoutBags = listOf(EntityHash(1, "a"), EntityHash(3, "c", PropertyBagHasher.EMPTY))
+
+		assertEquals(ProjectContentHasher.hashBags(listOf(bag)), ProjectContentHasher.hashBags(withoutBags + bag))
+		assertEquals(ProjectContentHasher.hashBags(emptyList()), ProjectContentHasher.hashBags(withoutBags))
+	}
+
+	@Test
+	fun `the bag hash covers which note holds which bag and nothing else of it`() {
+		val hash = ProjectContentHasher.hashBags(listOf(EntityHash(1, "a", "bag")))
+
+		assertNotEquals(hash, ProjectContentHasher.hashBags(listOf(EntityHash(1, "a", "other bag"))))
+		assertNotEquals(hash, ProjectContentHasher.hashBags(listOf(EntityHash(2, "a", "bag"))))
+		assertEquals(hash, ProjectContentHasher.hashBags(listOf(EntityHash(1, "edited", "bag"))))
+	}
+
+	@Test
+	fun `a bag does not change the project hash`() {
+		assertEquals(
+			ProjectContentHasher.hash(listOf(EntityHash(1, "a")), pd),
+			ProjectContentHasher.hash(listOf(EntityHash(1, "a", "bag")), pd),
+		)
+	}
+
+	@Test
 	fun `same input produces same hash`() {
 		val entities = setOf(EntityHash(1, "a"), EntityHash(2, "b"))
 		assertEquals(

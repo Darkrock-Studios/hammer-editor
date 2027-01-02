@@ -5,11 +5,14 @@ import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
 import korlibs.crypto.encoding.base64Url
 
 /**
- * Field-presence is encoded with a leading `0`/`1` byte before each optional field so that
- * `theme = null` and `theme = ProjectTheme("", "")` produce distinct hashes — without the
- * presence byte, an empty-string theme would collide with the null case.
+ * Field-presence is encoded with a leading `0`/`1` presence marker before each optional field so that
+ * `theme = null` and `theme = ProjectTheme("", "")` produce distinct hashes: without the
+ * presence marker, an empty-string theme would collide with the null case.
  */
 object ProjectDataHasher {
+	/** [hash] of [data] without its boards. */
+	fun hashSettings(data: ProjectData): String = hash(data.copy(boards = emptyList()))
+
 	fun hash(data: ProjectData): String {
 		val buf = ByteArray(4)
 		val d = Algorithm.MurmurHash3_X64_128().createDigest()
@@ -37,7 +40,7 @@ object ProjectDataHasher {
 			d.update(0, buf)
 		}
 
-		// No presence byte, unlike the fields above: an empty set must contribute zero bytes so
+		// No presence marker, unlike the fields above: an empty set must contribute zero bytes so
 		// tag-less data keeps its pre-tags hash (stored lastSyncedHash baselines and server rows
 		// were computed without this field). Sorted for a canonical order across devices; the
 		// size prefix keeps ["ab"] and ["a","b"] distinct.
@@ -108,6 +111,17 @@ object ProjectDataHasher {
 			d.update(-6, buf)
 			d.update(data.deletedTimelines.size, buf)
 			data.deletedTimelines.sorted().forEach { id -> d.updateSized(id, buf) }
+		}
+
+		// Zero bytes when empty, same rule as tags. -7 marker: -1 through -6 are taken.
+		if (data.boards.isNotEmpty()) {
+			d.update(-7, buf)
+			d.update(data.boards.size, buf)
+			data.boards.sortedBy { it.id }.forEach { board ->
+				d.updateSized(board.id, buf)
+				d.updateOptionalSized(board.name, buf)
+				d.update(board.at, buf)
+			}
 		}
 
 		return d.digest().base64Url

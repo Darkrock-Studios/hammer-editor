@@ -4,6 +4,7 @@ import com.darkrockstudios.apps.hammer.common.data.sync.projectsync.SyncStatisti
 import PROJECT_2_NAME
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiErrorCode
+import com.darkrockstudios.apps.hammer.base.http.EntityHash
 import com.darkrockstudios.apps.hammer.base.http.HttpResponseError
 import com.darkrockstudios.apps.hammer.common.data.CResult
 import com.darkrockstudios.apps.hammer.common.data.ClientResult
@@ -49,6 +50,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 class FinalizeSyncOperationTest : BaseTest() {
 
@@ -245,6 +248,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 	private suspend fun finalizeLiteSync(
 		leftDirty: List<EntityOriginalState>,
 		storedProjectData: StoredProjectData = StoredProjectData(),
+		snapshot: ProjectSynchronizationData = projectData,
 	): ProjectSynchronizationData {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -255,7 +259,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			coEvery { synchronizer.hashEntities(any()) } returns emptySet()
 		}
 		coEvery { projectDataDatasource.load() } returns storedProjectData
-		syncJournalDatasource.saveSyncData(projectData)
+		syncJournalDatasource.saveSyncData(snapshot)
 		coEvery {
 			serverProjectApi.endProjectSync(any(), any(), any(), any(), any())
 		} returns Result.success("ok")
@@ -263,7 +267,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		val result = op.execute(
 			state = EntityTransferState(
 				onlyNew = true,
-				clientSyncData = projectData,
+				clientSyncData = snapshot,
 				entityState = null,
 				serverSyncData = beganResponse.copy(idSequence = emptyList()),
 				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
@@ -304,6 +308,16 @@ class FinalizeSyncOperationTest : BaseTest() {
 			ProjectContentHasher.hash(emptySet(), ProjectDataHasher.hash(ProjectData())),
 			saved.cachedProjectHash
 		)
+		assertEquals(ProjectContentHasher.hashBags(emptySet()), saved.cachedBagHash)
+	}
+
+	@Test
+	fun `a lite sync leaves bagChangedAt set`() = runTest {
+		val saved = finalizeLiteSync(leftDirty = emptyList(), snapshot = projectData.copy(bagChangedAt = bagChange))
+
+		assertEquals(bagChange, saved.bagChangedAt)
+		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
 	}
 
 	@Test
@@ -316,7 +330,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertNull(saved.cachedProjectHash)
 	}
 
-	/** Finalizes a full sync that began from [projectData] while [onDisk] is what the journal holds by then. */
+	/** Finalizes a full sync that began from [snapshot] while [onDisk] is what the journal holds by then. */
 	private suspend fun finalizeFullSync(
 		onDisk: ProjectSynchronizationData,
 		storedProjectData: StoredProjectData = StoredProjectData(),
@@ -326,6 +340,8 @@ class FinalizeSyncOperationTest : BaseTest() {
 		onHashed: suspend (Int) -> Unit = {},
 		unreadableScenes: Set<Int> = emptySet(),
 		serverIds: List<Int> = beganResponse.idSequence,
+		snapshot: ProjectSynchronizationData = projectData,
+		hashNotes: () -> Set<EntityHash> = { emptySet() },
 	): ProjectSynchronizationData {
 		val result = executeFullSync(
 			onDisk,
@@ -336,6 +352,8 @@ class FinalizeSyncOperationTest : BaseTest() {
 			onHashed = onHashed,
 			unreadableScenes = unreadableScenes,
 			serverIds = serverIds,
+			snapshot = snapshot,
+			hashNotes = hashNotes,
 		)
 		assertTrue(isSuccess(result))
 
@@ -356,6 +374,11 @@ class FinalizeSyncOperationTest : BaseTest() {
 		unreadableScenes: Set<Int> = emptySet(),
 		/** The ids the server asked to transfer. */
 		serverIds: List<Int> = beganResponse.idSequence,
+		/** The journal as the sync read it at its start. */
+		snapshot: ProjectSynchronizationData = projectData,
+		/** Hashes the notes on disk, once finalize asks for them. */
+		hashNotes: () -> Set<EntityHash> = { emptySet() },
+		allSuccess: Boolean = true,
 	): CResult<SyncOperationState> {
 		val op = createOperation(getProjectDef(PROJECT_2_NAME))
 		coEvery { globalSettingsStore.serverSettingsUpdates } returns sharedFlow {
@@ -370,6 +393,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			}
 			coEvery { synchronizer.ownsEntity(any()) } returns false
 		}
+		if (!hashFails) coEvery { mockSynchronizers.noteSynchronizer.hashEntities(any()) } answers { hashNotes() }
 		coEvery { mockSynchronizers.sceneSynchronizer.ownsEntity(any()) } answers {
 			firstArg<Int>() in sceneHashes || firstArg<Int>() in unreadableScenes
 		}
@@ -387,19 +411,80 @@ class FinalizeSyncOperationTest : BaseTest() {
 		return op.execute(
 			state = EntityTransferState(
 				onlyNew = false,
-				clientSyncData = projectData,
+				clientSyncData = snapshot,
 				entityState = entityState,
 				serverSyncData = beganResponse.copy(idSequence = serverIds),
 				collatedIds = collatedIds.copy(dirtyEntities = leftDirty.toMutableList()),
 				maxId = 12,
 				newClientIds = listOf(12),
-				allSuccess = true,
+				allSuccess = allSuccess,
 			),
 			onProgress = mockk(relaxed = true),
 			onLog = mockk(relaxed = true),
 			onConflict = mockk(relaxed = true),
 			onComplete = mockk(relaxed = true),
 		)
+	}
+
+	@Test
+	fun `a full sync caches both hashes and clears bagChangedAt`() = runTest {
+		val pending = projectData.copy(bagChangedAt = bagChange)
+		val notes = setOf(EntityHash(20, "note-20", bagHash = "bag-20"))
+
+		val saved = finalizeFullSync(pending, snapshot = pending, hashNotes = { notes })
+
+		assertNull(saved.bagChangedAt)
+		assertEquals(ProjectContentHasher.hash(notes, ProjectDataHasher.hash(ProjectData())), saved.cachedProjectHash)
+		assertEquals(ProjectContentHasher.hashBags(notes), saved.cachedBagHash)
+	}
+
+	@Test
+	fun `a bag changed during the sync stays pending and caches no hash`() = runTest {
+		for (before in listOf(null, bagChange - 1.milliseconds)) {
+			val saved = finalizeFullSync(
+				projectData.copy(bagChangedAt = bagChange),
+				snapshot = projectData.copy(bagChangedAt = before),
+			)
+
+			assertEquals(bagChange, saved.bagChangedAt)
+			assertNull(saved.cachedProjectHash)
+			assertNull(saved.cachedBagHash)
+		}
+	}
+
+	@Test
+	fun `a bag changed once finalize has hashed the notes stays pending and caches no hash`() = runTest {
+		val saved = finalizeFullSync(
+			projectData,
+			hashNotes = { emptySet<EntityHash>().also { changeBagAsTheBoardWould() } },
+		)
+
+		assertEquals(bagChange, saved.bagChangedAt)
+		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
+	}
+
+	@Test
+	fun `a bag changed while finalize checks its uploads stays pending and caches no hash`() = runTest {
+		val saved = finalizeFullSync(
+			projectData.copy(syncedHashes = mapOf(1 to "uploaded-1")),
+			leftDirty = produceEntityStateList(3, 9, 11),
+			sceneHashes = mapOf(1 to "uploaded-1"),
+			onHashed = { changeBagAsTheBoardWould() },
+		)
+
+		assertEquals(bagChange, saved.bagChangedAt)
+		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
+	}
+
+	@Test
+	fun `a sync the server refuses to end leaves bagChangedAt set`() = runTest {
+		val pending = projectData.copy(bagChangedAt = bagChange)
+
+		executeFullSync(pending, endSync = Result.failure(IOException("offline")), snapshot = pending)
+
+		assertEquals(bagChange, assertNotNull(syncJournalDatasource.loadSyncDataOrNull()).bagChangedAt)
 	}
 
 	@Test
@@ -490,6 +575,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
 		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
 	}
 
 	@Test
@@ -515,6 +601,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
 		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
 	}
 
 	@Test
@@ -567,6 +654,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 
 		assertEquals(listOf(EntityOriginalState(1, "uploaded-1")), saved.dirty)
 		assertNull(saved.cachedProjectHash)
+		assertNull(saved.cachedBagHash)
 	}
 
 	@Test
@@ -635,6 +723,15 @@ class FinalizeSyncOperationTest : BaseTest() {
 		assertEquals(setOf(8, 9), saved.deletedIds)
 	}
 
+	private val bagChange = Instant.fromEpochSeconds(1_800_000_000)
+
+	/** What [SyncJournal.recordBagChange] writes. */
+	private fun changeBagAsTheBoardWould() {
+		syncJournalDatasource.update { journal ->
+			journal?.copy(bagChangedAt = bagChange)?.withoutCachedHashes()
+		}
+	}
+
 	private val serverIdsWithout3 = beganResponse.idSequence - 3
 
 	/** What [SyncJournal.recordIdDeletion] writes for an entity the server knows. */
@@ -643,8 +740,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 			journal?.copy(
 				syncedHashes = journal.syncedHashes - id,
 				deletedIds = journal.deletedIds + id,
-				cachedProjectHash = null,
-			)
+			)?.withoutCachedHashes()
 		}
 	}
 
@@ -652,7 +748,7 @@ class FinalizeSyncOperationTest : BaseTest() {
 	private fun markDirtyAsAnEditorWould(id: Int) {
 		syncJournalDatasource.update { journal ->
 			journal?.takeIf { current -> current.dirty.none { it.id == id } }
-				?.let { it.copy(dirty = it.dirty + EntityOriginalState(id, it.syncedHashes[id]), cachedProjectHash = null) }
+				?.let { it.copy(dirty = it.dirty + EntityOriginalState(id, it.syncedHashes[id])).withoutCachedHashes() }
 				?: journal
 		}
 	}

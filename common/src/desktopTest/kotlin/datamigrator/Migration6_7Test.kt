@@ -60,6 +60,7 @@ class Migration6_7Test : BaseTest() {
 			deletedIds = deletedIds.toSet(),
 			syncedHashes = mapOf(1 to "hash-1"),
 			cachedProjectHash = "project-hash",
+			cachedBagHash = "bag-hash",
 		).also { writeProjectSyncData(projDef, ffs, json, it) }
 
 	@Test
@@ -75,6 +76,7 @@ class Migration6_7Test : BaseTest() {
 				newIds = listOf(6),
 				pendingReIds = listOf(PendingReId(EntityType.Scene, oldId = 5, newId = 6)),
 				cachedProjectHash = null,
+				cachedBagHash = null,
 			),
 			journal(),
 		)

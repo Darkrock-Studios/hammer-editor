@@ -117,6 +117,7 @@ class Migration4_5Test : BaseTest() {
 		deletedIds = deletedIds,
 		syncedHashes = syncedHashes,
 		cachedProjectHash = "cached",
+		cachedBagHash = "cached",
 		hashAlgoVersion = 3,
 		verifyAllEntities = false,
 	)
@@ -184,6 +185,7 @@ class Migration4_5Test : BaseTest() {
 		)
 		assertEquals(mapOf(1 to aliceBaseline, 2 to "bob-synced", 3 to "other-synced"), after.syncedHashes)
 		assertNull(after.cachedProjectHash)
+		assertNull(after.cachedBagHash)
 		assertEquals(before.lastId, after.lastId)
 		assertEquals(before.deletedIds, after.deletedIds)
 		assertEquals(before.currentSyncId, after.currentSyncId)

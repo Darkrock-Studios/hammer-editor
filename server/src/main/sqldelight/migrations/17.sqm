@@ -1,0 +1,4 @@
+-- Migration 17 -> 18: the hash of a note's property bag, beside the note's own hash. Mirrors StoryEntity.sq.
+-- Null reads as an empty bag, so existing notes need no backfill.
+
+ALTER TABLE story_entity ADD COLUMN bag_hash TEXT;

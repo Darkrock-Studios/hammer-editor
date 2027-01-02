@@ -3,6 +3,7 @@ package com.darkrockstudios.apps.hammer.project
 import com.darkrockstudios.apps.hammer.base.ProjectId
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.EntityHash
+import com.darkrockstudios.apps.hammer.base.http.synchronizer.PropertyBagHasher
 import com.darkrockstudios.apps.hammer.database.*
 import com.darkrockstudios.apps.hammer.encryption.ContentEncryptor
 import com.darkrockstudios.apps.hammer.encryption.ContentEncryptorRegistry
@@ -189,6 +190,7 @@ class ProjectEntityDatabaseDatasource(
 			content = encrypted,
 			cipher = encryptor.cipherName(),
 			hash = hash,
+			bagHash = entity.bagHash(),
 		)
 		return result
 	}
@@ -227,7 +229,7 @@ class ProjectEntityDatabaseDatasource(
 				val rowEncryptor = encryptorRegistry.resolve(dbEntity.cipher)
 				val decrypted = rowEncryptor.decrypt(dbEntity.content, account.cipher_secret)
 				val entity = json.decodeFromString(serializer, decrypted)
-				repairStaleHash(owner, projectId, entityId, dbEntity.hash, entity)
+				repairStaleHash(owner, projectId, entityId, dbEntity.hash, dbEntity.bag_hash, entity)
 				SResult.success(entity)
 			} catch (e: SerializationException) {
 				SResult.failure(e)
@@ -242,7 +244,7 @@ class ProjectEntityDatabaseDatasource(
 	}
 
 	/**
-	 * The hash column is derived metadata; the stored content is the truth. A mismatch
+	 * The hash columns are derived metadata; the stored content is the truth. A mismatch
 	 * (e.g. the hash algorithm changed since the row was written) is repaired in place so
 	 * downloads and update-sequence checks converge instead of flagging the entity forever.
 	 */
@@ -251,12 +253,18 @@ class ProjectEntityDatabaseDatasource(
 		projectId: Long,
 		entityId: Int,
 		cachedHash: String,
+		cachedBagHash: String?,
 		entity: ApiProjectEntity,
 	) {
 		val computedHash = entity.hash()
-		if (cachedHash != computedHash) {
-			logger.warn("Repairing stale hash for entity $entityId. Cached: $cachedHash, Computed: $computedHash")
-			storyEntityDao.updateEntityHash(owner.id, projectId, entityId.toLong(), computedHash)
+		val computedBagHash = entity.bagHash()
+		val bagHashIsStale = computedBagHash != null && computedBagHash != (cachedBagHash ?: PropertyBagHasher.EMPTY)
+		if (cachedHash != computedHash || bagHashIsStale) {
+			logger.warn(
+				"Repairing stale hash for entity $entityId. Cached: $cachedHash, Computed: $computedHash, " +
+					"cached bag: $cachedBagHash, computed bag: $computedBagHash"
+			)
+			storyEntityDao.updateEntityHash(owner.id, projectId, entityId.toLong(), computedHash, computedBagHash)
 		}
 	}
 

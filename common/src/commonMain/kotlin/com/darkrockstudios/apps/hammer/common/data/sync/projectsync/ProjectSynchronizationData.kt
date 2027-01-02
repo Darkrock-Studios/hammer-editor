@@ -61,6 +61,12 @@ data class ProjectSynchronizationData(
 	 * content mutation (see SyncJournal). Null/absent means "recompute via a normal sync".
 	 */
 	val cachedProjectHash: String? = null,
+	/**
+	 * [ProjectContentHasher.hashBags] over the same entities, from the bags held here after the sync. Set
+	 * and cleared together with [cachedProjectHash]. A journal with that hash but not this one was written
+	 * by a version that didn't know about bags, so its project isn't probed.
+	 */
+	val cachedBagHash: String? = null,
 	/** [ProjectContentHasher.ALGO_VERSION] under which [cachedProjectHash] was computed. */
 	val hashAlgoVersion: Int = 0,
 	/**
@@ -77,7 +83,15 @@ data class ProjectSynchronizationData(
 	 * ones Migration6_7 asks for. See [EntityReIdService].
 	 */
 	val pendingReIds: List<PendingReId> = emptyList(),
-)
+	/**
+	 * When a property bag last changed here, while the server may not have the change. Bag changes don't
+	 * mark their entity dirty: that would upload its text against an old baseline.
+	 */
+	val bagChangedAt: Instant? = null,
+) {
+	/** Keeps the pre-sync change probe from skipping the project. */
+	fun withoutCachedHashes() = copy(cachedProjectHash = null, cachedBagHash = null)
+}
 
 /** The entity of [type] moving from [oldId] to [newId]. */
 @Serializable

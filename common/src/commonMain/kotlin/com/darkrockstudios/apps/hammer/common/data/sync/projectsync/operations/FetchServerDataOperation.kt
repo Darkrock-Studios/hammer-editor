@@ -56,7 +56,8 @@ class FetchServerDataOperation(
 			// Whatever the journal says the server confirmed, this server project does not hold it.
 			syncJournal.clearSyncBaseline()
 			projectDataRepository.clearSyncBaseline()
-			state.clientSyncData = syncJournal.loadSyncData()
+			// The server compares the bags hashed before this, so a bag changed since stays unsent.
+			state.clientSyncData = syncJournal.loadSyncData().copy(bagChangedAt = state.clientSyncData.bagChangedAt)
 			result = beginSync(state)
 		}
 

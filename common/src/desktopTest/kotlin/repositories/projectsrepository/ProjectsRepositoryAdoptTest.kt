@@ -118,6 +118,7 @@ class ProjectsRepositoryAdoptTest : ProjectsRepositoryBaseTest() {
 				deletedIds = emptySet(),
 				syncedHashes = mapOf(36 to "server-confirmed-hash", 1 to "other-confirmed-hash"),
 				cachedProjectHash = "stale-project-hash",
+				cachedBagHash = "stale-bag-hash",
 				hashAlgoVersion = 3,
 			)
 			ffs.write(journalPath(lost)) { writeUtf8(json.encodeToString(journal)) }
@@ -132,6 +133,7 @@ class ProjectsRepositoryAdoptTest : ProjectsRepositoryBaseTest() {
 			assertEquals(journal.dirty, adoptedJournal.dirty)
 			assertNull(adoptedJournal.currentSyncId)
 			assertNull(adoptedJournal.cachedProjectHash)
+			assertNull(adoptedJournal.cachedBagHash)
 			assertEquals(0, adoptedJournal.hashAlgoVersion)
 		}
 

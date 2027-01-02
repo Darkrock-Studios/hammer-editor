@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.integration.scenarios
 
 import com.darkrockstudios.apps.hammer.base.http.ApiProjectEntity
 import com.darkrockstudios.apps.hammer.base.http.ApiSceneType
+import com.darkrockstudios.apps.hammer.base.props.PropertyEntry
 import com.darkrockstudios.apps.hammer.base.timeline.StoryDate
 import com.darkrockstudios.apps.hammer.base.timeline.TimelineKind
 import com.darkrockstudios.apps.hammer.integration.RoundTripTestBase
@@ -118,6 +119,19 @@ class ResyncStabilityMatrixTest : RoundTripTestBase() {
 			one(
 				"note, with tags",
 				ApiProjectEntity.NoteEntity(id = 1, content = "note body", created = instant, tags = setOf("x", "y")),
+			),
+			one(
+				"note, with a property bag",
+				ApiProjectEntity.NoteEntity(
+					id = 1, content = "note body", created = instant,
+					props = mapOf(
+						"board" to mapOf(
+							"color" to PropertyEntry("teal", at = 1),
+							"place:0a1b2c3d" to PropertyEntry(null, at = 2),
+						),
+						"some-plugin" to mapOf("a key" to PropertyEntry("line one\nline \"two\"", at = 3)),
+					),
+				),
 			),
 			one(
 				"timeline event, null date",

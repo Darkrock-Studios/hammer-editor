@@ -2,6 +2,7 @@ package com.darkrockstudios.apps.hammer.project.repository
 
 import com.darkrockstudios.apps.hammer.account.AccountsRepository
 import com.darkrockstudios.apps.hammer.base.ProjectId
+import com.darkrockstudios.apps.hammer.base.board.BoardDef
 import com.darkrockstudios.apps.hammer.base.http.createJsonSerializer
 import com.darkrockstudios.apps.hammer.base.http.createTokenBase64
 import com.darkrockstudios.apps.hammer.base.http.projectdata.ProjectData
@@ -32,6 +33,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -216,6 +218,47 @@ class ServerProjectDataRepositoryTest : BaseTest() {
 		val loaded = repository.load(owner, projectDef)
 		assertTrue(isSuccess(loaded))
 		assertNull(loaded.data, "the rejected payload must not have been persisted")
+	}
+
+	@Test
+	fun `save refuses boards that a settings file can't hold and keeps the stored row`() = runTest {
+		repository.save(owner, projectDef, sampleJson, originalHash = null, clientHash = sampleHash)
+		val bad = listOf(
+			BoardDef("a", "Plot", at = Long.MIN_VALUE),
+			BoardDef("a", "Plot", at = -1),
+			BoardDef("a", "Plot", at = 253_402_300_800_000),
+			BoardDef("a\u0001", "Plot", at = 1),
+			BoardDef("a\uD800", "Plot", at = 1),
+		)
+
+		for (board in bad) {
+			val data = sampleData.copy(boards = listOf(BoardDef("b", "Cast", at = 1), board))
+			val result = repository.save(
+				owner,
+				projectDef,
+				json.encodeToJsonElement(ProjectData.serializer(), data),
+				originalHash = sampleHash,
+				clientHash = ProjectDataHasher.hash(data),
+			)
+
+			assertFalse(isSuccess(result), "$board")
+			assertIs<IllegalArgumentException>(result.exception, "$board")
+			val loaded = repository.load(owner, projectDef)
+			assertTrue(isSuccess(loaded))
+			assertEquals(sampleJson, loaded.data!!.data)
+			assertEquals(sampleHash, loaded.data!!.hash)
+		}
+	}
+
+	@Test
+	fun `save takes a board whose name has a control character`() = runTest {
+		val data = sampleData.copy(boards = listOf(BoardDef("a", "Pasted\u0001", at = 1), BoardDef("b", null, at = 0)))
+		val dataJson = json.encodeToJsonElement(ProjectData.serializer(), data)
+
+		val result = repository.save(owner, projectDef, dataJson, originalHash = null, clientHash = "hash")
+
+		assertTrue(isSuccess(result))
+		assertEquals(dataJson, assertIs<ProjectDataSaveResult.Saved>(result.data).dto.data)
 	}
 
 	@Test
