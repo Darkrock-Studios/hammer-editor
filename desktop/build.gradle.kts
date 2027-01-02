@@ -178,18 +178,6 @@ tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractElectronBu
 	doFirst { destinationDir.get().asFile.deleteRecursively() }
 }
 
-if (shipsAotCache) {
-	tasks.matching { it.name == "packageReleaseMsi" }.configureEach {
-		doLast {
-			val msi = layout.buildDirectory.dir("installers/main-release/msi").get().asFile
-				.listFiles().orEmpty().single { it.extension == "msi" }
-			providers.exec {
-				commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file("windows/pin-jar-dates.ps1"), "-Msi", msi)
-			}.result.get()
-		}
-	}
-}
-
 nucleus {
 	application {
 		// Overrides the JDK that nucleusOptimization would download.
