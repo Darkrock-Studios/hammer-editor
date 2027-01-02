@@ -13,7 +13,7 @@ class NotesIdDatasource(
 		val notesDir = NotesDatasource.getNotesDirectory(projectDef, fileSystem).toOkioPath()
 
 		return fileSystem.listRecursively(notesDir)
-			.filterNotePathsOkio()
+			.filterNotePathsOkio(notesDir)
 			.map { path -> NotesDatasource.getNoteIdFromFilename(path.name) }
 			.toSet()
 	}

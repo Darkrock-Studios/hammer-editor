@@ -75,7 +75,7 @@ internal class NoteDuplicateIdHandler(
 
 	// The id is in the content, so every note is read.
 	private fun files(): List<Triple<Path, ByteString, NoteContent>> =
-		listRecursivelyOrEmpty(notesDir).filterNotePathsOkio()
+		listRecursivelyOrEmpty(notesDir).filterNotePathsOkio(notesDir)
 			.mapNotNull { path ->
 				val bytes = readBytes(path)
 				toml.decodeOrNull<NoteContainer>(bytes)?.note?.let { note -> Triple(path, bytes, note) }

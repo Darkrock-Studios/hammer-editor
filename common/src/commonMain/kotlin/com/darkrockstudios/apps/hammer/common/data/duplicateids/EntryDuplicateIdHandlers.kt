@@ -26,11 +26,13 @@ internal class EntryDuplicateIdHandler(
 
 	override val entityType = SyncEntityType.EncyclopediaEntry
 
+	private val encyclopediaDir get() = projectDir / EncyclopediaDatasource.ENCYCLOPEDIA_DIRECTORY
+
 	override fun ids(): Set<Int> = files().mapTo(mutableSetOf()) { (_, def) -> def.id }
 
 	private fun files(): List<Pair<Path, EntryDef>> =
-		listRecursivelyOrEmpty(projectDir / EncyclopediaDatasource.ENCYCLOPEDIA_DIRECTORY)
-			.filterEntryPathsOkio()
+		listRecursivelyOrEmpty(encyclopediaDir)
+			.filterEntryPathsOkio(encyclopediaDir)
 			.mapNotNull { path -> filenameDef(path.toHPath())?.let { path to it } }
 			.toList()
 

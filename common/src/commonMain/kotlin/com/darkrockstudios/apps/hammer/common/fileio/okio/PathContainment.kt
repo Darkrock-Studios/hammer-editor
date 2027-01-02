@@ -21,3 +21,6 @@ fun Path.isWithin(root: Path): Boolean {
 
 	return candidateSegments.subList(0, rootSegments.size) == rootSegments
 }
+
+/** True when this path, or a folder between it and [dir], has a name starting with a dot. */
+fun Path.isHiddenWithin(dir: Path): Boolean = relativeTo(dir).segments.any { it.startsWith(".") }
