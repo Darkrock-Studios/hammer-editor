@@ -5,9 +5,7 @@ import androidx.compose.runtime.ExperimentalComposeApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import com.arkivanov.decompose.DecomposeSettings
@@ -65,7 +63,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.job
@@ -326,26 +323,12 @@ fun main(args: Array<String>) {
 		NucleusDecoratedWindowTheme(isDark = darkMode) {
 			AppTheme(useDarkTheme = darkMode, settings = settingsState) {
 				when (val windowState = applicationState.windows.value) {
-					is WindowState.ProjectSectionWindow -> {
-						var showSplash by remember { mutableStateOf(true) }
-						// The real window always exists, merely minimized behind the splash, and
-						// the hand-off is timed here rather than inside either window: a window
-						// that fails to render can neither stall it nor swallow the app.
-						LaunchedEffect(Unit) {
-							withContext(Dispatchers.Default) { delay(SplashDurationMs.toLong()) }
-							showSplash = false
-						}
-						ProjectSelectionWindow(
-							settings = settingsState,
-							darkMode = darkMode,
-							minimized = showSplash,
-							raiseRequests = applicationState.raiseRequests.value,
-						) { project ->
-							applicationState.openProject(project)
-						}
-						if (showSplash) {
-							SplashWindow()
-						}
+					is WindowState.ProjectSectionWindow -> ProjectSelectionWindow(
+						settings = settingsState,
+						darkMode = darkMode,
+						raiseRequests = applicationState.raiseRequests.value,
+					) { project ->
+						applicationState.openProject(project)
 					}
 
 					// Keyed, so opening another project straight from this one builds a new window for it.

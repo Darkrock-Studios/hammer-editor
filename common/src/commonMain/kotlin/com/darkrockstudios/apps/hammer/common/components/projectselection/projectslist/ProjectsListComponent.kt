@@ -288,7 +288,7 @@ class ProjectsListComponent(
 
 			withContext(dispatcherMain) {
 				_state.getAndUpdate {
-					it.copy(projects = projects, groups = groups, placement = placement)
+					it.copy(projects = projects, groups = groups, placement = placement, loaded = true)
 				}
 				loadProjectsJob = null
 				showUnreadableProjectsOnce(projects)

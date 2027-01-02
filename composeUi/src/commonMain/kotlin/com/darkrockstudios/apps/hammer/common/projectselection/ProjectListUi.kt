@@ -301,7 +301,7 @@ fun ProjectListUi(
 							}
 						}
 					}
-					if (rows.isEmpty()) {
+					if (state.loaded && rows.isEmpty()) {
 						// Centred in the space above the bottom create bar, not behind it.
 						HdPageEmpty(
 							text = (if (libraryEmpty) Res.string.project_select_project_list_empty
