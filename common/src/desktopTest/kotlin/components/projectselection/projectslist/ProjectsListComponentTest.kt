@@ -253,6 +253,17 @@ class ProjectsListComponentTest : ComponentTest() {
 	}
 
 	@Test
+	fun `the list counts as loaded only once the scan finishes`() = runTest(mainTestDispatcher) {
+		val comp = newComponent()
+		assertFalse(comp.state.value.loaded)
+
+		context.resume()
+		advanceUntilIdle()
+
+		assertTrue(comp.state.value.loaded)
+	}
+
+	@Test
 	fun `the server-synced flag follows a server being set up and removed`() = runTest(mainTestDispatcher) {
 		val comp = newComponent()
 		context.resume()

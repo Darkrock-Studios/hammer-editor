@@ -55,7 +55,6 @@ import org.jetbrains.compose.resources.painterResource
 internal fun NucleusApplicationScope.ProjectSelectionWindow(
 	settings: GlobalSettings,
 	darkMode: Boolean,
-	minimized: Boolean = false,
 	raiseRequests: Int = 0,
 	onProjectSelected: (projectDef: ProjectDef) -> Unit
 ) {
@@ -65,14 +64,8 @@ internal fun NucleusApplicationScope.ProjectSelectionWindow(
 	val windowState = rememberPersistedWindowState(
 		WindowGeometryStore.Window.ProjectSelect,
 		defaultSize = coerceWindowSize(900.dp, 800.dp),
-		startMinimized = minimized,
 	)
 
-	// Restore once the splash is done. One-way on purpose: a later user-initiated
-	// minimize must stick.
-	LaunchedEffect(minimized) {
-		if (!minimized) windowState.isMinimized = false
-	}
 	val component = remember {
 		ProjectSelectionComponent(
 			componentContext = compContext,

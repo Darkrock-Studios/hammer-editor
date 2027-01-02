@@ -36,7 +36,8 @@ val projectListComponent: ProjectsList = object : ProjectsList, ScreenTipsHost b
 	override val state: Value<ProjectsList.State> =
 		MutableValue(
 			ProjectsList.State(
-				projectsPath = HPath("/", "root", true)
+				projectsPath = HPath("/", "root", true),
+				loaded = true,
 			)
 		)
 	override val modalRouterState: Value<ChildSlot<ProjectListModalRouter.Config, ProjectsList.ModalDestination>>

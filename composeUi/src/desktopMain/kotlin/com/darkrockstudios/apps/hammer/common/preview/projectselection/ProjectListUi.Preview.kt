@@ -230,18 +230,20 @@ private val previewComponent = fakeProjectsList(
 	isServerSynced = true,
 )
 
-/** Shared by the previews above and the composeUi footer tests. */
+/** Shared by the previews above and the composeUi project list tests. */
 fun fakeProjectsList(
 	projects: List<ProjectData>,
 	isServerSynced: Boolean = false,
 	groups: List<GroupData> = emptyList(),
 	placement: Map<ProjectId, GroupId?> = emptyMap(),
+	loaded: Boolean = true,
 ): ProjectsList = object : ProjectsList, ScreenTipsHost by NoScreenTips {
 	override val state: Value<ProjectsList.State> = MutableValue(
 		ProjectsList.State(
 			projects = projects,
 			groups = groups,
 			placement = placement,
+			loaded = loaded,
 			projectsPath = fakeProjectDef().path,
 			isServerSynced = isServerSynced,
 		)

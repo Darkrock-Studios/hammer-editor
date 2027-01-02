@@ -96,6 +96,8 @@ interface ProjectsList : HammerComponent, ComponentToaster, ScreenTipsHost {
 		val groups: List<GroupData> = emptyList(),
 		/** The group holding each project, null at the top level. */
 		val placement: Map<ProjectId, GroupId?> = emptyMap(),
+		/** False until the first scan finishes, when empty [projects] does not mean there are none. */
+		val loaded: Boolean = false,
 		val projectsPath: HPath,
 		val isServerSynced: Boolean = false,
 		// In-flight sync progress is not meaningful after a process death; don't restore it.
