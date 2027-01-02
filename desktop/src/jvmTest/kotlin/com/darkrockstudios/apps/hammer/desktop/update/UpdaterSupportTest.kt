@@ -33,7 +33,6 @@ class UpdaterSupportTest {
 	@Test
 	fun `every format maps to the asset it updates from`() {
 		assertEquals("msi", nucleusExecutableType(PackageFormat.MSI))
-		assertEquals("msi", nucleusExecutableType(PackageFormat.EXE))
 		assertEquals("deb", nucleusExecutableType(PackageFormat.DEB))
 		assertEquals("rpm", nucleusExecutableType(PackageFormat.RPM))
 		assertEquals("appimage", nucleusExecutableType(PackageFormat.APPIMAGE))
@@ -48,7 +47,6 @@ class UpdaterSupportTest {
 	@Test
 	fun `macOS and tarball installs are announced but not installed in place`() {
 		assertTrue(canInstallInPlace(PackageFormat.MSI))
-		assertTrue(canInstallInPlace(PackageFormat.EXE))
 		assertTrue(canInstallInPlace(PackageFormat.DEB))
 		assertTrue(canInstallInPlace(PackageFormat.RPM))
 		assertTrue(canInstallInPlace(PackageFormat.APPIMAGE))

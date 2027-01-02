@@ -11,7 +11,6 @@ package com.darkrockstudios.apps.hammer.base
 enum class PackageFormat(val token: String) {
 	NONE("none"),
 	MSI("msi"),
-	EXE("exe"),
 	DEB("deb"),
 	RPM("rpm"),
 	DMG("dmg"),

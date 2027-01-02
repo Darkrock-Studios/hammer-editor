@@ -2147,7 +2147,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.aot-runtime",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus AOT Runtime",
             "description": "AOT runtime library for the Nucleus Gradle plugin",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2170,7 +2170,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.core-runtime",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Core Runtime",
             "description": "Core runtime library for the Nucleus Gradle plugin",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2193,7 +2193,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.darkmode-detector",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Dark Mode Detector",
             "description": "Reactive dark mode detection for Compose Desktop across Windows, macOS and Linux",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2216,7 +2216,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.energy-manager",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Energy Manager",
             "description": "Process-level energy efficiency mode (EcoQoS/PRIO_DARWIN_BG) for Compose Desktop",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2239,7 +2239,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.freedesktop-icons",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Freedesktop Icons",
             "description": "Type-safe freedesktop icon naming specification constants for JVM desktop applications",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2262,7 +2262,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.fs-watcher",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus FS Watcher",
             "description": "Filesystem watching API for JVM desktop applications, backed by a native watcher bridge.",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2285,7 +2285,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.graalvm-runtime",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus GraalVM Runtime",
             "description": "GraalVM native-image runtime initialization and font manager substitutions",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2308,7 +2308,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.launcher-linux",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Launcher Linux",
             "description": "Unity Launcher API (com.canonical.Unity.LauncherEntry) for JVM desktop applications via JNI",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2331,7 +2331,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.launcher-macos",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Launcher macOS",
             "description": "macOS dock context menu for JVM desktop applications via JNI",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2354,7 +2354,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.launcher-windows",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Launcher Windows",
             "description": "Windows Launcher API (Badge Notifications) for JVM desktop applications via JNI",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2377,7 +2377,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.linux-hidpi",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Linux HiDPI",
             "description": "Native HiDPI scale factor detection for Compose Desktop on Linux (GSettings, GDK_SCALE, Xft.dpi)",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2400,7 +2400,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.menu-macos",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Menu macOS",
             "description": "Complete NSMenu / NSMenuItem / NSMenuItemBadge / NSMenuDelegate mapping for JVM desktop applications via JNI",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2423,7 +2423,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.nucleus-application",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Application",
             "description": "Unified entry point for a Nucleus desktop application on the no-AWT Tao backend, exposing a portable window handle.",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2446,7 +2446,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.sf-symbols",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus SF Symbols",
             "description": "Type-safe Apple SF Symbols constants for JVM desktop applications (macOS 11+)",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2469,7 +2469,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.spellcheck",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Spellcheck",
             "description": "Spell checker for Compose text fields: Linux Hunspell (system dictionaries via dlopen), macOS NSSpellChecker, and Windows ISpellChecker. No-op when the native engine or a dictionary is unavailable.",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2492,7 +2492,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.updater-runtime",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Updater Runtime",
             "description": "Updater runtime library for the Nucleus Gradle plugin",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2515,7 +2515,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.window-core",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Decorated Window Core",
             "description": "Shared types, layout, styling, and resources for Nucleus Decorated Window",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2538,7 +2538,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.window-material3",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Material Decorated Window",
             "description": "Material 3 integration for Nucleus Decorated Window",
             "website": "https://github.com/NucleusFramework/Nucleus",
@@ -2561,7 +2561,7 @@
         },
         {
             "uniqueId": "dev.nucleusframework:nucleus.window-runtime",
-            "artifactVersion": "3.0.9",
+            "artifactVersion": "3.0.12",
             "name": "Nucleus Decorated Window Tao",
             "description": "Experimental no-AWT decorated window backend for Compose Desktop, powered by Tao via direct JNI for macOS, Windows, and Linux.",
             "website": "https://github.com/NucleusFramework/Nucleus",

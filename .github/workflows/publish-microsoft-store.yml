@@ -27,7 +27,7 @@ jobs:
           cache: gradle
 
       - name: Build MSIX package
-        run: ./gradlew :desktop:packageMsix -Pchannel=ms-store -Pformat=msix
+        run: ./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix
 
       - name: Upload Gradle problems report on failure
         if: failure()
@@ -115,9 +115,11 @@ jobs:
           Write-Host "Submission ID: $submissionId"
 
           # Find MSIX file
-          $msixFile = Get-ChildItem -Path "desktop\build\installers\Hammer-*.msix" | Select-Object -First 1
+          # An .appx is the same format; the Store listing has always been given .msix files.
+          $msixFile = Get-ChildItem -Path "desktop\build\installers\main-release\appx\*.appx" |
+            Select-Object -First 1 | Rename-Item -NewName { "$($_.BaseName).msix" } -PassThru
           if (-not $msixFile) {
-            throw "No MSIX file found in desktop\build\installers\"
+            throw "No package found in desktop\build\installers\main-release\appx\"
           }
           $msixName = $msixFile.Name
           Write-Host "MSIX: $($msixFile.FullName)"

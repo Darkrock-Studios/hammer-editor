@@ -10,7 +10,6 @@ import org.gradle.api.Project
 enum class PackageFormat(val token: String) {
 	NONE("none"),
 	MSI("msi"),
-	EXE("exe"),
 	DEB("deb"),
 	RPM("rpm"),
 	DMG("dmg"),

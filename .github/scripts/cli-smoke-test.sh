@@ -19,6 +19,13 @@ run() {
 		"$hammer" "$@"
 }
 
+# The JVM only warns and starts slower when it rejects its AOT cache; AOTMode=on makes that fatal.
+echo "::group::AOT cache"
+root="$(dirname "$hammer")"
+test -f "$root/../lib/app/app.aot" || test -f "$root/../app/app.aot"
+_JAVA_OPTIONS="-XX:AOTMode=on" run sync status > /dev/null
+echo "::endgroup::"
+
 echo "::group::sync status"
 run sync status | tee "$home/status.json"
 jq -e '.projects == []' "$home/status.json" > /dev/null

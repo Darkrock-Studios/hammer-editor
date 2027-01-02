@@ -17,7 +17,7 @@ import kotlin.test.assertNull
 class UpdateMetadataTest {
 
 	private val installers = listOf(
-		"hammer.msi", "hammer.exe", "hammer.dmg", "hammer.pkg", "hammer.deb", "hammer.rpm", "hammer.AppImage",
+		"hammer.msi", "hammer.dmg", "hammer.pkg", "hammer.deb", "hammer.rpm", "hammer.AppImage",
 		"hammer-x64.tar.gz", "hammer-arm64.deb", "hammer-arm64.tar.gz",
 	)
 
@@ -28,7 +28,7 @@ class UpdateMetadataTest {
 			releaseDate = "2026-10-20T18:04:11Z",
 			assets = listOf(
 				UpdateAsset("hammer.msi", 190034708, "abc="),
-				UpdateAsset("hammer.exe", 190100000, "def="),
+				UpdateAsset("hammer.deb", 190100000, "def="),
 			),
 		)
 
@@ -39,7 +39,7 @@ class UpdateMetadataTest {
 			|  - url: hammer.msi
 			|    sha512: abc=
 			|    size: 190034708
-			|  - url: hammer.exe
+			|  - url: hammer.deb
 			|    sha512: def=
 			|    size: 190100000
 			|""".trimMargin()
@@ -79,7 +79,7 @@ class UpdateMetadataTest {
 		val files = updateMetadataFiles(dir, "3.12.0", "2026-10-20T18:04:11Z")
 
 		assertEquals(setOf("latest.yml", "latest-mac.yml", "latest-linux.yml", "latest-linux-arm64.yml"), files.keys)
-		assertEquals(listOf("hammer.msi", "hammer.exe"), urlsIn(files.getValue("latest.yml")))
+		assertEquals(listOf("hammer.msi"), urlsIn(files.getValue("latest.yml")))
 		assertEquals(listOf("hammer.dmg", "hammer.pkg"), urlsIn(files.getValue("latest-mac.yml")))
 		assertEquals(
 			listOf("hammer.deb", "hammer.rpm", "hammer.AppImage", "hammer-x64.tar.gz"),
@@ -100,7 +100,7 @@ class UpdateMetadataTest {
 
 		val files = updateMetadataFiles(dir, "1", "d")
 
-		assertEquals(listOf("hammer.msi", "hammer.exe"), urlsIn(files.getValue("latest.yml")))
+		assertEquals(listOf("hammer.msi"), urlsIn(files.getValue("latest.yml")))
 		assertEquals(
 			listOf("hammer.deb", "hammer.rpm", "hammer.AppImage", "hammer-x64.tar.gz"),
 			urlsIn(files.getValue("latest-linux.yml")),
@@ -133,10 +133,10 @@ class UpdateMetadataTest {
 	@Test
 	fun `a missing required installer fails instead of publishing a gap`() {
 		val dir = tempDir()
-		installers.filter { it != "hammer.exe" }.forEach { dir.sidecar(it, "x= 1") }
+		installers.filter { it != "hammer.msi" }.forEach { dir.sidecar(it, "x= 1") }
 
 		val error = assertFailsWith<IllegalStateException> { updateMetadataFiles(dir, "1", "d") }
-		assertEquals(true, error.message?.startsWith("latest.yml needs hammer.exe$DIGEST_SUFFIX"))
+		assertEquals(true, error.message?.startsWith("latest.yml needs hammer.msi$DIGEST_SUFFIX"))
 	}
 
 	private fun File.sidecar(name: String, line: String) = resolve(name + DIGEST_SUFFIX).writeText(line)

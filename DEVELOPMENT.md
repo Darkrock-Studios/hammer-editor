@@ -166,7 +166,7 @@ Every build is stamped with the distribution vehicle it was produced for, via
 `-Pchannel=<token>`:
 
 ```
-./gradlew :desktop:packageMsix -Pchannel=ms-store
+./gradlew :desktop:packageReleaseAppX -Pchannel=ms-store -Pformat=msix
 ```
 
 Omitting it produces a `dev` build. An unknown token fails the build rather than
@@ -193,7 +193,7 @@ The build side reads the same token through `Project.distributionChannel()` in b
 sandbox entitlements, provisioning profiles, signing) from `-Pchannel=mac-app-store`. Together
 with `-PbuildNumber=N`, that is everything `build-appstore.sh` passes.
 
-Packaging runs carry a second stamp, `-Pformat=<token>` (`msi`, `exe`, `deb`, `rpm`, `dmg`,
+Packaging runs carry a second stamp, `-Pformat=<token>` (`msi`, `deb`, `rpm`, `dmg`,
 `pkg`, `appimage`, `msix`, `snap`, `flatpak`), read the same way into
 `BuildMetadata.PACKAGE_FORMAT` and `PackageFormat.current`. The channel says which vehicle a
 build is for; the format says which installer it came out of, which is what the desktop
@@ -205,6 +205,22 @@ Note that every branch compiles into every build, so a store-forbidden code path
 physically present in a store binary even when unreachable. If a store ever objects to
 presence rather than behaviour, promote that one case to a real source set rather than
 restructuring everything.
+
+### The desktop AOT cache
+
+`-Paot=true` adds a JDK AOT cache to a desktop package, which makes the app start faster:
+
+```
+./gradlew :desktop:packageReleaseDeb -Paot=true
+```
+
+The build makes the cache by opening the packaged app and touring the example project for about 30 seconds,
+so it needs a display, or `Xvfb` installed on Linux. `-Dhammer.home` points that run at an empty directory, away from your projects. The JVM
+ignores the cache if an installer changes a jar's modification time: the app still works, but starts at its
+normal speed.
+
+The Microsoft Store package is built without it: Windows dates the installed files itself, so the JVM would never use
+the cache.
 
 ### The F-Droid build flag
 

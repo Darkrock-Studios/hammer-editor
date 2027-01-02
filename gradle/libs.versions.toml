@@ -6,10 +6,9 @@ data_version = "1.0"
 # Kotlin
 flatlaf = "3.8"
 jvm = "21"
-# The JDK bundled into desktop packages; its AOT cache needs 25+.
-desktopRuntimeJvm = "25"
-# Runs jpackage on Linux: older launchers crash reading a long classpath (JDK-8380085).
-linuxJpackageJvm = "27"
+# The JDK bundled into desktop packages. Its AOT cache needs 25+, and Linux launchers from
+# before 27 crash reading a long classpath (JDK-8380085).
+desktopRuntimeJvm = "27"
 kache = "2.1.1"
 kotlin = "2.4.21"
 serialization = "1.13.0"
@@ -119,7 +118,7 @@ bouncycastle = "1.87"
 compose-texteditor = "3.8.0"
 kotlin-multiplatform-diff = "1.4.0"
 platform-spellcheckerkt = "1.6.1"
-nucleus = "3.0.9"
+nucleus = "3.0.12"
 colorpicker-compose = "1.3.0"
 material-kolor = "5.0.1"
 cairn = "0.5.0"
@@ -392,6 +391,7 @@ jetbrains_compose = { id = "org.jetbrains.compose", version.ref = "jetbrains_com
 compose_compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose_report_generator = { id = "dev.shreyaspatil.compose-compiler-report-generator", version.ref = "compose_compiler_report_generator" }
 composeai_preview = { id = "ee.schimke.composeai.preview", version.ref = "composeai_preview" }
+nucleus = { id = "dev.nucleusframework", version.ref = "nucleus" }
 jetbrains_kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "jetbrains_kover" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor_plugin" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }

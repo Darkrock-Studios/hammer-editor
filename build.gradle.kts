@@ -5,7 +5,6 @@ import com.darkrockstudios.build.configureRelease
 import com.darkrockstudios.build.extractLatestChangelog
 import com.darkrockstudios.build.formatStoreNotes
 import com.darkrockstudios.build.isPlatformReleaseTag
-import com.darkrockstudios.build.registerLinuxDistributionTasks
 import com.darkrockstudios.build.registerPublishTasks
 import com.darkrockstudios.build.registerUpdateMetadataTasks
 import com.darkrockstudios.build.releaseNotesUrl
@@ -126,7 +125,6 @@ kover {
 }
 
 registerPublishTasks()
-registerLinuxDistributionTasks(libs.versions.app.get())
 registerUpdateMetadataTasks(libs.versions.app.get())
 
 // The pre-commit hook runs Gradle, so git's hook env leaks into the daemon and Gradle
@@ -259,13 +257,13 @@ tasks.register("prepareForRelease") {
 		val bakedChangelogFile = project.rootDir.resolve(bakedChangelogPath)
 		writeBakedChangelog(changelogEntry, bakedChangelogFile)
 
-		// Update snapcraft.yaml with new version and JVM version
+		// Update snapcraft.yaml with new version
 		val snapcraftPath = "snap/snapcraft.yaml".replace("/", File.separator)
 		val snapcraftFile = project.rootDir.resolve(snapcraftPath)
-		val jvmVersion = libs.versions.jvm.get()
-		updateSnapcraftYaml(releaseInfo.semVar, jvmVersion, snapcraftFile)
+		updateSnapcraftYaml(releaseInfo.semVar, snapcraftFile)
 
 		// Update Flatpak manifest and metainfo with new version and JVM version
+		val jvmVersion = libs.versions.jvm.get()
 		val flatpakManifestPath = "flatpak/studio.darkrock.hammer.yaml".replace("/", File.separator)
 		val flatpakManifestFile = project.rootDir.resolve(flatpakManifestPath)
 		val flatpakMetainfoPath = "flatpak/studio.darkrock.hammer.metainfo.xml".replace("/", File.separator)
@@ -284,7 +282,7 @@ tasks.register("prepareForRelease") {
 		}
 
 		// Keep the iOS marketing version in sync with the semver. macOS pulls this
-		// from Compose's packageVersion automatically; iOS has no such hook.
+		// from Nucleus's packageVersion automatically; iOS has no such hook.
 		val iosInfoPlistPath = "ios/ios/Info.plist".replace("/", File.separator)
 		val iosInfoPlistFile = project.rootDir.resolve(iosInfoPlistPath)
 		updateIosShortVersion(releaseInfo.semVar, iosInfoPlistFile)

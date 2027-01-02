@@ -10,8 +10,6 @@
 #     the login keychain (see plan Phase 2a).
 #   - desktop/embedded.provisionprofile and desktop/runtime.provisionprofile
 #     in place (see plan Phase 2c). Both are gitignored.
-#   - desktop/resources/macos/libjnidispatch.jnilib pre-extracted from JNA
-#     5.18.1 (see plan Phase 1e).
 #
 # Important: builds signed with "3rd Party Mac Developer" certificates only
 # run when installed via TestFlight or the App Store — you cannot launch the
@@ -26,8 +24,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
 # Sanity-check the prerequisites that, if missing, cause cryptic failures
-# 10 minutes into the build. (Native libs are extracted at build time by
-# :desktop:extractMacosNativeLibs into build/macos-native-libs/.)
+# 10 minutes into the build.
 for f in \
 	desktop/embedded.provisionprofile \
 	desktop/runtime.provisionprofile \
@@ -36,7 +33,7 @@ for f in \
 do
 	if [[ ! -e "$f" ]]; then
 		echo "ERROR: required file missing: $f" >&2
-		echo "       See plan phases 1e / 2c / 3a." >&2
+		echo "       See plan phases 2c / 3a." >&2
 		exit 1
 	fi
 done
@@ -47,7 +44,7 @@ if ! security find-identity -v -p codesigning | grep -q "3rd Party Mac Developer
 	exit 1
 fi
 
-# jpackage signs the .app with the Application cert (above) and the .pkg with
+# Nucleus signs the .app with the Application cert (above) and the .pkg with
 # the Installer cert. The installer cert isn't a codesigning identity, so it
 # doesn't show under `-p codesigning` — check the basic identity list. Missing
 # it fails ~9 minutes into the build at :desktop:packageReleasePkg with the
@@ -62,26 +59,29 @@ fi
 echo "→ Building Hammer for the Mac App Store (build #$BUILD_NUMBER)"
 
 ./gradlew --stop
-./gradlew :desktop:packageReleasePkg -Pchannel=mac-app-store -Pformat=pkg \
+./gradlew :desktop:packageReleasePkg -Pchannel=mac-app-store -Pformat=pkg -Paot=true \
 	-PbuildNumber="$BUILD_NUMBER" \
 	--no-daemon
 
-APP_PATH="$(find desktop/build/installers/main-release/app -maxdepth 1 -name '*.app' -print -quit)"
 PKG_PATH="$(find desktop/build/installers/main-release/pkg -name '*.pkg' -print -quit)"
 
-if [[ -z "$APP_PATH" ]] || [[ -z "$PKG_PATH" ]]; then
-	echo "ERROR: build produced no .app or .pkg" >&2
+if [[ -z "$PKG_PATH" ]]; then
+	echo "ERROR: build produced no .pkg" >&2
 	exit 1
 fi
 
 echo
 echo "→ Verifying signatures"
-codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 pkgutil --check-signature "$PKG_PATH"
+# The app is signed for the last time while it is packaged, so check the packaged copy.
+EXPANDED="$(mktemp -d)/pkg"
+pkgutil --expand-full "$PKG_PATH" "$EXPANDED"
+APP_PATH="$(find "$EXPANDED" -maxdepth 4 -name '*.app' -print -quit)"
+codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+test -f "$APP_PATH/Contents/app/app.aot"
 
 echo
 echo "✓ Done."
-echo "  .app: $APP_PATH"
 echo "  .pkg: $PKG_PATH"
 echo
 echo "Next: open Transporter, drag the .pkg in, click Deliver."
