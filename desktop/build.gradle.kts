@@ -153,8 +153,8 @@ val proguardLibraryRules = tasks.register("proguardLibraryRules") {
 val shipsAotCache: Boolean = providers.gradleProperty("aot").orNull.toBoolean()
 
 // Training opens the app, so it gets an empty home: it must never touch real projects or settings.
-// The build directory can be too deep for the app's Unix socket.
-val aotTrainingHome = File(System.getProperty("java.io.tmpdir"), "hammer-aot-training")
+// The build directory can be too deep for the app's Unix socket, and other users can write to the shared temp directory.
+val aotTrainingHome = File(System.getProperty("user.home"), ".cache/hammer-aot-training")
 tasks.withType<dev.nucleusframework.desktop.application.tasks.AbstractGenerateAotCacheTask>().configureEach {
 	val home = aotTrainingHome
 	val flatpak = packageFormat() == PackageFormat.FLATPAK
