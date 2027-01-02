@@ -27,6 +27,7 @@ val isFDroidBuild = providers.gradleProperty("fdroid").orNull?.isNotEmpty() == t
 val modules = mutableListOf(":base", ":android", ":composeUi", ":common", ":operations", ":plugins:wasmhost", ":server", ":integrationTests", ":architectureTests")
 if (!isFDroidBuild) {
     modules += ":desktop"
+    modules += ":desktopGraal"
     // Depends on Google Play services for phone pairing, so it is not an F-Droid module.
     modules += ":wear"
 }

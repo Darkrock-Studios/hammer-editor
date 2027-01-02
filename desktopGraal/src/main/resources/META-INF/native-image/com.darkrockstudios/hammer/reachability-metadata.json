@@ -1,0 +1,184 @@
+{
+	"reflection": [
+		{
+			"type": "com.darkrockstudios.apps.hammer.common.components.storyeditor.metadata.ProjectMetadata$Companion",
+			"methods": [
+				{
+					"name": "serializer",
+					"parameterTypes": []
+				}
+			]
+		},
+		{
+			"type": "com.darkrockstudios.apps.hammer.common.data.projectdata.StoredProjectData$Companion",
+			"methods": [
+				{
+					"name": "serializer",
+					"parameterTypes": []
+				}
+			]
+		},
+		{
+			"type": "com.sun.imageio.plugins.jpeg.JPEGImageReader",
+			"jniAccessible": true,
+			"methods": [
+				{
+					"name": "acceptPixels",
+					"parameterTypes": [
+						"int",
+						"boolean"
+					]
+				},
+				{
+					"name": "passComplete",
+					"parameterTypes": []
+				},
+				{
+					"name": "passStarted",
+					"parameterTypes": [
+						"int"
+					]
+				},
+				{
+					"name": "pushBack",
+					"parameterTypes": [
+						"int"
+					]
+				},
+				{
+					"name": "readInputData",
+					"parameterTypes": [
+						"byte[]",
+						"int",
+						"int"
+					]
+				},
+				{
+					"name": "setImageData",
+					"parameterTypes": [
+						"int",
+						"int",
+						"int",
+						"int",
+						"int",
+						"byte[]"
+					]
+				},
+				{
+					"name": "skipInputBytes",
+					"parameterTypes": [
+						"long"
+					]
+				},
+				{
+					"name": "skipPastImage",
+					"parameterTypes": [
+						"int"
+					]
+				},
+				{
+					"name": "warningOccurred",
+					"parameterTypes": [
+						"int"
+					]
+				},
+				{
+					"name": "warningWithMessage",
+					"parameterTypes": [
+						"java.lang.String"
+					]
+				}
+			]
+		},
+		{
+			"type": "io.github.charlietap.chasm.embedding.shapes.Store",
+			"methods": [
+				{
+					"name": "<init>",
+					"parameterTypes": [
+						"io.github.charlietap.chasm.runtime.store.Store"
+					]
+				}
+			]
+		},
+		{
+			"type": "io.github.charlietap.chasm.runtime.heap.WasmHeap",
+			"methods": [
+				{
+					"name": "<init>",
+					"parameterTypes": [
+						"io.github.charlietap.chasm.gc.GarbageCollectedHeap"
+					]
+				}
+			]
+		},
+		{
+			"type": "javax.imageio.plugins.jpeg.JPEGHuffmanTable",
+			"jniAccessible": true,
+			"fields": [
+				{
+					"name": "lengths"
+				},
+				{
+					"name": "values"
+				}
+			]
+		},
+		{
+			"type": "javax.imageio.plugins.jpeg.JPEGQTable",
+			"jniAccessible": true,
+			"fields": [
+				{
+					"name": "qTable"
+				}
+			]
+		},
+		{
+			"type": "javax.imageio.spi.ImageReaderSpi"
+		},
+		{
+			"type": "javax.imageio.spi.ImageWriterSpi"
+		},
+		{
+			"type": "kotlinx.atomicfu.AtomicBoolean"
+		},
+		{
+			"type": "sun.net.www.protocol.http.Handler",
+			"methods": [
+				{
+					"name": "<init>",
+					"parameterTypes": []
+				}
+			]
+		},
+		{
+			"type": "sun.text.resources.cldr.FormatData_en"
+		},
+		{
+			"type": "com.darkrockstudios.libs.platformspellchecker.linux.HunspellLibrary",
+			"allDeclaredMethods": true,
+			"allPublicMethods": true,
+			"allDeclaredFields": true
+		},
+		{
+			"type": {
+				"proxy": [
+					"com.darkrockstudios.libs.platformspellchecker.linux.HunspellLibrary"
+				]
+			}
+		},
+		{
+			"type": "com.darkrockstudios.apps.hammer.desktop.LibC",
+			"allDeclaredMethods": true,
+			"allPublicMethods": true,
+			"allDeclaredFields": true
+		},
+		{
+			"type": {
+				"proxy": [
+					"com.darkrockstudios.apps.hammer.desktop.LibC"
+				]
+			}
+		}
+	]
+}
